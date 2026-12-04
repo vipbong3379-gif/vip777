@@ -52,10 +52,13 @@ export function loadApi({ html = readAppHtml(), fetchImpl, globals = {} }) {
     ctx
   );
   const api = vm.runInContext(
-    '({ callGemini: callGemini, callOpenAI: callOpenAI, callSlot: callSlot, humanError: humanError,' +
+    '({ callGemini: callGemini, callOpenAI: callOpenAI, callGroq: callGroq, callOpenRouter: callOpenRouter,' +
+    ' callSlot: callSlot, humanError: humanError,' +
     ' PROVIDERS: PROVIDERS, ATTEMPT_BUDGET: ATTEMPT_BUDGET,' +
     ' GEMINI_FALLBACK_MODELS: GEMINI_FALLBACK_MODELS, GEMINI_FALLBACK_STATUS: GEMINI_FALLBACK_STATUS,' +
     ' OPENAI_FALLBACK_MODEL: OPENAI_FALLBACK_MODEL, OPENAI_FALLBACK_STATUS: OPENAI_FALLBACK_STATUS,' +
+    ' GROQ_FALLBACK_MODELS: GROQ_FALLBACK_MODELS, GROQ_FALLBACK_STATUS: GROQ_FALLBACK_STATUS,' +
+    ' OPENROUTER_FALLBACK_MODELS: OPENROUTER_FALLBACK_MODELS, OPENROUTER_FALLBACK_STATUS: OPENROUTER_FALLBACK_STATUS,' +
     ' MODEL_CUSTOM: MODEL_CUSTOM, MODEL_NOTES: MODEL_NOTES, modelOptions: modelOptions,' +
     ' modelOptionLabel: modelOptionLabel, resolveModelChoice: resolveModelChoice,' +
     ' migrateSavedModel: migrateSavedModel })',
@@ -94,6 +97,11 @@ export function modelOf(url) {
   const gemini = url.match(/models\/([^/:]+):generateContent/);
   if (gemini) return gemini[1];
   return null;
+}
+
+/** OpenAI 호환 요청(Groq·OpenRouter)의 본문에서 모델 이름을 뽑는다 */
+export function bodyModelOf(call) {
+  try { return JSON.parse(call.opts.body).model; } catch (e) { return null; }
 }
 
 export function abortError() {
