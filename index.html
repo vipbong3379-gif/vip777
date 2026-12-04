@@ -2062,6 +2062,8 @@
 
   var typingEl = null;
   var pendingRetry = null;
+  var typingClock = null;   /* "응답 기다리는 중 · n초" 카운터 핸들 */
+  var typingSince = 0;
 
   function releaseRetry() {
     if (pendingRetry) {
@@ -2115,19 +2117,41 @@
     scrollDown(true);
   }
 
+  function stopTypingClock() {
+    if (typingClock) { clearInterval(typingClock); typingClock = null; }
+    typingSince = 0;
+  }
+
+  /* 응답을 기다리는 동안 1초마다 경과 시간을 다시 써 준다.
+     실제 AI 응답이 오래 걸려도 화면이 멈춘 것이 아니라 살아 있다는 것이 보이게 한다. */
+  function startTypingClock(i) {
+    stopTypingClock();
+    typingSince = Date.now();
+    if (typeof setInterval !== "function") return;
+    typingClock = setInterval(function () {
+      if (!typingEl) { stopTypingClock(); return; }
+      var t = typingEl.querySelector ? typingEl.querySelector(".typing-text") : null;
+      if (!t) return;
+      var sec = Math.floor((Date.now() - typingSince) / 1000);
+      t.textContent = slotName(i) + " 응답 기다리는 중" + (sec >= 1 ? " · " + sec + "초" : "...");
+    }, 1000);
+  }
+
   function setTyping(i, on) {
     if (on) {
-      if (typingEl) return;
+      if (typingEl) { startTypingClock(i); return; }
       typingEl = document.createElement("div");
       typingEl.className = "typing-row";
       typingEl.innerHTML =
         '<div class="avatar s' + (i + 1) + '" aria-hidden="true">' + (i + 1) + "</div>" +
         '<div class="typing-bubble"><span class="dots"><i></i><i></i><i></i></span><span class="typing-text">' +
-        slotName(i) + " 생각 중...</span></div>";
+        slotName(i) + " 응답 기다리는 중...</span></div>";
       chatEl.appendChild(typingEl);
       scrollDown(true);
       highlightMember(i);
+      startTypingClock(i);
     } else {
+      stopTypingClock();
       if (typingEl) {
         if (typingEl.parentNode) typingEl.parentNode.removeChild(typingEl);
         typingEl = null;
@@ -2438,6 +2462,9 @@
     });
   }
 
+  var CALL_TIMEOUT_MS = 25000;
+  var CALL_TIMEOUT_TEXT = "응답 시간이 25초를 넘어 중단되었습니다. 네트워크나 API 키 상태를 확인해 주세요.";
+
   function callSlot(slot, sys, user, signal) {
     var p = PROVIDERS[slot.provider];
     var fn = p.id === "gemini" ? callGemini
@@ -2445,14 +2472,61 @@
       : p.id === "claude" ? callClaude
       : p.id === "groq" ? callGroq
       : callOpenRouter;
-    return fn(slot, sys, user, signal).catch(function (err) {
+
+    /* 모바일 네트워크에서 fetch가 영영 끝나지 않으면 앱이 "멈춘 것처럼" 보인다.
+       25초가 지나면 스스로 끊고, 사용자가 고를 수 있는 오류 카드(다시 시도/데모)로 넘긴다.
+       사용자가 ■ 중지를 누르면(바깥 signal) 즉시 끊는다. */
+    var localCtrl = window.AbortController ? new AbortController() : null;
+    var timedOut = false;
+    var timer = null;
+    var onOuterAbort = null;
+    var effSignal = localCtrl ? localCtrl.signal : signal;
+
+    if (localCtrl && signal) {
+      if (signal.aborted) {
+        try { localCtrl.abort(); } catch (e) {}
+      } else if (signal.addEventListener) {
+        onOuterAbort = function () { try { localCtrl.abort(); } catch (e) {} };
+        signal.addEventListener("abort", onOuterAbort);
+      }
+    }
+    if (localCtrl && typeof setTimeout === "function") {
+      timer = setTimeout(function () {
+        timedOut = true;
+        try { localCtrl.abort(); } catch (e) {}
+      }, CALL_TIMEOUT_MS);
+    }
+
+    function cleanup() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (signal && onOuterAbort && signal.removeEventListener) {
+        try { signal.removeEventListener("abort", onOuterAbort); } catch (e) {}
+      }
+      onOuterAbort = null;
+    }
+
+    function fail(err) {
+      cleanup();
+      if (timedOut) {
+        /* AbortError로 두면 상위에서 "사용자가 중지"로 오해해 조용히 끝난다.
+           고를 수 있는 오류로 바꿔 askRetry가 뜨게 한다. */
+        var te = new Error(CALL_TIMEOUT_TEXT);
+        te.network = true;
+        te.timeout = true;
+        te.provider = p.label;
+        throw te;
+      }
       if (err && err.name === "AbortError") throw err;
       if (err && typeof err.status !== "undefined") { err.provider = err.provider || p.label; throw err; }
       var e2 = new Error(err && err.message ? err.message : "네트워크 오류");
       e2.network = true;
       e2.provider = p.label;
       throw e2;
-    });
+    }
+
+    return Promise.resolve().then(function () {
+      return fn(slot, sys, user, effSignal);
+    }).then(function (text) { cleanup(); return text; }, fail);
   }
 
   function humanError(err) {
@@ -2462,6 +2536,7 @@
     if (s === 429) return "요청 한도를 넘었습니다(무료 사용량 소진일 수 있어요). 잠시 뒤 다시 시도하거나 데모로 계속하세요." + d;
     if (s === 404) return "선택한 모델을 찾을 수 없습니다. 모델 이름이 바뀌었을 수 있어요 — ☰ 메뉴에서 모델명을 확인해 주세요." + d;
     if (s >= 500) return "AI 서버가 잠시 불안정합니다. 조금 뒤 다시 시도해 주세요." + d;
+    if (err && err.timeout) return "응답이 25초 안에 오지 않아 요청을 중단했습니다. 모바일 네트워크 상태를 확인한 뒤 다시 시도해 주세요. 같은 증상이 반복되면 ☰ 메뉴에서 API 키·모델을 확인해 주세요.";
     if (err && err.network) return "네트워크 또는 브라우저 보안(CORS) 문제로 요청이 막혔습니다. 인터넷 연결과 광고 차단 확장 프로그램을 확인해 주세요. (Claude는 이 앱이 헤더로 CORS를 허용 요청합니다)";
     return (err && err.message ? err.message : "알 수 없는 오류가 발생했습니다.") + d;
   }
@@ -3133,25 +3208,28 @@
         setTyping(step.slot, true);
         await wait(k === 0 ? 620 : 720);
         if (!alive(sid)) { setTyping(step.slot, false); return false; }
-        setTyping(step.slot, false);
 
         if (useDemo) {
           await wait(120);
-          if (!alive(sid)) return false;
+          if (!alive(sid)) { setTyping(step.slot, false); return false; }
           text = demoText(step, meeting);
+          setTyping(step.slot, false);
           got = true;
           break;
         }
 
         try {
+          /* 실제 AI 응답이 오는 동안에도 "응답 기다리는 중 · n초"를 계속 보여 준다 */
           text = await callSlot(
             state.slots[step.slot],
             sysPrompt(step.slot, step),
             userPrompt(step.slot, step, meeting),
             state.ctrl ? state.ctrl.signal : undefined
           );
+          setTyping(step.slot, false);
           got = true;
         } catch (err) {
+          setTyping(step.slot, false);
           if (!alive(sid)) return false;
           if (err && err.name === "AbortError") return false;
           var choice = await askRetry(step.slot, err, sid);
@@ -3245,25 +3323,28 @@
         setTyping(i, true);
         await wait(k === 0 ? 480 : 640);
         if (!alive(sid)) { setTyping(i, false); return false; }
-        setTyping(i, false);
 
         if (useDemo) {
           await wait(100);
-          if (!alive(sid)) return false;
+          if (!alive(sid)) { setTyping(i, false); return false; }
           text = demoFollowup(i, fb, meeting);
+          setTyping(i, false);
           got = true;
           break;
         }
 
         try {
+          /* 실제 AI 응답이 오는 동안에도 "응답 기다리는 중 · n초"를 계속 보여 준다 */
           text = await callSlot(
             state.slots[i],
             followupSystemPrompt(i),
             followupUserPrompt(i, fb, meeting),
             state.ctrl ? state.ctrl.signal : undefined
           );
+          setTyping(i, false);
           got = true;
         } catch (err) {
+          setTyping(i, false);
           if (!alive(sid)) return false;
           if (err && err.name === "AbortError") return false;
           var choice = await askRetry(i, err, sid);
@@ -3287,6 +3368,7 @@
     state.stopped = true;
     if (state.ctrl) { try { state.ctrl.abort(); } catch (e) {} }
     releaseRetry();
+    stopTypingClock();
     if (typingEl) {
       if (typingEl.parentNode) typingEl.parentNode.removeChild(typingEl);
       typingEl = null;
@@ -3522,7 +3604,6 @@
 
     setTyping(i, true);
     await wait(isRelay ? 260 : 420);
-    setTyping(i, false);
 
     var text = null;
     var guard = 0;
@@ -3547,16 +3628,17 @@
         if (err && err.name === "AbortError") break;
         if (!chatAlive(isRelay)) break;
         if (isRelay) { state.relayError = err; break; }
+        setTyping(i, false);   /* 오류 카드가 가려지지 않게 대기 표시만 잠시 끈다 */
         var choice = await askRetry(i, err, state.sessionId);
-        if (choice === "demo") { useDemo = true; continue; }
-        if (choice === "retry") continue;
+        if (choice === "demo") { useDemo = true; setTyping(i, true); continue; }
+        if (choice === "retry") { setTyping(i, true); continue; }
         break;
       }
     }
 
+    setTyping(0, false);   /* 대기 표시 종료 */
     state.chatBusy = false;
     if (isRelay) state.relayBusy = false;
-    setTyping(0, false);
     highlightMember(null);
 
     if (!text) return false;
