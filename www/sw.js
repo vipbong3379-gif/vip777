@@ -21,7 +21,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v6';
+const CACHE_NAME = 'ai-meeting-room-shell-v7';
 const SHELL_FILES = [
   './',
   './index.html',
