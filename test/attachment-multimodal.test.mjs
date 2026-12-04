@@ -444,12 +444,14 @@ test('요약·.md 저장에 [첨부: 파일명]이 남는다', () => {
     slotName: (i) => 'AI ' + (i + 1),
     PROVIDERS: { gemini: { label: 'Gemini' } },
     nowStamp: () => '2026-12-04 21:10',
-    presetShort: () => '차분함',
-    presetTag: () => '차분함',
     modeInfo: () => ({ real: false }),
     console
   });
   vm.runInContext(
+    /* buildMarkdown 은 회의 기록(역할 배지)과 단톡방 기록(성격 배지)을 각자의 모드로
+       표시하므로, 역할 계산에 쓰는 PRESETS·접근자도 실제 정의를 같이 올린다 */
+    sliceSrc(html, 'var PRESETS = [', 'var LS_SLOTS') + '\n' +
+    sliceSrc(html, 'function presetOf(i) {', 'function presetTag(i) {') + '\n' +
     sliceSrc(html, ATTACH_SRC_START, ATTACH_SRC_END) + '\n' +
     sliceSrc(html, 'function buildMarkdown() {', 'function copyText(text) {'),
     ctx
@@ -510,9 +512,9 @@ test('사용자 말풍선: 사진은 썸네일, 파일은 이름·크기 배지�
   assert.match(plain.innerHTML, /첨부 없는 말/);
 });
 
-test('서비스 워커 캐시가 v10이다 (설치된 앱에도 첨부 기능이 반영되도록)', () => {
+test('서비스 워커 캐시가 v11이다 (설치된 앱에도 첨부 기능이 반영되도록)', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v10';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v11';/);
 });
 
 test('다른 사본(downloads/ai-meeting-room-v4.html)에도 첨부 코드가 같다', (t) => {

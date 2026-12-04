@@ -77,7 +77,9 @@ function loadAvatarApp(slots, opts = {}) {
   const els = {};
   const timers = [];
   const ctx = vm.createContext({
-    state: { slots: slots },
+    /* 이 파일은 '🍿 AI 단톡방'의 성격 이모지를 검사한다.
+       (같은 슬롯도 '💼 회의실'에서는 진중한 전문가 역할 아이콘으로 보인다 — meeting-roles.test.mjs) */
+    state: { mode: opts.mode || 'chatroom', slots: slots },
     document: { createElement: fakeEl },
     esc: (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
     $: (id) => (els[id] = els[id] || fakeEl('div')),
@@ -226,9 +228,10 @@ test('직접 입력 슬롯은 아바타에 슬롯 번호를 그대로 (이모지
 
 test('슬롯 카드 머리 아바타: 메뉴에서 성격을 바꾸면 그 자리에서 이모지로 바뀐다', () => {
   const app = loadAvatarApp(slotsOf(FIVE));
-  /* 카드 머리 span 은 slotAvatar{n} 으로 찾아 바로 고친다 */
+  /* 카드 머리 span 은 slotAvatar{n} 으로 찾아 바로 고친다.
+     (메뉴 카드는 모드와 상관없이 이 칸에서 고른 성격을 그대로 보여 준다) */
   const html = readAppHtml();
-  assert.match(html, /<span class="sc-av s' \+ \(i \+ 1\) \+ slotAvatarClass\(i\) \+ '" id="slotAvatar' \+ \(i \+ 1\) \+ '">' \+ slotAvatar\(i\)/,
+  assert.match(html, /<span class="sc-av s' \+ \(i \+ 1\) \+ presetAvatarClassOf\(i\) \+ '" id="slotAvatar' \+ \(i \+ 1\) \+ '">' \+ presetAvatarOf\(i\)/,
     '슬롯 카드 아바타에 id 가 있어야 성격을 바꿀 때 갱신할 수 있다');
 
   app.paintPreset(0);
@@ -302,9 +305,9 @@ test('아바타 이모지 CSS: 잘리지 않게 숫자보다 살짝 작게, 칸�
   assert.equal(html.match(/\.avatar\.emo\{font-size:17px;font-weight:400;line-height:1;letter-spacing:0;\}/g).length, 1);
 });
 
-test('서비스 워커: 캐시 이름 v10 + skipWaiting/clients.claim 으로 바로 갱신', () => {
+test('서비스 워커: 캐시 이름 v11 + skipWaiting/clients.claim 으로 바로 갱신', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v10';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v11';/);
   assert.match(sw, /\.then\(\(\) => self\.skipWaiting\(\)\)/);
   assert.match(sw, /\.then\(\(\) => self\.clients\.claim\(\)\)/);
   assert.match(sw, /\/\* AI 다중 회의실/);
