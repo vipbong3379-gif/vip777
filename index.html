@@ -1261,7 +1261,8 @@
   var PRESETS = [
     {
       id: "custom",
-      label: "✍️ 직접 입력하기",
+      /* 드롭다운을 처음 연 사람도 "1~10번 성격 목록"이 있다는 걸 바로 알아보게 안내를 붙인다 */
+      label: "✍️ 직접 입력하기 (1~10번 성격은 목록 ▾)",
       short: "직접 입력",
       tone: "아래 칸에 직접 쓴 성격이 말투·판단 기준이 됩니다",
       trait: "",
@@ -1475,10 +1476,19 @@
     return PRESETS[0];
   }
 
+  /* 성격 프리셋 드롭다운 — 10가지를 1~10번으로 번호를 붙여 나열한다.
+     (번호는 직접 입력을 뺀 순서. 기본값이 "직접 입력"이어도 목록이 보이게 한다) */
   function presetOptionsHtml() {
     var out = "";
+    var num = 0;
     for (var i = 0; i < PRESETS.length; i++) {
-      out += '<option value="' + PRESETS[i].id + '">' + PRESETS[i].label + "</option>";
+      var p = PRESETS[i];
+      var label = p.label;
+      if (p.id !== "custom") {
+        num += 1;
+        label = num + ". " + label;
+      }
+      out += '<option value="' + p.id + '">' + label + "</option>";
     }
     return out;
   }
@@ -1516,6 +1526,9 @@
     relayToken: 0,
     relayTurn: 0,
     relayError: null,
+    relayFailed: {},             /* 자동 수다에서 실패한 슬롯 — 잠시 건너뛰었다가 다시 시도 */
+    relayFailStreak: 0,          /* 연속 실패 횟수 (전원 실패로 끝났는지 판단) */
+    relayOkStreak: 0,
     chatEpoch: 0
   };
 
@@ -1736,11 +1749,11 @@
       '    <select class="sc-select" id="slotProvider' + (i + 1) + '">' + opts + "</select>" +
       "  </div>" +
       '  <div class="sc-field sc-preset">' +
-      '    <label class="sc-label" for="slotPreset' + (i + 1) + '">성격 프리셋 <span class="opt">10종 + 직접</span></label>' +
+      '    <label class="sc-label" for="slotPreset' + (i + 1) + '">성격 프리셋 <span class="opt">1~10번 · 직접</span></label>' +
       '    <select class="sc-select" id="slotPreset' + (i + 1) + '">' + presetOptionsHtml() + "</select>" +
       '    <p class="preset-hint" id="slotPresetHint' + (i + 1) + '"></p>' +
       "  </div>" +
-      '  <div class="sc-field">' +
+      '  <div class="sc-field" id="slotTraitRow' + (i + 1) + '">' +
       '    <label class="sc-label" for="slotTrait' + (i + 1) + '">성격 · 특성 <span class="opt">자유 입력</span></label>' +
       '    <input class="sc-input" id="slotTrait' + (i + 1) + '" maxlength="160" autocomplete="off" spellcheck="false" placeholder="예: 워렌 버핏처럼 리스크를 먼저 따져라">' +
       "  </div>" +
@@ -1815,10 +1828,14 @@
     var p = presetOf(i);
     var sel = $("slotPreset" + n);
     if (sel) sel.value = p.id;
+    /* 1~10번 프리셋을 고르면 자유 입력 칸은 숨기고(모델 드롭다운과 같은 방식),
+       "✍️ 직접 입력"일 때만 그 칸을 연다. 성격 값 자체는 항상 trait에 남겨 둔다. */
+    var row = $("slotTraitRow" + n);
+    if (row) row.hidden = p.id !== "custom";
     var hint = $("slotPresetHint" + n);
     if (!hint) return;
     hint.innerHTML = p.id === "custom"
-      ? "<b>✍️ 직접 입력</b> · 아래 칸에 쓴 성격이 말투와 판단 기준이 됩니다"
+      ? "<b>✍️ 직접 입력</b> · 위 목록에서 <b>1~10번</b> 성격을 고르면 이 칸 대신 그 성격이 들어갑니다"
       : "<b>" + esc(p.short) + "</b> · " + esc(p.tone);
   }
 
@@ -2945,7 +2962,15 @@
       }
       return "응답이 " + sec + "초 안에 오지 않아 요청을 중단했습니다. 모바일 네트워크 상태를 확인한 뒤 다시 시도해 주세요. 같은 증상이 반복되면 ☰ 메뉴에서 API 키·모델을 확인해 주세요." + d;
     }
-    if (err && err.network) return "네트워크 또는 브라우저 보안(CORS) 문제로 요청이 막혔습니다. 인터넷 연결과 광고 차단 확장 프로그램을 확인해 주세요. (Claude는 이 앱이 헤더로 CORS를 허용 요청합니다)";
+    if (err && err.network) {
+      /* 어떤 요청이 왜 막혔는지 알 수 있게 제공사 이름과 원래 오류 메시지를 같이 보여 준다 */
+      var why = [];
+      if (err.provider) why.push(err.provider);
+      if (err.message) why.push(String(err.message).slice(0, 140));
+      return "네트워크 또는 브라우저 보안(CORS) 문제로 요청이 막혔습니다" +
+        (why.length ? " (" + why.join(" · ") + ")" : "") +
+        ". 인터넷 연결과 광고 차단 확장 프로그램을 확인해 주세요. (Claude는 이 앱이 헤더로 CORS를 허용 요청합니다)";
+    }
     return (err && err.message ? err.message : "알 수 없는 오류가 발생했습니다.") + d;
   }
 
@@ -3794,6 +3819,45 @@
     return mi.real ? mi.keyed.slice() : mi.actives.slice();
   }
 
+  /* ── 단톡방 발언 순서 (v5) ─────────────────────────────────────
+     회의실은 1→2→3 순서가 자연스럽지만, 단톡방은 실제 카톡처럼 순서가
+     예측되지 않아야 한다. 그래서 "바로 앞에 말한 AI"를 빼고 무작위로 고른다.
+     (켜진 AI가 한 명뿐이면 그 AI가 계속 말한다)
+     avoid 에 실패한 슬롯을 넘기면, 다른 AI가 남아 있는 동안은 그 AI를 피한다. */
+  function pickChatSpeaker(pool, prevSlot, avoid, rnd) {
+    if (!pool || !pool.length) return -1;
+    var list = [];
+    for (var k = 0; k < pool.length; k++) {
+      if (pool.length > 1 && pool[k] === prevSlot) continue;
+      list.push(pool[k]);
+    }
+    if (!list.length) list = pool.slice();
+    if (avoid) {
+      var fresh = [];
+      for (var j = 0; j < list.length; j++) if (!avoid[list[j]]) fresh.push(list[j]);
+      if (fresh.length) list = fresh;
+    }
+    var r = typeof rnd === "function" ? rnd() : Math.random();
+    if (!(r >= 0 && r < 1)) r = 0;
+    return list[Math.floor(r * list.length)];
+  }
+
+  /* 사용자가 한마디 하면 모두 한 번씩 답하는 "한 바퀴"의 순서.
+     순서는 매번 달라지지만 같은 사람이 연달아 두 번 나오지는 않는다. */
+  function chatRoundOrder(talkers, prevSlot, rnd) {
+    var pool = talkers.slice();
+    var order = [];
+    var prev = (typeof prevSlot === "number") ? prevSlot : -1;
+    while (pool.length) {
+      var pick = pickChatSpeaker(pool, prev, null, rnd);
+      if (pick < 0) break;
+      order.push(pick);
+      prev = pick;
+      pool.splice(pool.indexOf(pick), 1);
+    }
+    return order;
+  }
+
   function applyModeChrome() {
     var c = isChatMode();
     if (appTitle) appTitle.textContent = c ? "AI 단톡방 훔쳐보기" : "AI 다중 회의실";
@@ -4035,7 +4099,12 @@
       } catch (err) {
         if (err && err.name === "AbortError") break;
         if (!chatAlive(isRelay)) break;
-        if (isRelay) { state.relayError = err; break; }
+        if (isRelay) {
+          /* 자동 수다: 어느 슬롯이 왜 실패했는지 남겨 두고, 이번 턴만 건너뛴다 */
+          if (err) err.who = slotName(i) + " (" + PROVIDERS[state.slots[i].provider].label + ")";
+          state.relayError = err;
+          break;
+        }
         setTyping(i, false);   /* 오류 카드가 가려지지 않게 대기 표시만 잠시 끈다 */
         var choice = await askRetry(i, err, state.sessionId);
         if (choice === "demo") { useDemo = true; setTyping(i, true); continue; }
@@ -4057,9 +4126,12 @@
   }
 
   async function chatRound(talkers) {
-    for (var k = 0; k < talkers.length; k++) {
+    /* 1→2→3 고정 순서 대신 매번 섞인 순서로 한 명씩 말한다 */
+    var prevTurn = chatPrevTurn();
+    var order = chatRoundOrder(talkers, prevTurn ? prevTurn.slot : -1);
+    for (var k = 0; k < order.length; k++) {
       if (!state.running || state.stopped) return false;
-      var ok = await chatGenerate(talkers[k], { relay: false });
+      var ok = await chatGenerate(order[k], { relay: false });
       if (!ok) return false;
       await wait(130);
     }
@@ -4160,7 +4232,7 @@
     stopMeeting();
   }
 
-  /* ═══════════════════ 자동 수다 릴레이 (v4) ═══════════════════ */
+  /* ═══════════════════ 자동 수다 릴레이 (v5) ═══════════════════ */
 
   function relayDelay() { return 5000 + Math.floor(Math.random() * 3001); }   // 5.0 ~ 8.0 초
 
@@ -4213,6 +4285,9 @@
     state.relayToken++;
     state.relayTurn = 0;
     state.relayError = null;
+    state.relayFailed = {};
+    state.relayFailStreak = 0;
+    state.relayOkStreak = 0;
     updateRelayUI();
     appendSys("자동 수다 시작 · " + (modeInfo().real ? "실제 AI가" : "데모 AI가") + " 5~8초 간격으로 한 명씩 떠듭니다");
     scheduleRelay(900);
@@ -4241,8 +4316,10 @@
       return;
     }
 
-    var i = talkers[state.relayTurn % talkers.length];
-    state.relayTurn++;
+    /* 순서를 정해 두지 않고, 방금 말한 AI를 빼고 무작위로 다음 발언자를 고른다.
+       실패한 AI는 다른 AI가 남아 있는 동안은 잠시 건너뛴다. */
+    var prevTurn = chatPrevTurn();
+    var i = pickChatSpeaker(talkers, prevTurn ? prevTurn.slot : -1, state.relayFailed);
     var ok = await chatGenerate(i, { relay: true });
 
     if (!state.relay) return;
@@ -4250,11 +4327,37 @@
     if (!ok) {
       var err = state.relayError;
       state.relayError = null;
-      stopRelay("error");
-      appendSys("자동 수다를 멈췄어요" + (err ? " · " + humanError(err) : ""), "relayerr");
+      relayNoteFailure(i, err);
+      /* 한 AI가 막혀도 나머지로 계속 간다. 모두 연속으로 실패했을 때만 멈춘다. */
+      if (relayAllFailed(talkers)) {
+        stopRelay("error");
+        appendSys("모든 AI가 응답하지 못해 자동 수다를 멈췄어요 · ☰ 메뉴에서 키·모델·네트워크를 확인해 주세요", "relayerr");
+        return;
+      }
+      scheduleRelay(Math.min(relayDelay(), 4000));
       return;
     }
+    delete state.relayFailed[i];
+    state.relayFailStreak = 0;
+    state.relayOkStreak = (state.relayOkStreak || 0) + 1;
+    /* 한동안 잘 굴러가면 잠시 건너뛰었던 AI도 다시 불러 본다 */
+    if (state.relayOkStreak >= 3) { state.relayFailed = {}; state.relayOkStreak = 0; }
     scheduleRelay(relayDelay());
+  }
+
+  /* 실패한 턴은 앱을 멈추지 않고 채팅방에 한 줄로 남긴다 — 어느 슬롯이 왜 실패했는지 그대로 */
+  function relayNoteFailure(i, err) {
+    state.relayFailed[i] = true;
+    state.relayFailStreak = (state.relayFailStreak || 0) + 1;
+    var who = (err && err.who) ? err.who : (slotName(i) + " (" + PROVIDERS[state.slots[i].provider].label + ")");
+    appendSys("⚠️ " + who + " 응답 실패로 건너뜁니다: " + humanError(err), "relayerr");
+  }
+
+  /* 모든 참여 AI가 연속으로 실패했는지 — 이때만 자동 수다를 멈춘다 */
+  function relayAllFailed(talkers) {
+    if (state.relayFailStreak >= talkers.length) return true;
+    for (var k = 0; k < talkers.length; k++) if (!state.relayFailed[talkers[k]]) return false;
+    return true;
   }
 
   /* ═══════════════════ 요약 / 저장 ═══════════════════ */
@@ -4412,6 +4515,9 @@
       state.chatGlobal = [];
       state.relayTurn = 0;
       state.relayError = null;
+      state.relayFailed = {};
+      state.relayFailStreak = 0;
+      state.relayOkStreak = 0;
     } else {
       state.meetings = [];
     }
