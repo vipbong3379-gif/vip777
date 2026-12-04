@@ -4,10 +4,12 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
- * v2: "응답 기다리는 중" 표시 + 25초 타임아웃 수정이 설치된 앱(PWA)에도 즉시 반영되도록
- *     캐시 이름을 올렸습니다. (activate에서 이전 캐시는 지웁니다)
+ * v3: Gemini가 혼잡(503)할 때 다른 모델로 자동 우회하는 수정이 설치된 앱(PWA)에도
+ *     즉시 반영되도록 캐시 이름을 올렸습니다. (activate에서 이전 캐시는 지웁니다)
+ *
+ * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v2';
+const CACHE_NAME = 'ai-meeting-room-shell-v3';
 const SHELL_FILES = [
   './',
   './index.html',
