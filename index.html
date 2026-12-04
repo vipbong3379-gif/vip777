@@ -2678,8 +2678,8 @@
       } catch (err) {
         if (wasAborted(cfg.signal, err)) throw asAbortError(err);   /* 사용자가 ■ 중지 */
         lastErr = err;
-        /* 400·403·404·429·503과 "제한 시간 초과"만 다음 모델로 넘어간다 */
-        if (!isTimeoutError(err) && !isFallbackStatus(err && err.status, cfg.statuses)) break;
+        /* 400·403·404·429·503·빈 응답과 "제한 시간 초과"만 다음 모델로 넘어간다 */
+        if (!isTimeoutError(err) && !isFallbackStatus(err && err.status, cfg.statuses) && !(err && err.empty)) break;
       }
     }
     if (lastErr && tried.length > 1) lastErr.tried = tried.slice();
@@ -2695,7 +2695,9 @@
         { role: "user", content: user }
       ],
       temperature: 0.85,
-      max_tokens: 1200
+      /* gpt-oss 같은 추론 모델은 답을 쓰기 전에 생각(reasoning)에 토큰을 먼저 씁니다.
+         1200토큰은 모자라 본문이 비어 올 수 있어 넉넉히 주고, Groq 권장 이름을 씁니다. */
+      max_completion_tokens: 1600
     };
     return fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -2714,7 +2716,11 @@
           throw e;
         }
         var text = extractOpenAIText(data);
-        if (!text) throw apiError(0, "모델이 빈 응답을 보냈습니다", "Groq");
+        if (!text) {
+          var empty = apiError(0, "모델이 빈 응답을 보냈습니다", "Groq");
+          empty.empty = true;   /* 토큰이 모자라 본문 없이 끝난 경우 → 다음 모델 시도 */
+          throw empty;
+        }
         return text;
       });
     });
@@ -2764,7 +2770,11 @@
           throw e;
         }
         var text = extractOpenAIText(data);
-        if (!text) throw apiError(0, "모델이 빈 응답을 보냈습니다", "OpenRouter");
+        if (!text) {
+          var empty = apiError(0, "모델이 빈 응답을 보냈습니다", "OpenRouter");
+          empty.empty = true;   /* 다음 모델로 한 번 더 */
+          throw empty;
+        }
         return text;
       });
     });
