@@ -2836,12 +2836,12 @@
     return att ? "[\uCCA8\uBD80: " + att.name + "]" : "";
   }
 
-  /* 첨부만 보내도 대화가 시작되도록 만드는 기본 문장 */
+  /* 첨부만 보내도 대화가 시작되도록 만드는 기본 문장 (이름은 말풍선·미리보기에 이미 보인다) */
   function attachmentDefaultTopic(att) {
     if (!att) return "";
     return att.kind === "image"
-      ? "\uCCA8\uBD80\uD55C \uC0AC\uC9C4(" + att.name + ")\uC5D0 \uB300\uD574 \uC774\uC57C\uAE30\uD574 \uC918"
-      : "\uCCA8\uBD80\uD55C \uD30C\uC77C(" + att.name + ")\uC744 \uAC80\uD1A0\uD574 \uC918";
+      ? "\uCCA8\uBD80\uD55C \uC0AC\uC9C4\uC5D0 \uB300\uD574 \uC774\uC57C\uAE30\uD574 \uC918"
+      : "\uCCA8\uBD80\uD55C \uD30C\uC77C \uB0B4\uC6A9\uC744 \uAC80\uD1A0\uD574 \uC918";
   }
 
   function attachmentDefaultText(att) {
