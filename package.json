@@ -1,0 +1,24 @@
+{
+  "name": "ai-meeting-room-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI 다중 회의실 & 단톡방 — 플레이스토어 배포용 PWA + Capacitor 패키지",
+  "license": "MIT",
+  "scripts": {
+    "start": "npx --yes http-server www -p 8080 -c-1",
+    "cap:add": "cap add android",
+    "cap:sync": "cap sync android",
+    "cap:copy": "cap copy android",
+    "cap:open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

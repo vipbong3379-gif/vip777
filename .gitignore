@@ -1,0 +1,25 @@
+# 의존성
+node_modules/
+
+# Capacitor가 생성하는 네이티브 프로젝트 (npx cap add android 로 재생성 가능)
+android/
+ios/
+
+# 빌드 산출물
+dist/
+build/
+*.apk
+*.aab
+
+# 서명 키 — 절대 커밋하지 마세요
+*.jks
+*.keystore
+keystore.properties
+signing-key-info.txt
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
