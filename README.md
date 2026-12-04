@@ -10,10 +10,11 @@
 
 - **Groq가 모델을 유료 전용으로 돌려도 회의가 멈추지 않습니다.** Groq가 `llama-3.3-70b-versatile`·`llama-3.1-8b-instant`를 Enterprise(Contact Sales) 전용으로 바꾸면서 무료 키로는 `The model 'llama-3.3-70b-versatile' does not exist or you do not have access to it` 오류가 났습니다. 이제 Groq 기본 모델은 `openai/gpt-oss-20b`이고, 막히면 `openai/gpt-oss-120b` → `qwen/qwen3.8-27b` → `llama-3.1-8b-instant` 순서로 자동 우회합니다.
 - **OpenRouter도 자동 우회합니다.** 고른 모델이 없거나 등급에서 막히면(`404`/`403`), 한도·혼잡(`429`/`503`), 제한 시간 초과일 때 `openrouter/auto` → `meta-llama/llama-3.3-70b-instruct:free` 순서로 다시 시도합니다.
+- Groq의 `gpt-oss`는 답을 쓰기 전에 생각(reasoning)에 토큰을 먼저 쓰므로 응답 한도를 넉넉히(1600토큰, `max_completion_tokens`) 주고, 그래도 본문이 비어 오면 다음 모델로 넘어갑니다.
 - 두 제공사 모두 Gemini·ChatGPT와 똑같이 **시도 한 번마다 제한 시간**을 따로 쓰고(남은 시도가 있으면 8초, 마지막 18초), **■ 중지**는 즉시 끊으며, 우회로 답한 모델은 슬롯에 기억합니다.
 - 예전에 저장된 Groq의 옛 기본값 `llama-3.3-70b-versatile`은 `openai/gpt-oss-20b`로 한 번만 옮겨 줍니다(저장 형식 `v: 4`).
 - 설치형 앱(PWA)에도 바로 반영되도록 Service Worker 캐시를 `ai-meeting-room-shell-v5`로 올렸습니다.
-- 검사: `npm test` (모델 드롭다운·시도별 타임아웃·자동 우회 테스트 47개) · `npm run check:js` (index.html 안의 스크립트 문법 검사)
+- 검사: `npm test` (모델 드롭다운·시도별 타임아웃·자동 우회 테스트 49개) · `npm run check:js` (index.html 안의 스크립트 문법 검사)
 
 ### 이전 수정 (모델 드롭다운)
 

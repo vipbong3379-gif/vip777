@@ -222,6 +222,35 @@ test('Groq: ■ 중지하면 다음 모델을 시도하지 않고 즉시 끝난�
   assert.equal(calls.length, 1);
 });
 
+test('Groq: 본문이 빈 응답(생각에 토큰을 다 쓴 경우)이면 다음 모델로 한 번 더 시도한다', async () => {
+  const { api, calls } = loadApi({
+    fetchImpl: (url, opts) => {
+      const model = JSON.parse(opts.body).model;
+      if (model === 'openai/gpt-oss-20b') {
+        return Promise.resolve(fakeResponse(200, { choices: [{ message: { content: '' }, finish_reason: 'length' }] }));
+      }
+      return Promise.resolve(fakeResponse(200, openAiOk(`ok:${model}`)));
+    }
+  });
+
+  const text = await api.callGroq({ provider: 'groq', model: 'openai/gpt-oss-20b', key: 'k' }, 'sys', 'user', undefined);
+
+  assert.equal(text, 'ok:openai/gpt-oss-120b');
+  assert.equal(calls.length, 2);
+});
+
+test('Groq 요청은 추론 모델(gpt-oss)에 맞게 max_completion_tokens를 넉넉히 보낸다', async () => {
+  const { api, calls } = loadApi({
+    fetchImpl: () => Promise.resolve(fakeResponse(200, openAiOk('답')))
+  });
+
+  await api.callGroq({ provider: 'groq', model: 'openai/gpt-oss-20b', key: 'k' }, 'sys', 'user', undefined);
+
+  const body = JSON.parse(calls[0].opts.body);
+  assert.equal(body.max_completion_tokens, 1600);
+  assert.ok(!('max_tokens' in body), 'Groq는 max_tokens 대신 max_completion_tokens를 쓴다');
+});
+
 /* ───────────── OpenRouter ───────────── */
 
 test('OpenRouter: 고른 모델이 404면 openrouter/auto로 우회해서 답한다', async () => {
