@@ -1886,6 +1886,8 @@
     paintSlot(i);
     paintPreset(i);
     updateMode();
+    /* 아직 환영 화면이면 그 목록의 아바타도 방금 고른 성격으로 바로 바꿔 준다 */
+    if (chatEl.querySelector && chatEl.querySelector(".welcome")) renderModeView();
     saveState();
     toast(p.id === "custom" ? "성격을 직접 입력해 보세요" : p.label + " 성격을 넣었어요");
   }
