@@ -6,6 +6,9 @@
   "license": "MIT",
   "scripts": {
     "start": "npx --yes http-server www -p 8080 -c-1",
+    "test": "node --test",
+    "check:js": "node tools/check-inline-js.mjs",
+    "check": "npm run check:js && npm test",
     "cap:add": "cap add android",
     "cap:sync": "cap sync android",
     "cap:copy": "cap copy android",

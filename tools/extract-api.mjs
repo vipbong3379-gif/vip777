@@ -1,0 +1,97 @@
+// test/extract.mjs
+// index.html(단일 파일 앱)에서 API 호출 부분만 떼어내 가짜 fetch로 실행할 수 있게 해 주는 도구.
+// 앱 본문을 복사하지 않고 실제 파일에서 잘라 쓰기 때문에, 앱을 고치면 테스트도 같이 따라간다.
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+export const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+export const APP_HTML = path.join(REPO_ROOT, 'www', 'index.html');
+
+export function readAppHtml(file = APP_HTML) {
+  return fs.readFileSync(file, 'utf8');
+}
+
+function sliceBetween(src, startMarker, endMarker) {
+  const a = src.indexOf(startMarker);
+  const b = src.indexOf(endMarker, a + startMarker.length);
+  if (a < 0 || b < 0) {
+    throw new Error(`index.html에서 구간을 찾지 못했습니다: ${startMarker} ~ ${endMarker}`);
+  }
+  return src.slice(a, b);
+}
+
+/** PROVIDERS 정의 + API 호출 함수들 + humanError 를 하나의 스크립트 문자열로 뽑는다. */
+export function extractApiSource(html) {
+  const providers = sliceBetween(html, 'var PROVIDERS = {', 'var ORDER = [');
+  const api = sliceBetween(html, 'function apiError(', 'var CALL_TIMEOUT_MS = 25000;');
+  const human = sliceBetween(html, 'function humanError(err) {', 'function askRetry(');
+  return providers + '\n' + api + '\n' + human;
+}
+
+/**
+ * 가짜 fetch로 앱의 API 코드를 실행한다.
+ * fetchImpl(url, opts) 은 { ok, status, text() } 모양의 응답을 Promise로 돌려주면 된다.
+ */
+export function loadApi({ html = readAppHtml(), fetchImpl }) {
+  const calls = [];
+  const ctx = vm.createContext({
+    console,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    __fetch: function (url, opts) {
+      calls.push({ url: String(url), opts: opts || {} });
+      return fetchImpl(String(url), opts || {});
+    }
+  });
+  vm.runInContext(
+    'var fetch = function (url, opts) { return __fetch(url, opts); };\n' + extractApiSource(html),
+    ctx
+  );
+  const api = vm.runInContext(
+    '({ callGemini: callGemini, callOpenAI: callOpenAI, humanError: humanError, PROVIDERS: PROVIDERS,' +
+    ' GEMINI_FALLBACK_MODELS: GEMINI_FALLBACK_MODELS, GEMINI_FALLBACK_STATUS: GEMINI_FALLBACK_STATUS,' +
+    ' OPENAI_FALLBACK_MODEL: OPENAI_FALLBACK_MODEL, OPENAI_FALLBACK_STATUS: OPENAI_FALLBACK_STATUS })',
+    ctx
+  );
+  return { api, calls };
+}
+
+/** Gemini generateContent 응답 1건 */
+export function geminiOk(text) {
+  return { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] };
+}
+
+export function geminiError(message) {
+  return { error: { code: 503, message, status: 'UNAVAILABLE' } };
+}
+
+export function openAiOk(text) {
+  return { choices: [{ message: { content: text } }] };
+}
+
+export function openAiError(message) {
+  return { error: { message } };
+}
+
+export function fakeResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => (typeof body === 'string' ? body : JSON.stringify(body || {}))
+  };
+}
+
+/** 요청 URL에서 모델 이름만 뽑는다 (Gemini /generateContent, OpenAI chat.completions, responses 공통) */
+export function modelOf(url) {
+  const gemini = url.match(/models\/([^/:]+):generateContent/);
+  if (gemini) return gemini[1];
+  return null;
+}
+
+export function abortError() {
+  const e = new Error('The operation was aborted.');
+  e.name = 'AbortError';
+  return e;
+}
