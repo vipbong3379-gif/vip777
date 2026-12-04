@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.vipbong3379_gif.twa",
+        "sha256_cert_fingerprints": ["72:FA:8C:27:42:BD:50:62:3C:A1:D1:99:CE:34:C6:6A:2D:AF:A2:AB:19:F8:33:23:76:C2:4B:D6:9C:C5:F1:33"]
+      }
+    }]
