@@ -315,9 +315,9 @@ test('OpenRouter: 자동 선택(openrouter/auto)이 답하면 저장을 건드�
 
 /* ───────────── 배포 파일 ───────────── */
 
-test('Service Worker 캐시가 v11이고, index.html이 sw.js를 등록한다', () => {
+test('Service Worker 캐시가 v12이고, index.html이 sw.js를 등록한다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v11';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v12';/);
   assert.match(readAppHtml(), /register\('\.\/sw\.js'\)/);
 });
 
