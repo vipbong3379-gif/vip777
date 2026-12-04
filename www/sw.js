@@ -4,6 +4,11 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v10: 입력창 옆 📎 버튼으로 사진과 텍스트 파일을 첨부할 수 있습니다. 사진은 긴 변
+ *     1024px · JPEG 0.82로 줄여 Gemini·ChatGPT·Claude·Groq·OpenRouter에 멀티모달로
+ *     보내고, 이미지를 못 읽는 모델은 '[첨부 이미지: …]' 텍스트로 문맥에 참여합니다.
+ *     .txt·.md·.csv·.json 같은 파일은 본문을 프롬프트에 넣어 모든 AI가 함께 읽습니다.
+ *
  * v9: 회의실 모드가 매 턴 불릿 요약을 쌓지 않고, 앞 발언자를 이름으로 부르며 짧게
  *     받아치는 티키타카(2~4문장, 100~200자)로 말합니다. **결론**·결정 근거·바로 할 일
  *     정리는 마지막 마무리 턴에서만 나옵니다. 성격 프리셋 10종의 이모지도 전부
@@ -32,7 +37,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v9';
+const CACHE_NAME = 'ai-meeting-room-shell-v10';
 const SHELL_FILES = [
   './',
   './index.html',
