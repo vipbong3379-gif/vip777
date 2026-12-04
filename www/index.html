@@ -2377,7 +2377,7 @@
      Gemini는 특정 모델에 트래픽이 몰리면 503(high demand)을, 무료 한도를
      넘기면 429를, 모델명이 바뀌면 404를 돌려준다. 사용자가 모델명을 직접
      고치지 않아도 되도록 아래 순서로 자동 재시도한다.
-     (☰ 메뉴에서 모델을 직접 넣어 두었다면 그 모델을 가장 먼저 쓴다) */
+     (☰ 메뉴 드롭다운에서 고른 모델이 있으면 그 모델을 가장 먼저 쓴다) */
   var GEMINI_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
   var GEMINI_FALLBACK_STATUS = [503, 429, 404];
   var OPENAI_FALLBACK_MODEL = "gpt-4o-mini";
