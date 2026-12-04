@@ -4,6 +4,11 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v5: Groq가 llama-3.3-70b-versatile을 유료(Enterprise) 전용으로 돌려서 무료 키로는
+ *     "모델이 없거나 접근 권한이 없다"가 났습니다. 이제 Groq는 openai/gpt-oss-20b를
+ *     기본으로 쓰고, 막히면 openai/gpt-oss-120b → qwen/qwen3.8-27b → llama-3.1-8b-instant
+ *     순서로 자동 우회합니다. OpenRouter도 openrouter/auto로 우회합니다.
+ *
  * v4: 모델을 드롭다운에서 고르게 하고("✍️ 직접 입력" 포함), 폴백 시도마다 제한 시간을
  *     따로 두어 느린 모델이 전체를 잡아먹지 않게 했습니다. 답한 모델은 자동으로 기억합니다.
  *
@@ -12,7 +17,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v4';
+const CACHE_NAME = 'ai-meeting-room-shell-v5';
 const SHELL_FILES = [
   './',
   './index.html',
