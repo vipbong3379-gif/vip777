@@ -242,6 +242,50 @@ test('슬롯 카드 머리 아바타: 메뉴에서 성격을 바꾸면 그 자�
   assert.equal(app.els.slotAvatar1.className, 'sc-av s1');
 });
 
+test('성격을 고르면 환영 화면 목록의 아바타도 새 성격으로 다시 그린다', () => {
+  const html = readAppHtml();
+  /* applyPreset 은 저장·토스트·다시 그리기까지 묶은 함수라, 그 주변만 가짜로 세우고 호출 여부를 본다 */
+  const calls = [];
+  const ctx = vm.createContext({
+    state: { slots: [{ preset: 'factbomb', trait: '', provider: 'gemini', on: true }] },
+    chatEl: { querySelector: (sel) => (sel === '.welcome' ? { className: 'welcome' } : null) },
+    $: () => null,
+    esc: (s) => String(s),
+    paintSlot: () => calls.push('paintSlot'),
+    paintPreset: () => calls.push('paintPreset'),
+    updateMode: () => calls.push('updateMode'),
+    saveState: () => calls.push('saveState'),
+    toast: () => calls.push('toast'),
+    renderModeView: () => calls.push('renderModeView')
+  });
+  vm.runInContext(
+    sliceSrc(html, 'var PRESETS = [', 'var LS_SLOTS') + '\n' +
+    sliceSrc(html, 'function applyPreset(i, id) {', 'function paintSlot(i) {'),
+    ctx
+  );
+  vm.runInContext('applyPreset(0, "chill")', ctx);
+  assert.equal(vm.runInContext('state.slots[0].preset', ctx), 'chill');
+  assert.ok(calls.indexOf('renderModeView') >= 0, '환영 화면이 떠 있으면 목록을 다시 그려야 한다');
+
+  /* 대화가 시작된 뒤(환영 화면이 없을 때)에는 지난 대화를 다시 그리지 않는다 */
+  const calls2 = [];
+  const ctx2 = vm.createContext({
+    state: { slots: [{ preset: 'factbomb', trait: '', provider: 'gemini', on: true }] },
+    chatEl: { querySelector: () => null },
+    $: () => null,
+    esc: (s) => String(s),
+    paintSlot: () => {}, paintPreset: () => {}, updateMode: () => {}, saveState: () => {}, toast: () => {},
+    renderModeView: () => calls2.push('renderModeView')
+  });
+  vm.runInContext(
+    sliceSrc(html, 'var PRESETS = [', 'var LS_SLOTS') + '\n' +
+    sliceSrc(html, 'function applyPreset(i, id) {', 'function paintSlot(i) {'),
+    ctx2
+  );
+  vm.runInContext('applyPreset(0, "rage")', ctx2);
+  assert.equal(calls2.length, 0, '이미 대화 중이면 화면을 다시 그리지 않는다');
+});
+
 /* ───────────── 4. CSS · 서비스 워커 ───────────── */
 
 test('아바타 이모지 CSS: 잘리지 않게 숫자보다 살짝 작게, 칸마다 크기를 맞춘다', () => {
