@@ -1,9 +1,9 @@
 // test/slot-avatar-emoji.test.mjs
-// 성격 프리셋 이모지 아바타 (sw v8)
+// 성격 프리셋 이모지 아바타 (sw v9) — 10종 모두 얼굴 이모지
 // 1) PRESETS 10종에 label 이모지와 같은 emoji 필드가 있는지
 // 2) slotAvatar(i) — 프리셋 1~10번은 그 성격의 이모지, 직접 입력은 슬롯 번호
 // 3) 대화창 말풍선 · 입력중 표시 · 참여자 스트립 · 슬롯 카드에 실제로 그려지는지
-// 4) 아바타 CSS(이모지 크기)와 서비스 워커 캐시 이름(v8)이 맞는지
+// 4) 아바타 CSS(이모지 크기)와 서비스 워커 캐시 이름(v9)이 맞는지
 // 실행: npm test  (또는 node --test)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,14 +24,14 @@ function sliceSrc(html, startMarker, endMarker) {
 
 const EXPECTED = [
   { id: 'factbomb', emoji: '🤬', name: '은근한 팩트폭력기' },
-  { id: 'contrarian', emoji: '🥊', name: '무조건 반대 싸움닭' },
-  { id: 'prophet', emoji: '🔮', name: '뜬구름 사이비 예언자' },
+  { id: 'contrarian', emoji: '😤', name: '무조건 반대 싸움닭' },
+  { id: 'prophet', emoji: '😵‍💫', name: '뜬구름 사이비 예언자' },
   { id: 'timid', emoji: '🥺', name: '매사에 상처받는 소심이' },
-  { id: 'flirt', emoji: '💔', name: '능글맞은 바람둥이' },
-  { id: 'brainiac', emoji: '🧠', name: '지적 허영심 폭발 똑똑이' },
-  { id: 'double', emoji: '🎭', name: '이중인격자' },
-  { id: 'rage', emoji: '🔥', name: '분노조절장애 다혈질' },
-  { id: 'romance', emoji: '💕', name: '감성 로맨티스트' },
+  { id: 'flirt', emoji: '😏', name: '능글맞은 바람둥이' },
+  { id: 'brainiac', emoji: '🤓', name: '지적 허영심 폭발 똑똑이' },
+  { id: 'double', emoji: '😈', name: '이중인격자' },
+  { id: 'rage', emoji: '😡', name: '분노조절장애 다혈질' },
+  { id: 'romance', emoji: '🥰', name: '감성 로맨티스트' },
   { id: 'chill', emoji: '😎', name: '느긋한 동네 형/누나' }
 ];
 
@@ -173,7 +173,7 @@ test('slotAvatar: 프리셋 1~10번은 그 성격의 이모지, 직접 입력은
   const mixed = loadAvatarApp(slotsOf(['custom', 'chill', 'custom', 'double', 'rage']));
   assert.deepEqual(
     [0, 1, 2, 3, 4].map((i) => mixed.slotAvatar(i)),
-    ['1', '😎', '3', '🎭', '🔥']
+    ['1', '😎', '3', '😈', '😡']
   );
 });
 
@@ -189,7 +189,7 @@ test('대화창 말풍선 아바타: 숫자 대신 성격 이모지가 그려진
   );
 
   const row3 = app.agentRow(2);
-  assert.match(row3.wrap.innerHTML, /<div class="avatar s3 emo" aria-hidden="true">🔮<\/div>/);
+  assert.match(row3.wrap.innerHTML, /<div class="avatar s3 emo" aria-hidden="true">😵‍💫<\/div>/);
   assert.ok(row3.wrap.innerHTML.indexOf('>3<') < 0, '아바타 안에 숫자 3 이 남으면 안 된다');
 });
 
@@ -198,7 +198,7 @@ test('입력중 표시(typing) 아바타도 성격 이모지', () => {
   app.setTyping(2, true);
   const row = app.chatEl.children[app.chatEl.children.length - 1];
   assert.equal(row.className, 'typing-row');
-  assert.match(row.innerHTML, /<div class="avatar s3 emo" aria-hidden="true">🔮<\/div>/);
+  assert.match(row.innerHTML, /<div class="avatar s3 emo" aria-hidden="true">😵‍💫<\/div>/);
   assert.match(row.innerHTML, /typing-bubble/);
   app.setTyping(2, false);
   assert.equal(app.chatEl.children.length, 0, '입력중 표시는 응답이 오면 사라진다');
@@ -210,8 +210,8 @@ test('참여자 스트립 pill 아바타도 성격 이모지', () => {
   const got = app.membersEl.children.map((c) => c.innerHTML);
   assert.equal(got.length, 5, '켜진 슬롯 5칸');
   assert.match(got[0], /<span class="m-av s1 emo">🤬<\/span>/);
-  assert.match(got[1], /<span class="m-av s2 emo">🥊<\/span>/);
-  assert.match(got[4], /<span class="m-av s5 emo">💔<\/span>/);
+  assert.match(got[1], /<span class="m-av s2 emo">😤<\/span>/);
+  assert.match(got[4], /<span class="m-av s5 emo">😏<\/span>/);
 });
 
 test('직접 입력 슬롯은 아바타에 슬롯 번호를 그대로 (이모지 클래스 없이)', () => {
@@ -302,9 +302,9 @@ test('아바타 이모지 CSS: 잘리지 않게 숫자보다 살짝 작게, 칸�
   assert.equal(html.match(/\.avatar\.emo\{font-size:17px;font-weight:400;line-height:1;letter-spacing:0;\}/g).length, 1);
 });
 
-test('서비스 워커: 캐시 이름 v8 + skipWaiting/clients.claim 으로 바로 갱신', () => {
+test('서비스 워커: 캐시 이름 v9 + skipWaiting/clients.claim 으로 바로 갱신', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v8';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v9';/);
   assert.match(sw, /\.then\(\(\) => self\.skipWaiting\(\)\)/);
   assert.match(sw, /\.then\(\(\) => self\.clients\.claim\(\)\)/);
   assert.match(sw, /\/\* AI 다중 회의실/);
