@@ -1161,9 +1161,9 @@
     },
     groq: {
       id: "groq", label: "Groq", badge: "Groq", cls: "badge-groq",
-      option: "Groq", model: "llama-3.3-70b-versatile",
+      option: "Groq", model: "openai/gpt-oss-20b",
       help: "발급: console.groq.com → API Keys (무료 티어)",
-      models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen-3-32b"]
+      models: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
     },
     openrouter: {
       id: "openrouter", label: "OpenRouter", badge: "OpenRouter", cls: "badge-openrouter",
@@ -1189,9 +1189,11 @@
     "claude-sonnet-4-5": "추천 · 균형",
     "claude-opus-4-1": "고성능 · 느림",
     "claude-haiku-4-5": "빠름 · 저렴",
-    "llama-3.3-70b-versatile": "추천 · 균형",
-    "llama-3.1-8b-instant": "매우 빠름",
-    "qwen-3-32b": "다국어 강점",
+    "openai/gpt-oss-20b": "추천 · 빠름",
+    "openai/gpt-oss-120b": "고성능 · 느림",
+    "qwen/qwen3.8-27b": "다국어 · 한국어 강점",
+    "llama-3.3-70b-versatile": "옛 모델 · 유료 전환",
+    "llama-3.1-8b-instant": "매우 빠름 · 옛 모델",
     "openrouter/auto": "추천 · 자동 선택",
     "anthropic/claude-sonnet-4.5": "Claude · 균형",
     "openai/gpt-4o-mini": "저렴 · 안정"
@@ -1222,10 +1224,13 @@
   }
 
   /* 저장 형식 v3 이전의 기본값 gemini-3.8-flash는 혼잡이 잦아 응답을 오래 기다리게 했다.
-     예전 저장본(v1·v2)만 새 기본값으로 옮기고, 새 버전에서 사용자가 직접 고른 값은 그대로 둔다. */
+     예전 저장본(v1·v2)만 새 기본값으로 옮기고, 새 버전에서 사용자가 직접 고른 값은 그대로 둔다.
+     v4: Groq의 llama-3.3-70b-versatile은 이제 유료(Enterprise) 전용이라 무료 키로는
+     쓸 수 없다. 저장된 값이 그 옛 기본값이면 openai/gpt-oss-20b로 한 번만 옮긴다. */
   function migrateSavedModel(providerId, model, savedVersion) {
-    if (savedVersion >= 3) return model;
-    if (providerId === "gemini" && model === "gemini-3.8-flash") return "gemini-3.6-flash";
+    if (savedVersion >= 4) return model;
+    if (savedVersion < 3 && providerId === "gemini" && model === "gemini-3.8-flash") return "gemini-3.6-flash";
+    if (providerId === "groq" && model === "llama-3.3-70b-versatile") return "openai/gpt-oss-20b";
     return model;
   }
 
@@ -1479,7 +1484,7 @@
   }
   var LS_SLOTS = "aimr.slots.v2";
   var LS_BANNER = "aimr.banner.v2";
-  var LS_VERSION = 3;   /* 저장 형식 버전 · 3 = 모델 드롭다운 + gemini-3.8-flash 이전 */
+  var LS_VERSION = 4;   /* 저장 형식 버전 · 4 = Groq 기본 모델을 openai/gpt-oss-20b로 이전 */
   var TOPIC_PLACEHOLDER = "회의 주제를 입력하세요";
   var FOLLOW_PLACEHOLDER = "후속 질문이나 지시 입력 (예: 2번 의견으로 비용 줄이는 법 찾아봐)";
 
@@ -2382,6 +2387,13 @@
   var GEMINI_FALLBACK_STATUS = [503, 429, 404];
   var OPENAI_FALLBACK_MODEL = "gpt-4o-mini";
   var OPENAI_FALLBACK_STATUS = [404, 403];
+  /* Groq: llama-3.3-70b-versatile·llama-3.1-8b-instant가 유료(Enterprise) 전용으로
+     바뀌면서 무료 키로는 "모델이 없거나 접근 권한이 없다"(404/400)가 났다.
+     지금 무료로 쓸 수 있는 모델을 차례로 시도한다. */
+  var GROQ_FALLBACK_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.1-8b-instant"];
+  var GROQ_FALLBACK_STATUS = [400, 403, 404, 429, 503];
+  var OPENROUTER_FALLBACK_MODELS = ["openrouter/auto", "meta-llama/llama-3.3-70b-instruct:free"];
+  var OPENROUTER_FALLBACK_STATUS = [403, 404, 429, 503];
 
   function isFallbackStatus(status, list) {
     return list.indexOf(status) >= 0;
@@ -2631,8 +2643,51 @@
     });
   }
 
-  function callGroq(slot, sys, user, signal) {
-    var model = slot.model || PROVIDERS.groq.model;
+  /* ── 모델을 하나씩 시도하는 공통 루프 (Groq · OpenRouter) ────────
+     · 저장된 모델을 먼저 쓰고, 실패하면 fallback 목록을 차례로 시도한다.
+     · 시도마다 제한 시간이 따로 걸린다 (뒤에 시도가 남아 있으면 8초, 마지막은 18초).
+     · ■ 중지(abort)는 예산과 상관없이 그 자리에서 끝낸다 (다음 모델 없음). */
+  function fallbackQueue(primary, list) {
+    var queue = [primary];
+    for (var i = 0; i < list.length; i++) if (queue.indexOf(list[i]) < 0) queue.push(list[i]);
+    return queue;
+  }
+
+  async function callModelQueue(cfg) {
+    var opts = cfg.opts || {};
+    var attempt = opts.attempt || function (run, info) {
+      info = info || {};
+      return attemptWithTimeout(run, {
+        ms: info.final ? ATTEMPT_BUDGET.final : ATTEMPT_BUDGET.normal,
+        signal: cfg.signal,
+        label: cfg.label,
+        model: info.model || ""
+      });
+    };
+    var queue = cfg.queue;
+    var tried = [];
+    var lastErr = null;
+    for (var i = 0; i < queue.length; i++) {
+      var model = queue[i];
+      tried.push(model);
+      try {
+        var text = await attempt(function (sig) { return cfg.run(model, sig); },
+                                 { final: i === queue.length - 1, model: model });
+        if (opts.onModelUsed) opts.onModelUsed(model);
+        return text;
+      } catch (err) {
+        if (wasAborted(cfg.signal, err)) throw asAbortError(err);   /* 사용자가 ■ 중지 */
+        lastErr = err;
+        /* 400·403·404·429·503과 "제한 시간 초과"만 다음 모델로 넘어간다 */
+        if (!isTimeoutError(err) && !isFallbackStatus(err && err.status, cfg.statuses)) break;
+      }
+    }
+    if (lastErr && tried.length > 1) lastErr.tried = tried.slice();
+    throw lastErr || apiError(0, "요청을 보내지 못했습니다", cfg.label);
+  }
+
+  /* Groq Chat Completions 요청 1회 */
+  function groqChat(slot, sys, user, model, signal) {
     var body = {
       model: model,
       messages: [
@@ -2653,7 +2708,11 @@
     }).then(function (res) {
       return res.text().then(function (raw) {
         var data = readJson(res, raw);
-        if (!res.ok) throw apiError(res.status, errMessage(data), "Groq");
+        if (!res.ok) {
+          var e = apiError(res.status, errMessage(data), "Groq");
+          e.model = model;
+          throw e;
+        }
         var text = extractOpenAIText(data);
         if (!text) throw apiError(0, "모델이 빈 응답을 보냈습니다", "Groq");
         return text;
@@ -2661,8 +2720,22 @@
     });
   }
 
-  function callOpenRouter(slot, sys, user, signal) {
-    var model = slot.model || PROVIDERS.openrouter.model;
+  /* Groq 호출: 모델이 없거나 접근 불가(400/403/404)·한도(429)·혼잡(503)·제한 시간 초과면
+     지금 무료로 쓸 수 있는 다음 모델로 자동 우회한다. 답한 모델은 슬롯에 기억된다. */
+  async function callGroq(slot, sys, user, signal, opts) {
+    var primary = slot.model || PROVIDERS.groq.model;
+    return callModelQueue({
+      label: "Groq",
+      queue: fallbackQueue(primary, GROQ_FALLBACK_MODELS),
+      statuses: GROQ_FALLBACK_STATUS,
+      signal: signal,
+      opts: opts,
+      run: function (model, sig) { return groqChat(slot, sys, user, model, sig); }
+    });
+  }
+
+  /* OpenRouter Chat Completions 요청 1회 */
+  function openRouterChat(slot, sys, user, model, signal) {
     var body = {
       model: model,
       messages: [
@@ -2685,11 +2758,29 @@
     }).then(function (res) {
       return res.text().then(function (raw) {
         var data = readJson(res, raw);
-        if (!res.ok) throw apiError(res.status, errMessage(data), "OpenRouter");
+        if (!res.ok) {
+          var e = apiError(res.status, errMessage(data), "OpenRouter");
+          e.model = model;
+          throw e;
+        }
         var text = extractOpenAIText(data);
         if (!text) throw apiError(0, "모델이 빈 응답을 보냈습니다", "OpenRouter");
         return text;
       });
+    });
+  }
+
+  /* OpenRouter 호출: 고른 모델이 없거나 이 등급에서 막혔거나(404/403)
+     한도·혼잡(429/503)·제한 시간 초과면 openrouter/auto → 무료 모델로 우회한다. */
+  async function callOpenRouter(slot, sys, user, signal, opts) {
+    var primary = slot.model || PROVIDERS.openrouter.model;
+    return callModelQueue({
+      label: "OpenRouter",
+      queue: fallbackQueue(primary, OPENROUTER_FALLBACK_MODELS),
+      statuses: OPENROUTER_FALLBACK_STATUS,
+      signal: signal,
+      opts: opts,
+      run: function (model, sig) { return openRouterChat(slot, sys, user, model, sig); }
     });
   }
 
@@ -2781,8 +2872,9 @@
     }
   }
 
-  /* 제공사 하나를 부른다. gemini·chatgpt는 안에서 여러 모델을 차례로 시도하고,
-     나머지는 한 번만 부른다. 어느 쪽이든 "시도 한 번"마다 제한 시간이 따로 걸린다. */
+  /* 제공사 하나를 부른다. Gemini·ChatGPT·Groq·OpenRouter는 안에서 여러 모델을
+     차례로 시도하고, Claude는 한 번만 부른다. 어느 쪽이든 "시도 한 번"마다
+     제한 시간이 따로 걸린다. */
   function callSlot(slot, sys, user, signal, opts) {
     var p = PROVIDERS[slot.provider] || PROVIDERS.gemini;
     var fn = p.id === "gemini" ? callGemini
@@ -2790,7 +2882,7 @@
       : p.id === "claude" ? callClaude
       : p.id === "groq" ? callGroq
       : callOpenRouter;
-    var deepFallback = p.id === "gemini" || p.id === "chatgpt";
+    var deepFallback = p.id === "gemini" || p.id === "chatgpt" || p.id === "groq" || p.id === "openrouter";
     var currentModel = slot.model || p.model;
 
     function attempt(run, info) {
