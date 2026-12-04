@@ -372,7 +372,7 @@ test('playSpeech: 말의 내용에 맞춰 제스처·말풍선·아이콘을 띄
   cast = app.playCast();
   assert.match(cast[2].el.className, /\bg-angry\b/, '짜증 → 발 구르기');
   assert.match(cast[2].fx.innerHTML, /💢/, '화남 아이콘');
-  assert.match(cast[1].bubble.className, /\bprev\b/, '앞 발언은 흐리게');
+  assert.ok(cast[1].bubble.className.indexOf('prev') < 0, '바로 옆 캐릭터의 앞 발언은 겹치지 않게 감춘다');
   assert.match(cast[2].bubble.className, /\blatest\b/);
 
   app.playSpeech(3, '너무 사랑스러워');
@@ -386,6 +386,17 @@ test('playSpeech: 말의 내용에 맞춰 제스처·말풍선·아이콘을 띄
   app.playSpeech(0, '오늘 점심 뭐 먹지');
   assert.match(app.playCast()[0].el.className, /\bg-talk\b/, '기본은 손 흔들기');
   assert.deepEqual(Array.from(app.playRecent()), [4, 0], '최근 두 명만');
+});
+
+test('앞 발언 말풍선은 캐릭터가 멀리 떨어져 있을 때만 흐리게 보여 준다', () => {
+  const app = loadPlayApp({ on: [1, 0, 0, 0, 1] });
+  app.renderPlayStage();
+  app.playSpeech(0, '어쩌구 저쩌구');
+  app.playSpeech(4, '뭐라는 거야');
+  const cast = app.playCast();
+  const bySlot = (i) => cast.find((c) => c.slot === i);
+  assert.match(bySlot(4).bubble.className, /\blatest\b/);
+  assert.match(bySlot(0).bubble.className, /\bprev\b/, '멀리 있으면 앞 발언도 보인다');
 });
 
 test('무대 말풍선은 70자까지만, 생각 중이면 말풍선을 잠시 숨긴다', () => {
