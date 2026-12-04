@@ -6,7 +6,15 @@
 > **라이브 주소 (배포 완료):** https://vipbong3379-gif.github.io/vip777/  
 > 저장소: https://github.com/vipbong3379-gif/vip777
 
-### 최근 수정 (2026-12-04 · OpenRouter 한글 헤더 오류 수정)
+### 최근 수정 (2026-12-04 · 대화창 아바타에 성격 이모지)
+
+- **대화창 아바타가 숫자 대신 그 슬롯 성격의 이모지를 보여 줍니다.** 말풍선(`1`~`5` → `🤬`·`🥊`·`🔮`·`🥺`·`💔`·`🧠`·`🎭`·`🔥`·`💕`·`😎`), 응답을 기다리는 입력중 표시, 위쪽 참여자 스트립, ☰ 메뉴의 슬롯 카드 머리까지 같은 이모지를 씁니다. 직접 입력 슬롯은 서로 구분되도록 예전처럼 슬롯 번호(`1`~`5`)를 그대로 씁니다.
+- **이모지가 동그란 아바타 안에서 잘리지 않게 크기를 칸마다 맞췄습니다.** 기본 아바타 34px → 이모지 17px, 단톡방 말풍선 30px → 15px, 참여자 스트립 19px → 12px, 슬롯 카드 27px → 14px. 숫자용 굵은 글꼴 대신 이모지에 맞는 줄높이로 그려 위아래로 삐져나오지 않습니다.
+- **메뉴에서 성격을 바꾸면 슬롯 카드 아바타도 그 자리에서 바뀝니다.**(`paintPreset` 이 `slotAvatar` 를 다시 칠합니다) 참여자 스트립·대화창도 다음 렌더에 따라갑니다.
+- 설치형 앱(PWA)에도 바로 반영되도록 Service Worker 캐시를 `ai-meeting-room-shell-v8`으로 올렸습니다. (`install` 의 `skipWaiting()` · `activate` 의 `clients.claim()` 그대로 — 업데이트가 대기하지 않고 바로 적용됩니다)
+- 검사: `npm test` (79개 — 성격별 이모지·직접 입력 번호·말풍선/입력중/참여자 스트립 렌더링·CSS·서비스 워커) · `npm run check:js`. `downloads/ai-meeting-room-v4.html`도 `www/index.html`에서 다시 만들었습니다.
+
+### 이전 수정 (2026-12-04 · OpenRouter 한글 헤더 오류 수정)
 
 - **OpenRouter가 `Failed to execute 'fetch' … String contains non ISO-8859-1 code point`로 막히던 문제를 고쳤습니다.** OpenRouter 요청에 붙이던 `X-Title: AI 다중 회의실`의 한글이 원인이었습니다. 브라우저 `fetch`는 헤더에 ISO-8859-1(0x00~0xFF) 밖의 글자가 있으면 요청을 보내지도 않고 TypeError를 던집니다. 이제 `X-Title`은 순수 ASCII `AI Meeting Room`입니다. (그동안 OpenRouter를 고른 회의만 실패하고 나머지 AI는 답했기 때문에 “OpenRouter만 계속 실패”로 보였습니다)
 - **다섯 제공사(Gemini·ChatGPT·Claude·Groq·OpenRouter)의 모든 요청 헤더를 같은 기준으로 점검합니다.** 새 테스트 `test/header-iso-8859-1.test.mjs`가 실제 요청에 실리는 헤더 이름·값을 모아 ISO-8859-1 밖의 글자가 하나라도 있으면 실패합니다. 앞으로 누가 헤더에 한글을 넣어도 배포 전에 잡힙니다.

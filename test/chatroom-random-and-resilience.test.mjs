@@ -75,12 +75,11 @@ function renderPreset(presetId, trait) {
   const ctx = vm.createContext({
     esc: (s) => String(s),
     state: { slots: [{ preset: presetId, trait: trait }] },
-    $: el,
-    presetOf: (i) => {
-      const { PRESETS: presets } = loadPresetModule();
-      return presets.find((p) => p.id === presetId) || presets[0];
-    }
+    $: el
   });
+  /* paintPreset 은 presetOf·slotAvatar 로 아바타도 고치므로 실제 정의를 같이 올린다 */
+  vm.runInContext(sliceSrc(html, 'var PRESETS = [', 'var LS_SLOTS') + '\n' +
+    sliceSrc(html, 'function presetOf(i) {', 'function presetTag(i) {'), ctx);
   vm.runInContext(sliceSrc(html, 'function paintPreset(', 'function applyPreset('), ctx);
   vm.runInContext('paintPreset(0)', ctx);
   return { select: els.slotPreset1, row: els.slotTraitRow1, hint: els.slotPresetHint1 };
