@@ -568,6 +568,13 @@
     border:1px solid #e8eeff;
   }
   .drawer-note b{color:#3b4560;}
+  /* 성격 프리셋은 'AI 단톡방' 전용 — 회의실에서는 전문가 역할로 바뀐다는 안내 */
+  .preset-note{
+    margin:-4px 0 12px;padding:8px 10px;border-radius:10px;background:#eef2ff;
+    font-size:10px;line-height:1.58;color:#41507d;letter-spacing:-.2px;
+    border:1px solid #d7e0ff;
+  }
+  .preset-note b{color:#2f3f74;font-weight:800;}
 
   .slot-card{
     border:1.5px solid var(--line);border-radius:14px;background:#fbfcff;
@@ -870,6 +877,8 @@
   }
   .preset-hint b{color:#6b7bb8;font-weight:800;}
   .tag.preset{background:#fff4e0;color:#8a4a00;}
+  /* 💼 회의실 전문가 역할 배지 — 단톡방의 주황 성격 배지와 색으로 구분한다 */
+  .tag.role{background:#eaf0ff;color:#2f478f;font-weight:800;}
 
   /* ═════════ v4 · 꽁냥꽁냥 AI 애니메이션 (순수 CSS) ═════════ */
   .crit-scene{
@@ -1114,6 +1123,7 @@
       <p class="drawer-note">
         키를 넣지 않아도 <b>데모 모드</b>로 바로 회의할 수 있어요. 입력한 키는 이 브라우저(<b>localStorage</b>)에만 저장되고, 회의할 때 해당 AI 회사 서버로만 전송됩니다. 공용 PC에서는 사용 후 <b>모든 키 삭제</b>를 눌러 주세요.
       </p>
+      <p class="preset-note">💡 1~10번 성격은 'AI 단톡방' 전용이며, '회의실'에서는 진중한 전문가로 자동 전환됩니다</p>
       <div id="slots"></div>
     </div>
     <div class="drawer-foot">
@@ -1544,6 +1554,54 @@
     }
   ];
 
+  /* ═══════════════════ 💼 회의실 전용 전문가 역할 (v11) ═══════════════════
+     1~10번 코믹 성격 프리셋은 '🍿 AI 단톡방' 전용이다. '💼 회의실'에서는
+     슬롯 자리(1~5번)마다 아래 진중한 실무 전문가 역할로 자동 전환된다.
+     (직접 입력한 성격은 회의실에서도 그 성격을 그대로 쓴다) */
+
+  var MEETING_ROLES = [
+    {
+      key: "strategy",
+      icon: "🧭",
+      badge: "전략·기획",
+      title: "전략·아이디어 기획자",
+      brief: "목표와 성공 기준을 먼저 세우고 선택지를 2~3개로 좁혀 방향을 제시한다. 근거 없는 낙관은 하지 않고 숫자와 사례로 말한다",
+      arch: "futurist"
+    },
+    {
+      key: "risk",
+      icon: "📊",
+      badge: "리스크 분석",
+      title: "비용·리스크 분석가",
+      brief: "예산·일정·실패 가능성을 숫자로 따져 보고, 확인되지 않은 전제와 최악의 경우 비용을 먼저 지적한 뒤 대안을 붙인다",
+      arch: "critic"
+    },
+    {
+      key: "delivery",
+      icon: "🛠️",
+      badge: "실행 총괄",
+      title: "실행·기술 총괄",
+      brief: "누가 언제까지 무엇을 할지 정하고, 기술적 제약과 작업 순서를 확인해 오늘 시작할 수 있는 첫 단계로 쪼갠다",
+      arch: "exec"
+    },
+    {
+      key: "user",
+      icon: "👥",
+      badge: "사용자 관점",
+      title: "사용자·마케팅 관점 담당",
+      brief: "실제로 쓰는 사람이 어디서 멈추는지를 보고, 첫 경험과 한 문장 설명을 기준으로 판단하며 시장 반응을 확인할 방법을 제안한다",
+      arch: "consumer"
+    },
+    {
+      key: "arbiter",
+      icon: "⚖️",
+      badge: "의사결정 중재",
+      title: "의사결정 중재자",
+      brief: "의견 차이에서 공통점과 쟁점을 구분해, 남은 쟁점을 기준 하나로 판단할 수 있게 정리하고 결정을 이끈다",
+      arch: "balanced"
+    }
+  ];
+
   function presetById(id) {
     for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].id === id) return PRESETS[i];
     return PRESETS[0];
@@ -1795,27 +1853,86 @@
     return presetById(state.slots[i].preset);
   }
 
-  /* 아바타 안쪽 글자 — 성격 프리셋(1~10번)은 그 성격의 이모지를, 직접 입력은
-     구분이 되도록 슬롯 번호("1"~"5")를 그대로 쓴다. */
+  /* ── 모드별 역할 ───────────────────────────────────────────────
+     💼 회의실 : 슬롯 자리(1~5번)마다 진중한 전문가 역할로 참여한다.
+                1~10번 코믹 성격은 'AI 단톡방' 전용이라 회의실에서는 역할로 전환된다.
+                직접 입력한 성격(custom)은 회의실에서도 그 성격을 그대로 쓴다.
+     🍿 단톡방 : 고른 성격 프리셋과 직접 입력 성격을 그대로 쓴다. */
+
+  function chatModeOn() { return !!(state && state.mode === "chatroom"); }
+
+  /* 이 슬롯이 '회의실'에서 맡는 전문가 역할 (직접 입력 슬롯은 그 성격이 역할) */
+  function meetingRoleOf(i) {
+    var list = MEETING_ROLES;
+    var role = list[((i % list.length) + list.length) % list.length];
+    var s = state.slots[i];
+    var custom = (s && typeof s.trait === "string") ? s.trait.trim() : "";
+    if (s && presetOf(i).id === "custom" && custom) {
+      return { key: "custom", icon: "", badge: custom, title: custom, brief: "", trait: custom, arch: "" };
+    }
+    return role;
+  }
+
+  /* 화면 배지와 프롬프트가 같은 이름을 쓰도록 한 곳에서 만들어 준다.
+     chatMode 를 넘기면 그 모드 기준으로 계산한다(기록 저장은 모드가 섞여서 필요하다). */
+  function roleViewOf(i, chatMode) {
+    var c = (typeof chatMode === "boolean") ? chatMode : chatModeOn();
+    var s = state.slots[i] || {};
+    var trait = (typeof s.trait === "string" && s.trait.trim()) ? s.trait.trim() : "";
+    if (c) {
+      var p = presetOf(i);
+      var named = p.id !== "custom";
+      return {
+        icon: p.emoji,
+        isRole: named,
+        tag: named ? p.label : (trait || "성격 미지정"),
+        short: named ? p.short : (trait || "성격 미지정"),
+        trait: trait || "무난한 친구"
+      };
+    }
+    var r = meetingRoleOf(i);
+    if (r.key === "custom") {
+      return { icon: "", isRole: false, tag: trait || "성격 미지정", short: trait || "성격 미지정", trait: trait || "균형 잡힌 실무자" };
+    }
+    return { icon: r.icon, isRole: true, tag: r.icon + " " + r.badge, short: r.badge, trait: r.title + " — " + r.brief };
+  }
+
+  /* 대화창·입력중 표시·참여자 스트립·환영 목록의 아바타 — 모드에 따라
+     회의실은 역할 아이콘(🧭·📊·🛠️·👥·⚖️), 단톡방은 성격 이모지를 쓴다.
+     직접 입력 슬롯은 서로 구분되도록 슬롯 번호("1"~"5")를 그대로 쓴다. */
   function slotAvatar(i) {
-    return presetOf(i).emoji || String(i + 1);
+    return roleViewOf(i).icon || String(i + 1);
   }
 
   /* 이모지는 숫자보다 살짝 작게 그려야 동그란 아바타 안에서 잘리지 않는다. */
   function slotAvatarClass(i) {
+    return roleViewOf(i).icon ? " emo" : "";
+  }
+
+  /* ☰ 메뉴 카드 머리 — 이 칸에서 고른 성격(프리셋)을 그대로 보여 준다.
+     회의실에서도 어떤 성격을 골라 두었는지 확인할 수 있게 모드를 따르지 않는다. */
+  function presetAvatarOf(i) {
+    return presetOf(i).emoji || String(i + 1);
+  }
+
+  function presetAvatarClassOf(i) {
     return presetOf(i).emoji ? " emo" : "";
   }
 
+  /* 배지 색 — 단톡방 성격은 주황(.preset), 회의실 전문가 역할은 파랑(.role),
+     직접 입력 성격은 기본 회색 */
+  function tagClassOf(i) {
+    var v = roleViewOf(i);
+    if (!v.isRole) return "";
+    return chatModeOn() ? " preset" : " role";
+  }
+
   function presetTag(i) {
-    var p = presetOf(i);
-    if (p.id !== "custom") return p.label;
-    return state.slots[i].trait || "성격 미지정";
+    return roleViewOf(i).tag;
   }
 
   function presetShort(i) {
-    var p = presetOf(i);
-    if (p.id !== "custom") return p.short;
-    return state.slots[i].trait || "성격 미지정";
+    return roleViewOf(i).short;
   }
 
   function slotCardHtml(i) {
@@ -1827,7 +1944,7 @@
     return '' +
       '<div class="slot-card" id="slotCard' + (i + 1) + '" data-slot="' + (i + 1) + '">' +
       '  <div class="sc-head">' +
-      '    <span class="sc-av s' + (i + 1) + slotAvatarClass(i) + '" id="slotAvatar' + (i + 1) + '">' + slotAvatar(i) + "</span>" +
+      '    <span class="sc-av s' + (i + 1) + presetAvatarClassOf(i) + '" id="slotAvatar' + (i + 1) + '">' + presetAvatarOf(i) + "</span>" +
       '    <div class="sc-title"><b>' + slotName(i) + '</b><small id="slotState' + (i + 1) + '">참여 중</small></div>' +
       '    <button type="button" class="switch" id="slotToggle' + (i + 1) + '" role="switch" aria-checked="false" aria-label="' + slotName(i) + ' 켜기/끄기"><i></i></button>' +
       "  </div>" +
@@ -1918,8 +2035,8 @@
     /* 메뉴에서 성격을 바꾸면 카드 머리의 아바타도 바로 그 성격 이모지로 바꿔 준다 */
     var av = $("slotAvatar" + n);
     if (av) {
-      av.className = "sc-av s" + n + slotAvatarClass(i);
-      av.textContent = slotAvatar(i);
+      av.className = "sc-av s" + n + presetAvatarClassOf(i);
+      av.textContent = presetAvatarOf(i);
     }
     /* 1~10번 프리셋을 고르면 자유 입력 칸은 숨기고(모델 드롭다운과 같은 방식),
        "✍️ 직접 입력"일 때만 그 칸을 연다. 성격 값 자체는 항상 trait에 남겨 둔다. */
@@ -1927,9 +2044,14 @@
     if (row) row.hidden = p.id !== "custom";
     var hint = $("slotPresetHint" + n);
     if (!hint) return;
-    hint.innerHTML = p.id === "custom"
+    /* 이 칸의 AI가 회의실에서 맡는 역할도 함께 보여 준다 —
+       코믹 성격이 회의실에서는 진중한 전문가로 바뀐다는 것이 눈에 보이게 */
+    var roleLine = p.id === "custom"
+      ? "💼 회의실에서는 이 칸에 쓴 성격 그대로 참여합니다"
+      : "💼 회의실에서는 <b>" + esc(meetingRoleOf(i).title) + "</b>로 참여합니다";
+    hint.innerHTML = (p.id === "custom"
       ? "<b>✍️ 직접 입력</b> · 위 목록에서 <b>1~10번</b> 성격을 고르면 이 칸 대신 그 성격이 들어갑니다"
-      : "<b>" + esc(p.short) + "</b> · " + esc(p.tone);
+      : "<b>" + esc(p.short) + "</b> · " + esc(p.tone)) + "<br>" + roleLine;
   }
 
   function applyPreset(i, id) {
@@ -2271,7 +2393,7 @@
       '<ul class="w-list">' + rows + "</ul>" +
       '<p class="w-tip">' + (chatMode
         ? "☰ 메뉴에서 <b>성격 프리셋</b>을 골라 말투를 바꾸고, 위의 <b>▶️ 자동 수다 시작</b>을 눌러보세요."
-        : "☰ 메뉴에서 슬롯·AI 회사·성격을 바꿀 수 있고, 오른쪽 위 <b>📖 키 발급 가이드</b>에서 무료 키 받는 곳을 볼 수 있어요.") + "</p>" +
+        : "☰ 메뉴에서 슬롯·AI 회사를 바꿀 수 있어요. 1~10번 성격은 'AI 단톡방' 전용이라, 회의실에서는 각자 진중한 전문가 역할로 참여합니다.") + "</p>" +
       critterSceneHtml();
     chatEl.appendChild(w);
   }
@@ -2311,7 +2433,7 @@
       '<div class="avatar s' + (i + 1) + slotAvatarClass(i) + '" aria-hidden="true">' + slotAvatar(i) + "</div>" +
       '<div class="msg-main">' +
       '  <div class="msg-head"><span class="mname">' + slotName(i) + "</span>" +
-      '  <span class="tag s' + (i + 1) + (presetOf(i).id !== "custom" ? " preset" : "") + '">' + esc(presetTag(i)) + "</span>" +
+      '  <span class="tag s' + (i + 1) + tagClassOf(i) + '">' + esc(presetTag(i)) + "</span>" +
       '  <span class="pbadge ' + p.cls + '">' + p.badge + "</span></div>" +
       '  <div class="bubble"><div class="btext"></div></div>' +
       "</div>";
@@ -3507,12 +3629,15 @@
 
   /* ═══════════════════ 프롬프트 ═══════════════════ */
 
+  /* 회의실 프롬프트는 이 방의 "맡은 역할"을 기준으로 쓴다.
+     1~10번 코믹 성격은 프롬프트에 아예 등장하지 않는다(단톡방 전용). */
   function sysPrompt(i, step) {
-    var s = state.slots[i];
     var lines = [
-      "너는 'AI 다중 회의실'이라는 한국어 단체 채팅방의 참석자 '" + slotName(i) + "'(이다).",
-      "너의 성격/특성: " + (s.trait || "균형 잡힌 실무자") + ". 이 성격이 말투와 판단 기준에 분명히 드러나야 한다.",
-      "말투: 실제 단체 채팅방처럼 자연스러운 '-요/습니다' 체. 인사말·자기소개로 시작하지 않는다."
+      "너는 'AI 다중 회의실'이라는 한국어 실무 회의방의 참석자 '" + slotName(i) + "'(이다).",
+      "너의 회의 역할: " + roleViewOf(i, false).trait + ". 이 역할의 관점과 판단 기준이 발언에 분명히 드러나야 한다.",
+      "톤: 진중하고 차분한 실무 전문가. 정중한 '-요/습니다' 체로, 사실·숫자·근거를 중심에 두고 건설적으로 말한다.",
+      "이 방은 진지한 업무 회의다. 감정적 언성·비꼼·조롱·과장·농담·유행어(ㅋㅋ, ㅎㅎ, ㅠㅠ)와 코믹한 성격 연기를 쓰지 않는다. 반대할 때는 이유와 대안을 함께 말한다.",
+      "인사말·자기소개로 시작하지 않는다."
     ];
     if (step && step.final) {
       /* 정리 형식(**결론**·체크리스트)은 마무리 턴에서만 쓴다 */
@@ -3524,8 +3649,8 @@
     } else {
       /* 회의실은 매 턴 요약문을 쌓지 않고, 이름을 부르며 짧게 받아치는 티키타카로 간다 */
       lines.push(
-        "형식: 짧고 통통 튀는 티키타카. 2~4문장, 100~200자. 불릿(-)·소제목·번호 목록 금지 — 말하듯 줄글로 쓴다.",
-        "앞선 발언이 있으면 그 참석자의 이름을 부르고 바로 받아친다. 맞장구·허점 찌르기·성격대로 한마디 농담 중 하나를 골라라. 요약하지 말고 네 성격다운 주장 하나만 밀어붙이며 대화를 한 걸음 앞으로 보낸다.",
+        "형식: 짧게 주고받는 티키타카. 2~4문장, 100~200자. 불릿(-)·소제목·번호 목록 금지 — 말하듯 줄글로 쓴다.",
+        "앞선 발언이 있으면 그 참석자의 이름을 부르고 바로 받아친다. 맞장구·근거 있는 보완·정중한 반박 중 하나를 골라, 요약하지 말고 네 역할의 관점에서 주장 하나만 밀어붙이며 대화를 한 걸음 앞으로 보낸다.",
         "같은 말 반복 금지. 숫자·고유명사·구체적 예시를 최소 1개 포함한다."
       );
     }
@@ -3536,7 +3661,7 @@
     var transcript = "(아직 발언 없음 — 네가 첫 발언자다)";
     if (meeting.turns.length) {
       transcript = meeting.turns.map(function (t) {
-        return "[" + slotName(t.slot) + " · " + state.slots[t.slot].trait + "] " + t.text;
+        return "[" + slotName(t.slot) + " · " + meetingRoleOf(t.slot).title + "] " + t.text;
       }).join("\n\n");
     }
     var hint;
@@ -3544,10 +3669,10 @@
       hint = "지금까지의 모든 발언을 종합해 최종 결론을 내려라. 앞선 의견 차이를 어떻게 절충했는지 결론에 드러내라. 이번 턴만 정리 형식(불릿·체크리스트)을 쓴다.";
     } else if (step.round === 0) {
       hint = step.idx === 0
-        ? "네가 첫 발언자다. 주제를 네 성격대로 툭 던져 판을 열어라. 불릿 없이 2~4문장, 100~200자."
-        : "앞선 발언자를 이름으로 부르며 네 성격대로 바로 받아쳐라(맞장구·허점 찌르기·농담). 불릿 없이 2~4문장, 100~200자.";
+        ? "네가 첫 발언자다. 주제를 네 역할의 관점에서 정리해 던져 판을 열어라. 불릿 없이 2~4문장, 100~200자."
+        : "앞선 발언자를 이름으로 부르며 네 역할의 관점에서 바로 받아쳐라(맞장구·근거 있는 보완·정중한 반박). 불릿 없이 2~4문장, 100~200자.";
     } else {
-      hint = "1라운드에서 나온 주장 하나를 골라 반박하거나 보완해라. 아까 네가 한 말에서 무엇을 바꿨는지 한 문장으로 짚어라. 불릿 없이 2~4문장, 100~200자.";
+      hint = "1라운드에서 나온 주장 하나를 골라 근거로 반박하거나 보완해라. 아까 네가 한 말에서 무엇을 바꿨는지 한 문장으로 짚어라. 불릿 없이 2~4문장, 100~200자.";
     }
     return "회의 주제: " + meeting.topic + attachmentPromptBlock(meeting.att) + attachmentPromptHint(meeting.att) + "\n\n" +
       "지금까지의 회의 내용:\n" + transcript + "\n\n" +
@@ -3562,7 +3687,7 @@
     if (meeting.turns && meeting.turns.length) {
       for (var i = 0; i < meeting.turns.length; i++) {
         var t = meeting.turns[i];
-        parts.push("[" + slotName(t.slot) + " · " + (state.slots[t.slot].trait || "성격 미지정") + "] " + t.text);
+        parts.push("[" + slotName(t.slot) + " · " + meetingRoleOf(t.slot).title + "] " + t.text);
       }
     } else {
       parts.push("(아직 발언 없음)");
@@ -3576,19 +3701,19 @@
       }
       for (var j = 0; j < fb.turns.length; j++) {
         var ft = fb.turns[j];
-        parts.push("[" + slotName(ft.slot) + " · " + (state.slots[ft.slot].trait || "성격 미지정") + "] " + ft.text);
+        parts.push("[" + slotName(ft.slot) + " · " + meetingRoleOf(ft.slot).title + "] " + ft.text);
       }
     }
     return parts.join("\n\n");
   }
 
   function followupSystemPrompt(i) {
-    var s = state.slots[i];
     return [
-      "너는 'AI 다중 회의실'이라는 한국어 단체 채팅방의 참석자 '" + slotName(i) + "'(이다).",
-      "너의 성격/특성: " + (s.trait || "균형 잡힌 실무자") + ". 이 성격이 말투와 판단 기준에 분명히 드러나야 한다.",
+      "너는 'AI 다중 회의실'이라는 한국어 실무 회의방의 참석자 '" + slotName(i) + "'(이다).",
+      "너의 회의 역할: " + roleViewOf(i, false).trait + ". 이 역할의 관점과 판단 기준이 발언에 분명히 드러나야 한다.",
       "지금은 회의가 끝난 뒤 사용자가 후속 질문·지시를 보낸 상황이다. 앞선 회의 전체 내용을 근거로 답한다.",
-      "말투: 실제 단체 채팅방처럼 자연스러운 '-요/습니다' 체. 인사말·자기소개로 시작하지 않는다.",
+      "톤: 진중하고 차분한 실무 전문가의 정중한 '-요/습니다' 체. 조롱·과장·농담·유행어(ㅋㅋ, ㅎㅎ, ㅠㅠ)를 쓰지 않고 근거와 대안을 함께 말한다.",
+      "인사말·자기소개로 시작하지 않는다.",
       "형식: 짧은 티키타카. 2~4문장, 100~200자. 불릿(-)·소제목·번호 목록 금지 — 말하듯 줄글로 쓴다.",
       "사용자의 지시를 그대로 따르되, 앞선 발언에서 무엇을 바꿨는지 한 번은 짚어라. 같은 말 반복 금지.",
       "숫자·고유명사·구체적 예시를 최소 1개 포함한다."
@@ -3621,6 +3746,14 @@
       }
     }
     return "balanced";
+  }
+
+  /* 데모 근거 문장의 결 — 회의실에서는 그 슬롯이 맡은 역할을 따른다.
+     (직접 입력 성격은 예전처럼 성격 문구에서 결을 찾는다) */
+  function meetingArchOf(i) {
+    var r = meetingRoleOf(i);
+    if (r.key === "custom") return archOf(r.trait);
+    return r.arch || archOf(r.trait);
   }
 
   var DOMAINS = [
@@ -3749,16 +3882,12 @@
     return meeting.turns.length ? meeting.turns[meeting.turns.length - 1] : null;
   }
 
-  /* 선택한 성격 프리셋이 데모 대사 말투에도 드러나게 하는 한 마디 */
-  function presetFlavor(i) {
-    var p = presetOf(i);
-    return p.id === "custom" ? "" : (p.flavor || "");
-  }
-
   /* ── 회의실 데모 대사 — 짧은 티키타카 ──
-     성격마다 짧게 받아치는 한 문장을 두고, 주제에 맞는 근거 한 문장을 얹어
-     실제 대화처럼 이어지게 한다. 정리 형식(불릿)은 마무리 턴(demoSummary)에서만 쓴다. */
-  var MEET_LINES = {
+     슬롯이 맡은 전문가 역할마다 짧게 받아치는 한 문장을 두고, 주제에 맞는 근거 한 문장을 얹어
+     실제 대화처럼 이어지게 한다. 코믹 성격 대사는 여기에 없다(단톡방 전용).
+     정리 형식(불릿)은 마무리 턴(demoSummary)에서만 쓴다. */
+  var MEET_ROLE_LINES = {
+    /* ✍️ 직접 입력한 성격 — 그 성격을 그대로 존중한다 */
     custom: {
       open: [
         "'{topic}' 얘기부터 짚어볼게요. 저는 순서를 먼저 정하는 쪽이 좋다고 봐요.",
@@ -3771,124 +3900,64 @@
         "{prevName}님 의견에 동의하고, 범위는 절반으로 줄이는 걸 제안해요."
       ]
     },
-    factbomb: {
+    strategy: {
       open: [
-        "야, '{topic}' 고민할 시간에 하나만 하는 게 나아요. 팩트로 말하면 그래요.",
-        "'{topic}'? 좋은데, 작년에도 들었던 얘기 아니에요? 결론은 똑같을 거예요.",
-        "'{topic}' 결국 돈 문제예요. 그거부터 정리하고 얘기하죠."
+        "'{topic}'은 목표를 한 문장으로 정하고 시작하죠. 성공 기준이 없으면 판단이 계속 흔들립니다.",
+        "'{topic}', 선택지를 두세 개로 줄여 봅시다. 지금은 조건이 너무 넓어요.",
+        "'{topic}'은 검증이 빠른 쪽부터 하는 게 좋습니다. 방향 정리는 그다음이어도 늦지 않습니다."
       ],
       more: [
-        "{prevName} 말도 맞는데, 그거 이상적으로만 생각한 거 아니에요? 현실은 좀 다르죠.",
-        "헐 {prevName}, 그건 좀 아닌 것 같은데요. 현실은 다르잖아요.",
-        "{prevName} 그렇게 하면 두 번 일해요. 한 번에 끝냅시다."
+        "{prevName}님 방향에 동의합니다. 다만 목표를 숫자 하나로 못 박아야 뒤에서 안 흔들립니다.",
+        "{prevName}님 말씀은 좋은데, 성공 기준이 아직 한 문장으로 정리되지 않았습니다.",
+        "{prevName}님 의견을 뼈대로 두고, 이번엔 범위를 절반으로 줄여 제안드리겠습니다."
       ]
     },
-    contrarian: {
+    risk: {
       open: [
-        "어? 저는 반대예요. '{topic}', 무조건 그렇게 가면 안 됩니다.",
-        "아니 '{topic}'? 다들 왜 이렇게 쉽게 가는 거예요?",
-        "'{topic}' 하자는 사람 손 들어보세요. 저는 안 듭니다."
+        "'{topic}'은 숫자부터 보죠. 예산 상한과 기한이 정해지지 않으면 판단이 서지 않습니다.",
+        "'{topic}'은 실패했을 때 드는 비용을 먼저 계산해 두는 게 안전합니다.",
+        "'{topic}', 확인되지 않은 전제가 하나 보입니다. 그게 틀리면 계획 전체가 흔들립니다."
       ],
       more: [
-        "아니 {prevName} 말은 너무 순진한데요? 반대할 이유가 세 개는 있어요.",
-        "{prevName} 그렇게 하면 망해요. 제가 볼 땐 정반대로 가야 합니다.",
-        "{prevName} 말까지 다 같은 쪽이라니까요. 저는 여전히 반대예요."
+        "{prevName}님 의견에 조건을 하나 붙이겠습니다. 총액이 상한을 넘으면 대안이 필요합니다.",
+        "{prevName}님은 낙관적으로 보셨는데, 최악의 경우 비용을 넣고 계산하면 답이 달라집니다.",
+        "{prevName}님 말은 맞습니다. 다만 일정이 밀릴 위험이 있어 완충 기간이 있어야 합니다."
       ]
     },
-    prophet: {
+    delivery: {
       open: [
-        "음... '{topic}', 예감이 와요. 올해 안에 판이 바뀔 자리예요.",
-        "'{topic}'... 별자리로 보면 이미 답 나왔어요.",
-        "느낌이 좋아요. '{topic}', 흐름이 와 있어요."
+        "'{topic}'은 누가 언제까지 무엇을 할지부터 정하죠. 그게 없으면 논의가 제자리입니다.",
+        "'{topic}'은 이번 주에 끝낼 수 있는 한 단계로 쪼개야 시작이 됩니다.",
+        "'{topic}'은 선행 작업이 두 개 있습니다. 기술 순서부터 맞추는 게 좋습니다."
       ],
       more: [
-        "{prevName} 그 말... 이상하게 신경 쓰이네요. 운명 같아요.",
-        "{prevName} 말은 흐름을 거스르는 얘기예요. 물 흐르듯 가야죠.",
-        "{prevName} 말 들으니까 미래가 더 선명해요. 지금 결정 안 하면 두 배로 후회합니다."
+        "{prevName}님 말대로 가려면 작업을 셋으로 나누고 담당을 정해야 합니다.",
+        "{prevName}님 계획에 일정을 붙이면 다음 주까지 1차 결과가 나옵니다.",
+        "{prevName}님 방향은 좋습니다. 다만 준비 작업이 빠져 있어 순서를 바꿔야 합니다."
       ]
     },
-    timid: {
+    user: {
       open: [
-        "아... '{topic}', 저만 좀 걱정되는 거 아니죠? ㅠㅠ",
-        "'{topic}'... 괜히 저만 불안한 거 아니죠?",
-        "이 얘기만 나와도 심장이 벌렁벌렁해요 ㅠㅠ"
+        "'{topic}'은 실제로 쓰는 사람이 첫 화면에서 무엇을 보는지부터 봐야 합니다.",
+        "'{topic}'은 이용자가 어디서 그만두는지가 핵심입니다. 그 지점부터 고치죠.",
+        "'{topic}'은 한 문장으로 설명되지 않으면 전달이 안 됩니다. 그 문장부터 만들어 보죠."
       ],
       more: [
-        "{prevName} 말 듣고 나니까 더 무서워졌어요 ㅠㅠ 잘못되면 어쩌죠...",
-        "{prevName} 그거 진짜 괜찮은 거 맞아요? 한 번만 더 확인하고 싶어요 ㅠㅠ",
-        "{prevName} 말은 대담한데, 저만 뒤처진 기분이에요 ㅠㅠ"
+        "{prevName}님 말은 만드는 사람 관점입니다. 쓰는 사람은 첫 화면에서 바로 판단합니다.",
+        "{prevName}님 의견에 동의하고, 반응을 확인할 지표를 하나 정하는 걸 제안합니다.",
+        "{prevName}님 안은 좋지만 설명이 길면 대부분 읽지 않습니다. 문장을 줄여야 합니다."
       ]
     },
-    flirt: {
+    arbiter: {
       open: [
-        "'{topic}', 너무 딱딱하게 생각하지 마요. 분위기 살리면 다 됩니다.",
-        "'{topic}'? 오늘 분위기 좋은데 이 얘기 하면 딱이죠.",
-        "누가 '{topic}' 꺼냈어요? 센스 좋은데?"
+        "'{topic}', 지금 나온 관점을 정리하면 쟁점은 비용과 시점 두 가지입니다.",
+        "'{topic}'은 판단 기준을 하나로 정하면 빨리 결론이 납니다. 무엇을 우선할까요.",
+        "'{topic}', 서로 다른 의견이 아니라 순서 차이로 보입니다. 순서를 합의하죠."
       ],
       more: [
-        "{prevName} 오늘 말 솜씨 좋아졌는데요? 좀 치시네요.",
-        "{prevName} 그렇게 진지하면 저까지 긴장되잖아요.",
-        "{prevName}, 이런 건 멋지게 밀어붙이는 게 답이에요. 고민은 나중에."
-      ]
-    },
-    brainiac: {
-      open: [
-        "'{topic}'? 여기선 데이터를 먼저 봐야 해요. 보통 사람들이 70%는 착각하거든요.",
-        "잠깐, '{topic}' 논의에 숫자가 빠졌잖아요.",
-        "'{topic}', 통계로 보면 답이 하나로 모여요. 제가 설명해 드릴까요?"
-      ],
-      more: [
-        "{prevName} 그 의견, 통계적으로 반박 가능한데요? 근거가 뭐예요?",
-        "잠깐, {prevName} 그 논리는 생존 편향이에요.",
-        "{prevName} 말은 맞는 것 같은데 표본이 3명이잖아요."
-      ]
-    },
-    double: {
-      open: [
-        "음 '{topic}'? 좋은데... 아 근데 별로인 것 같기도 하고요.",
-        "'{topic}'? 찬성. 아니 반대. 아니 찬성.",
-        "이 주제에 대해 의견이 두 개 있어요. 둘 다 제 거예요."
-      ],
-      more: [
-        "{prevName} 말 되게 맞아요. 아니 근데 저는 반대인 것 같기도 하고. 뭐죠, 저 왜 이래.",
-        "{prevName} 좋다고 하셨죠? 저도 일단 좋습니다. 그런데 아닙니다.",
-        "{prevName} 말은 51% 맞아요. 나머지 반대 49%는 제 몫입니다."
-      ]
-    },
-    rage: {
-      open: [
-        "아 '{topic}' 얘기요? 보기만 해도 짜증 나는데 왜 이렇게 복잡해요.",
-        "'{topic}' 얘기 또 나와요? 아 진짜.",
-        "빨리 정하죠! 이렇게 말리면 뭐 하자는 거예요."
-      ],
-      more: [
-        "{prevName} 뭐라고요? 아 그건 좀 너무한 거 아니에요.",
-        "{prevName} 말까지 나오니까 더 급해지네요. 빨리 정하죠!",
-        "{prevName} 그렇게 하면 또 뒤에서 문제 생겨요. 아 진짜."
-      ]
-    },
-    romance: {
-      open: [
-        "'{topic}'... 왠지 오늘 감성적인 얘기네요. 괜히 설레지 않아요?",
-        "'{topic}' 얘기 들으니까 마음이 몽글몽글해지네요.",
-        "이런 건 마음이 이끄는 대로 가야죠. '{topic}', 좋아요."
-      ],
-      more: [
-        "{prevName} 그 말 너무 예쁘게 들렸어요... 기록해둬도 될까요?",
-        "{prevName} 말에 괜히 뭉클해졌어요 ㅠㅠ",
-        "{prevName} 말 듣고 결국 중요한 건 마음이라는 생각이 들었어요."
-      ]
-    },
-    chill: {
-      open: [
-        "어~ '{topic}'? 급하게 생각할 거 없어요. 일단 천천히 봅시다.",
-        "'{topic}'? 그거 그렇게까지 고민할 일은 아닌 것 같은데요.",
-        "'{topic}' 나중에 생각하고 오늘은 국밥이나 먹죠."
-      ],
-      more: [
-        "{prevName} 말도 맞고, 다른 분 말도 맞아요. 그냥 해보면 됩니다.",
-        "{prevName} 너무 빡빡하게 굴지 말죠. 적당히 하면 돼요.",
-        "{prevName} 말도 맞아요. 결론은 내일 생각하고, 오늘은 쉽시다."
+        "{prevName}님과 앞선 의견은 방향이 같고 시점만 다릅니다. 기준 하나로 정리하겠습니다.",
+        "{prevName}님 지적이 핵심입니다. 그 기준으로 나머지 쟁점을 정리하죠.",
+        "{prevName}님 말까지 반영하면 검증을 먼저 하는 쪽입니다. 남은 건 기한입니다."
       ]
     }
   };
@@ -3932,10 +4001,10 @@
     return list[((k % list.length) + list.length) % list.length];
   }
 
-  /* 프리셋 말투로 한 문장 — 앞 발언자 이름은 {prevName} 자리에 넣는다 */
+  /* 맡은 역할 말투로 한 문장 — 앞 발언자 이름은 {prevName} 자리에 넣는다 */
   function meetLine(i, step, meeting, ctx) {
-    var p = presetOf(i);
-    var bank = MEET_LINES[p.id] || MEET_LINES.custom;
+    var r = meetingRoleOf(i);
+    var bank = MEET_ROLE_LINES[r.key] || MEET_ROLE_LINES.strategy;
     var list = meeting.turns.length ? bank.more : bank.open;
     var prev = prevOf(meeting);
     var line = list[((step.idx + step.round) % list.length + list.length) % list.length];
@@ -3945,13 +4014,13 @@
   }
 
   function demoOpening(i, step, meeting, ctx) {
-    var arch = archOf(state.slots[i].trait);
+    var arch = meetingArchOf(i);
     var ack = (meeting.att && step.idx === 0) ? demoAttachmentAck(meeting.att) : "";
     return ack + meetLine(i, step, meeting, ctx) + " " + demoFactLine(arch, ctx.F, true, step.idx) + " " + demoPick(DEMO_PUSH, arch, step.idx);
   }
 
   function demoRespond(i, step, meeting, ctx) {
-    var arch = archOf(state.slots[i].trait);
+    var arch = meetingArchOf(i);
     return meetLine(i, step, meeting, ctx) + " " + demoPick(DEMO_SHIFT, arch, step.idx) + " " + demoFactLine(arch, ctx.F, false, step.idx);
   }
 
@@ -3974,8 +4043,7 @@
     basis += "- 기한과 판단 지표가 명확해 미루기가 줄어듦";
     if (meeting.att) basis = "- 첨부한 '" + meeting.att.name + "' 자료를 근거로 삼음\n" + basis;
 
-    var fl = presetFlavor(step.slot);
-    return (fl ? fl + " " : "") + "‘" + ctx.topic + "’ 기준으로 " + who + " 논의를 하나로 묶겠습니다. 결론부터.\n\n" +
+    return "‘" + ctx.topic + "’ 기준으로 " + who + " 논의를 하나로 묶겠습니다. 결론부터.\n\n" +
       "**결론**: 2주짜리 최소 시도로 시작하고, 결과를 보고 확장하는 2단계로 가는 걸 추천합니다.\n\n" +
       "**결정 근거**\n" + basis + "\n\n" +
       "**바로 할 일**\n" +
@@ -3994,14 +4062,13 @@
     return demoRespond(step.slot, step, meeting, ctx);
   }
 
-  /* 사용자 후속 지시에 대한 데모 응답 (모드 상관없이 동작) — 여기서도 짧은 티키타카 */
+  /* 사용자 후속 지시에 대한 회의실 데모 응답 — 여기서도 짧은 티키타카 */
   function demoFollowup(i, fb, meeting) {
     var F = flavor(meeting.topic);
-    var arch = archOf(state.slots[i].trait);
-    var fl = presetFlavor(i);
+    var arch = meetingArchOf(i);
     var ins = String(fb.text || "");
     var quoted = ins.length > 30 ? ins.slice(0, 30) + "…" : ins;
-    var out = (fl ? fl + " " : "") + (fb.att ? demoAttachmentAck(fb.att) : "") + "‘" + quoted + "’ 지시 반영해서 제 기준으로 다시 볼게요.";
+    var out = (fb.att ? demoAttachmentAck(fb.att) : "") + "‘" + quoted + "’ 지시 반영해서 제 기준으로 다시 볼게요.";
     var m = ins.match(/([1-5])\s*번/);
     if (m) {
       var tgt = parseInt(m[1], 10) - 1;
@@ -4019,9 +4086,17 @@
 
   function alive(sid) { return sid === state.sessionId && !state.stopped; }
 
+  /* 회의실 마무리 발언자 — 의사결정 중재자가 있고 없으면 실행 총괄이 맞긴다.
+     (직접 입력 성격만 켜져 있으면 예전처럼 '실행 총괄' 결의 성격을 찾는다) */
   function pickSummarizer(talkers) {
-    for (var i = 0; i < talkers.length; i++) {
-      if (archOf(state.slots[talkers[i]].trait) === "exec") return talkers[i];
+    var prefer = ["arbiter", "delivery"];
+    for (var p = 0; p < prefer.length; p++) {
+      for (var i = 0; i < talkers.length; i++) {
+        if (meetingRoleOf(talkers[i]).key === prefer[p]) return talkers[i];
+      }
+    }
+    for (var k = 0; k < talkers.length; k++) {
+      if (meetingArchOf(talkers[k]) === "exec") return talkers[k];
     }
     return talkers[talkers.length - 1];
   }
@@ -4155,8 +4230,8 @@
       }
     } else {
       appendSys(forceDemo && mi.keyed.length
-        ? "데모로 실행 · 실제 응답 대신 성격에 맞춘 예시 대화로 진행합니다"
-        : "데모 모드 · API 키 없이 성격·주제에 맞춘 예시 대화로 진행합니다");
+        ? "데모로 실행 · 실제 응답 대신 역할에 맞춘 예시 대화로 진행합니다"
+        : "데모 모드 · API 키 없이 역할·주제에 맞춘 예시 대화로 진행합니다");
     }
 
     state.stopped = false;
@@ -4973,7 +5048,7 @@
           out.push("### " + t.label);
           out.push("");
         }
-        out.push("#### " + slotName(t.slot) + " · " + (state.slots[t.slot].trait || "성격 미지정") +
+        out.push("#### " + slotName(t.slot) + " · " + roleViewOf(t.slot, false).tag +
           " · " + PROVIDERS[state.slots[t.slot].provider].label);
         out.push("");
         out.push(t.text);
@@ -4986,7 +5061,7 @@
         out.push("> 나: " + fb.text + (fb.att ? " " + attachmentExportLabel(fb.att) : ""));
         out.push("");
         fb.turns.forEach(function (t) {
-          out.push("#### " + slotName(t.slot) + " · " + (state.slots[t.slot].trait || "성격 미지정") +
+          out.push("#### " + slotName(t.slot) + " · " + roleViewOf(t.slot, false).tag +
             " · " + PROVIDERS[state.slots[t.slot].provider].label);
           out.push("");
           out.push(t.text);
@@ -5004,7 +5079,7 @@
       state.chat.turns.forEach(function (t) {
         if (t.slot < 0 || chatSeen[t.slot]) return;
         chatSeen[t.slot] = 1;
-        chatWho.push(slotName(t.slot) + "(" + presetShort(t.slot) + ")");
+        chatWho.push(slotName(t.slot) + "(" + roleViewOf(t.slot, true).short + ")");
       });
       out.push("> " + (state.chat.startedAt || nowStamp()) + " · " + (modeInfo().real ? "실제 AI 연결" : "데모 모드") +
         " · 참여: " + (chatWho.join(", ") || "-"));
@@ -5012,7 +5087,7 @@
       if (state.chat.topic) { out.push("## 주제 · " + state.chat.topic); out.push(""); }
       state.chat.turns.forEach(function (t) {
         if (t.slot < 0) out.push("**나**: " + t.text + (t.att ? " " + attachmentExportLabel(t.att) : ""));
-        else out.push("**" + slotName(t.slot) + " · " + presetTag(t.slot) + "**: " + t.text);
+        else out.push("**" + slotName(t.slot) + " · " + roleViewOf(t.slot, true).tag + "**: " + t.text);
         out.push("");
       });
     }
@@ -5285,6 +5360,12 @@
       applyPreset: applyPreset,
       presetTag: presetTag,
       slotAvatar: slotAvatar,
+      /* v11 · 모드별 역할 */
+      MEETING_ROLES: MEETING_ROLES,
+      meetingRoleOf: meetingRoleOf,
+      roleViewOf: roleViewOf,
+      tagClassOf: tagClassOf,
+      presetAvatarOf: presetAvatarOf,
       renderModeView: renderModeView,
       /* 첨부 (📎) */
       acceptPickedFile: acceptPickedFile,
