@@ -5516,25 +5516,26 @@
     var bestX = 50;
     var bestY = 24;
     var bestGap = -1;
-    for (var t = 0; t < 12; t++) {
-      var x;
-      if (typeof speakerX === "number" && r() < 0.34) {
-        x = speakerX + (r() * 2 - 1) * 15;
-      } else {
-        x = 10 + r() * 80;
-      }
-      if (x < 8) x = 8;
-      if (x > 92) x = 92;
-      var y = 14 + r() * 30;
-      var gap = 99;
-      if (taken && taken.length) {
-        for (var j = 0; j < taken.length; j++) {
-          if (typeof taken[j] === "number") gap = Math.min(gap, Math.abs(x - taken[j]));
+    var gather = typeof speakerX === "number" && r() < 0.22;
+    function pick(biased) {
+      for (var t = 0; t < 12; t++) {
+        var x = (biased ? speakerX + (r() * 2 - 1) * 15 : 10 + r() * 80);
+        if (x < 8) x = 8;
+        if (x > 92) x = 92;
+        var y = 14 + r() * 30;
+        var gap = 99;
+        if (taken && taken.length) {
+          for (var j = 0; j < taken.length; j++) {
+            if (typeof taken[j] === "number") gap = Math.min(gap, Math.abs(x - taken[j]));
+          }
         }
+        if (gap > bestGap) { bestGap = gap; bestX = x; bestY = y; }
+        if (gap >= 19) return;
       }
-      if (gap > bestGap) { bestGap = gap; bestX = x; bestY = y; }
-      if (gap >= 19) break;
     }
+    pick(gather);
+    /* 말하는 AI 옆으로 모이려다 너무 겹치면 무대 전체에서 자리를 다시 고른다 */
+    if (bestGap < 15 && taken && taken.length) pick(false);
     return { x: Math.round(bestX * 10) / 10, y: Math.round(bestY) };
   }
 
