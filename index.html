@@ -3498,7 +3498,7 @@
 
   function demoRespond(i, step, meeting, ctx) {
     var arch = archOf(state.slots[i].trait);
-    return meetLine(i, step, meeting, ctx) + " " + demoPick(DEMO_SHIFT, arch, step.idx) + " " + demoFactLine(arch, ctx.F, false, step.idx + 1);
+    return meetLine(i, step, meeting, ctx) + " " + demoPick(DEMO_SHIFT, arch, step.idx) + " " + demoFactLine(arch, ctx.F, false, step.idx);
   }
 
   function demoSummary(i, step, meeting, ctx) {
