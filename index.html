@@ -1293,6 +1293,7 @@
     100%{transform:translateX(var(--pc-tx)) scale(1);}
   }
   .pc-bubble.prev{
+    bottom:calc(100% + 58px);
     opacity:.6;visibility:visible;transform:translateX(var(--pc-tx)) scale(.92);
     border-width:1px;border-style:dashed;font-size:8.5px;max-width:126px;
   }
@@ -1432,12 +1433,27 @@
   body.play-focus .play-party,
   body.play-focus .play-auto,
   body.play-focus .play-expand{font-size:10px;padding:5px 9px;}
-  body.play-focus .play-inner{flex:1 1 auto;height:auto;min-height:240px;}
-  body.play-focus .play-crit{width:78px;}
-  body.play-focus .pc-bodywrap{width:50px;height:44px;}
-  body.play-focus .pc-head{width:46px;height:40px;}
-  body.play-focus .pc-face{font-size:20px;}
-  body.play-focus .pc-bubble{max-width:196px;font-size:10.5px;}
+  body.play-focus .play-inner{flex:1 1 auto;height:auto;min-height:300px;}
+  /* 무대 가운데로 올려 화면 전체를 쓴다 (바닥도 같이 올린다) */
+  body.play-focus .play-cast{transform:translateY(-24%);}
+  body.play-focus .play-floor{left:-4%;right:-4%;bottom:22%;height:150px;}
+  /* 크게 보기에서는 캐릭터도 화면에 맞게 크게 키운다 */
+  body.play-focus .play-crit{width:104px;}
+  body.play-focus .pc-bodywrap{width:66px;height:58px;}
+  body.play-focus .pc-head{width:60px;height:52px;border-radius:21px;}
+  body.play-focus .pc-face{font-size:27px;}
+  body.play-focus .pc-arm{top:19px;width:9px;height:21px;}
+  body.play-focus .pc-arm.l{left:-4px;}
+  body.play-focus .pc-arm.r{right:-4px;}
+  body.play-focus .pc-leg{bottom:-12px;width:9px;height:18px;}
+  body.play-focus .pc-leg.l{left:18px;}
+  body.play-focus .pc-leg.r{right:18px;}
+  body.play-focus .pc-leg i{width:13px;height:5px;}
+  body.play-focus .pc-shadow{width:46px;height:8px;bottom:-13px;}
+  body.play-focus .pc-name{margin-top:19px;font-size:10px;}
+  body.play-focus .pc-bubble{max-width:236px;font-size:12px;padding:6px 10px;}
+  body.play-focus .pc-bubble.prev{bottom:calc(100% + 64px);max-width:190px;font-size:10px;}
+  body.play-focus .pc-think{padding:5px 9px;}
   body.play-focus .composer{padding:6px 10px 8px;}
   body.play-focus .composer .chips,
   body.play-focus .composer .hint,
