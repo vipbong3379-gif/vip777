@@ -43,6 +43,7 @@ function loadMeetingApp() {
   });
   vm.runInContext([
     presetsSrc,
+    sliceSrc(html, 'var ATTACH_TEXT_LIMIT = 12000;', 'function errMessage(data) {'),
     sliceSrc(html, 'function presetOf(i) {', 'function presetTag(i) {'),
     sliceSrc(html, 'var ARCH_KEYS = [', 'function demoText(step, meeting) {'),
     sliceSrc(html, 'function demoFollowup(i, fb, meeting) {', '  /* ═══════════════════ 회의 실행'),

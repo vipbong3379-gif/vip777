@@ -61,7 +61,22 @@ export function loadApi({ html = readAppHtml(), fetchImpl, globals = {} }) {
     ' OPENROUTER_FALLBACK_MODELS: OPENROUTER_FALLBACK_MODELS, OPENROUTER_FALLBACK_STATUS: OPENROUTER_FALLBACK_STATUS,' +
     ' MODEL_CUSTOM: MODEL_CUSTOM, MODEL_NOTES: MODEL_NOTES, modelOptions: modelOptions,' +
     ' modelOptionLabel: modelOptionLabel, resolveModelChoice: resolveModelChoice,' +
-    ' migrateSavedModel: migrateSavedModel })',
+    ' migrateSavedModel: migrateSavedModel,' +
+    ' callClaude: callClaude,' +
+    ' ATTACH_TEXT_LIMIT: ATTACH_TEXT_LIMIT, ATTACH_IMAGE_MAX_EDGE: ATTACH_IMAGE_MAX_EDGE,' +
+    ' ATTACH_IMAGE_QUALITY: ATTACH_IMAGE_QUALITY, ATTACH_MAX_BYTES: ATTACH_MAX_BYTES,' +
+    ' formatBytes: formatBytes, fileExtOf: fileExtOf, isImageFile: isImageFile, isTextAttachment: isTextAttachment,' +
+    ' fitDimensions: fitDimensions, truncateAttachmentText: truncateAttachmentText,' +
+    ' attachmentMime: attachmentMime, attachmentImageBase64: attachmentImageBase64,' +
+    ' attachmentPromptBlock: attachmentPromptBlock,' +
+    ' attachmentPromptHint: attachmentPromptHint, attachmentTextOnlyNote: attachmentTextOnlyNote,' +
+    ' isImageRejection: isImageRejection, needsTextOnlyRetry: needsTextOnlyRetry,' +
+    ' textOnlyFallbackUser: textOnlyFallbackUser,' +
+    ' geminiPartsFor: geminiPartsFor, openAIUserContent: openAIUserContent,' +
+    ' responsesInputFor: responsesInputFor, claudeContentFor: claudeContentFor,' +
+    ' attachmentExportLabel: attachmentExportLabel,' +
+    ' attachmentDefaultTopic: attachmentDefaultTopic, attachmentDefaultText: attachmentDefaultText,' +
+    ' demoAttachmentAck: demoAttachmentAck })',
     ctx
   );
   return { api, calls };

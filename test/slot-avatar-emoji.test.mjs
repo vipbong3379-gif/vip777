@@ -302,9 +302,9 @@ test('아바타 이모지 CSS: 잘리지 않게 숫자보다 살짝 작게, 칸�
   assert.equal(html.match(/\.avatar\.emo\{font-size:17px;font-weight:400;line-height:1;letter-spacing:0;\}/g).length, 1);
 });
 
-test('서비스 워커: 캐시 이름 v9 + skipWaiting/clients.claim 으로 바로 갱신', () => {
+test('서비스 워커: 캐시 이름 v10 + skipWaiting/clients.claim 으로 바로 갱신', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v9';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v10';/);
   assert.match(sw, /\.then\(\(\) => self\.skipWaiting\(\)\)/);
   assert.match(sw, /\.then\(\(\) => self\.clients\.claim\(\)\)/);
   assert.match(sw, /\/\* AI 다중 회의실/);
