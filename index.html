@@ -478,6 +478,59 @@
   .send:active{transform:scale(.95);}
   .send.stop{background:linear-gradient(180deg,#f2705f,#e0483d);box-shadow:0 6px 16px -8px rgba(224,72,61,.9);padding:0 12px;}
   .hint{margin:6px 2px 0;font-size:10px;color:#aab1c6;text-align:center;letter-spacing:-.2px;}
+
+  /* ───── 📎 사진·파일 첨부 ───── */
+  .attach-btn{
+    flex:0 0 auto;width:42px;height:42px;border-radius:21px;
+    border:1.5px solid #e7eaf4;background:#f7f9ff;color:#5c6479;
+    font-size:17px;line-height:1;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    transition:background .14s ease, border-color .14s ease, color .14s ease, transform .13s ease;
+  }
+  .attach-btn:hover:not(:disabled){background:var(--brand-soft);border-color:#c8d5ff;color:var(--brand-dark);}
+  .attach-btn:active:not(:disabled){transform:scale(.94);}
+  .attach-btn:disabled{opacity:.45;cursor:default;}
+  .attach-btn.on{background:var(--brand-soft);border-color:#b9c8ff;color:var(--brand-dark);}
+  .attach-preview{
+    display:flex;align-items:center;gap:8px;
+    margin:0 1px 8px;padding:6px 8px;
+    background:#f6f8ff;border:1px solid #e3e9ff;border-radius:12px;
+    animation:pop .18s ease;
+  }
+  .attach-preview[hidden]{display:none;}
+  .ap-thumb{
+    flex:0 0 auto;width:38px;height:38px;border-radius:9px;object-fit:cover;
+    background:#fff;border:1px solid #e6e9f3;display:block;
+  }
+  .ap-ico{
+    flex:0 0 auto;width:38px;height:38px;border-radius:9px;
+    background:#fff;border:1px solid #e6e9f3;
+    display:flex;align-items:center;justify-content:center;font-size:17px;
+  }
+  .ap-meta{min-width:0;flex:1 1 auto;}
+  .ap-name{
+    display:block;font-size:11.5px;font-weight:800;color:#3b4560;letter-spacing:-.2px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .ap-size{display:block;font-size:10px;font-weight:600;color:#8b93a9;margin-top:1px;letter-spacing:-.1px;}
+  .ap-x{
+    flex:0 0 auto;width:24px;height:24px;border-radius:8px;cursor:pointer;
+    border:1px solid #dde3f5;background:#fff;color:#7c87a3;font-size:11px;line-height:1;
+  }
+  .ap-x:active{transform:scale(.94);}
+
+  /* 말풍선 안의 첨부물 (사용자 말풍선 = 짙은 남색) */
+  .msg.user .bubble .att-img{
+    display:block;max-width:100%;max-height:220px;margin:1px 0 6px;
+    border-radius:10px;border:1px solid rgba(255,255,255,.2);background:#fff;
+  }
+  .msg.user .bubble .att-file{
+    display:flex;align-items:center;gap:6px;margin:1px 0 5px;padding:5px 9px;
+    background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);
+    border-radius:9px;font-size:11.5px;font-weight:700;letter-spacing:-.2px;
+  }
+  .msg.user .bubble .att-file .af-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .msg.user .bubble .att-file .af-size{flex:0 0 auto;font-size:10px;font-weight:600;opacity:.72;}
   .shake{animation:shake .32s ease;}
   @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 
@@ -1030,13 +1083,16 @@
   <div class="composer">
     <div class="follow-bar" id="followBar" hidden><span class="fb-dot" aria-hidden="true"></span><span>이어서 대화 중 — <b>후속 질문</b>을 보내면 AI들이 다시 답합니다 · 새 주제는 <b>↺ 새 회의</b></span></div>
     <div class="chips" id="chips"></div>
+    <div class="attach-preview" id="attachPreview" hidden></div>
     <div class="inputrow">
+      <button class="attach-btn" id="attachBtn" type="button" aria-label="사진·파일 첨부" title="사진 · 텍스트 파일 첨부">📎</button>
+      <input type="file" id="fileInput" accept="image/*,.txt,.md,.csv,.json,.html,.htm,.js,.css,.log" hidden>
       <div class="inputwrap">
         <textarea id="input" rows="1" placeholder="회의 주제를 입력하세요" maxlength="300" aria-label="회의 주제"></textarea>
       </div>
       <button class="send" id="sendBtn" type="button">회의 시작</button>
     </div>
-    <p class="hint" id="hint">Enter 로 시작 · Shift+Enter 로 줄바꿈</p>
+    <p class="hint" id="hint">Enter 로 시작 · Shift+Enter 로 줄바꿈 · 📎 사진·파일 첨부</p>
   </div>
 
   <!-- 드로어 -->
@@ -1580,6 +1636,9 @@
   var relayStartBtn = $("relayStartBtn");
   var relayPauseBtn = $("relayPauseBtn");
   var relayCost = $("relayCost");
+  var attachBtnEl = $("attachBtn");
+  var fileInputEl = $("fileInput");
+  var attachPreviewEl = $("attachPreview");
 
   var reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
@@ -2259,13 +2318,15 @@
     return { wrap: wrap, body: wrap.querySelector(".btext") };
   }
 
-  function appendUser(text, isFollow) {
+  function appendUser(text, isFollow, att) {
     var wrap = document.createElement("div");
     wrap.className = "msg user" + (isFollow ? " follow" : "");
+    var body = attachmentBubbleHtml(att);
+    if (text) body += esc(text).replace(/\n/g, "<br>");
     wrap.innerHTML =
       '<div class="msg-main">' +
       '  <div class="msg-head"><span class="uname">나</span></div>' +
-      '  <div class="bubble">' + esc(text).replace(/\n/g, "<br>") + "</div>" +
+      '  <div class="bubble">' + body + "</div>" +
       "</div>";
     chatEl.appendChild(wrap);
     scrollDown(true);
@@ -2397,6 +2458,197 @@
     setTimeout(function () { w.className = "inputwrap"; }, 340);
   }
 
+  /* ═══════════════════ 📎 첨부 UI ═══════════════════
+     사진은 캔버스로 줄이고(긴 변 1024px · JPEG 0.82), 텍스트 파일은 읽어서
+     프롬프트 문맥으로 넣는다. 보내기 전에는 입력창 위에 미리보기 칩을 보여 주고,
+     보낸 뒤에는 사용자 말풍선 안에 썸네일·파일 배지로 남긴다. */
+
+  var pendingAtt = null;          /* 아직 보내지 않은 첨부 1개 */
+
+  function dataUrlBytes(dataUrl) {
+    var s = String(dataUrl || "");
+    var i = s.indexOf(",");
+    if (i < 0) return 0;
+    return Math.max(0, Math.round((s.length - i - 1) * 3 / 4));
+  }
+
+  function attachmentPreviewHtml(att) {
+    var thumb;
+    if (att.kind === "image" && att.dataUrl) {
+      thumb = '<img class="ap-thumb" src="' + esc(att.dataUrl) + '" alt="">';
+    } else {
+      thumb = '<span class="ap-ico" aria-hidden="true">📄</span>';
+    }
+    var sub = formatBytes(att.size);
+    if (att.kind === "image" && att.w && att.h) sub += " · " + att.w + "×" + att.h;
+    if (att.kind === "image" && att.compressed) sub += " · 압축됨";
+    if (att.truncated) sub += " · 앞 " + ATTACH_TEXT_LIMIT + "자만";
+    return thumb +
+      '<span class="ap-meta"><span class="ap-name">' + esc(att.name) + "</span>" +
+      '<span class="ap-size">' + esc(sub) + "</span></span>" +
+      '<button class="ap-x" type="button" aria-label="첨부 빼기">✕</button>';
+  }
+
+  function renderAttachmentPreview() {
+    if (!attachPreviewEl) return;
+    if (!pendingAtt) {
+      attachPreviewEl.hidden = true;
+      attachPreviewEl.innerHTML = "";
+      if (attachBtnEl) attachBtnEl.className = "attach-btn";
+      return;
+    }
+    attachPreviewEl.hidden = false;
+    attachPreviewEl.innerHTML = attachmentPreviewHtml(pendingAtt);
+    if (attachBtnEl) attachBtnEl.className = "attach-btn on";
+    var x = attachPreviewEl.querySelector ? attachPreviewEl.querySelector(".ap-x") : null;
+    if (x && x.addEventListener) x.addEventListener("click", function () { clearPendingAttachment(); });
+  }
+
+  function setPendingAttachment(att) {
+    pendingAtt = att || null;
+    renderAttachmentPreview();
+  }
+
+  function clearPendingAttachment() {
+    pendingAtt = null;
+    renderAttachmentPreview();
+    if (fileInputEl) { try { fileInputEl.value = ""; } catch (e) {} }
+  }
+
+  function takePendingAttachment() {
+    var a = pendingAtt;
+    if (a) clearPendingAttachment();
+    return a;
+  }
+
+  function originalImageAttachment(file, dataUrl) {
+    var bytes = dataUrlBytes(dataUrl);
+    if (bytes > 4 * 1024 * 1024) return null;      /* 압축 실패 + 너무 큰 원본은 거절 */
+    return {
+      kind: "image",
+      name: (file && file.name) || "photo.jpg",
+      mime: (file && file.type) || "image/jpeg",
+      size: (file && file.size) || bytes,
+      dataUrl: String(dataUrl),
+      compressed: false
+    };
+  }
+
+  /* 사진 → 캔버스로 긴 변 1024px · JPEG 0.82 로 압축 (모바일 업로드가 빠르도록) */
+  function readImageAsAttachment(file) {
+    return new Promise(function (resolve, reject) {
+      if (typeof FileReader !== "function" || typeof Image !== "function" || !document.createElement) {
+        reject(new Error("이 브라우저에서는 사진을 읽을 수 없습니다"));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("사진을 읽지 못했습니다")); };
+      reader.onload = function () {
+        var original = String(reader.result || "");
+        var img = new Image();
+        img.onerror = function () {
+          var fallback = originalImageAttachment(file, original);
+          if (fallback) resolve(fallback);
+          else reject(new Error("사진이 너무 커요. 더 작은 사진을 골라 주세요."));
+        };
+        img.onload = function () {
+          var att = null;
+          try {
+            var srcW = img.width || img.naturalWidth || 0;
+            var srcH = img.height || img.naturalHeight || 0;
+            var dim = fitDimensions(srcW, srcH, ATTACH_IMAGE_MAX_EDGE);
+            var canvas = document.createElement("canvas");
+            canvas.width = dim.w;
+            canvas.height = dim.h;
+            var ctx = canvas.getContext && canvas.getContext("2d");
+            if (!ctx) throw new Error("canvas");
+            ctx.fillStyle = "#ffffff";                 /* 투명 PNG가 검게 되지 않게 */
+            ctx.fillRect(0, 0, dim.w, dim.h);
+            ctx.drawImage(img, 0, 0, dim.w, dim.h);
+            var dataUrl = canvas.toDataURL("image/jpeg", ATTACH_IMAGE_QUALITY);
+            if (!/^data:image\//.test(String(dataUrl))) throw new Error("canvas");
+            att = {
+              kind: "image",
+              name: (file && file.name) || "photo.jpg",
+              mime: "image/jpeg",
+              size: dataUrlBytes(dataUrl),
+              dataUrl: dataUrl,
+              w: dim.w,
+              h: dim.h,
+              compressed: (dim.w < srcW || dim.h < srcH || String(dataUrl).length < original.length)
+            };
+          } catch (e) {
+            att = null;
+          }
+          if (att) { resolve(att); return; }
+          var fallback = originalImageAttachment(file, original);
+          if (fallback) resolve(fallback);
+          else reject(new Error("사진이 너무 커요. 더 작은 사진을 골라 주세요."));
+        };
+        img.src = original;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* 텍스트 파일 → readAsText (아주 크면 앞 12,000자만) */
+  function readTextAsAttachment(file) {
+    return new Promise(function (resolve, reject) {
+      if (typeof FileReader !== "function") {
+        reject(new Error("이 브라우저에서는 파일을 읽을 수 없습니다"));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("파일을 읽지 못했습니다")); };
+      reader.onload = function () {
+        var cut = truncateAttachmentText(reader.result, ATTACH_TEXT_LIMIT);
+        resolve({
+          kind: "file",
+          name: (file && file.name) || "file.txt",
+          mime: (file && file.type) || "text/plain",
+          size: (file && file.size) || cut.text.length,
+          text: cut.text,
+          truncated: cut.truncated,
+          chars: cut.chars
+        });
+      };
+      reader.readAsText(file, "utf-8");
+    });
+  }
+
+  /* 고른 파일 하나를 첨부로 만든다 (사진이 아니고 텍스트도 아니면 안내) */
+  function acceptPickedFile(file) {
+    if (!file) return;
+    if (!isImageFile(file) && !isTextAttachment(file)) {
+      toast("사진 또는 텍스트 파일(.txt·.md·.csv·.json 등)만 첨부할 수 있어요");
+      return;
+    }
+    if (file.size > ATTACH_MAX_BYTES) {
+      toast("파일이 너무 커요 · " + formatBytes(ATTACH_MAX_BYTES) + "까지 첨부할 수 있어요");
+      return;
+    }
+    var job = isImageFile(file) ? readImageAsAttachment(file) : readTextAsAttachment(file);
+    job.then(function (att) {
+      setPendingAttachment(att);
+      toast(att.kind === "image"
+        ? "사진을 첨부했어요 · " + formatBytes(att.size)
+        : "파일을 첨부했어요 · " + att.chars + "자");
+    }).catch(function (err) {
+      toast(err && err.message ? err.message : "첨부하지 못했어요");
+    });
+  }
+
+  /* 사용자 말풍선에 첨부를 그린다 (사진 썸네일 또는 파일 배지) */
+  function attachmentBubbleHtml(att) {
+    if (!att) return "";
+    if (att.kind === "image" && att.dataUrl) {
+      return '<img class="att-img" src="' + esc(att.dataUrl) + '" alt="' + esc(att.name) + '">';
+    }
+    return '<div class="att-file"><span aria-hidden="true">📄</span>' +
+      '<span class="af-name">' + esc(att.name) + "</span>" +
+      '<span class="af-size">' + esc(formatBytes(att.size)) + "</span></div>";
+  }
+
   /* ═══════════════════ API 호출 ═══════════════════ */
 
   function apiError(status, detail, provider) {
@@ -2427,6 +2679,184 @@
 
   function readJson(res, raw) {
     try { return JSON.parse(raw); } catch (e) { return {}; }
+  }
+
+  /* ═══════════════ 📎 첨부 (사진 · 텍스트 파일) ═══════════════
+     다섯 제공사가 같은 모양의 첨부 객체를 받아 각자의 방식으로 싣는다.
+       { kind: "image", name, mime, size, dataUrl, w, h }   ← 캔버스로 압축한 JPEG
+       { kind: "file",  name, mime, size, text, truncated } ← readAsText로 읽은 본문
+     사진은 멀티모달 파트(image_url · inlineData · image)로, 텍스트 파일은
+     프롬프트 문맥으로 들어가서 텍스트만 읽는 모델도 함께 볼 수 있다. */
+
+  var ATTACH_TEXT_LIMIT = 12000;        /* 아주 큰 텍스트 파일은 앞 12,000자까지만 */
+  var ATTACH_IMAGE_MAX_EDGE = 1024;     /* 긴 변 1024px */
+  var ATTACH_IMAGE_QUALITY = 0.82;      /* JPEG 품질 */
+  var ATTACH_MAX_BYTES = 12 * 1024 * 1024;
+  var ATTACH_TEXT_EXT = [".txt", ".md", ".csv", ".json", ".html", ".htm", ".js", ".mjs", ".css", ".log", ".xml", ".yml", ".yaml", ".ts", ".py", ".tsv", ".ini", ".conf"];
+  var ATTACH_IMAGE_REJECT_STATUS = [400, 404, 415, 422];
+
+  function formatBytes(n) {
+    var v = Number(n) || 0;
+    if (v < 1024) return Math.round(v) + "B";
+    if (v < 1024 * 1024) return String(Math.round(v / 102.4) / 10) + "KB";
+    return String(Math.round(v / 104857.6) / 10) + "MB";
+  }
+
+  function fileExtOf(name) {
+    var m = String(name || "").toLowerCase().match(/(\.[a-z0-9]+)$/);
+    return m ? m[1] : "";
+  }
+
+  function isImageFile(file) {
+    return !!(file && /^image\//i.test(String(file.type || "")));
+  }
+
+  function isTextAttachment(file) {
+    if (!file) return false;
+    var type = String(file.type || "").toLowerCase();
+    if (/^text\//.test(type)) return true;
+    if (/^application\/(json|xml|x-javascript|javascript)$/.test(type)) return true;
+    return ATTACH_TEXT_EXT.indexOf(fileExtOf(file.name)) >= 0;
+  }
+
+  /* 긴 변을 maxEdge에 맞춘 크기 (비율 유지 · 정수 픽셀) */
+  function fitDimensions(w, h, maxEdge) {
+    var max = Number(maxEdge) || ATTACH_IMAGE_MAX_EDGE;
+    var W = Math.round(Number(w) || 0);
+    var H = Math.round(Number(h) || 0);
+    if (W <= 0 || H <= 0) return { w: 1, h: 1 };
+    if (W <= max && H <= max) return { w: W, h: H };
+    var scale = max / Math.max(W, H);
+    return { w: Math.max(1, Math.round(W * scale)), h: Math.max(1, Math.round(H * scale)) };
+  }
+
+  /* 텍스트 파일 본문 정리 + 앞부분만 남기기 (잘렸는지도 함께 돌려준다) */
+  function truncateAttachmentText(text, limit) {
+    var s = String(text == null ? "" : text).replace(/\r\n?/g, "\n");
+    var max = (typeof limit === "number" && limit > 0) ? limit : ATTACH_TEXT_LIMIT;
+    if (s.length <= max) return { text: s, truncated: false, chars: s.length };
+    return { text: s.slice(0, max), truncated: true, chars: s.length };
+  }
+
+  function attachmentMime(att) {
+    return (att && att.mime) || "image/jpeg";
+  }
+
+  /* data:image/jpeg;base64,XXXX → XXXX (Gemini inlineData · Claude base64) */
+  function attachmentImageBase64(att) {
+    if (!att || att.kind !== "image") return "";
+    var s = String(att.dataUrl || "");
+    var i = s.indexOf(",");
+    return i >= 0 ? s.slice(i + 1) : s;
+  }
+
+  /* 프롬프트에 들어가는 첨부 문맥 — 텍스트 파일 본문은 여기서 모두에게 전달된다 */
+  function attachmentPromptBlock(att) {
+    if (!att) return "";
+    if (att.kind === "image") {
+      return "\n\n[\uCCA8\uBD80 \uC774\uBBF8\uC9C0: " + att.name + " \u00B7 " + formatBytes(att.size) + "]";
+    }
+    var body = String(att.text == null ? "" : att.text);
+    var out = "\n\n[\uCCA8\uBD80 \uD30C\uC77C: " + att.name + " \u00B7 " + formatBytes(att.size) + "]\n```\n" + body + "\n```";
+    if (att.truncated) {
+      out += "\n[\uC548\uB0B4: \uD30C\uC77C\uC774 \uAE38\uC5B4 \uC55E\uBD80\uBD84 " + ATTACH_TEXT_LIMIT + "\uC790\uB9CC \uB123\uC5C8\uC2B5\uB2C8\uB2E4. \uB098\uBA38\uC9C0\uB294 \uC0DD\uB7B5\uB418\uC5C8\uC2B5\uB2C8\uB2E4.]";
+    }
+    return out;
+  }
+
+  /* 사진이 실려 있을 때만 붙는 한 줄 지시 (텍스트 파일은 본문이 이미 들어가 있다) */
+  function attachmentPromptHint(att) {
+    if (!att || att.kind !== "image") return "";
+    return "\n[\uC9C0\uC2DC: \uCCA8\uBD80\uB41C \uC0AC\uC9C4\uC744 \uC9C1\uC811 \uBCF4\uACE0, \uC0AC\uC9C4\uC5D0\uC11C \uD655\uC778\uB418\uB294 \uAD6C\uCCB4\uC801\uC778 \uAC83(\uC0AC\uBB3C\u00B7\uBD84\uC704\uAE30\u00B7\uBB38\uC81C\uC810) \uC744 \uCD5C\uC18C \uD558\uB098 \uC5B8\uAE09\uD574\uB77C.]";
+  }
+
+  /* 이미지를 못 읽는 모델에 보내는 한 줄 (회의가 멈추지 않게 텍스트 문맥으로 참여) */
+  function attachmentTextOnlyNote(att) {
+    if (!att) return "";
+    return "[\uCCA8\uBD80 \uC774\uBBF8\uC9C0: " + att.name + " \u2014 \uC774 \uBAA8\uB378\uC740 \uC774\uBBF8\uC9C0 \uC9C1\uC811 \uC778\uC2DD\uC744 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC544 \uD14D\uC2A4\uD2B8 \uBB38\uB9E5\uC73C\uB85C \uCC38\uC5EC\uD569\uB2C8\uB2E4]";
+  }
+
+  /* 이미지 거부(400/404/415/422) → 같은 모델에 텍스트-only로 한 번 더 */
+  function isImageRejection(err) {
+    return !!(err && ATTACH_IMAGE_REJECT_STATUS.indexOf(err.status) >= 0);
+  }
+
+  function needsTextOnlyRetry(err, att) {
+    return !!(att && att.kind === "image" && isImageRejection(err));
+  }
+
+  function textOnlyFallbackUser(user, att) {
+    var note = attachmentTextOnlyNote(att);
+    return note ? String(user == null ? "" : user) + "\n\n" + note : String(user == null ? "" : user);
+  }
+
+  /* ── 제공사별 요청 본문 ── */
+
+  /* Gemini: contents[0].parts = [text, inlineData] */
+  function geminiPartsFor(att, user) {
+    var parts = [{ text: String(user == null ? "" : user) }];
+    if (att && att.kind === "image" && att.dataUrl) {
+      parts.push({ inlineData: { mimeType: attachmentMime(att), data: attachmentImageBase64(att) } });
+    }
+    return parts;
+  }
+
+  /* ChatGPT·Groq·OpenRouter (Chat Completions): content 배열 + image_url */
+  function openAIUserContent(att, user) {
+    if (!att || att.kind !== "image" || !att.dataUrl) return String(user == null ? "" : user);
+    return [
+      { type: "text", text: String(user == null ? "" : user) },
+      { type: "image_url", image_url: { url: String(att.dataUrl) } }
+    ];
+  }
+
+  /* ChatGPT Responses API: input + input_image */
+  function responsesInputFor(att, user) {
+    if (!att || att.kind !== "image" || !att.dataUrl) return String(user == null ? "" : user);
+    return [{
+      role: "user",
+      content: [
+        { type: "input_text", text: String(user == null ? "" : user) },
+        { type: "input_image", image_url: String(att.dataUrl) }
+      ]
+    }];
+  }
+
+  /* Claude: content = [image(base64), text] */
+  function claudeContentFor(att, user) {
+    if (!att || att.kind !== "image" || !att.dataUrl) return String(user == null ? "" : user);
+    return [
+      { type: "image", source: { type: "base64", media_type: attachmentMime(att), data: attachmentImageBase64(att) } },
+      { type: "text", text: String(user == null ? "" : user) }
+    ];
+  }
+
+  /* 요약 복사 · .md 저장에 남기는 표시 */
+  function attachmentExportLabel(att) {
+    return att ? "[\uCCA8\uBD80: " + att.name + "]" : "";
+  }
+
+  /* 첨부만 보내도 대화가 시작되도록 만드는 기본 문장 */
+  function attachmentDefaultTopic(att) {
+    if (!att) return "";
+    return att.kind === "image"
+      ? "\uCCA8\uBD80\uD55C \uC0AC\uC9C4(" + att.name + ")\uC5D0 \uB300\uD574 \uC774\uC57C\uAE30\uD574 \uC918"
+      : "\uCCA8\uBD80\uD55C \uD30C\uC77C(" + att.name + ")\uC744 \uAC80\uD1A0\uD574 \uC918";
+  }
+
+  function attachmentDefaultText(att) {
+    if (!att) return "";
+    return att.kind === "image"
+      ? "\uCCA8\uBD80\uD55C \uC0AC\uC9C4 \uBCF4\uACE0 \uC758\uACAC \uC918"
+      : "\uCCA8\uBD80\uD55C \uD30C\uC77C \uB0B4\uC6A9 \uAC80\uD1A0\uD574 \uC918";
+  }
+
+  /* 데모 대사에서 첨부 이름을 자연스럽게 언급한다 */
+  function demoAttachmentAck(att) {
+    if (!att) return "";
+    return att.kind === "image"
+      ? "\uC62C\uB824\uC8FC\uC2E0 \uC0AC\uC9C4 '" + att.name + "' \uBD24\uC5B4\uC694. "
+      : "\uCCA8\uBD80\uD574 \uC8FC\uC2E0 '" + att.name + "' \uD30C\uC77C \uC77D\uC5C8\uACE0\uC694. ";
   }
 
   function errMessage(data) {
@@ -2484,12 +2914,12 @@
   }
 
   /* Gemini 모델 하나에 요청 1회 */
-  function geminiGenerate(slot, sys, user, model, signal) {
+  function geminiGenerate(slot, sys, user, att, model, signal) {
     var url = "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(cleanApiKey(slot.key, "Gemini"));
     var body = {
       systemInstruction: { parts: [{ text: sys }] },
-      contents: [{ role: "user", parts: [{ text: user }] }],
+      contents: [{ role: "user", parts: geminiPartsFor(att, user) }],
       generationConfig: { temperature: 0.9, topP: 0.95, maxOutputTokens: 1400 }
     };
     return fetch(url, {
@@ -2523,6 +2953,7 @@
      ■ 중지(signal abort)는 예외 없이 즉시 중단한다. */
   async function callGemini(slot, sys, user, signal, opts) {
     opts = opts || {};
+    var att = opts.att || null;
     var attempt = opts.attempt || function (run) { return run(signal); };
     var primary = slot.model || PROVIDERS.gemini.model;
     var queue = [primary];
@@ -2535,7 +2966,7 @@
       var model = queue[i];
       tried.push(model);
       try {
-        var text = await attempt(function (sig) { return geminiGenerate(slot, sys, user, model, sig); },
+        var text = await attempt(function (sig) { return geminiGenerate(slot, sys, user, att, model, sig); },
                                  { final: i === queue.length - 1, model: model });
         if (opts.onModelUsed) opts.onModelUsed(model);
         return text;
@@ -2551,12 +2982,12 @@
   }
 
   /* OpenAI Chat Completions 요청 1회 */
-  function openAIChat(slot, sys, user, model, signal) {
+  function openAIChat(slot, sys, user, att, model, signal) {
     var body = {
       model: model,
       messages: [
         { role: "system", content: sys },
-        { role: "user", content: user }
+        { role: "user", content: openAIUserContent(att, user) }
       ],
       temperature: 0.85,
       max_tokens: 1200
@@ -2595,6 +3026,7 @@
      시도별 제한 시간과 ■ 중지는 Gemini와 똑같이 동작한다. */
   async function callOpenAI(slot, sys, user, signal, opts) {
     opts = opts || {};
+    var att = opts.att || null;
     var attempt = opts.attempt || function (run) { return run(signal); };
     var primary = slot.model || PROVIDERS.chatgpt.model;
     var hasFallback = primary !== OPENAI_FALLBACK_MODEL;
@@ -2602,7 +3034,7 @@
     var tried = [primary];
     var err;
     try {
-      var text = await attempt(function (sig) { return openAIChat(slot, sys, user, primary, sig); },
+      var text = await attempt(function (sig) { return openAIChat(slot, sys, user, att, primary, sig); },
                                { final: !hasFallback, model: primary });
       used(primary);
       return text;
@@ -2612,7 +3044,7 @@
     }
     if (err && err.endpoint) {
       try {
-        var text2 = await attempt(function (sig) { return callOpenAIResponses(slot, sys, user, primary, sig); },
+        var text2 = await attempt(function (sig) { return callOpenAIResponses(slot, sys, user, att, primary, sig); },
                                   { final: !hasFallback, model: primary });
         used(primary);
         return text2;
@@ -2630,7 +3062,7 @@
     if (!hasFallback) throw err || apiError(0, "요청을 보내지 못했습니다", "ChatGPT");
     tried.push(OPENAI_FALLBACK_MODEL);
     try {
-      var text3 = await attempt(function (sig) { return openAIChat(slot, sys, user, OPENAI_FALLBACK_MODEL, sig); },
+      var text3 = await attempt(function (sig) { return openAIChat(slot, sys, user, att, OPENAI_FALLBACK_MODEL, sig); },
                                 { final: true, model: OPENAI_FALLBACK_MODEL });
       used(OPENAI_FALLBACK_MODEL);
       return text3;
@@ -2641,11 +3073,11 @@
   }
 
   // 새 모델이 Chat Completions 대신 Responses API만 받는 경우의 두 번째 경로
-  function callOpenAIResponses(slot, sys, user, model, signal) {
+  function callOpenAIResponses(slot, sys, user, att, model, signal) {
     var body = {
       model: model,
       instructions: sys,
-      input: user,
+      input: responsesInputFor(att, user),
       max_output_tokens: 1400
     };
     return fetch("https://api.openai.com/v1/responses", {
@@ -2680,13 +3112,13 @@
     });
   }
 
-  function callClaude(slot, sys, user, signal) {
+  function callClaude(slot, sys, user, signal, att) {
     var model = slot.model || PROVIDERS.claude.model;
     var body = {
       model: model,
       max_tokens: 1200,
       system: sys,
-      messages: [{ role: "user", content: user }]
+      messages: [{ role: "user", content: claudeContentFor(att, user) }]
     };
     return fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -2758,12 +3190,12 @@
   }
 
   /* Groq Chat Completions 요청 1회 */
-  function groqChat(slot, sys, user, model, signal) {
+  function groqChat(slot, sys, user, att, model, signal) {
     var body = {
       model: model,
       messages: [
         { role: "system", content: sys },
-        { role: "user", content: user }
+        { role: "user", content: openAIUserContent(att, user) }
       ],
       temperature: 0.85,
       /* gpt-oss 같은 추론 모델은 답을 쓰기 전에 생각(reasoning)에 토큰을 먼저 씁니다.
@@ -2800,6 +3232,8 @@
   /* Groq 호출: 모델이 없거나 접근 불가(400/403/404)·한도(429)·혼잡(503)·제한 시간 초과면
      지금 무료로 쓸 수 있는 다음 모델로 자동 우회한다. 답한 모델은 슬롯에 기억된다. */
   async function callGroq(slot, sys, user, signal, opts) {
+    opts = opts || {};
+    var att = opts.att || null;
     var primary = slot.model || PROVIDERS.groq.model;
     return callModelQueue({
       label: "Groq",
@@ -2807,17 +3241,17 @@
       statuses: GROQ_FALLBACK_STATUS,
       signal: signal,
       opts: opts,
-      run: function (model, sig) { return groqChat(slot, sys, user, model, sig); }
+      run: function (model, sig) { return chatRunWithImageFallback(groqChat, slot, sys, user, att, model, sig); }
     });
   }
 
   /* OpenRouter Chat Completions 요청 1회 */
-  function openRouterChat(slot, sys, user, model, signal) {
+  function openRouterChat(slot, sys, user, att, model, signal) {
     var body = {
       model: model,
       messages: [
         { role: "system", content: sys },
-        { role: "user", content: user }
+        { role: "user", content: openAIUserContent(att, user) }
       ],
       temperature: 0.85,
       max_tokens: 1200
@@ -2854,6 +3288,8 @@
   /* OpenRouter 호출: 고른 모델이 없거나 이 등급에서 막혔거나(404/403)
      한도·혼잡(429/503)·제한 시간 초과면 openrouter/auto → 무료 모델로 우회한다. */
   async function callOpenRouter(slot, sys, user, signal, opts) {
+    opts = opts || {};
+    var att = opts.att || null;
     var primary = slot.model || PROVIDERS.openrouter.model;
     return callModelQueue({
       label: "OpenRouter",
@@ -2861,7 +3297,23 @@
       statuses: OPENROUTER_FALLBACK_STATUS,
       signal: signal,
       opts: opts,
-      run: function (model, sig) { return openRouterChat(slot, sys, user, model, sig); }
+      run: function (model, sig) { return chatRunWithImageFallback(openRouterChat, slot, sys, user, att, model, sig); }
+    });
+  }
+
+  /* ── 이미지를 못 읽는 텍스트 전용 모델 대비 ──────────────────────
+     Groq·OpenRouter에는 사진을 image_url로 싣는다. 그 모델이 이미지 입력을
+     거부하면(400/404 등) 회의를 멈추지 않고, 같은 모델에 텍스트-only로 한 번 더
+     보내면서 '[첨부 이미지: 이름 — …텍스트 문맥으로 참여합니다]' 한 줄을 붙인다. */
+  function chatRunWithImageFallback(chatFn, slot, sys, user, att, model, sig) {
+    return chatFn(slot, sys, user, att, model, sig).catch(function (err) {
+      if (!needsTextOnlyRetry(err, att)) throw err;
+      return chatFn(slot, sys, textOnlyFallbackUser(user, att), null, model, sig).then(function (text) {
+        return text;
+      }, function (err2) {
+        if (err2) err2.imageFallback = true;   /* 다음 모델도 같은 방식으로 시도된다 */
+        throw err2;
+      });
     });
   }
 
@@ -2958,6 +3410,7 @@
      제한 시간이 따로 걸린다. */
   function callSlot(slot, sys, user, signal, opts) {
     var p = PROVIDERS[slot.provider] || PROVIDERS.gemini;
+    var att = (opts && opts.att) || null;
     var fn = p.id === "gemini" ? callGemini
       : p.id === "chatgpt" ? callOpenAI
       : p.id === "claude" ? callClaude
@@ -2984,8 +3437,8 @@
     }
 
     var work = deepFallback
-      ? function () { return fn(slot, sys, user, signal, { attempt: attempt, onModelUsed: modelWorked }); }
-      : function () { return attempt(function (sig) { return fn(slot, sys, user, sig); }, { final: true, model: currentModel }); };
+      ? function () { return fn(slot, sys, user, signal, { attempt: attempt, onModelUsed: modelWorked, att: att }); }
+      : function () { return attempt(function (sig) { return fn(slot, sys, user, sig, att); }, { final: true, model: currentModel }); };
 
     return Promise.resolve().then(work).then(function (text) { return text; }, function (err) {
       if (err && err.name === "AbortError") throw err;   /* ■ 중지 — 그대로 올려보낸다 */
@@ -3096,7 +3549,7 @@
     } else {
       hint = "1라운드에서 나온 주장 하나를 골라 반박하거나 보완해라. 아까 네가 한 말에서 무엇을 바꿨는지 한 문장으로 짚어라. 불릿 없이 2~4문장, 100~200자.";
     }
-    return "회의 주제: " + meeting.topic + "\n\n" +
+    return "회의 주제: " + meeting.topic + attachmentPromptBlock(meeting.att) + attachmentPromptHint(meeting.att) + "\n\n" +
       "지금까지의 회의 내용:\n" + transcript + "\n\n" +
       "네 차례 지시: " + hint + "\n" +
       "위 내용을 반영해 네 발언을 바로 작성해라. 인사말 없이 본문만.";
@@ -3143,9 +3596,9 @@
   }
 
   function followupUserPrompt(i, fb, meeting) {
-    return "회의 주제: " + meeting.topic + "\n\n" +
+    return "회의 주제: " + meeting.topic + attachmentPromptBlock(meeting.att) + "\n\n" +
       "지금까지의 회의 전체 내용:\n" + transcriptOf(meeting, true) + "\n\n" +
-      "사용자의 후속 지시: " + fb.text + "\n\n" +
+      "사용자의 후속 지시: " + fb.text + attachmentPromptBlock(fb.att) + attachmentPromptHint(fb.att) + "\n\n" +
       "위 지시에 맞춰 네 발언을 바로 작성해라. 인사말 없이 본문만.";
   }
 
@@ -3493,7 +3946,8 @@
 
   function demoOpening(i, step, meeting, ctx) {
     var arch = archOf(state.slots[i].trait);
-    return meetLine(i, step, meeting, ctx) + " " + demoFactLine(arch, ctx.F, true, step.idx) + " " + demoPick(DEMO_PUSH, arch, step.idx);
+    var ack = (meeting.att && step.idx === 0) ? demoAttachmentAck(meeting.att) : "";
+    return ack + meetLine(i, step, meeting, ctx) + " " + demoFactLine(arch, ctx.F, true, step.idx) + " " + demoPick(DEMO_PUSH, arch, step.idx);
   }
 
   function demoRespond(i, step, meeting, ctx) {
@@ -3518,6 +3972,7 @@
     }
     basis += "- " + F.cr1 + "\n";
     basis += "- 기한과 판단 지표가 명확해 미루기가 줄어듦";
+    if (meeting.att) basis = "- 첨부한 '" + meeting.att.name + "' 자료를 근거로 삼음\n" + basis;
 
     var fl = presetFlavor(step.slot);
     return (fl ? fl + " " : "") + "‘" + ctx.topic + "’ 기준으로 " + who + " 논의를 하나로 묶겠습니다. 결론부터.\n\n" +
@@ -3546,7 +4001,7 @@
     var fl = presetFlavor(i);
     var ins = String(fb.text || "");
     var quoted = ins.length > 30 ? ins.slice(0, 30) + "…" : ins;
-    var out = (fl ? fl + " " : "") + "‘" + quoted + "’ 지시 반영해서 제 기준으로 다시 볼게요.";
+    var out = (fl ? fl + " " : "") + (fb.att ? demoAttachmentAck(fb.att) : "") + "‘" + quoted + "’ 지시 반영해서 제 기준으로 다시 볼게요.";
     var m = ins.match(/([1-5])\s*번/);
     if (m) {
       var tgt = parseInt(m[1], 10) - 1;
@@ -3591,6 +4046,7 @@
 
   function setRunningUI(on) {
     state.running = on;
+    if (attachBtnEl) attachBtnEl.disabled = on;
     if (on) {
       sendBtn.textContent = "■ 중지";
       sendBtn.className = "send stop";
@@ -3623,7 +4079,7 @@
       inputEl.setAttribute("placeholder", CHAT_PLACEHOLDER);
       hintEl.textContent = state.running
         ? "AI들이 떠드는 중... (■ 중지로 멈출 수 있어요)"
-        : "Enter 로 보내기 · Shift+Enter 로 줄바꿈";
+        : "Enter 로 보내기 · Shift+Enter 로 줄바꿈 · 📎 사진·파일 첨부";
       if (!state.running) {
         sendBtn.textContent = "수다 던지기";
         sendBtn.className = "send chat";
@@ -3636,7 +4092,7 @@
     followBar.hidden = !on;
     chipsEl.className = "chips" + (on ? " hidden" : "");
     inputEl.setAttribute("placeholder", on ? FOLLOW_PLACEHOLDER : TOPIC_PLACEHOLDER);
-    hintEl.textContent = on ? "Enter 로 이어 말하기 · Shift+Enter 로 줄바꿈" : "Enter 로 시작 · Shift+Enter 로 줄바꿈";
+    hintEl.textContent = on ? "Enter 로 이어 말하기 · Shift+Enter 로 줄바꿈 · 📎 사진·파일" : "Enter 로 시작 · Shift+Enter 로 줄바꿈 · 📎 사진·파일 첨부";
     if (!state.running) {
       sendBtn.textContent = on ? "이어 말하기" : "회의 시작";
       sendBtn.className = "send" + (on ? " follow" : "");
@@ -3649,9 +4105,11 @@
   function startMeeting(topic, forceDemo) {
     if (isChatMode()) { sendChat(topic); return; }
     topic = String(topic || "").replace(/\s+/g, " ").trim();
+    /* 글 없이 사진·파일만 보내도 회의가 시작되도록 기본 주제를 만든다 */
+    if (!topic && pendingAtt) topic = attachmentDefaultTopic(pendingAtt);
     if (!topic) {
       shakeInput();
-      toast("회의 주제를 먼저 입력해 주세요");
+      toast("회의 주제나 첨부할 사진·파일을 먼저 넣어 주세요");
       return;
     }
     if (state.running) return;
@@ -3668,10 +4126,12 @@
     var skipped = real ? mi.actives.filter(function (i) { return mi.keyed.indexOf(i) === -1; }) : [];
 
     var isNew = state.meetings.length > 0;
+    var att = takePendingAttachment();
     var meeting = {
       topic: topic,
       mode: real ? "real" : "demo",
       rounds: state.rounds,
+      att: att,
       turns: [],
       startedAt: nowStamp()
     };
@@ -3682,7 +4142,7 @@
     if (!isNew) chatEl.innerHTML = "";
     else appendRound("새 회의", true);
 
-    appendUser(topic);
+    appendUser(topic, false, att);
     updateActions();
 
     if (meeting.mode === "real") {
@@ -3764,7 +4224,8 @@
             state.slots[step.slot],
             sysPrompt(step.slot, step),
             userPrompt(step.slot, step, meeting),
-            state.ctrl ? state.ctrl.signal : undefined
+            state.ctrl ? state.ctrl.signal : undefined,
+            { att: meeting.att || null }
           );
           setTyping(step.slot, false);
           got = true;
@@ -3791,7 +4252,8 @@
 
   function startFollowup(text) {
     text = String(text || "").replace(/\s+/g, " ").trim();
-    if (!text) { shakeInput(); toast("이어서 할 말을 먼저 입력해 주세요"); return; }
+    if (!text && pendingAtt) text = attachmentDefaultText(pendingAtt);
+    if (!text) { shakeInput(); toast("이어서 할 말이나 첨부할 사진·파일을 먼저 넣어 주세요"); return; }
     if (state.running) return;
     if (!state.meetings.length) { startMeeting(text, false); return; }
 
@@ -3809,13 +4271,14 @@
 
     var fb = {
       text: text,
+      att: takePendingAttachment(),
       mode: real ? "real" : "demo",
       turns: [],
       label: "후속 " + (meeting.followups.length + 1) + " · 이어 말하기"
     };
     meeting.followups.push(fb);
 
-    appendUser(text, true);
+    appendUser(text, true, fb.att);
     appendRound(fb.label, false, "followup");
     if (real) {
       appendSys("후속 · 실제 AI 모드 (" + talkers.map(function (i) { return slotName(i); }).join(", ") + ")" +
@@ -3879,7 +4342,8 @@
             state.slots[i],
             followupSystemPrompt(i),
             followupUserPrompt(i, fb, meeting),
-            state.ctrl ? state.ctrl.signal : undefined
+            state.ctrl ? state.ctrl.signal : undefined,
+            { att: fb.att || null }
           );
           setTyping(i, false);
           got = true;
@@ -4040,7 +4504,7 @@
   function renderMeetingHistory() {
     state.meetings.forEach(function (m, idx) {
       if (idx > 0) appendRound("새 회의", true);
-      appendUser(m.topic);
+      appendUser(m.topic, false, m.att);
       var lastLabel = "";
       (m.turns || []).forEach(function (t) {
         if (t.label !== lastLabel) {
@@ -4050,7 +4514,7 @@
         staticAgentRow(t.slot, t.text);
       });
       (m.followups || []).forEach(function (fb) {
-        appendUser(fb.text, true);
+        appendUser(fb.text, true, fb.att);
         appendRound(fb.label, false, "followup");
         fb.turns.forEach(function (t) { staticAgentRow(t.slot, t.text); });
       });
@@ -4060,7 +4524,7 @@
 
   function renderChatHistory() {
     state.chat.turns.forEach(function (t) {
-      if (t.slot < 0) appendUser(t.text);
+      if (t.slot < 0) appendUser(t.text, false, t.att);
       else staticAgentRow(t.slot, t.text);
     });
   }
@@ -4092,7 +4556,7 @@
   }
 
   /* 데모용 단톡방 대사 — 슬롯의 성격 프리셋마다 말투가 다르다 */
-  function chatDemoText(i) {
+  function chatDemoText(i, opts) {
     var p = presetOf(i);
     var bankOpen = (p.chatOpen && p.chatOpen.length) ? p.chatOpen : PRESETS[0].chatOpen;
     var bankMore = (p.chatMore && p.chatMore.length) ? p.chatMore : PRESETS[0].chatMore;
@@ -4120,6 +4584,10 @@
     globalRecent.push(line);
     if (globalRecent.length > 3) globalRecent.shift();
     state.chatGlobal = globalRecent;
+    /* 첨부를 보낸 직후 대답하는 첫 AI는 사진·파일 이름을 자연스럽게 언급한다 */
+    var att = opts && opts.att;
+    var lastTurn = state.chat.turns[state.chat.turns.length - 1];
+    if (att && lastTurn && lastTurn.slot < 0) line = demoAttachmentAck(att) + line;
     return line;
   }
 
@@ -4138,6 +4606,7 @@
   }
 
   function chatUserPrompt(i, opts) {
+    var att = (opts && opts.att) || null;
     var lines = [];
     if (state.chat.topic) lines.push("단톡방에서 나눈 주제: " + state.chat.topic);
     var recent = state.chat.turns.slice(-12);
@@ -4146,7 +4615,7 @@
       var p = presetOf(t.slot);
       return "[" + shortName(t.slot) + (p.id !== "custom" ? " · " + p.short : "") + "] " + t.text;
     }).join("\n");
-    lines.push("지금까지의 대화:\n" + (log || "(아직 대화 없음)"));
+    lines.push("지금까지의 대화:\n" + (log || "(아직 대화 없음)") + attachmentPromptBlock(att) + attachmentPromptHint(att));
     lines.push(opts && opts.relay
       ? "지금은 자동 수다 중이다. 네 성격대로 짧게 한마디 던져라."
       : "이 흐름에 네 성격대로 한마디 받아쳐라.");
@@ -4199,7 +4668,8 @@
             state.slots[i],
             chatSysPrompt(i),
             chatUserPrompt(i, opts),
-            ctrl ? ctrl.signal : undefined
+            ctrl ? ctrl.signal : undefined,
+            { att: opts.att || null }
           );
           if (!text) throw apiError(0, "모델이 빈 응답을 보냈습니다", PROVIDERS[state.slots[i].provider].label);
         }
@@ -4232,13 +4702,13 @@
     return true;
   }
 
-  async function chatRound(talkers) {
+  async function chatRound(talkers, att) {
     /* 1→2→3 고정 순서 대신 매번 섞인 순서로 한 명씩 말한다 */
     var prevTurn = chatPrevTurn();
     var order = chatRoundOrder(talkers, prevTurn ? prevTurn.slot : -1);
     for (var k = 0; k < order.length; k++) {
       if (!state.running || state.stopped) return false;
-      var ok = await chatGenerate(order[k], { relay: false });
+      var ok = await chatGenerate(order[k], { relay: false, att: att || null });
       if (!ok) return false;
       await wait(130);
     }
@@ -4247,7 +4717,8 @@
 
   async function sendChat(raw) {
     var text = String(raw || "").replace(/\s+/g, " ").trim();
-    if (!text) { shakeInput(); toast("하고 싶은 말을 먼저 입력해 주세요"); return; }
+    if (!text && pendingAtt) text = attachmentDefaultText(pendingAtt);
+    if (!text) { shakeInput(); toast("하고 싶은 말이나 첨부할 사진·파일을 먼저 넣어 주세요"); return; }
     if (state.running) return;
 
     var mi = modeInfo();
@@ -4265,10 +4736,11 @@
     }
 
     removeWelcome();
+    var att = takePendingAttachment();
     if (!state.chat.topic) state.chat.topic = text;
     if (!state.chat.startedAt) state.chat.startedAt = nowStamp();
-    appendUser(text);
-    state.chat.turns.push({ slot: -1, text: text, at: nowStamp() });
+    appendUser(text, false, att);
+    state.chat.turns.push({ slot: -1, text: text, att: att, at: nowStamp() });
     updateActions();
 
     var talkers = mi.real ? mi.keyed.slice() : mi.actives.slice();
@@ -4290,7 +4762,7 @@
 
     var ok = false;
     try {
-      ok = await chatRound(talkers);
+      ok = await chatRound(talkers, att);
     } catch (e) {
       appendSys("예상치 못한 오류로 수다가 멈췄습니다: " + (e && e.message ? e.message : "알 수 없음"));
     }
@@ -4488,6 +4960,7 @@
         who.push(slotName(t.slot) + "(" + PROVIDERS[state.slots[t.slot].provider].label + ")");
       });
       out.push("## " + (many ? (i + 1) + "번째 회의 · " : "주제 · ") + m.topic);
+      if (m.att) { out.push(""); out.push(attachmentExportLabel(m.att)); }
       out.push("> " + m.startedAt + " · " + (m.mode === "real" ? "실제 AI 연결" : "데모 모드") +
         " · " + (m.rounds === 1 ? "1라운드" : "2라운드") +
         " · 참여: " + (who.join(", ") || "-"));
@@ -4510,7 +4983,7 @@
       (m.followups || []).forEach(function (fb) {
         out.push("### " + fb.label);
         out.push("");
-        out.push("> 나: " + fb.text);
+        out.push("> 나: " + fb.text + (fb.att ? " " + attachmentExportLabel(fb.att) : ""));
         out.push("");
         fb.turns.forEach(function (t) {
           out.push("#### " + slotName(t.slot) + " · " + (state.slots[t.slot].trait || "성격 미지정") +
@@ -4538,7 +5011,7 @@
       out.push("");
       if (state.chat.topic) { out.push("## 주제 · " + state.chat.topic); out.push(""); }
       state.chat.turns.forEach(function (t) {
-        if (t.slot < 0) out.push("**나**: " + t.text);
+        if (t.slot < 0) out.push("**나**: " + t.text + (t.att ? " " + attachmentExportLabel(t.att) : ""));
         else out.push("**" + slotName(t.slot) + " · " + presetTag(t.slot) + "**: " + t.text);
         out.push("");
       });
@@ -4631,6 +5104,7 @@
     chatEl.innerHTML = "";
     inputEl.value = "";
     inputEl.style.height = "";
+    clearPendingAttachment();
     applyModeChrome();
     renderWelcome();
     refreshFollowMode();
@@ -4741,6 +5215,20 @@
 
     sendBtn.addEventListener("click", function () { submitInput(); });
 
+    if (attachBtnEl && fileInputEl) {
+      attachBtnEl.addEventListener("click", function () {
+        if (state.running) return;
+        if (fileInputEl.click) fileInputEl.click();
+      });
+      fileInputEl.addEventListener("change", function () {
+        var picked = null;
+        try { picked = this.files && this.files[0]; } catch (e) { picked = null; }
+        if (picked) acceptPickedFile(picked);
+        try { this.value = ""; } catch (e) {}
+      });
+    }
+    renderAttachmentPreview();
+
     demoRunBtn.addEventListener("click", function () {
       if (state.running) return;
       startMeeting(inputEl.value, true);
@@ -4797,7 +5285,17 @@
       applyPreset: applyPreset,
       presetTag: presetTag,
       slotAvatar: slotAvatar,
-      renderModeView: renderModeView
+      renderModeView: renderModeView,
+      /* 첨부 (📎) */
+      acceptPickedFile: acceptPickedFile,
+      setPendingAttachment: setPendingAttachment,
+      clearPendingAttachment: clearPendingAttachment,
+      pendingAttachment: function () { return pendingAtt; },
+      attachmentPreviewHtml: attachmentPreviewHtml,
+      attachmentBubbleHtml: attachmentBubbleHtml,
+      truncateAttachmentText: truncateAttachmentText,
+      fitDimensions: fitDimensions,
+      attachmentPromptBlock: attachmentPromptBlock
     };
   }
 
