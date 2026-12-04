@@ -2371,6 +2371,24 @@
     return e;
   }
 
+  /* API 키는 요청 헤더(Authorization·x-api-key) 값으로 들어간다.
+     브라우저 fetch는 헤더에 ISO-8859-1(0x00~0xFF) 밖의 글자 — 한글·이모지·스마트따옴표 등 — 가 있으면
+     "String contains non ISO-8859-1 code point" TypeError로 요청을 보내지도 않고 막는다.
+     붙여넣은 키에 섞인 공백·줄바꿈·보이지 않는 글자·앞의 "Bearer " 는 조용히 정리하고,
+     그래도 남는 쓸 수 없는 글자는 알아보기 힘든 fetch 오류 대신 무엇이 문제인지 알려 준다. */
+  function cleanApiKey(key, label) {
+    var s = String(key == null ? "" : key);
+    if (typeof s.normalize === "function") s = s.normalize("NFKC");   /* 전각 영문·전각 공백 정리 */
+    s = s.replace(/[\u200b\u200c\u200d\ufeff]/g, "");                  /* 보이지 않는 글자 제거 */
+    s = s.trim().replace(/^Bearer\s+/i, "").trim();
+    if (!s) return "";
+    /* \x21(느낌표)~\x7e(물결) 밖의 글자: 한글·공백·줄바꿈·제어문자 모두 해당 */
+    if (/[^\x21-\x7e]/.test(s)) {
+      throw apiError(0, (label || "AI") + " API 키에 쓸 수 없는 글자(한글·공백·줄바꿈 등)가 들어 있습니다. 키를 다시 복사해 붙여넣어 주세요.", label);
+    }
+    return s;
+  }
+
   function readJson(res, raw) {
     try { return JSON.parse(raw); } catch (e) { return {}; }
   }
@@ -2432,7 +2450,7 @@
   /* Gemini 모델 하나에 요청 1회 */
   function geminiGenerate(slot, sys, user, model, signal) {
     var url = "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(slot.key.trim());
+      encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(cleanApiKey(slot.key, "Gemini"));
     var body = {
       systemInstruction: { parts: [{ text: sys }] },
       contents: [{ role: "user", parts: [{ text: user }] }],
@@ -2511,7 +2529,7 @@
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer " + slot.key.trim()
+        "Authorization": "Bearer " + cleanApiKey(slot.key, "ChatGPT")
       },
       body: JSON.stringify(body),
       signal: signal
@@ -2598,7 +2616,7 @@
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer " + slot.key.trim()
+        "Authorization": "Bearer " + cleanApiKey(slot.key, "ChatGPT")
       },
       body: JSON.stringify(body),
       signal: signal
@@ -2638,7 +2656,7 @@
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-api-key": slot.key.trim(),
+        "x-api-key": cleanApiKey(slot.key, "Claude"),
         "anthropic-version": "2023-06-01",
         "anthropic-dangerous-direct-browser-access": "true"
       },
@@ -2720,7 +2738,7 @@
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer " + slot.key.trim()
+        "Authorization": "Bearer " + cleanApiKey(slot.key, "Groq")
       },
       body: JSON.stringify(body),
       signal: signal
@@ -2772,9 +2790,9 @@
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer " + slot.key.trim(),
+        "Authorization": "Bearer " + cleanApiKey(slot.key, "OpenRouter"),
         "HTTP-Referer": "https://pickle.local/ai-meeting-room",
-        "X-Title": "AI 다중 회의실"
+        "X-Title": "AI Meeting Room"
       },
       body: JSON.stringify(body),
       signal: signal
