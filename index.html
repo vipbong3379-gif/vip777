@@ -1142,9 +1142,9 @@
   var PROVIDERS = {
     gemini: {
       id: "gemini", label: "Gemini", badge: "Gemini", cls: "badge-gemini",
-      option: "Google Gemini", model: "gemini-3.8-flash",
+      option: "Google Gemini", model: "gemini-3.6-flash",
       help: "발급: aistudio.google.com → Get API key (무료로 시작)",
-      models: ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.6-flash"]
+      models: ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"]
     },
     chatgpt: {
       id: "chatgpt", label: "ChatGPT", badge: "ChatGPT", cls: "badge-chatgpt",
@@ -2261,8 +2261,35 @@
     return "";
   }
 
-  function callGemini(slot, sys, user, signal) {
-    var model = slot.model || PROVIDERS.gemini.model;
+  /* ── 모델 자동 우회 ─────────────────────────────────────────────
+     Gemini는 특정 모델에 트래픽이 몰리면 503(high demand)을, 무료 한도를
+     넘기면 429를, 모델명이 바뀌면 404를 돌려준다. 사용자가 모델명을 직접
+     고치지 않아도 되도록 아래 순서로 자동 재시도한다.
+     (☰ 메뉴에서 모델을 직접 넣어 두었다면 그 모델을 가장 먼저 쓴다) */
+  var GEMINI_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
+  var GEMINI_FALLBACK_STATUS = [503, 429, 404];
+  var OPENAI_FALLBACK_MODEL = "gpt-4o-mini";
+  var OPENAI_FALLBACK_STATUS = [404, 403];
+
+  function isFallbackStatus(status, list) {
+    return list.indexOf(status) >= 0;
+  }
+
+  /* ■ 중지(abort)로 끊긴 요청은 다른 모델을 시도하지 않고 그대로 끝낸다 */
+  function wasAborted(signal, err) {
+    return !!(err && err.name === "AbortError") || !!(signal && signal.aborted);
+  }
+
+  /* 중지로 끝난 요청은 항상 AbortError로 통일한다 (상위에서 "사용자가 중지"로 처리) */
+  function asAbortError(err) {
+    if (err && err.name === "AbortError") return err;
+    var e = new Error("사용자가 요청을 중지했습니다");
+    e.name = "AbortError";
+    return e;
+  }
+
+  /* Gemini 모델 하나에 요청 1회 */
+  function geminiGenerate(slot, sys, user, model, signal) {
     var url = "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(slot.key.trim());
     var body = {
@@ -2278,7 +2305,11 @@
     }).then(function (res) {
       return res.text().then(function (raw) {
         var data = readJson(res, raw);
-        if (!res.ok) throw apiError(res.status, errMessage(data), "Gemini");
+        if (!res.ok) {
+          var e = apiError(res.status, errMessage(data), "Gemini");
+          e.model = model;
+          throw e;
+        }
         var cand = data.candidates && data.candidates[0];
         if (!cand || !cand.content || !cand.content.parts) {
           var reason = (data.promptFeedback && data.promptFeedback.blockReason) ||
@@ -2292,8 +2323,33 @@
     });
   }
 
-  function callOpenAI(slot, sys, user, signal) {
-    var model = slot.model || PROVIDERS.chatgpt.model;
+  /* Gemini 호출: 저장된 모델이 503(혼잡)/429(한도)/404(모델 없음)면 다음 모델로 자동 우회.
+     ■ 중지(signal abort)는 예외 없이 즉시 중단한다. */
+  async function callGemini(slot, sys, user, signal) {
+    var primary = slot.model || PROVIDERS.gemini.model;
+    var queue = [primary];
+    for (var f = 0; f < GEMINI_FALLBACK_MODELS.length; f++) {
+      if (GEMINI_FALLBACK_MODELS[f] !== primary) queue.push(GEMINI_FALLBACK_MODELS[f]);
+    }
+    var tried = [];
+    var lastErr = null;
+    for (var i = 0; i < queue.length; i++) {
+      tried.push(queue[i]);
+      try {
+        return await geminiGenerate(slot, sys, user, queue[i], signal);
+      } catch (err) {
+        if (wasAborted(signal, err)) throw asAbortError(err);   /* 사용자가 ■ 중지 — 우회하지 않는다 */
+        lastErr = err;
+        if (!isFallbackStatus(err && err.status, GEMINI_FALLBACK_STATUS)) break;
+        /* 503·429·404만 다음 모델로 넘어간다 */
+      }
+    }
+    if (lastErr && tried.length > 1) lastErr.tried = tried.slice();
+    throw lastErr || apiError(0, "요청을 보내지 못했습니다", "Gemini");
+  }
+
+  /* OpenAI Chat Completions 요청 1회 */
+  function openAIChat(slot, sys, user, model, signal) {
     var body = {
       model: model,
       messages: [
@@ -2321,13 +2377,50 @@
         }
         var msg = errMessage(data);
         var lower = String(msg).toLowerCase();
-        var endpointProblem = res.status === 404 ||
+        var e = apiError(res.status, msg, "ChatGPT");
+        e.model = model;
+        /* 404, 또는 "모델/엔드포인트 없음" 계열 400 → Responses API 전용 모델일 수 있다 */
+        e.endpoint = res.status === 404 ||
           (res.status === 400 && (lower.indexOf("not supported") >= 0 || lower.indexOf("does not exist") >= 0 ||
             lower.indexOf("endpoint") >= 0 || lower.indexOf("not found") >= 0 || lower.indexOf("unsupported") >= 0));
-        if (endpointProblem) return callOpenAIResponses(slot, sys, user, model, signal);
-        throw apiError(res.status, msg, "ChatGPT");
+        throw e;
       });
     });
+  }
+
+  /* OpenAI 호출: 404/403(모델이 없거나 이 등급에서 접근 불가)이면 gpt-4o-mini로 한 번 더 시도.
+     404는 Responses API 전용 모델일 수도 있으므로 같은 모델로 Responses API를 먼저 시도한다. */
+  async function callOpenAI(slot, sys, user, signal) {
+    var primary = slot.model || PROVIDERS.chatgpt.model;
+    var tried = [primary];
+    var err;
+    try {
+      return await openAIChat(slot, sys, user, primary, signal);
+    } catch (e) {
+      if (wasAborted(signal, e)) throw asAbortError(e);
+      err = e;
+    }
+    if (err && err.endpoint) {
+      try {
+        return await callOpenAIResponses(slot, sys, user, primary, signal);
+      } catch (e2) {
+        if (wasAborted(signal, e2)) throw asAbortError(e2);
+        if (!isFallbackStatus(e2 && e2.status, OPENAI_FALLBACK_STATUS)) {
+          if (e2 && tried.length > 1) e2.tried = tried.slice();
+          throw e2;
+        }
+        err = e2;
+      }
+    } else if (!isFallbackStatus(err && err.status, OPENAI_FALLBACK_STATUS)) {
+      throw err;
+    }
+    tried.push(OPENAI_FALLBACK_MODEL);
+    try {
+      return await openAIChat(slot, sys, user, OPENAI_FALLBACK_MODEL, signal);
+    } catch (e3) {
+      if (e3 && !wasAborted(signal, e3)) e3.tried = tried.slice();
+      throw e3;
+    }
   }
 
   // 새 모델이 Chat Completions 대신 Responses API만 받는 경우의 두 번째 경로
@@ -2349,7 +2442,11 @@
     }).then(function (res) {
       return res.text().then(function (raw) {
         var data = readJson(res, raw);
-        if (!res.ok) throw apiError(res.status, errMessage(data), "ChatGPT");
+        if (!res.ok) {
+          var e = apiError(res.status, errMessage(data), "ChatGPT");
+          e.model = model;
+          throw e;
+        }
         var text = "";
         var out = data.output || [];
         for (var i = 0; i < out.length; i++) {
@@ -2532,9 +2629,14 @@
   function humanError(err) {
     var s = err && err.status;
     var d = err && err.detail ? " (" + String(err.detail).slice(0, 140) + ")" : "";
+    /* 자동 우회로 여러 모델을 시도했다면 어느 모델을 썼는지 함께 보여 준다 */
+    if (err && err.tried && err.tried.length > 1) d += " · 시도한 모델: " + err.tried.join(", ");
     if (s === 401 || s === 403) return "API 키가 올바르지 않거나 이 모델에 접근 권한이 없습니다. ☰ 메뉴에서 키와 모델을 다시 확인해 주세요." + d;
     if (s === 429) return "요청 한도를 넘었습니다(무료 사용량 소진일 수 있어요). 잠시 뒤 다시 시도하거나 데모로 계속하세요." + d;
     if (s === 404) return "선택한 모델을 찾을 수 없습니다. 모델 이름이 바뀌었을 수 있어요 — ☰ 메뉴에서 모델명을 확인해 주세요." + d;
+    if (s === 503) return ((err && err.tried && err.tried.length > 1)
+      ? "AI 서버가 혼잡해서(high demand) 다른 모델까지 자동으로 시도했지만 모두 답하지 못했어요. 1~2분 뒤 [다시 시도]를 눌러 주세요."
+      : "AI 서버가 혼잡합니다(high demand). 잠시 뒤 [다시 시도]를 눌러 주세요.") + d;
     if (s >= 500) return "AI 서버가 잠시 불안정합니다. 조금 뒤 다시 시도해 주세요." + d;
     if (err && err.timeout) return "응답이 25초 안에 오지 않아 요청을 중단했습니다. 모바일 네트워크 상태를 확인한 뒤 다시 시도해 주세요. 같은 증상이 반복되면 ☰ 메뉴에서 API 키·모델을 확인해 주세요.";
     if (err && err.network) return "네트워크 또는 브라우저 보안(CORS) 문제로 요청이 막혔습니다. 인터넷 연결과 광고 차단 확장 프로그램을 확인해 주세요. (Claude는 이 앱이 헤더로 CORS를 허용 요청합니다)";
