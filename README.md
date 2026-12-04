@@ -1,0 +1,229 @@
+# AI 다중 회의실 & 단톡방 — 플레이스토어 배포 패키지
+
+`ai-meeting-room-v4.html` 하나로 만들어진 웹앱을 **구글 플레이스토어에 올릴 수 있는 안드로이드 앱**으로 만드는 패키지입니다.
+같은 앱을 두 가지 방법으로 스토어에 올릴 수 있어요. 편한 쪽을 고르세요.
+
+| 방법 | 난이도 | 필요한 것 | 결과물 |
+|---|---|---|---|
+| **A. PWABuilder** (추천 · 가장 쉬움) | ★☆☆ | 웹 주소(HTTPS) 하나 | `.aab` 파일 바로 다운로드 |
+| **B. Capacitor 로컬 빌드** | ★★☆ | PC + Node.js + Android Studio | 내 PC에서 직접 빌드한 `.aab` |
+
+두 방법 모두 **같은 앱 파일(www 폴더)** 을 씁니다. A로 먼저 시도해 보고, 세밀한 제어(스플래시 화면, 플러그인 등)가 필요하면 B로 가면 됩니다.
+
+---
+
+## 0. 폴더 구조
+
+```
+ai-meeting-room-app/
+├─ www/                     ← 앱 본체 (이 폴더가 앱의 전부입니다)
+│  ├─ index.html            ← 앱 화면 + PWA 설정 + Service Worker 등록
+│  ├─ manifest.json         ← 앱 이름·아이콘·색상 등 앱 정보
+│  ├─ sw.js                 ← 오프라인 동작용 Service Worker
+│  ├─ icon-192.png          ← 앱 아이콘 (192×192)
+│  ├─ icon-512.png          ← 앱 아이콘 (512×512, 스토어 등록용)
+│  ├─ icon-192-maskable.png ← 안드로이드 적응형 아이콘 (192×192)
+│  └─ icon-512-maskable.png ← 안드로이드 적응형 아이콘 (512×512)
+├─ package.json             ← Capacitor 의존성/명령어
+├─ capacitor.config.json    ← Capacitor 앱 설정 (appId, appName, webDir)
+├─ .gitignore
+└─ README.md                ← 지금 이 문서
+```
+
+**핵심 규칙:** 앱 화면을 고치고 싶으면 `www/index.html`만 고치면 됩니다. 모든 파일 경로는 상대경로라서 `file://`로 더블클릭해도, 웹 서버에 올려도, 안드로이드 앱 안에서도 똑같이 동작합니다.
+
+---
+
+## A. PWABuilder로 만드는 방법 (GitHub Pages → .aab)
+
+전제: 이 앱이 **HTTPS 주소**로 열려 있어야 합니다. GitHub Pages, Netlify, Vercel 모두 무료이고 HTTPS를 자동으로 줍니다.
+아래는 이미 GitHub에 올려 둔 `gh-pages` 브랜치를 기준으로 설명합니다. (저장소에 `www/` 내용이 `gh-pages` 브랜치 루트에 들어 있는 상태)
+
+**주소 예시:** `https://<내깃허브아이디>.github.io/ai-meeting-room/`
+
+### 1) 웹 주소가 제대로 열리는지 확인
+
+브라우저에서 위 주소를 엽니다.
+
+- 앱 화면이 보이고
+- 주소창에 자물쇠(HTTPS)가 있고
+- `https://<내주소>/manifest.json` 을 열었을 때 `"name": "AI 다중 회의실 & 단톡방"` 이 보이면 성공입니다.
+
+### 2) PWABuilder 접속
+
+1. <https://www.pwabuilder.com> 접속
+2. 가운데 입력창에 위 주소를 붙여넣고 **Start**
+3. 잠시 기다리면 점수가 나옵니다. 아이콘·매니페스트·Service Worker 항목이 **초록색**이면 준비 완료입니다.
+
+### 3) 안드로이드 패키지 만들기
+
+1. 오른쪽 위 **Package For Stores** → **Android** 선택
+2. 옵션에서 **Signed** (서명된 패키지) → *Create new signing key* 선택
+3. PWABuilder가 서명 키를 대신 만들어 줍니다. **이때 나오는 정보를 반드시 따로 저장하세요.**
+   - 키 파일(`.keystore`) — 다운로드됨
+   - 키 비밀번호 / 별칭(alias) / 별칭 비밀번호
+   - **이 4가지를 잃어버리면 앱 업데이트를 영원히 못 합니다.** (플레이스토어는 같은 서명키만 업데이트로 인정)
+4. **Download Package** → `*.aab` 파일과 `assetlinks.json`, `signing-key-info.txt` 등이 들어 있는 zip을 받습니다.
+
+### 4) ⚠️ assetlinks.json 올리기 (안 하면 앱 위에 인터넷 주소창이 보입니다)
+
+PWABuilder가 준 `assetlinks.json`을 **웹사이트의 `/.well-known/assetlinks.json`** 위치에 올려야 합니다.
+GitHub Pages라면 저장소의 `gh-pages` 브랜치에 `.well-known` 폴더를 만들고 그 안에 `assetlinks.json`을 넣은 뒤 커밋하면 됩니다.
+(폴더 이름 앞의 점 `.`을 빼먹지 마세요. 업로드 후 `https://<내주소>/.well-known/assetlinks.json` 이 열리는지 꼭 확인)
+
+### 5) 플레이 콘솔에 올리기
+
+1. <https://play.google.com/console> 접속 (개발자 계정 등록비 25달러, 1회)
+2. **앱 만들기** → 앱 이름 `AI 다중 회의실`, 기본 언어 한국어, 앱/게임 → **앱**, 무료
+3. 왼쪽 메뉴의 **앱 설정 → 앱 무결성 → 앱 서명** 에서 *Google Play 앱 서명 사용* 선택
+4. **출시 → 테스트 → 내부 테스트** → 새 버전 만들기 → PWABuilder가 준 `.aab` 업로드
+5. 아래 "스토어 등록 정보" 항목들을 채웁니다 (아래 5장 체크리스트 참고)
+6. 심사 제출 → 보통 1~3일 안에 결과가 옵니다.
+
+> 처음 앱을 만들면 **비공개 테스트에 테스터 12명을 14일간 유지**해야 하는 조건이 있습니다(2023년 이후 신규 개인 개발자 계정 정책). 내부 테스트로 기능 확인 → 비공개 테스트 14일 → 프로덕션 순서로 진행하세요.
+
+---
+
+## B. Capacitor로 내 PC에서 빌드하는 방법
+
+### 1) 준비물 설치
+
+| 프로그램 | 버전 | 비고 |
+|---|---|---|
+| Node.js | **20 이상** (LTS 권장) | <https://nodejs.org> 에서 설치 |
+| Android Studio | 최신 (Ladybug 이상) | SDK, 에뮬레이터 포함 설치 |
+| JDK | 21 (Android Studio에 포함) | 따로 설치하지 않아도 됨 |
+
+> 이 패키지는 **Capacitor 7** 기준입니다 (Node 20+).
+> 더 최신인 Capacitor 8은 Node 22+, Capacitor 9는 Node 24+가 필요합니다.
+
+### 2) 설치 및 안드로이드 프로젝트 생성
+
+터미널(Windows는 PowerShell)에서 이 폴더로 이동한 뒤:
+
+```bash
+cd ai-meeting-room-app
+npm install
+
+# 안드로이드 네이티브 프로젝트 생성 (처음 한 번만)
+npx cap add android
+
+# www 폴더 내용을 안드로이드 프로젝트로 복사
+npx cap sync android
+
+# Android Studio 열기
+npx cap open android
+```
+
+`android/` 폴더가 새로 생깁니다. 이 폴더는 자동 생성물이라 지워도 `npx cap add android` 로 다시 만들 수 있습니다.
+
+### 3) Android Studio에서 실행/빌드
+
+- 위쪽 기기 선택 목록에서 에뮬레이터를 고르고 **▶ Run** → 앱이 실행됩니다.
+- 앱을 고친 뒤에는 항상 **`npx cap sync android`** 를 다시 실행해야 변경이 반영됩니다.
+
+### 4) 서명 키(keystore) 만들기 — 스토어 업로드에 필수
+
+Android Studio 메뉴: **Build → Generate Signed App Bundle / APK → Android App Bundle → Next → Create new...**
+
+- Key store path: 예) `C:\keys\ai-meeting-room.jks` (⚠️ 이 파일과 비밀번호를 절대 잃어버리지 마세요)
+- Key store password / Key alias / Key password: 직접 정해서 안전한 곳에 기록
+- 유효기간 25년 이상 권장
+
+### 5) `.aab` 만들기
+
+**Build → Generate Signed App Bundle / APK** 에서 방금 만든 키를 선택하고
+빌드 변형 **release** → 완료되면 아래 위치에 파일이 생깁니다:
+
+```
+android/app/release/app-release.aab
+```
+
+이 `.aab` 파일을 플레이 콘솔에 업로드하면 됩니다.
+
+> 터미널로 만들고 싶다면: `cd android && ./gradlew bundleRelease` (Windows는 `gradlew.bat bundleRelease`)
+> 이 경우 `android/keystore.properties` 와 `android/app/build.gradle` 에 서명 정보를 직접 넣어야 합니다.
+
+### 6) 앱 이름·아이콘·패키지명 바꾸기
+
+- 앱 이름/패키지명: `capacitor.config.json` 의 `appName`, `appId` 수정 → `npx cap sync android`
+- 아이콘: `npx cap sync` 후 Android Studio에서 `android/app/src/main/res` 의 `mipmap-*` 폴더를,
+  또는 **Image Asset Studio**(res 폴더 우클릭 → New → Image Asset)로 `www/icon-512.png` 를 넣어 교체
+
+---
+
+## C. PC에서 미리보기 (배포 전 확인)
+
+```bash
+cd ai-meeting-room-app
+npx --yes http-server www -p 8080 -c-1
+```
+
+브라우저에서 <http://localhost:8080> 접속.
+(`file://`로 `index.html`을 더블클릭해도 앱은 정상 동작합니다. 다만 Service Worker는 보안 정책상 `http`/`https`에서만 등록되므로, 오프라인 동작은 위처럼 서버로 열어서 확인하세요.)
+
+---
+
+## D. AI API 키 넣는 방법
+
+앱은 **사용자 본인의 API 키**로 AI와 대화합니다. 키는 앱을 만든 사람 서버로 가지 않고, 브라우저에서 각 AI 회사 서버로 **직접** 전송됩니다.
+
+1. 앱 오른쪽 위 **메뉴(☰)**
+2. 각 AI 슬롯에서 **제공자 선택** → 발급 링크로 이동해 키 발급
+   - Gemini <https://aistudio.google.com/apikey>
+   - Groq <https://console.groq.com/keys>
+   - OpenRouter <https://openrouter.ai/keys>
+   - OpenAI <https://platform.openai.com/api-keys>
+   - Anthropic(Claude) <https://console.anthropic.com/settings/keys>
+3. 발급한 키를 붙여넣고 저장
+
+키는 그 브라우저(앱)의 로컬 저장소에만 보관됩니다. 앱을 지우면 키도 함께 사라집니다.
+
+---
+
+## E. 막히기 쉬운 곳 (FAQ)
+
+**Q. 파일을 더블클릭했더니 콘솔에 Service Worker 에러가 보여요.**
+→ 이 패키지는 `file://`에서는 Service Worker 등록을 아예 건너뛰도록 처리해 두었습니다. 에러가 보인다면 예전 파일을 열고 있는지 확인하세요. 오프라인 기능은 `http://localhost` 나 HTTPS 주소에서 테스트하세요.
+
+**Q. PWABuilder에서 점수가 낮게 나와요.**
+→ 주소가 `https`인지, `manifest.json` 이 200으로 열리는지, `sw.js` 가 앱과 같은 폴더에 있는지 확인하세요. GitHub Pages는 첫 배포 후 반영까지 1~2분 걸릴 수 있습니다.
+
+**Q. 앱 위에 인터넷 주소창이 보여요.**
+→ `assetlinks.json` 이 `/.well-known/assetlinks.json` 에 없거나, 패키지명/서명 지문이 앱과 다릅니다. PWABuilder가 준 파일을 그대로 올리고, 주소창에 그 URL을 직접 쳐서 열리는지 확인하세요.
+
+**Q. AI가 "CORS" 또는 "Failed to fetch" 로 실패해요.**
+→ ① 키가 올바른지 ② 해당 제공자에서 브라우저 직접 호출을 허용하는지 확인하세요. 이 앱은 Anthropic에 `anthropic-dangerous-direct-browser-access: true` 헤더를, OpenRouter에 `HTTP-Referer` 헤더를 이미 붙여서 보냅니다. 회사·학교 와이파이에서 API 도메인이 막혀 있는 경우도 있습니다.
+
+**Q. 앱을 업데이트하려면?**
+→ `www` 내용을 고치고 `npx cap sync android` → 새 `.aab` 빌드 → 플레이 콘솔에 **같은 서명 키**로 업로드. 버전 코드(`versionCode`)는 반드시 이전보다 커야 합니다(`android/app/build.gradle`).
+
+**Q. 서명 키를 잃어버렸어요.**
+→ 플레이스토어에 이미 올린 앱은 업데이트가 불가능해집니다. 새 앱으로 다시 등록해야 합니다. 반드시 백업하세요. (플레이 콘솔의 *Play 앱 서명* 을 쓰면 업로드 키를 재설정할 수 있는 여지가 있지만, 첫 업로드 전 백업이 가장 확실합니다.)
+
+---
+
+## F. 플레이스토어 등록 체크리스트
+
+- [ ] 아이콘 512×512 (`www/icon-512.png`) ✅ 포함됨
+- [ ] **휴대전화 스크린샷 2장 이상** (1080×1920 권장, 16:9~9:16) — 앱을 실행해 직접 캡처
+- [ ] **개인정보처리방침 URL** — 필수입니다. (예: GitHub Pages에 `privacy.html` 을 만들어 링크. 아래 예시 참고)
+- [ ] **데이터 보안(Data safety)** 설문 — "API 키를 기기 로컬에만 저장, 서버로 전송하지 않음"으로 신고
+- [ ] **앱 액세스 권한** — 로그인이 없는 앱이므로 "모든 기능이 제한 없이 제공됩니다" 선택
+- [ ] **콘텐츠 등급** 설문 (IARC) — 만 12세 이상 정도로 신고하면 무난
+- [ ] **타깃층** — 만 13세 미만 아동 대상 아님
+- [ ] **광고 포함 여부** — 광고 없음
+- [ ] 앱 이름/짧은 설명(80자)/전체 설명(4000자) 작성
+
+**개인정보처리방침 최소 예시** (자유롭게 고쳐 쓰세요):
+
+> 본 앱은 사용자가 입력한 AI API 키를 기기(브라우저 로컬 저장소)에만 저장하며, 개발자의 서버로 전송하거나 수집하지 않습니다. 채팅 내용은 사용자가 선택한 AI 제공자(Gemini·OpenAI·Anthropic·Groq·OpenRouter)의 API로 직접 전송되며, 해당 제공자의 개인정보처리방침이 적용됩니다. 본 앱은 광고·분석 도구를 사용하지 않습니다. 문의: (이메일)
+
+---
+
+## G. 기술 메모
+
+- `www/index.html` 은 단일 파일 앱(HTML+CSS+JS 인라인)입니다. 외부 CDN을 쓰지 않아 오프라인에서도 UI가 그대로 뜹니다.
+- Service Worker(`www/sw.js`)는 **앱 셸만 캐시**하고, `api.openai.com` / `generativelanguage.googleapis.com` 등 **외부 AI API 요청은 가로채지 않고 그대로 네트워크로 통과**시킵니다. (키가 섞인 요청이 캐시에 남지 않습니다)
+- `manifest.json` 은 `start_url: "./index.html"`, `scope: "./"` 라서 하위 경로(GitHub Pages 프로젝트 페이지)에 올려도 그대로 동작합니다.
+- 앱 데이터는 `localStorage` 에 저장됩니다. 앱을 삭제하거나 브라우저 데이터를 지우면 함께 사라집니다.

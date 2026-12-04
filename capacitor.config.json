@@ -1,0 +1,12 @@
+{
+  "appId": "com.gyubong.aimeetingroom",
+  "appName": "AI 다중 회의실",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": true
+  }
+}
