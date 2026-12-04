@@ -4,6 +4,10 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v6: 성격 프리셋을 1~10번으로 번호 매겨 드롭다운에서 바로 보이게 하고, 단톡방 발언
+ *     순서를 무작위(방금 말한 AI 제외)로 바꿨으며, 한 AI가 네트워크/CORS로 막혀도
+ *     자동 수다가 멈추지 않고 나머지 AI로 이어지게 했습니다.
+ *
  * v5: Groq가 llama-3.3-70b-versatile을 유료(Enterprise) 전용으로 돌려서 무료 키로는
  *     "모델이 없거나 접근 권한이 없다"가 났습니다. 이제 Groq는 openai/gpt-oss-20b를
  *     기본으로 쓰고, 막히면 openai/gpt-oss-120b → qwen/qwen3.8-27b → llama-3.1-8b-instant
@@ -17,7 +21,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v5';
+const CACHE_NAME = 'ai-meeting-room-shell-v6';
 const SHELL_FILES = [
   './',
   './index.html',
