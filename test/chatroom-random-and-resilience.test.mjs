@@ -212,6 +212,7 @@ function makeRelayHarness({ talkers, failing }) {
     slotName: (i) => '나의 AI ' + (i + 1) + '번',
     humanError: api.humanError,
     isChatMode: () => true,
+    isTalkMode: () => true,
     modeInfo: () => ({ real: true, keyed: talkers, actives: talkers }),
     activeIdx: () => talkers,
     chatTalkers: () => talkers.slice(),

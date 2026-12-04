@@ -1,5 +1,5 @@
 // test/chat-stage.test.mjs
-// 🎭 AI 단톡방 라이브 무대 (sw v12)
+// 🎭 AI 단톡방 라이브 무대 (sw v12 → v13)
 // 1) #chatStage 마크업과 CSS(모바일 높이 · 접기/펼치기 · 회의실에서는 숨김)
 // 2) stageViews() — 켜진 AI만 반원으로 배치, 얼굴 이모지는 슬롯의 성격 프리셋을 따른다
 // 3) renderStage() — 단톡방에서만 캐릭터를 그리고, 회의실에서는 숨긴다
@@ -297,6 +297,8 @@ test('setTyping(단톡방)이 무대의 생각 표시를 움직인다 (연결 �
     highlightMember: () => {},
     stageThinking: (slot) => calls.push(slot),
     isChatMode: () => ctx.state.mode === 'chatroom',
+    isPlayMode: () => false,
+    playThinking: () => {},
     setInterval: () => 1,
     clearInterval: () => {},
     Date: Date,
@@ -377,6 +379,8 @@ test('chatAddTurn(단톡방)이 무대 말풍선을 띄운다 (연결 확인)', 
     nowStamp: () => '2026-12-04 22:10',
     updateActions: () => {},
     stageSpeech: (i, text) => spoken.push([i, text]),
+    isPlayMode: () => false,
+    playSpeech: () => {},
     console: console
   });
   vm.runInContext(src, ctx);
@@ -401,8 +405,8 @@ test('renderStage 는 저장된 최근 두 발언을 무대에 되살린다 (모
 
 /* ───────────── 5. 서비스 워커 ───────────── */
 
-test('서비스 워커 캐시 이름이 v12 로 올라간다', () => {
+test('서비스 워커 캐시 이름이 v13 으로 올라간다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v12['"]/, 'ai-meeting-room-shell-v12');
-  assert.ok(sw.indexOf('ai-meeting-room-shell-v11') < 0, 'v11 캐시 이름은 남아 있지 않다');
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v13['"]/, 'ai-meeting-room-shell-v13');
+  assert.ok(sw.indexOf('ai-meeting-room-shell-v12') < 0, 'v12 캐시 이름은 남아 있지 않다');
 });
