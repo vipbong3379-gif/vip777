@@ -4,6 +4,12 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v8: 대화창·입력중 표시·참여자 스트립·슬롯 카드의 아바타에 숫자 대신 그 슬롯의
+ *     성격 프리셋 이모지(🤬🥊🔮🥺💔🧠🎭🔥💕😎)를 보여 줍니다. 직접 입력 슬롯은
+ *     구분이 되도록 슬롯 번호를 그대로 씁니다.
+ *
+ * v7: OpenRouter X-Title 헤더를 ASCII('AI Meeting Room')로 보내 한글 헤더 오류를 막았습니다.
+ *
  * v6: 성격 프리셋을 1~10번으로 번호 매겨 드롭다운에서 바로 보이게 하고, 단톡방 발언
  *     순서를 무작위(방금 말한 AI 제외)로 바꿨으며, 한 AI가 네트워크/CORS로 막혀도
  *     자동 수다가 멈추지 않고 나머지 AI로 이어지게 했습니다.
@@ -21,7 +27,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v7';
+const CACHE_NAME = 'ai-meeting-room-shell-v8';
 const SHELL_FILES = [
   './',
   './index.html',
