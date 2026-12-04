@@ -161,6 +161,7 @@
   .m-av.s3{background:linear-gradient(150deg,#4fce95,#0f9e64);}
   .m-av.s4{background:linear-gradient(150deg,#b18cff,#8b5cf6);}
   .m-av.s5{background:linear-gradient(150deg,#ff86ad,#e0457b);}
+  .m-av.emo{font-size:12px;font-weight:400;line-height:1;letter-spacing:0;}
   .member.nokey{opacity:.66;border-style:dashed;}
   .member.nokey .m-txt i{color:#c04034;font-weight:700;}
   .member.typing{background:var(--brand-soft);border-color:#d3ddff;color:var(--brand-dark);}
@@ -278,6 +279,8 @@
   .avatar.s3{background:linear-gradient(150deg,#4fce95,#0f9e64);}
   .avatar.s4{background:linear-gradient(150deg,#b18cff,#8b5cf6);}
   .avatar.s5{background:linear-gradient(150deg,#ff86ad,#e0457b);}
+  /* 성격 이모지 아바타 — 동그라미 안에서 잘리지 않게 숫자보다 살짝 작게, 가운데로 */
+  .avatar.emo{font-size:17px;font-weight:400;line-height:1;letter-spacing:0;}
   .msg-main{min-width:0;max-width:calc(100% - 46px);display:flex;flex-direction:column;gap:4px;}
   .msg-head{display:flex;align-items:center;gap:5px;padding-left:2px;flex-wrap:wrap;}
   .mname{font-size:12px;font-weight:800;letter-spacing:-.3px;color:#333d55;white-space:nowrap;}
@@ -529,6 +532,7 @@
   .sc-av.s3{background:linear-gradient(150deg,#4fce95,#0f9e64);}
   .sc-av.s4{background:linear-gradient(150deg,#b18cff,#8b5cf6);}
   .sc-av.s5{background:linear-gradient(150deg,#ff86ad,#e0457b);}
+  .sc-av.emo{font-size:14px;font-weight:400;line-height:1;letter-spacing:0;}
   .sc-title{flex:1;min-width:0;}
   .sc-title b{display:block;font-size:12px;font-weight:800;letter-spacing:-.3px;color:#2b3245;}
   .sc-title small{display:block;font-size:10px;font-weight:600;color:var(--ink-dim);letter-spacing:-.2px;margin-top:1px;}
@@ -790,6 +794,7 @@
   .chat.chatroom{padding-top:12px;gap:9px;}
   .chat.chatroom .msg{gap:7px;}
   .chat.chatroom .avatar{width:30px;height:30px;border-radius:10px;font-size:12px;}
+  .chat.chatroom .avatar.emo{font-size:15px;}
   .chat.chatroom .msg-main{max-width:calc(100% - 40px);}
   .chat.chatroom .msg-head{gap:4px;}
   .chat.chatroom .mname{font-size:11.5px;}
@@ -1261,6 +1266,8 @@
   var PRESETS = [
     {
       id: "custom",
+      /* 직접 입력은 성격 이모지가 없으니 아바타에 슬롯 번호를 그대로 보여 준다 */
+      emoji: "",
       /* 드롭다운을 처음 연 사람도 "1~10번 성격 목록"이 있다는 걸 바로 알아보게 안내를 붙인다 */
       label: "✍️ 직접 입력하기 (1~10번 성격은 목록 ▾)",
       short: "직접 입력",
@@ -1281,6 +1288,7 @@
     },
     {
       id: "factbomb",
+      emoji: "🤬",
       label: "🤬 은근한 팩트폭력기",
       short: "은근한 팩트폭력기",
       tone: "웃으면서 팩트로만 찌르는 직설가 · 비속어 없이 안전하게",
@@ -1300,6 +1308,7 @@
     },
     {
       id: "contrarian",
+      emoji: "🥊",
       label: "🥊 무조건 반대 싸움닭",
       short: "무조건 반대 싸움닭",
       tone: "일단 반대부터 하고 보는 논쟁가 · 싸움은 논리로만",
@@ -1319,6 +1328,7 @@
     },
     {
       id: "prophet",
+      emoji: "🔮",
       label: "🔮 뜬구름 사이비 예언자",
       short: "뜬구름 사이비 예언자",
       tone: "미래와 운명으로 말하는 몽상가 · 근거는 느낌과 별자리",
@@ -1338,6 +1348,7 @@
     },
     {
       id: "timid",
+      emoji: "🥺",
       label: "🥺 매사에 상처받는 소심이",
       short: "매사에 상처받는 소심이",
       tone: "작은 일에도 걱정이 앞서는 조심스러운 관점",
@@ -1357,6 +1368,7 @@
     },
     {
       id: "flirt",
+      emoji: "💔",
       label: "💔 능글맞은 바람둥이",
       short: "능글맞은 바람둥이",
       tone: "분위기 띄우는 능글남 · 선은 지키고 멋은 살린다",
@@ -1376,6 +1388,7 @@
     },
     {
       id: "brainiac",
+      emoji: "🧠",
       label: "🧠 지적 허영심 폭발 똑똑이",
       short: "지적 허영심 폭발 똑똑이",
       tone: "데이터·통계로 따지는 똑똑이 · 아는 척 좀 있음",
@@ -1395,6 +1408,7 @@
     },
     {
       id: "double",
+      emoji: "🎭",
       label: "🎭 이중인격자",
       short: "이중인격자",
       tone: "찬성과 반대를 오가는 결론 두 번 뒤집기",
@@ -1414,6 +1428,7 @@
     },
     {
       id: "rage",
+      emoji: "🔥",
       label: "🔥 분노조절장애 다혈질",
       short: "분노조절장애 다혈질",
       tone: "사소한 것에도 불만이 터지는 화쟁이 · 욕설 없이 억울하게",
@@ -1433,6 +1448,7 @@
     },
     {
       id: "romance",
+      emoji: "💕",
       label: "💕 감성 로맨티스트",
       short: "감성 로맨티스트",
       tone: "낭만과 긍정으로 모든 걸 예쁘게 보는 사람",
@@ -1452,6 +1468,7 @@
     },
     {
       id: "chill",
+      emoji: "😎",
       label: "😎 느긋한 동네 형/누나",
       short: "느긋한 동네 형/누나",
       tone: "서두르지 않고 현실적으로 정리해 주는 편",
@@ -1719,6 +1736,17 @@
     return presetById(state.slots[i].preset);
   }
 
+  /* 아바타 안쪽 글자 — 성격 프리셋(1~10번)은 그 성격의 이모지를, 직접 입력은
+     구분이 되도록 슬롯 번호("1"~"5")를 그대로 쓴다. */
+  function slotAvatar(i) {
+    return presetOf(i).emoji || String(i + 1);
+  }
+
+  /* 이모지는 숫자보다 살짝 작게 그려야 동그란 아바타 안에서 잘리지 않는다. */
+  function slotAvatarClass(i) {
+    return presetOf(i).emoji ? " emo" : "";
+  }
+
   function presetTag(i) {
     var p = presetOf(i);
     if (p.id !== "custom") return p.label;
@@ -1740,7 +1768,7 @@
     return '' +
       '<div class="slot-card" id="slotCard' + (i + 1) + '" data-slot="' + (i + 1) + '">' +
       '  <div class="sc-head">' +
-      '    <span class="sc-av s' + (i + 1) + '">' + (i + 1) + "</span>" +
+      '    <span class="sc-av s' + (i + 1) + slotAvatarClass(i) + '" id="slotAvatar' + (i + 1) + '">' + slotAvatar(i) + "</span>" +
       '    <div class="sc-title"><b>' + slotName(i) + '</b><small id="slotState' + (i + 1) + '">참여 중</small></div>' +
       '    <button type="button" class="switch" id="slotToggle' + (i + 1) + '" role="switch" aria-checked="false" aria-label="' + slotName(i) + ' 켜기/끄기"><i></i></button>' +
       "  </div>" +
@@ -1828,6 +1856,12 @@
     var p = presetOf(i);
     var sel = $("slotPreset" + n);
     if (sel) sel.value = p.id;
+    /* 메뉴에서 성격을 바꾸면 카드 머리의 아바타도 바로 그 성격 이모지로 바꿔 준다 */
+    var av = $("slotAvatar" + n);
+    if (av) {
+      av.className = "sc-av s" + n + slotAvatarClass(i);
+      av.textContent = slotAvatar(i);
+    }
     /* 1~10번 프리셋을 고르면 자유 입력 칸은 숨기고(모델 드롭다운과 같은 방식),
        "✍️ 직접 입력"일 때만 그 칸을 연다. 성격 값 자체는 항상 trait에 남겨 둔다. */
     var row = $("slotTraitRow" + n);
@@ -2078,7 +2112,7 @@
       var el = document.createElement("span");
       el.className = "member" + (needKey ? " nokey" : "");
       el.setAttribute("data-slot", String(i + 1));
-      el.innerHTML = '<span class="m-av s' + (i + 1) + '">' + (i + 1) + "</span>" +
+      el.innerHTML = '<span class="m-av s' + (i + 1) + slotAvatarClass(i) + '">' + slotAvatar(i) + "</span>" +
         '<span class="m-txt"><b>AI ' + (i + 1) + "</b><i>" +
         (needKey ? "키 필요" : esc(presetShort(i))) + "</i></span>";
       membersEl.appendChild(el);
@@ -2157,7 +2191,7 @@
     for (var j = 0; j < list.length; j++) {
       var i = list[j];
       var s = state.slots[i];
-      rows += "<li><span class=\"m-av s" + (i + 1) + "\">" + (i + 1) + "</span><div><b>" + slotName(i) +
+      rows += "<li><span class=\"m-av s" + (i + 1) + slotAvatarClass(i) + "\">" + slotAvatar(i) + "</span><div><b>" + slotName(i) +
         " <span class=\"pbadge " + PROVIDERS[s.provider].cls + "\">" + PROVIDERS[s.provider].badge + "</span></b>" +
         "<small>" + esc(presetShort(i)) + "</small></div></li>";
     }
@@ -2213,7 +2247,7 @@
     var wrap = document.createElement("div");
     wrap.className = "msg slot-" + (i + 1) + " agent";
     wrap.innerHTML =
-      '<div class="avatar s' + (i + 1) + '" aria-hidden="true">' + (i + 1) + "</div>" +
+      '<div class="avatar s' + (i + 1) + slotAvatarClass(i) + '" aria-hidden="true">' + slotAvatar(i) + "</div>" +
       '<div class="msg-main">' +
       '  <div class="msg-head"><span class="mname">' + slotName(i) + "</span>" +
       '  <span class="tag s' + (i + 1) + (presetOf(i).id !== "custom" ? " preset" : "") + '">' + esc(presetTag(i)) + "</span>" +
@@ -2277,7 +2311,7 @@
       typingEl = document.createElement("div");
       typingEl.className = "typing-row";
       typingEl.innerHTML =
-        '<div class="avatar s' + (i + 1) + '" aria-hidden="true">' + (i + 1) + "</div>" +
+        '<div class="avatar s' + (i + 1) + slotAvatarClass(i) + '" aria-hidden="true">' + slotAvatar(i) + "</div>" +
         '<div class="typing-bubble"><span class="dots"><i></i><i></i><i></i></span><span class="typing-text">' +
         slotName(i) + " 응답 기다리는 중...</span></div>";
       chatEl.appendChild(typingEl);
@@ -4707,6 +4741,7 @@
       presetOf: presetOf,
       applyPreset: applyPreset,
       presetTag: presetTag,
+      slotAvatar: slotAvatar,
       renderModeView: renderModeView
     };
   }
