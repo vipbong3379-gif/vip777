@@ -1087,9 +1087,11 @@
     100%{transform:translateX(var(--st-tx)) scale(1);}
   }
   .st-bubble.prev{
-    bottom:calc(100% + 26px);max-width:124px;font-size:8.5px;font-weight:700;
-    padding:3px 6px;opacity:.6;z-index:1;
+    bottom:auto;top:2px;max-width:132px;font-size:8.5px;font-weight:700;
+    padding:2.5px 6px;opacity:.55;z-index:1;
+    border-width:1px;border-style:dashed;
   }
+  .st-bubble.prev::after{display:none;}
   .st-bubble.prev .st-bubble-tx{-webkit-line-clamp:1;max-height:13px;}
   /* 무대 가장자리 캐릭터의 말풍선은 화면 밖으로 나가지 않게 정렬을 바꾼다 */
   .stage-crit.bub-l .st-bubble{--st-tx:0%;left:-8px;}
