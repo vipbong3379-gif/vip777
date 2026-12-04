@@ -1438,11 +1438,11 @@
   body.play-focus .play-cast{transform:translateY(-24%);}
   body.play-focus .play-floor{left:-4%;right:-4%;bottom:22%;height:150px;}
   /* 크게 보기에서는 캐릭터도 화면에 맞게 크게 키운다 */
-  body.play-focus .play-crit{width:86px;}
-  body.play-focus .pc-bodywrap{width:56px;height:48px;}
-  body.play-focus .pc-head{width:50px;height:44px;border-radius:18px;}
-  body.play-focus .pc-face{font-size:23px;}
-  body.play-focus .pc-arm{top:16px;width:8px;height:18px;}
+  body.play-focus .play-crit{width:78px;}
+  body.play-focus .pc-bodywrap{width:52px;height:45px;}
+  body.play-focus .pc-head{width:46px;height:41px;border-radius:17px;}
+  body.play-focus .pc-face{font-size:22px;}
+  body.play-focus .pc-arm{top:15px;width:8px;height:17px;}
   body.play-focus .pc-arm.l{left:-3px;}
   body.play-focus .pc-arm.r{right:-3px;}
   body.play-focus .pc-leg{bottom:-10px;width:8px;height:15px;}
@@ -5513,9 +5513,11 @@
      taken(다른 캐릭터들의 x)과 너무 겹치면 몇 번 다시 골라 서로 포개지지 않게 한다. */
   function playSpotFor(k, n, speakerX, rnd, taken) {
     var r = typeof rnd === "function" ? rnd : Math.random;
-    var x = 50;
-    var y = 24;
-    for (var t = 0; t < 8; t++) {
+    var bestX = 50;
+    var bestY = 24;
+    var bestGap = -1;
+    for (var t = 0; t < 12; t++) {
+      var x;
       if (typeof speakerX === "number" && r() < 0.34) {
         x = speakerX + (r() * 2 - 1) * 15;
       } else {
@@ -5523,16 +5525,17 @@
       }
       if (x < 8) x = 8;
       if (x > 92) x = 92;
-      y = 14 + r() * 30;
-      var ok = true;
+      var y = 14 + r() * 30;
+      var gap = 99;
       if (taken && taken.length) {
         for (var j = 0; j < taken.length; j++) {
-          if (typeof taken[j] === "number" && Math.abs(x - taken[j]) < 17) { ok = false; break; }
+          if (typeof taken[j] === "number") gap = Math.min(gap, Math.abs(x - taken[j]));
         }
       }
-      if (ok) break;
+      if (gap > bestGap) { bestGap = gap; bestX = x; bestY = y; }
+      if (gap >= 19) break;
     }
-    return { x: Math.round(x * 10) / 10, y: Math.round(y) };
+    return { x: Math.round(bestX * 10) / 10, y: Math.round(bestY) };
   }
 
   function playConfettiHtml() {
@@ -5657,13 +5660,17 @@
   function playPaintBubbles() {
     var last = playRecent.length ? playRecent[playRecent.length - 1] : -1;
     var prev = playRecent.length > 1 ? playRecent[0] : -1;
+    /* 두 캐릭터가 붙어 있으면 앞 발언 말풍선은 겹치므로 잠시 감춘다 */
+    var rl = playRefOf(last);
+    var rp = playRefOf(prev);
+    var showPrev = !!(rl && rp) ? Math.abs(rl.x - rp.x) >= 34 : true;
     for (var k = 0; k < playCast.length; k++) {
       var r = playCast[k];
       var line = playLines[r.slot];
       var cls = "pc-bubble";
       if (line) {
         if (r.slot === last) cls += " on latest";
-        else if (r.slot === prev) cls += " on prev";
+        else if (r.slot === prev && showPrev) cls += " on prev";
       }
       r.bubble.className = cls;
       if (r.tx) r.tx.textContent = line || "";
