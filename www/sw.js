@@ -4,6 +4,11 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v11: '💼 회의실'과 '🍿 AI 단톡방'의 AI 성격을 분리했습니다. 회의실은 슬롯 자리(1~5번)마다
+ *     진중한 실무 전문가 역할(🧭 전략·기획 / 📊 리스크 분석 / 🛠️ 실행 총괄 /
+ *     👥 사용자 관점 / ⚖️ 의사결정 중재)로 참여하고, 코믹 성격 프리셋 10종은
+ *     'AI 단톡방' 전용이 됩니다. 직접 입력한 성격은 회의실에서도 그대로 씁니다.
+ *
  * v10: 입력창 옆 📎 버튼으로 사진과 텍스트 파일을 첨부할 수 있습니다. 사진은 긴 변
  *     1024px · JPEG 0.82로 줄여 Gemini·ChatGPT·Claude·Groq·OpenRouter에 멀티모달로
  *     보내고, 이미지를 못 읽는 모델은 '[첨부 이미지: …]' 텍스트로 문맥에 참여합니다.
@@ -37,7 +42,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v10';
+const CACHE_NAME = 'ai-meeting-room-shell-v11';
 const SHELL_FILES = [
   './',
   './index.html',
