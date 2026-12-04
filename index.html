@@ -817,6 +817,16 @@
     color:#8a4a00;background:linear-gradient(160deg,#fff8ea,#ffe8f2);
     box-shadow:0 5px 14px -9px rgba(200,90,10,.95), 0 0 0 1px #ffd9a8 inset;
   }
+  .ms-btn.ms-play[aria-selected="true"],.ms-btn.ms-play.on{
+    color:#5b21b6;background:linear-gradient(160deg,#f6ecff,#eaf1ff);
+    box-shadow:0 5px 14px -9px rgba(124,77,214,.95), 0 0 0 1px #ddd0ff inset;
+  }
+  /* 360px 폭에서도 3개 탭이 줄바꿈 없이 한 줄에 들어가게 */
+  @media (max-width:380px){
+    .mode-switch{gap:3px;margin:8px 8px 0;padding:3px;}
+    .ms-btn{padding:8px 3px;font-size:10px;gap:3px;letter-spacing:-.45px;}
+    .ms-btn .ms-ico{font-size:12px;}
+  }
 
   /* ═════════ v4 · 자동 수다 릴레이 바 ═════════ */
   .relay-bar{
@@ -1151,6 +1161,300 @@
     .st-name{font-size:7.5px;}
   }
 
+  /* ═════════ v13 · 🎪 AI 놀이터 ═════════
+     '🎪 AI 놀이터' 전용 무대. 다리·팔이 달린 AI들이 무대를 걸어 다니고,
+     방금 한 말의 내용에 맞춰 춤·화남·하트·놀람 제스처를 한다. 파티 모드에서는
+     조명과 색종이가 쏟아지며 모두 함께 춤춘다. (순수 CSS + rAF 이동) */
+  .play-stage{
+    flex:0 0 auto;display:flex;flex-direction:column;position:relative;
+    margin:8px 12px 0;border:1px solid #ddd7f8;border-radius:18px;overflow:hidden;
+    background:
+      radial-gradient(120% 82% at 50% 118%, #dcf5e6 0%, rgba(220,245,230,0) 64%),
+      radial-gradient(92% 72% at 8% -12%, #e9efff 0%, rgba(233,239,255,0) 62%),
+      radial-gradient(84% 72% at 96% -8%, #fff1dc 0%, rgba(255,241,220,0) 58%),
+      linear-gradient(180deg,#f8fbff 0%,#fdfdff 46%,#f2f7ff 100%);
+    box-shadow:0 14px 30px -26px rgba(60,50,120,.95), 0 0 0 1px rgba(255,255,255,.75) inset;
+    animation:fadein .3s ease;
+  }
+  .play-stage[hidden]{display:none;}
+  .play-head{
+    flex:0 0 auto;position:relative;z-index:6;
+    display:flex;align-items:center;gap:4px;height:30px;padding:5px 7px 0;
+  }
+  .play-tag{font-size:10px;line-height:1;}
+  .play-title{font-size:9.5px;font-weight:900;color:#6b4bb0;letter-spacing:-.3px;}
+  .play-live{
+    display:inline-flex;align-items:center;gap:3px;padding:1px 5px;border-radius:999px;
+    background:#f3efff;border:1px solid #ded2ff;
+    font-size:7.5px;font-weight:900;color:#7c4dd6;letter-spacing:.2px;
+  }
+  .play-live i{width:4px;height:4px;border-radius:50%;background:#8b5cf6;display:block;animation:stageLive 1.5s ease-in-out infinite;}
+  .play-party,.play-auto,.play-expand{
+    border:1px solid #e5def6;background:rgba(255,255,255,.78);cursor:pointer;
+    padding:3px 7px;border-radius:8px;
+    font-size:8.5px;font-weight:900;color:#6b5a8f;letter-spacing:-.3px;white-space:nowrap;
+    transition:background .14s ease, transform .14s ease, color .14s ease;
+  }
+  .play-party{margin-left:auto;}
+  .play-party.on{background:linear-gradient(160deg,#ff8fc4,#a855f7);border-color:#e879c9;color:#fff;box-shadow:0 4px 12px -8px rgba(168,85,247,.95);}
+  .play-auto.on{background:linear-gradient(160deg,#ffd166,#f59e0b);border-color:#f2c14e;color:#6b3d00;}
+  .play-party:hover,.play-auto:hover,.play-expand:hover{background:#fff;}
+  .play-party:active,.play-auto:active,.play-expand:active{transform:scale(.95);}
+  .play-auto:disabled{opacity:.45;cursor:default;}
+  .play-inner{position:relative;flex:0 0 auto;height:188px;overflow:hidden;}
+  .play-floor{
+    position:absolute;left:3%;right:3%;bottom:-6px;height:64px;border-radius:50%;z-index:1;
+    background:radial-gradient(64% 100% at 50% 100%, rgba(150,224,180,.45), rgba(220,245,230,0) 76%);
+    border-bottom:2px dashed rgba(120,200,155,.28);
+  }
+  .play-cast{position:absolute;inset:0;z-index:2;}
+  .play-empty{
+    position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);margin:0;
+    text-align:center;font-size:10.5px;font-weight:800;color:#a3abbe;letter-spacing:-.3px;z-index:4;
+  }
+  .play-empty[hidden]{display:none;}
+
+  /* 한 명의 다리 달린 캐릭터 */
+  .play-crit{position:absolute;width:66px;transform:translateX(-50%);text-align:center;z-index:2;will-change:left,bottom;}
+  .pc-pop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;}
+  .pc-bodywrap{
+    position:relative;width:44px;height:38px;transform-origin:50% 100%;
+    animation:pcIdle 2.9s ease-in-out infinite;animation-delay:var(--pc-delay,0s);
+  }
+  .pc-head{
+    position:absolute;left:50%;top:0;transform:translateX(-50%);
+    width:40px;height:35px;border-radius:14px 14px 13px 13px;
+    display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(150deg,var(--pg-a,#6d8bff),var(--pg-b,#3557f0));
+    box-shadow:0 8px 14px -9px rgba(30,36,54,.7), 0 0 0 2px rgba(255,255,255,.72) inset;
+    transition:box-shadow .2s ease;
+  }
+  .pc-face{font-size:17px;line-height:1;filter:drop-shadow(0 1px 1px rgba(20,26,44,.2));}
+  .play-crit.s1{--pg-a:#6d8bff;--pg-b:#3557f0;--pg-soft:#e6ecff;--pg-ink:#2a45c9;}
+  .play-crit.s2{--pg-a:#ffc357;--pg-b:#e08a00;--pg-soft:#fff3da;--pg-ink:#a36300;}
+  .play-crit.s3{--pg-a:#4fce95;--pg-b:#0f9e64;--pg-soft:#e3f8ef;--pg-ink:#0a7b4d;}
+  .play-crit.s4{--pg-a:#b18cff;--pg-b:#8b5cf6;--pg-soft:#efe9ff;--pg-ink:#6b3fd4;}
+  .play-crit.s5{--pg-a:#ff86ad;--pg-b:#e0457b;--pg-soft:#ffe9f1;--pg-ink:#b32a5b;}
+  .pc-arm{
+    position:absolute;top:13px;width:7px;height:14px;border-radius:99px;
+    background:var(--pg-b,#3557f0);transform-origin:50% 0;
+    box-shadow:0 0 0 1.5px rgba(255,255,255,.4) inset;
+  }
+  .pc-arm.l{left:-3px;animation:pcSwingL 2.6s ease-in-out infinite;animation-delay:var(--pc-delay,0s);}
+  .pc-arm.r{right:-3px;animation:pcSwingR 2.6s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) + .4s);}
+  .pc-leg{
+    position:absolute;bottom:-8px;width:7px;height:12px;border-radius:99px;
+    background:var(--pg-b,#3557f0);transform-origin:50% 0;
+    box-shadow:0 0 0 1.5px rgba(255,255,255,.35) inset;
+  }
+  .pc-leg.l{left:12px;}
+  .pc-leg.r{right:12px;}
+  .pc-leg i{
+    position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);
+    width:10px;height:4px;border-radius:3px;background:var(--pg-b,#3557f0);opacity:.85;
+  }
+  .pc-shadow{
+    position:absolute;left:50%;bottom:-9px;width:32px;height:6px;border-radius:50%;
+    background:rgba(30,36,54,.16);transform:translateX(-50%);z-index:-1;
+    animation:pcShadow 2.9s ease-in-out infinite;animation-delay:var(--pc-delay,0s);
+  }
+  .pc-name{
+    position:relative;z-index:3;margin-top:13px;padding:1px 5px;border-radius:6px;
+    font-size:8px;font-weight:900;letter-spacing:-.2px;line-height:1.35;
+    color:var(--pg-ink,#2a45c9);background:var(--pg-soft,#eef1ff);
+    box-shadow:0 1px 2px rgba(23,32,60,.08);
+  }
+
+  /* 만화 말풍선 — 발언한 캐릭터 바로 위 */
+  .pc-bubble{
+    --pc-tx:-50%;position:absolute;left:50%;bottom:calc(100% + 3px);z-index:8;
+    width:max-content;max-width:156px;padding:4px 8px 4.5px;border-radius:12px;
+    border:1.5px solid var(--pg-b,#3557f0);background:#fff;
+    font-size:9.5px;line-height:1.36;font-weight:800;color:#232a42;letter-spacing:-.32px;
+    text-align:left;box-shadow:0 8px 16px -12px rgba(23,32,60,.85);
+    opacity:0;visibility:hidden;pointer-events:none;
+    transform:translateX(var(--pc-tx)) scale(.86);transform-origin:50% 100%;
+    transition:opacity .16s ease, transform .16s ease;
+  }
+  .pc-bubble::after{
+    content:"";position:absolute;bottom:-5.5px;left:calc(50% - 4px);width:8px;height:8px;
+    background:#fff;border-right:1.5px solid var(--pg-b,#3557f0);border-bottom:1.5px solid var(--pg-b,#3557f0);
+    transform:rotate(45deg);
+  }
+  .pc-bubble-tx{
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+    overflow:hidden;word-break:keep-all;
+  }
+  .pc-bubble.on{opacity:1;visibility:visible;transform:translateX(var(--pc-tx)) scale(1);}
+  .pc-bubble.latest{animation:pcBubIn .3s cubic-bezier(.2,.9,.3,1.35);}
+  @keyframes pcBubIn{
+    0%{transform:translateX(var(--pc-tx)) scale(.72);}
+    70%{transform:translateX(var(--pc-tx)) scale(1.05);}
+    100%{transform:translateX(var(--pc-tx)) scale(1);}
+  }
+  .pc-bubble.prev{
+    opacity:.6;visibility:visible;transform:translateX(var(--pc-tx)) scale(.92);
+    border-width:1px;border-style:dashed;font-size:8.5px;max-width:126px;
+  }
+  .pc-bubble.prev .pc-bubble-tx{-webkit-line-clamp:1;}
+  .play-crit.bub-l .pc-bubble{--pc-tx:0%;left:6px;}
+  .play-crit.bub-l .pc-bubble::after{left:16px;}
+  .play-crit.bub-r .pc-bubble{--pc-tx:0%;left:auto;right:6px;}
+  .play-crit.bub-r .pc-bubble::after{left:auto;right:16px;}
+
+  /* 생각 중 — '...' 말풍선 */
+  .pc-think{
+    position:absolute;left:50%;bottom:calc(100% + 4px);z-index:8;
+    display:flex;align-items:center;gap:3px;padding:4px 7px;border-radius:11px;
+    background:#fff;border:1.5px dashed var(--pg-b,#3557f0);
+    opacity:0;visibility:hidden;transform:translateX(-50%) scale(.7);transform-origin:50% 100%;
+    transition:opacity .16s ease, transform .16s ease;
+  }
+  .pc-think i{display:block;width:5px;height:5px;border-radius:50%;background:var(--pg-b,#3557f0);animation:stDots 1.05s ease-in-out infinite;}
+  .pc-think i:nth-child(2){animation-delay:.15s;}
+  .pc-think i:nth-child(3){animation-delay:.3s;}
+  .play-crit.is-thinking .pc-think{opacity:1;visibility:visible;transform:translateX(-50%) scale(1);}
+  .play-crit.is-thinking .pc-bubble.on{opacity:0;visibility:hidden;}
+  .play-crit.is-thinking .pc-bodywrap{animation-duration:1.15s;}
+
+  /* 제스처에 따라 피어오르는 아이콘 */
+  .pc-fx{position:absolute;left:50%;bottom:calc(100% + 2px);z-index:9;width:0;height:0;pointer-events:none;}
+  .pc-fx span{position:absolute;left:0;bottom:0;font-size:13px;line-height:1;opacity:0;animation:pcFx 1.35s ease-out forwards;}
+  .pc-fx span:nth-child(2){animation-delay:.14s;--fx-dx:11px;}
+  .pc-fx span:nth-child(3){animation-delay:.28s;--fx-dx:-11px;}
+  @keyframes pcFx{
+    0%{opacity:0;transform:translate(-50%,4px) scale(.5) rotate(-12deg);}
+    22%{opacity:1;}
+    100%{opacity:0;transform:translate(calc(-50% + var(--fx-dx,0px)),-32px) scale(1.2) rotate(10deg);}
+  }
+
+  /* 걷기 — 좌우로 번갈아 내딛는 다리 */
+  @keyframes pcIdle{0%,100%{transform:translateY(0) rotate(-1.6deg);}50%{transform:translateY(-3px) rotate(1.6deg);}}
+  @keyframes pcWaddle{0%,100%{transform:translateY(0) rotate(-3deg);}50%{transform:translateY(-4px) rotate(3deg);}}
+  @keyframes pcStepL{0%,100%{transform:rotate(-26deg);}50%{transform:rotate(20deg);}}
+  @keyframes pcStepR{0%,100%{transform:rotate(26deg);}50%{transform:rotate(-20deg);}}
+  @keyframes pcSwingL{0%,100%{transform:rotate(18deg);}50%{transform:rotate(-22deg);}}
+  @keyframes pcSwingR{0%,100%{transform:rotate(-18deg);}50%{transform:rotate(22deg);}}
+  @keyframes pcShadow{0%,100%{transform:translateX(-50%) scale(1);opacity:.85;}50%{transform:translateX(-50%) scale(.82);opacity:.5;}}
+  @keyframes pcTurn{0%,100%{transform:rotate(0) scaleX(1);}50%{transform:rotate(6deg) scaleX(.86);}}
+  .play-crit.walking .pc-bodywrap{animation:pcWaddle .42s ease-in-out infinite;}
+  .play-crit.walking .pc-leg.l{animation:pcStepL .42s ease-in-out infinite;}
+  .play-crit.walking .pc-leg.r{animation:pcStepR .42s ease-in-out infinite;}
+  .play-crit.walking .pc-arm.l{animation:pcSwingL .42s ease-in-out infinite;}
+  .play-crit.walking .pc-arm.r{animation:pcSwingR .42s ease-in-out infinite;}
+  .play-crit.turning .pc-bodywrap{animation:pcTurn .46s ease-in-out;}
+
+  /* 표정 제스처 */
+  @keyframes pcDance{
+    0%,100%{transform:translateY(0) rotate(-8deg) scale(1,1);}
+    25%{transform:translateY(-10px) rotate(0deg) scale(.97,1.05);}
+    50%{transform:translateY(0) rotate(8deg) scale(1,1);}
+    75%{transform:translateY(-6px) rotate(0deg) scale(1.03,.97);}
+  }
+  @keyframes pcArmUpL{0%,100%{transform:rotate(-150deg);}50%{transform:rotate(-100deg);}}
+  @keyframes pcArmUpR{0%,100%{transform:rotate(150deg);}50%{transform:rotate(100deg);}}
+  @keyframes pcKickL{0%,100%{transform:rotate(-30deg);}50%{transform:rotate(24deg);}}
+  @keyframes pcKickR{0%,100%{transform:rotate(30deg);}50%{transform:rotate(-24deg);}}
+  @keyframes pcShake{0%,100%{transform:translateX(0) rotate(0);}25%{transform:translateX(-2.5px) rotate(-3deg);}75%{transform:translateX(2.5px) rotate(3deg);}}
+  @keyframes pcShakeArmL{0%,100%{transform:rotate(-18deg);}50%{transform:rotate(14deg);}}
+  @keyframes pcShakeArmR{0%,100%{transform:rotate(18deg);}50%{transform:rotate(-14deg);}}
+  @keyframes pcStompL{0%,100%{transform:rotate(0deg);}30%{transform:rotate(-38deg);}50%{transform:rotate(8deg);}}
+  @keyframes pcStompR{0%,100%{transform:rotate(0deg);}30%{transform:rotate(38deg);}50%{transform:rotate(-8deg);}}
+  @keyframes pcSway{0%,100%{transform:rotate(-7deg) translateY(0);}50%{transform:rotate(7deg) translateY(-2px);}}
+  @keyframes pcHugL{0%,100%{transform:rotate(36deg);}50%{transform:rotate(18deg);}}
+  @keyframes pcHugR{0%,100%{transform:rotate(-36deg);}50%{transform:rotate(-18deg);}}
+  @keyframes pcHop{0%{transform:translateY(0);}30%{transform:translateY(-16px) scale(1.04,.96);}55%{transform:translateY(0) scale(.97,1.03);}75%{transform:translateY(-6px);}100%{transform:translateY(0);}}
+  @keyframes pcWave{0%,100%{transform:rotate(-46deg);}50%{transform:rotate(28deg);}}
+  @keyframes pcNod{0%,100%{transform:rotate(0deg) translateY(0);}50%{transform:rotate(4deg) translateY(-1px);}}
+  .play-crit.g-party .pc-bodywrap{animation:pcDance .5s ease-in-out infinite;}
+  .play-crit.g-party .pc-arm.l{animation:pcArmUpL .5s ease-in-out infinite;}
+  .play-crit.g-party .pc-arm.r{animation:pcArmUpR .5s ease-in-out infinite;}
+  .play-crit.g-party .pc-leg.l{animation:pcKickL .5s ease-in-out infinite;}
+  .play-crit.g-party .pc-leg.r{animation:pcKickR .5s ease-in-out infinite;}
+  .play-crit.g-angry .pc-bodywrap{animation:pcShake .17s linear infinite;}
+  .play-crit.g-angry .pc-arm.l{animation:pcShakeArmL .17s linear infinite;}
+  .play-crit.g-angry .pc-arm.r{animation:pcShakeArmR .17s linear infinite;}
+  .play-crit.g-angry .pc-leg.l{animation:pcStompL .34s ease-in-out infinite;}
+  .play-crit.g-angry .pc-leg.r{animation:pcStompR .34s ease-in-out infinite;animation-delay:.17s;}
+  .play-crit.g-love .pc-bodywrap{animation:pcSway 1.15s ease-in-out infinite;}
+  .play-crit.g-love .pc-arm.l{animation:pcHugL 1.15s ease-in-out infinite;}
+  .play-crit.g-love .pc-arm.r{animation:pcHugR 1.15s ease-in-out infinite;}
+  .play-crit.g-shock .pc-bodywrap{animation:pcHop .55s ease-out 2;}
+  .play-crit.g-shock .pc-arm.l{animation:pcArmUpL .55s ease-out 2;}
+  .play-crit.g-shock .pc-arm.r{animation:pcArmUpR .55s ease-out 2;}
+  .play-crit.g-talk .pc-bodywrap{animation:pcNod 1.4s ease-in-out infinite;}
+  .play-crit.g-talk .pc-arm.r{animation:pcWave .55s ease-in-out infinite;}
+
+  /* 파티 — 조명과 색종이, 전원 댄스 */
+  .play-lights{
+    position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;
+    transition:opacity .35s ease;mix-blend-mode:screen;
+    background:
+      radial-gradient(26% 30% at 16% 16%, rgba(255,80,160,.62), transparent 70%),
+      radial-gradient(24% 28% at 48% 6%, rgba(255,214,64,.7), transparent 70%),
+      radial-gradient(28% 32% at 82% 18%, rgba(64,196,255,.62), transparent 70%),
+      radial-gradient(24% 30% at 66% 58%, rgba(140,92,255,.5), transparent 70%),
+      radial-gradient(26% 30% at 28% 62%, rgba(64,255,160,.46), transparent 70%);
+  }
+  .play-stage.party .play-lights{opacity:1;animation:pcDisco 2.8s linear infinite;}
+  @keyframes pcDisco{0%{filter:hue-rotate(0deg) brightness(1);}50%{filter:hue-rotate(180deg) brightness(1.12);}100%{filter:hue-rotate(360deg) brightness(1);}}
+  .play-confetti{position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none;}
+  .play-confetti i{
+    position:absolute;top:-12px;width:6px;height:9px;border-radius:2px;
+    background:var(--pc-c,#ff5ea8);opacity:.9;
+    animation:pcFall var(--pc-d,3.2s) linear infinite;animation-delay:var(--pc-t,0s);
+  }
+  .play-confetti i:nth-child(3n){width:5px;height:5px;border-radius:50%;}
+  @keyframes pcFall{
+    0%{transform:translateY(-16px) rotate(0deg);opacity:0;}
+    12%{opacity:.95;}
+    100%{transform:translateY(240px) rotate(520deg);opacity:0;}
+  }
+  .play-stage.party .play-crit .pc-bodywrap{animation:pcDance .5s ease-in-out infinite;}
+  .play-stage.party .play-crit .pc-arm.l{animation:pcArmUpL .5s ease-in-out infinite;}
+  .play-stage.party .play-crit .pc-arm.r{animation:pcArmUpR .5s ease-in-out infinite;}
+  .play-stage.party .play-crit .pc-leg.l{animation:pcKickL .5s ease-in-out infinite;}
+  .play-stage.party .play-crit .pc-leg.r{animation:pcKickR .5s ease-in-out infinite;}
+
+  /* 🔍 크게 보기 — 무대만 화면 가득, 아래엔 한 줄 입력만 */
+  body.play-focus{overflow:hidden;}
+  body.play-focus .topbar,
+  body.play-focus .mode-switch,
+  body.play-focus .members,
+  body.play-focus .actions,
+  body.play-focus .banner,
+  body.play-focus .relay-bar,
+  body.play-focus .chat-stage,
+  body.play-focus .chat{display:none !important;}
+  body.play-focus .play-stage{flex:1 1 auto;margin:0;border:0;border-radius:0;box-shadow:none;}
+  body.play-focus .play-head{height:38px;padding:8px 10px 0;}
+  body.play-focus .play-title{font-size:11px;}
+  body.play-focus .play-party,
+  body.play-focus .play-auto,
+  body.play-focus .play-expand{font-size:10px;padding:5px 9px;}
+  body.play-focus .play-inner{flex:1 1 auto;height:auto;min-height:240px;}
+  body.play-focus .play-crit{width:78px;}
+  body.play-focus .pc-bodywrap{width:50px;height:44px;}
+  body.play-focus .pc-head{width:46px;height:40px;}
+  body.play-focus .pc-face{font-size:20px;}
+  body.play-focus .pc-bubble{max-width:196px;font-size:10.5px;}
+  body.play-focus .composer{padding:6px 10px 8px;}
+  body.play-focus .composer .chips,
+  body.play-focus .composer .hint,
+  body.play-focus .composer .follow-bar{display:none !important;}
+  .chat.play{padding-top:10px;}
+  .chips.play-chips .chip{background:#f8f4ff;border-color:#e6dcff;color:#6b3fd4;}
+  .chips.play-chips .chip:hover:not(:disabled){background:#f2eaff;border-color:#d3c2ff;color:#5b21b6;}
+  .send.play{background:linear-gradient(180deg,#a78bfa,#7c3aed);box-shadow:0 6px 16px -8px rgba(124,58,237,.95);}
+
+  /* 낮은 화면에서는 놀이터 무대를 조금 납작하게 */
+  @media (max-height:820px){
+    .play-inner{height:164px;}
+    .pc-bubble{max-width:138px;font-size:9px;}
+    .pc-bubble.prev{max-width:112px;font-size:8px;}
+    .play-title{font-size:9px;}
+  }
+
   /* 반응형 */
   @media (max-width:540px){
     body{padding:0;}
@@ -1215,7 +1519,7 @@
 <!-- ───────── PWA 설정 ───────── -->
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#2563eb">
-<meta name="description" content="5명의 AI와 한 번에 회의하고, AI 단톡방에서 수다를 훔쳐보는 AI 회의실 &amp; 단톡방 앱.">
+<meta name="description" content="5명의 AI와 한 번에 회의하고, AI 단톡방에서 수다를 훔쳐보고, 다리 달린 AI들이 걷고 춤추는 놀이터를 구경하는 AI 앱.">
 <meta name="application-name" content="AI 회의실">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1244,7 +1548,8 @@
   <!-- 모드 전환 (v4) : 회의실 ↔ AI 단톡방 훔쳐보기 -->
   <div class="mode-switch" id="modeSwitch" role="tablist" aria-label="모드 선택">
     <button class="ms-btn ms-meeting on" id="modeMeeting" type="button" role="tab" data-mode="meeting" aria-selected="true" aria-controls="chat" title="AI들이 회의하고 실행 계획까지 정리하는 방"><span class="ms-ico" aria-hidden="true">💼</span><span class="ms-txt">회의실</span></button>
-    <button class="ms-btn ms-chat" id="modeChat" type="button" role="tab" data-mode="chatroom" aria-selected="false" aria-controls="chat" title="10년 지기 친구들처럼 떠드는 AI 단톡방을 훔쳐보기"><span class="ms-ico" aria-hidden="true">🍿</span><span class="ms-txt">AI 단톡방 훔쳐보기</span></button>
+    <button class="ms-btn ms-chat" id="modeChat" type="button" role="tab" data-mode="chatroom" aria-selected="false" aria-controls="chat" title="10년 지기 친구들처럼 떠드는 AI 단톡방을 훔쳐보기"><span class="ms-ico" aria-hidden="true">🍿</span><span class="ms-txt">단톡방</span></button>
+    <button class="ms-btn ms-play" id="modePlay" type="button" role="tab" data-mode="playground" aria-selected="false" aria-controls="playStage" title="다리 달린 AI들이 걸어 다니며 춤추고 떠드는 AI 놀이터"><span class="ms-ico" aria-hidden="true">🎪</span><span class="ms-txt">AI 놀이터</span></button>
   </div>
 
   <!-- 참여자 -->
@@ -1295,6 +1600,25 @@
       <div class="stage-floor" aria-hidden="true"></div>
       <div class="stage-critters" id="stageCritters"></div>
       <p class="stage-empty" id="stageEmpty" hidden>켜진 AI가 없습니다 · ☰ 메뉴에서 켜기</p>
+    </div>
+  </section>
+
+  <!-- 🎪 AI 놀이터 전용 무대 (v13 · '🎪 AI 놀이터' 전용) -->
+  <section class="play-stage" id="playStage" aria-label="AI 놀이터 무대" hidden>
+    <div class="play-head">
+      <span class="play-tag" aria-hidden="true">🎪</span>
+      <span class="play-title">AI 놀이터</span>
+      <span class="play-live" aria-hidden="true"><i></i>LIVE</span>
+      <button class="play-party" id="partyBtn" type="button" aria-pressed="false" title="파티 조명과 색종이, 모두 함께 춤춥니다">🎉 파티</button>
+      <button class="play-auto" id="playAutoBtn" type="button" aria-pressed="false" title="5~8초 간격으로 AI들이 한 명씩 떠듭니다">▶ 자동</button>
+      <button class="play-expand" id="playExpandBtn" type="button" aria-expanded="false" title="무대를 화면 가득 크게 봅니다">🔍 크게 보기</button>
+    </div>
+    <div class="play-inner" id="playInner">
+      <div class="play-lights" aria-hidden="true"></div>
+      <div class="play-confetti" id="playConfetti" aria-hidden="true"></div>
+      <div class="play-floor" aria-hidden="true"></div>
+      <div class="play-cast" id="playCast"></div>
+      <p class="play-empty" id="playEmpty" hidden>켜진 AI가 없습니다 · ☰ 메뉴에서 켜기</p>
     </div>
   </section>
 
@@ -1539,6 +1863,7 @@
     "요즘 살 찐 것 같지 않아?"
   ];
   var CHAT_PLACEHOLDER = "아무 말이나 던져보세요 ㅋㅋ";
+  var PLAY_PLACEHOLDER = "놀이터에 한마디 던지기";
 
   /* ═══════════════════ 성격 프리셋 (v4 · 10종 + 직접 입력) ═══════════════════ */
 
@@ -1856,7 +2181,7 @@
     guideOpen: false,
     followup: false,
     /* v4 */
-    mode: "meeting",              // "meeting" | "chatroom"
+    mode: "meeting",              // "meeting" | "chatroom" | "playground"
     chat: { turns: [], startedAt: "", topic: "" },
     chatSeq: {},
     chatTurn: 0,
@@ -1875,7 +2200,10 @@
     relayOkStreak: 0,
     chatEpoch: 0,
     /* v12 · 🎭 단톡방 라이브 무대 접기/펼치기 */
-    stageCollapsed: false
+    stageCollapsed: false,
+    /* v13 · 🎪 AI 놀이터 — 파티 모드 / 크게 보기 */
+    playParty: false,
+    playFocus: false
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -2074,7 +2402,7 @@
                 직접 입력한 성격(custom)은 회의실에서도 그 성격을 그대로 쓴다.
      🍿 단톡방 : 고른 성격 프리셋과 직접 입력 성격을 그대로 쓴다. */
 
-  function chatModeOn() { return !!(state && state.mode === "chatroom"); }
+  function chatModeOn() { return !!(state && (state.mode === "chatroom" || state.mode === "playground")); }
 
   /* 이 슬롯이 '회의실'에서 맡는 전문가 역할 (직접 입력 슬롯은 그 성격이 역할) */
   function meetingRoleOf(i) {
@@ -2490,6 +2818,7 @@
     updateRelayUI();
     renderMembers();
     renderStage();                    /* 🎭 단톡방 무대도 참여 AI·모드에 맞춰 다시 그린다 */
+    renderPlayStage();                /* 🎪 놀이터 무대도 참여 AI에 맞춰 다시 그린다 */
   }
 
   function renderMembers() {
@@ -2528,7 +2857,7 @@
   }
 
   function currentChips() {
-    return isChatMode() ? CHAT_CHIPS : CHIPS;
+    return isTalkMode() ? CHAT_CHIPS : CHIPS;
   }
 
   function renderChips() {
@@ -2542,13 +2871,13 @@
         b.textContent = c;
         b.addEventListener("click", function () {
           if (state.running) return;
-          if (isChatMode()) sendChat(c);
+          if (isTalkMode()) sendChat(c);
           else startMeeting(c, false);
         });
         chipsEl.appendChild(b);
       })(list[i]);
     }
-    chipsEl.className = "chips" + (isChatMode() ? " chat-chips" : "") + (state.running ? " hidden" : "");
+    chipsEl.className = "chips" + (isPlayMode() ? " play-chips" : (isChatMode() ? " chat-chips" : "")) + (state.running ? " hidden" : "");
   }
 
   function setChipsEnabled(on) {
@@ -2596,21 +2925,27 @@
     }
 
     var chatMode = isChatMode();
+    var playMode = isPlayMode();
     var w = document.createElement("div");
-    w.className = "welcome" + (chatMode ? " chatroom" : "");
+    w.className = "welcome" + (isTalkMode() ? " chatroom" : "") + (playMode ? " playground" : "");
     w.innerHTML =
       '<div class="w-avatars" aria-hidden="true">' + (avatars || '<span class="w1">1</span>') + "</div>" +
-      (chatMode
-        ? "<h2>" + list.length + "명의 AI가 단톡방에 모였어요</h2>" +
-          "<p>아무 말이나 던져보세요. 각자 성격대로 받아치고 놀립니다. <b>자동 수다</b>를 켜면 알아서 떠들어요.</p>"
-        : "<h2>" + list.length + "명의 AI가 함께 회의합니다</h2>" +
-          "<p>주제만 던져주세요. 서로 반론하고 보완하며 " + (state.rounds === 1 ? "한 라운드" : "두 라운드") +
-          "로 정리하고, 마지막에 실행 계획까지 만들어 드려요.</p>") +
+      (playMode
+        ? "<h2>" + list.length + "명의 AI가 놀이터에 모였어요</h2>" +
+          "<p>다리 달린 AI들이 무대를 걸어 다니며 떠들어요. 한마디 던지면 그 말에 맞춰 춤추고, 화내고, 하트를 뿜습니다.</p>"
+        : (chatMode
+          ? "<h2>" + list.length + "명의 AI가 단톡방에 모였어요</h2>" +
+            "<p>아무 말이나 던져보세요. 각자 성격대로 받아치고 놀립니다. <b>자동 수다</b>를 켜면 알아서 떠들어요.</p>"
+          : "<h2>" + list.length + "명의 AI가 함께 회의합니다</h2>" +
+            "<p>주제만 던져주세요. 서로 반론하고 보완하며 " + (state.rounds === 1 ? "한 라운드" : "두 라운드") +
+            "로 정리하고, 마지막에 실행 계획까지 만들어 드려요.</p>")) +
       '<ul class="w-list">' + rows + "</ul>" +
-      '<p class="w-tip">' + (chatMode
-        ? "☰ 메뉴에서 <b>성격 프리셋</b>을 골라 말투를 바꾸고, 위의 <b>▶️ 자동 수다 시작</b>을 눌러보세요."
-        : "☰ 메뉴에서 슬롯·AI 회사를 바꿀 수 있어요. 1~10번 성격은 'AI 단톡방' 전용이라, 회의실에서는 각자 진중한 전문가 역할로 참여합니다.") + "</p>" +
-      critterSceneHtml();
+      '<p class="w-tip">' + (playMode
+        ? "<b>▶ 자동</b>을 누르면 알아서 떠들고, <b>🎉 파티</b>로 다 같이 춤추고, <b>🔍 크게 보기</b>로 무대를 화면 가득 볼 수 있어요."
+        : (chatMode
+          ? "☰ 메뉴에서 <b>성격 프리셋</b>을 골라 말투를 바꾸고, 위의 <b>▶️ 자동 수다 시작</b>을 눌러보세요."
+          : "☰ 메뉴에서 슬롯·AI 회사를 바꿀 수 있어요. 1~10번 성격은 'AI 단톡방' 전용이라, 회의실에서는 각자 진중한 전문가 역할로 참여합니다.")) + "</p>" +
+      (playMode ? "" : critterSceneHtml());
     chatEl.appendChild(w);
   }
 
@@ -2709,6 +3044,8 @@
   function setTyping(i, on) {
     /* 🎭 단톡방 무대: 응답을 기다리는 AI가 '...' 말풍선을 띄운다 */
     if (isChatMode()) stageThinking(on ? i : -1);
+    /* 🎪 AI 놀이터: 기다리는 AI 머리 위에 '...' 말풍선 */
+    if (isPlayMode()) playThinking(on ? i : -1);
     if (on) {
       if (typingEl) { startTypingClock(i); return; }
       typingEl = document.createElement("div");
@@ -4365,17 +4702,20 @@
   }
 
   function refreshFollowMode() {
-    if (isChatMode()) {
+    if (isTalkMode()) {
+      var play = isPlayMode();
       state.followup = false;
       followBar.hidden = true;
-      chipsEl.className = "chips chat-chips" + (state.running ? " hidden" : "");
-      inputEl.setAttribute("placeholder", CHAT_PLACEHOLDER);
+      chipsEl.className = "chips " + (play ? "play-chips" : "chat-chips") + (state.running ? " hidden" : "");
+      inputEl.setAttribute("placeholder", play ? PLAY_PLACEHOLDER : CHAT_PLACEHOLDER);
       hintEl.textContent = state.running
         ? "AI들이 떠드는 중... (■ 중지로 멈출 수 있어요)"
-        : "Enter 로 보내기 · Shift+Enter 로 줄바꿈 · 📎 사진·파일 첨부";
+        : (play
+          ? "Enter 로 던지기 · Shift+Enter 로 줄바꿈 · 📎 사진·파일 첨부"
+          : "Enter 로 보내기 · Shift+Enter 로 줄바꿈 · 📎 사진·파일 첨부");
       if (!state.running) {
-        sendBtn.textContent = "수다 던지기";
-        sendBtn.className = "send chat";
+        sendBtn.textContent = play ? "던지기" : "수다 던지기";
+        sendBtn.className = "send " + (play ? "play" : "chat");
       }
       demoRunBtn.hidden = true;
       return false;
@@ -4396,7 +4736,7 @@
   }
 
   function startMeeting(topic, forceDemo) {
-    if (isChatMode()) { sendChat(topic); return; }
+    if (isTalkMode()) { sendChat(topic); return; }
     topic = String(topic || "").replace(/\s+/g, " ").trim();
     /* 글 없이 사진·파일만 보내도 회의가 시작되도록 기본 주제를 만든다 */
     if (!topic && pendingAtt) topic = attachmentDefaultTopic(pendingAtt);
@@ -4944,49 +5284,65 @@
 
   function applyModeChrome() {
     var c = isChatMode();
-    if (appTitle) appTitle.textContent = c ? "AI 단톡방 훔쳐보기" : "AI 다중 회의실";
+    var p = isPlayMode();
+    if (appTitle) appTitle.textContent = p ? "AI 놀이터" : (c ? "AI 단톡방 훔쳐보기" : "AI 다중 회의실");
     try {
-      document.title = c
-        ? "AI 단톡방 훔쳐보기 — 5개의 AI가 수다 떠는 방"
-        : "AI 다중 회의실 — 5개의 AI가 함께 회의하는 방";
+      document.title = p
+        ? "AI 놀이터 — 5개의 AI가 신나게 노는 무대"
+        : (c
+          ? "AI 단톡방 훔쳐보기 — 5개의 AI가 수다 떠는 방"
+          : "AI 다중 회의실 — 5개의 AI가 함께 회의하는 방");
     } catch (e) {}
 
     var mb = $("modeMeeting");
     var cb = $("modeChat");
+    var pb = $("modePlay");
     if (mb) {
-      mb.className = "ms-btn ms-meeting" + (c ? "" : " on");
-      mb.setAttribute("aria-selected", c ? "false" : "true");
+      mb.className = "ms-btn ms-meeting" + (!c && !p ? " on" : "");
+      mb.setAttribute("aria-selected", (!c && !p) ? "true" : "false");
     }
     if (cb) {
       cb.className = "ms-btn ms-chat" + (c ? " on" : "");
       cb.setAttribute("aria-selected", c ? "true" : "false");
     }
-    if ($("roundRow")) $("roundRow").hidden = c;
-    if (relayBar) relayBar.hidden = !c;
-    chatEl.className = "chat" + (c ? " chatroom" : "");
-    if ($("bannerIcon")) $("bannerIcon").textContent = c ? "🍿" : "🔌";
-    if ($("bannerText")) {
-      $("bannerText").innerHTML = c
-        ? "<strong>AI 단톡방</strong>이에요. 데모로도 수다가 굴러가고, ☰ 메뉴에서 <b>성격 프리셋</b>을 바꾸면 말투가 확 달라져요."
-        : "<strong>데모 모드</strong>로 바로 쓸 수 있어요. ☰ 메뉴에서 슬롯을 켜고 API 키를 넣으면 <b>진짜 AI들</b>이 회의합니다.";
+    if (pb) {
+      pb.className = "ms-btn ms-play" + (p ? " on" : "");
+      pb.setAttribute("aria-selected", p ? "true" : "false");
     }
+    if ($("roundRow")) $("roundRow").hidden = (c || p);
+    if (relayBar) relayBar.hidden = !c;
+    chatEl.className = "chat" + (c ? " chatroom" : "") + (p ? " play" : "");
+    if ($("bannerIcon")) $("bannerIcon").textContent = p ? "🎪" : (c ? "🍿" : "🔌");
+    if ($("bannerText")) {
+      $("bannerText").innerHTML = p
+        ? "<strong>AI 놀이터</strong>예요. 다리 달린 AI들이 걸어 다니며 떠들고, <b>🎉 파티</b>를 누르면 다 같이 춤춰요."
+        : (c
+          ? "<strong>AI 단톡방</strong>이에요. 데모로도 수다가 굴러가고, ☰ 메뉴에서 <b>성격 프리셋</b>을 바꾸면 말투가 확 달라져요."
+          : "<strong>데모 모드</strong>로 바로 쓸 수 있어요. ☰ 메뉴에서 슬롯을 켜고 API 키를 넣으면 <b>진짜 AI들</b>이 회의합니다.");
+    }
+    /* 🎪 놀이터를 떠나면 이동 루프·크게 보기·파티를 확실히 정리한다 */
+    if (!p) { togglePlayFocus(false); stopRoam(); }
     updateRelayUI();
     updateMode();
     refreshFollowMode();
   }
 
   function setMode(m) {
-    var next = m === "chatroom" ? "chatroom" : "meeting";
+    var next = (m === "chatroom" || m === "playground") ? m : "meeting";
     if (next === state.mode) return;
     if (state.running) stopCurrent();
     stopRelay("mode");
     state.chatEpoch++;
+    var leavingPlay = state.mode === "playground" && next !== "playground";
     state.mode = next;
     state.stopped = false;
+    if (leavingPlay) { togglePlayFocus(false); stopRoam(); }
     applyModeChrome();
     renderChips();
     renderModeView();
-    toast(next === "chatroom" ? "🍿 AI 단톡방 — 자동 수다를 켜보세요" : "💼 회의실 — 주제를 던져보세요");
+    toast(next === "chatroom"
+      ? "🍿 AI 단톡방 — 자동 수다를 켜보세요"
+      : (next === "playground" ? "🎪 AI 놀이터 — AI들이 걸어 다니며 놀아요" : "💼 회의실 — 주제를 던져보세요"));
   }
 
   function removeWelcome() {
@@ -4996,7 +5352,7 @@
 
   function renderModeView() {
     chatEl.innerHTML = "";
-    if (isChatMode()) {
+    if (isTalkMode()) {
       if (state.chat.turns.length) renderChatHistory();
       else renderWelcome();
     } else {
@@ -5006,6 +5362,7 @@
     scrollDown(true);
     updateActions();
     renderStage();
+    renderPlayStage();
   }
 
   function staticAgentRow(i, text) {
@@ -5041,6 +5398,479 @@
       if (t.slot < 0) appendUser(t.text, false, t.att);
       else staticAgentRow(t.slot, t.text);
     });
+  }
+
+  /* ═══════════════════ 🎪 AI 놀이터 (v13) ═══════════════════
+     '🎪 AI 놀이터'에서만 켜지는 전용 무대. 다리·팔이 달린 AI들이 무대를
+     걸어 다니고, 방금 한 말의 내용(detectGesture)에 맞춰 춤·화남·하트·놀람
+     제스처를 한다. 이동은 requestAnimationFrame(없으면 setInterval)으로만
+     돌리고, 놀이터를 떠나거나 탭이 가려지면 즉시 멈춘다. */
+  var PLAY_GESTURES = ["party", "angry", "love", "shock", "talk"];
+  var PLAY_GESTURE_MS = 2600;   /* 제스처가 이어지는 시간 */
+  var PLAY_LINE_MAX = 70;       /* 무대 말풍선 글자 수 */
+  var PLAY_KEEP = 2;            /* 무대에 남기는 말풍선 수 (최신 + 바로 앞) */
+  var PLAY_SPEED_X = 13;        /* 걷는 속도 · 초당 무대 폭 % */
+  var PLAY_SPEED_Y = 16;        /* 걷는 속도 · 초당 px */
+  var PLAY_MIN_PAUSE = 900;     /* 도착 후 쉬는 시간 */
+  var PLAY_MAX_PAUSE = 3200;
+
+  var GESTURE_WORDS = {
+    party: ["ㅋㅋ", "ㅎㅎ", "파티", "춤", "신나", "축하", "대박", "재밌", "재미", "웃겨", "빵빵", "만세"],
+    angry: ["화", "짜증", "열받", "뭐라는", "시끄러", "반대", "어이없", "한심", "최악", "싫어"],
+    love: ["사랑", "좋아", "감동", "설레", "하트", "고마", "예뻐", "귀여"],
+    shock: ["헉", "진짜", "충격", "실화", "세상에", "말도 안", "?"]
+  };
+
+  var playCast = [];
+  var playLines = {};
+  var playRecent = [];
+  var playThinkSlot = -1;
+  var playRoam = { raf: null, timer: null, last: 0 };
+
+  function isPlayMode() { return state.mode === "playground"; }
+  function isTalkMode() { return state.mode === "chatroom" || state.mode === "playground"; }
+
+  function playNow() { return Date.now(); }
+
+  function gestureScore(t, words) {
+    var score = 0;
+    for (var k = 0; k < words.length; k++) {
+      if (t.indexOf(words[k]) >= 0) score += words[k].length;
+    }
+    return score;
+  }
+
+  /* 말의 내용 → 제스처. ㅋㅋ/파티는 신난 춤, 화/짜증은 발 구르기, …
+     '화'처럼 짧은 낱말이 '실화'에 걸리는 경우가 있어, 더 길게 맞는 낱말
+     (실화=shock)이 이기도록 점수를 매기고, 동점이면 앞의 제스처를 쓴다. */
+  function detectGesture(text) {
+    var t = plainText(text).toLowerCase();
+    if (!t) return "talk";
+    var best = "talk";
+    var bestScore = 0;
+    for (var k = 0; k < PLAY_GESTURES.length; k++) {
+      var g = PLAY_GESTURES[k];
+      if (g === "talk") continue;
+      var score = gestureScore(t, GESTURE_WORDS[g] || []);
+      if (score > bestScore) { bestScore = score; best = g; }
+    }
+    return best;
+  }
+
+  /* 무대에 올릴 AI와 처음 자리 — 켜진 AI를 무대 폭에 고르게 펼친다 */
+  function playViews() {
+    var mi = modeInfo();
+    var list = mi.actives.slice(0, 5);
+    var n = list.length;
+    var out = [];
+    for (var k = 0; k < n; k++) {
+      var i = list[k];
+      var t = n === 1 ? 0.5 : k / (n - 1);
+      out.push({
+        slot: i,
+        name: "AI " + (i + 1),
+        face: slotAvatar(i),
+        emo: slotAvatarClass(i) ? " emo" : "",
+        left: Math.round((12 + t * 76) * 10) / 10,
+        bottom: 24 + (k % 2 === 0 ? 0 : 15),
+        delay: Math.round(k * 37) / 100
+      });
+    }
+    return out;
+  }
+
+  function playAlignClass(x) {
+    return x < 24 ? " bub-l" : (x > 76 ? " bub-r" : "");
+  }
+
+  function playRefOf(slot) {
+    for (var k = 0; k < playCast.length; k++) if (playCast[k].slot === slot) return playCast[k];
+    return null;
+  }
+
+  function playRefX(slot) {
+    var r = playRefOf(slot);
+    return r ? r.x : null;
+  }
+
+  /* 다음에 걸어갈 자리. 가끔(speakerX가 있으면) 말하는 AI 옆으로 모인다 */
+  function playSpotFor(k, n, speakerX, rnd) {
+    var r = typeof rnd === "function" ? rnd : Math.random;
+    var x;
+    if (typeof speakerX === "number" && r() < 0.34) {
+      x = speakerX + (r() * 2 - 1) * 15;
+    } else {
+      x = 10 + r() * 80;
+    }
+    if (x < 8) x = 8;
+    if (x > 92) x = 92;
+    var y = 14 + r() * 30;
+    return { x: Math.round(x * 10) / 10, y: Math.round(y) };
+  }
+
+  function playConfettiHtml() {
+    var colors = ["#ff5ea8", "#ffd166", "#6ee7b7", "#7dd3fc", "#c4b5fd", "#fca5a5"];
+    var out = "";
+    for (var k = 0; k < 24; k++) {
+      var left = Math.round((k * 4.1 + (k % 5) * 1.7) % 100);
+      var dur = (2.6 + (k % 7) * 0.28).toFixed(2);
+      var delay = ((k % 11) * 0.24).toFixed(2);
+      out += '<i style="left:' + left + "%;--pc-c:" + colors[k % colors.length] +
+        ";--pc-d:" + dur + "s;--pc-t:" + delay + 's"></i>';
+    }
+    return out;
+  }
+
+  /* 무대에 캐릭터를 다시 그린다 — 켜진 슬롯·모드가 바뀔 때마다 */
+  function renderPlayStage() {
+    var stage = $("playStage");
+    var host = $("playCast");
+    var p = isPlayMode();
+    if (!stage || !host) return;
+    stage.hidden = !p;
+    if (!p) {
+      stopRoam();
+      playCast = [];
+      playLines = {};
+      playRecent = [];
+      playThinkSlot = -1;
+      host.innerHTML = "";
+      return;
+    }
+
+    stage.className = "play-stage" + (state.playParty ? " party" : "");
+    host.innerHTML = "";
+    playCast = [];
+    playThinkSlot = -1;
+
+    var views = playViews();
+    for (var k = 0; k < views.length; k++) {
+      var v = views[k];
+      var el = document.createElement("div");
+      el.className = "play-crit s" + (v.slot + 1) + v.emo + playAlignClass(v.left);
+      el.setAttribute("data-slot", String(v.slot + 1));
+      el.setAttribute("data-name", v.name);
+      el.setAttribute("style", "left:" + v.left + "%;bottom:" + v.bottom + "px;--pc-delay:" + v.delay + "s");
+
+      var pop = document.createElement("div");
+      pop.className = "pc-pop";
+
+      var bubble = document.createElement("div");
+      bubble.className = "pc-bubble";
+      bubble.setAttribute("aria-hidden", "true");
+      var tx = document.createElement("span");
+      tx.className = "pc-bubble-tx";
+      bubble.appendChild(tx);
+
+      var think = document.createElement("div");
+      think.className = "pc-think";
+      think.setAttribute("aria-hidden", "true");
+      think.innerHTML = "<i></i><i></i><i></i>";
+
+      var fx = document.createElement("div");
+      fx.className = "pc-fx";
+      fx.setAttribute("aria-hidden", "true");
+
+      var wrap = document.createElement("div");
+      wrap.className = "pc-bodywrap";
+      wrap.innerHTML = '<span class="pc-shadow" aria-hidden="true"></span>' +
+        '<span class="pc-arm l"></span><span class="pc-arm r"></span>' +
+        '<span class="pc-leg l"><i></i></span><span class="pc-leg r"><i></i></span>' +
+        '<span class="pc-head"><span class="pc-face">' + esc(v.face) + "</span></span>";
+
+      var name = document.createElement("span");
+      name.className = "pc-name";
+      name.textContent = v.name;
+
+      pop.appendChild(bubble);
+      pop.appendChild(think);
+      pop.appendChild(fx);
+      pop.appendChild(wrap);
+      pop.appendChild(name);
+      el.appendChild(pop);
+      host.appendChild(el);
+
+      playCast.push({
+        slot: v.slot, el: el, bubble: bubble, tx: tx, think: think, fx: fx,
+        x: v.left, y: v.bottom, txX: v.left, tyY: v.bottom,
+        moving: false, nextMoveAt: playNow() + 320 + k * 170, pauseUntil: 0,
+        turnUntil: 0, gestureUntil: 0, fxTimer: null
+      });
+    }
+
+    var empty = $("playEmpty");
+    if (empty) empty.hidden = views.length > 0;
+    var conf = $("playConfetti");
+    if (conf) conf.innerHTML = state.playParty ? playConfettiHtml() : "";
+
+    playSyncFromTurns();
+    playPaintBubbles();
+    if (state.playParty) playPartyApply();
+    startRoam();
+  }
+
+  /* 저장해 둔 대화에서 무대 말풍선 두 줄을 되살린다(모드 전환·새로고침 대비) */
+  function playSyncFromTurns() {
+    var lines = {};
+    var order = [];
+    var turns = (state.chat && state.chat.turns) ? state.chat.turns : [];
+    for (var k = turns.length - 1; k >= 0 && order.length < PLAY_KEEP; k--) {
+      var t = turns[k];
+      if (!t || typeof t.slot !== "number" || t.slot < 0) continue;
+      if (Object.prototype.hasOwnProperty.call(lines, t.slot)) continue;
+      var line = clipText(t.text, PLAY_LINE_MAX);
+      if (!line) continue;
+      lines[t.slot] = line;
+      order.unshift(t.slot);
+    }
+    playLines = lines;
+    playRecent = order;
+  }
+
+  function playPaintBubbles() {
+    var last = playRecent.length ? playRecent[playRecent.length - 1] : -1;
+    var prev = playRecent.length > 1 ? playRecent[0] : -1;
+    for (var k = 0; k < playCast.length; k++) {
+      var r = playCast[k];
+      var line = playLines[r.slot];
+      var cls = "pc-bubble";
+      if (line) {
+        if (r.slot === last) cls += " on latest";
+        else if (r.slot === prev) cls += " on prev";
+      }
+      r.bubble.className = cls;
+      if (r.tx) r.tx.textContent = line || "";
+      if (r.slot !== playThinkSlot) stageRemoveClass(r.el, "is-thinking");
+    }
+  }
+
+  /* 한마디 마침 — 그 말의 감정대로 제스처를 하고 말풍선을 띄운다 */
+  function playSpeech(i, text) {
+    if (!isPlayMode()) return;
+    var line = clipText(text, PLAY_LINE_MAX);
+    if (!line) return;
+    playLines[i] = line;
+    var fresh = [];
+    for (var k = 0; k < playRecent.length; k++) if (playRecent[k] !== i) fresh.push(playRecent[k]);
+    fresh.push(i);
+    while (fresh.length > PLAY_KEEP) fresh.shift();
+    playRecent = fresh;
+    playThinkSlot = -1;
+    playPaintBubbles();
+
+    playGestureOn(i, detectGesture(text));
+    var r = playRefOf(i);
+    if (r) {
+      /* 말할 때는 잠깐 멈춰 서서 제스처를 보여 준다 */
+      r.moving = false;
+      stageRemoveClass(r.el, "walking");
+      r.pauseUntil = playNow() + 1100;
+      r.nextMoveAt = r.pauseUntil;
+    }
+  }
+
+  function playGestureOn(i, g) {
+    var r = playRefOf(i);
+    if (!r) return;
+    var use = (state.playParty && g === "talk") ? "party" : g;
+    for (var k = 0; k < PLAY_GESTURES.length; k++) stageRemoveClass(r.el, "g-" + PLAY_GESTURES[k]);
+    stageAddClass(r.el, "g-" + use);
+    r.gestureUntil = playNow() + PLAY_GESTURE_MS;
+    playSpawnFx(r, use);
+  }
+
+  function playSpawnFx(r, g) {
+    if (!r || !r.fx) return;
+    var icons = {
+      party: ["🎵", "✨", "🎉"],
+      angry: ["💢", "💥", "💢"],
+      love: ["💕", "💗", "💖"],
+      shock: ["❗", "😲", "❗"],
+      talk: []
+    }[g] || [];
+    if (!icons.length) { r.fx.innerHTML = ""; return; }
+    r.fx.innerHTML = icons.map(function (e) { return "<span>" + e + "</span>"; }).join("");
+    if (r.fxTimer) { try { clearTimeout(r.fxTimer); } catch (e) {} }
+    r.fxTimer = setTimeout(function () { if (r.fx) r.fx.innerHTML = ""; }, 1500);
+  }
+
+  /* 생각 중 표시 — setTyping 과 함께 움직인다 */
+  function playThinking(slot) {
+    var next = (typeof slot === "number" && slot >= 0) ? slot : -1;
+    if (playThinkSlot === next) return;
+    playThinkSlot = next;
+    for (var k = 0; k < playCast.length; k++) {
+      var r = playCast[k];
+      if (r.slot === next) stageAddClass(r.el, "is-thinking");
+      else stageRemoveClass(r.el, "is-thinking");
+    }
+  }
+
+  function playAlign(r) {
+    if (!r || !r.el) return;
+    stageRemoveClass(r.el, "bub-l");
+    stageRemoveClass(r.el, "bub-r");
+    if (r.x < 24) stageAddClass(r.el, "bub-l");
+    else if (r.x > 76) stageAddClass(r.el, "bub-r");
+  }
+
+  /* ── 자율 이동 루프 ───────────────────────────────────────────
+     놀이터에 있을 때만 돈다. 떠나거나 탭이 가려지면 즉시 멈춘다. */
+  function startRoam() {
+    if (!isPlayMode()) return;
+    if (playRoam.raf !== null || playRoam.timer !== null) return;
+    var raf = (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function")
+      ? window.requestAnimationFrame : null;
+    if (raf) {
+      var step = function () {
+        playRoam.raf = null;
+        if (!isPlayMode()) { stopRoam(); return; }
+        playRoamTick();
+        if (isPlayMode()) playRoam.raf = window.requestAnimationFrame(step);
+      };
+      playRoam.raf = raf.call(window, step);
+      return;
+    }
+    if (typeof setInterval === "function") {
+      playRoam.timer = setInterval(playRoamTick, 90);
+      if (playRoam.timer && playRoam.timer.unref) playRoam.timer.unref();
+    }
+  }
+
+  function stopRoam() {
+    if (playRoam.raf !== null) {
+      try {
+        if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(playRoam.raf);
+        }
+      } catch (e) {}
+      playRoam.raf = null;
+    }
+    if (playRoam.timer !== null) {
+      try { clearInterval(playRoam.timer); } catch (e) {}
+      playRoam.timer = null;
+    }
+    playRoam.last = 0;
+  }
+
+  function playRoamTick() {
+    if (!isPlayMode()) { stopRoam(); return; }
+    if (typeof document !== "undefined" && document.hidden) return;
+    var now = playNow();
+    var dt = playRoam.last ? Math.min(120, Math.max(8, now - playRoam.last)) : 16;
+    playRoam.last = now;
+    var speaker = playRecent.length ? playRecent[playRecent.length - 1] : -1;
+    var speakerX = playRefX(speaker);
+
+    for (var k = 0; k < playCast.length; k++) {
+      var c = playCast[k];
+      if (!c || !c.el) continue;
+
+      /* 제스처가 끝났으면 클래스를 뗀다 */
+      if (c.gestureUntil && now >= c.gestureUntil) {
+        c.gestureUntil = 0;
+        for (var g = 0; g < PLAY_GESTURES.length; g++) stageRemoveClass(c.el, "g-" + PLAY_GESTURES[g]);
+        if (state.playParty) stageAddClass(c.el, "g-party");
+      }
+      if (c.turnUntil && now >= c.turnUntil) {
+        c.turnUntil = 0;
+        stageRemoveClass(c.el, "turning");
+      }
+
+      if (!c.moving && now >= (c.pauseUntil || 0) && now >= (c.nextMoveAt || 0)) {
+        var spot = playSpotFor(k, playCast.length, speakerX, Math.random);
+        c.txX = spot.x;
+        c.tyY = spot.y;
+        if (Math.abs(c.txX - c.x) > 2) {
+          c.turnUntil = now + 420;
+          stageAddClass(c.el, "turning");
+        }
+        c.moving = true;
+        stageAddClass(c.el, "walking");
+      }
+      if (!c.moving) continue;
+
+      var dx = c.txX - c.x;
+      var dy = c.tyY - c.y;
+      var stepX = PLAY_SPEED_X * dt / 1000;
+      var stepY = PLAY_SPEED_Y * dt / 1000;
+      if (Math.abs(dx) <= stepX && Math.abs(dy) <= stepY) {
+        c.x = c.txX;
+        c.y = c.tyY;
+        c.moving = false;
+        stageRemoveClass(c.el, "walking");
+        c.pauseUntil = now + PLAY_MIN_PAUSE + Math.random() * (PLAY_MAX_PAUSE - PLAY_MIN_PAUSE);
+        c.nextMoveAt = c.pauseUntil;
+        if (Math.random() < 0.25) {
+          c.turnUntil = now + 440;
+          stageAddClass(c.el, "turning");
+        }
+      } else {
+        c.x += Math.max(-stepX, Math.min(stepX, dx));
+        c.y += Math.max(-stepY, Math.min(stepY, dy));
+      }
+      if (c.el.style) {
+        c.el.style.left = c.x + "%";
+        c.el.style.bottom = c.y + "px";
+      }
+      playAlign(c);
+    }
+  }
+
+  /* ── 파티 모드 ── */
+  function playPartyApply() {
+    for (var k = 0; k < playCast.length; k++) {
+      var r = playCast[k];
+      for (var g = 0; g < PLAY_GESTURES.length; g++) stageRemoveClass(r.el, "g-" + PLAY_GESTURES[g]);
+      stageAddClass(r.el, "g-party");
+    }
+  }
+
+  function setParty(on) {
+    state.playParty = !!on;
+    var stage = $("playStage");
+    if (stage) stage.className = "play-stage" + (state.playParty ? " party" : "");
+    var btn = $("partyBtn");
+    if (btn) {
+      btn.className = "play-party" + (state.playParty ? " on" : "");
+      btn.setAttribute("aria-pressed", state.playParty ? "true" : "false");
+      btn.textContent = state.playParty ? "🎉 파티 중" : "🎉 파티";
+    }
+    var conf = $("playConfetti");
+    if (conf) conf.innerHTML = state.playParty ? playConfettiHtml() : "";
+    if (state.playParty) {
+      playPartyApply();
+      for (var k = 0; k < playCast.length; k++) playSpawnFx(playCast[k], "party");
+      toast("🎉 파티 시작! 다 같이 춤춰요");
+    } else {
+      for (var j = 0; j < playCast.length; j++) stageRemoveClass(playCast[j].el, "g-party");
+      playPaintBubbles();
+      toast("파티를 멈췄어요");
+    }
+    return state.playParty;
+  }
+
+  /* ── 🔍 크게 보기 (무대만 화면 가득) ── */
+  function togglePlayFocus(force) {
+    var on = (typeof force === "boolean") ? force : !state.playFocus;
+    if (on && !isPlayMode()) on = false;
+    state.playFocus = on;
+    var body = document.body;
+    if (body) {
+      var parts = String(body.className || "").split(/\s+/);
+      var out = [];
+      for (var k = 0; k < parts.length; k++) if (parts[k] && parts[k] !== "play-focus") out.push(parts[k]);
+      if (on) out.push("play-focus");
+      body.className = out.join(" ");
+    }
+    var btn = $("playExpandBtn");
+    if (btn) {
+      btn.textContent = on ? "✕ 원래대로" : "🔍 크게 보기";
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+      btn.setAttribute("title", on ? "원래 화면으로 돌아갑니다" : "무대를 화면 가득 크게 봅니다");
+    }
+    if (on) startRoam();
+    return on;
   }
 
   /* ═══════════════════ AI 단톡방 엔진 (v4) ═══════════════════ */
@@ -5142,7 +5972,7 @@
   }
 
   function chatAlive(isRelay) {
-    if (isRelay) return !!(state.relay && !state.relayHold && isChatMode() && !state.stopped);
+    if (isRelay) return !!(state.relay && !state.relayHold && isTalkMode() && !state.stopped);
     return !!(state.running && !state.stopped);
   }
 
@@ -5150,6 +5980,7 @@
     state.chat.turns.push({ slot: i, text: text, at: nowStamp() });
     if (!state.chat.topic) state.chat.topic = "";
     stageSpeech(i, text);             /* 🎭 무대에 방금 한 말을 말풍선으로 */
+    playSpeech(i, text);              /* 🎪 놀이터에서도 그 말에 맞춰 걷기·제스처 */
     updateActions();
   }
 
@@ -5268,11 +6099,12 @@
     state.sessionId++;
     setRunningUI(true);
 
+    var talkTag = isPlayMode() ? "🎪 놀이터" : "🍿";
     if (mi.real) {
-      appendSys("🍿 실제 AI 수다 · " + talkers.map(function (k) { return slotName(k) + "(" + presetShort(k) + ")"; }).join(", ") +
+      appendSys(talkTag + " 실제 AI 수다 · " + talkers.map(function (k) { return slotName(k) + "(" + presetShort(k) + ")"; }).join(", ") +
         (skipped.length ? " · 키가 없어 제외: " + skipped.map(slotName).join(", ") : ""));
     } else {
-      appendSys("🍿 데모 수다 · 성격 프리셋대로 받아칩니다");
+      appendSys(talkTag + " 데모 수다 · 성격 프리셋대로 받아칩니다");
     }
 
     var ok = false;
@@ -5312,13 +6144,13 @@
 
   function submitInput() {
     if (state.running) { stopCurrent(); return; }
-    if (isChatMode()) { sendChat(inputEl.value); return; }
+    if (isTalkMode()) { sendChat(inputEl.value); return; }
     if (state.followup) startFollowup(inputEl.value);
     else startMeeting(inputEl.value, false);
   }
 
   function stopCurrent() {
-    if (isChatMode()) {
+    if (isTalkMode()) {
       stopRelay("stop");
       if (state.running) stopChatRound();
       return;
@@ -5349,6 +6181,13 @@
     relayPauseBtn.disabled = !state.relay;
     relayBar.className = "relay-bar" + (state.relay ? " running" : "");
     relayStartBtn.setAttribute("aria-pressed", state.relay ? "true" : "false");
+    var playAuto = (typeof $ === "function") ? $("playAutoBtn") : null;
+    if (playAuto) {
+      playAuto.textContent = state.relay ? "⏸ 정지" : "▶ 자동";
+      playAuto.className = "play-auto" + (state.relay ? " on" : "");
+      playAuto.disabled = !act && !state.relay;
+      playAuto.setAttribute("aria-pressed", state.relay ? "true" : "false");
+    }
   }
 
   function stopRelay(reason) {
@@ -5364,7 +6203,7 @@
   }
 
   function startRelay() {
-    if (!isChatMode()) return;
+    if (!isTalkMode()) return;
     if (state.relay) return;
     if (state.running) { toast("AI가 답하는 중이에요 · 잠시 뒤에 다시"); return; }
     if (!chatTalkers().length) {
@@ -5400,7 +6239,7 @@
   }
 
   async function relayStep() {
-    if (!state.relay || !isChatMode()) { stopRelay("mode"); return; }
+    if (!state.relay || !isTalkMode()) { stopRelay("mode"); return; }
     if (state.relayHold || state.running || state.chatBusy) { scheduleRelay(1200); return; }
 
     var talkers = chatTalkers();
@@ -5602,7 +6441,7 @@
     state.followup = false;
     setTyping(0, false);
     highlightMember(null);
-    if (isChatMode()) {
+    if (isTalkMode()) {
       state.chat = { turns: [], startedAt: "", topic: "" };
       state.chatSeq = {};
       state.chatTurn = 0;
@@ -5650,7 +6489,7 @@
     ovlEl.className = "ovl";
     menuBtn.setAttribute("aria-expanded", "false");
     saveState();
-    var empty = isChatMode() ? !state.chat.turns.length : !state.meetings.length;
+    var empty = isTalkMode() ? !state.chat.turns.length : !state.meetings.length;
     if (empty && !state.running) {
       chatEl.innerHTML = "";
       renderWelcome();
@@ -5698,6 +6537,7 @@
 
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
+      if (state.playFocus) { togglePlayFocus(false); return; }
       if (state.guideOpen) { closeGuide(); return; }
       if (state.drawerOpen) closeDrawer();
     });
@@ -5718,7 +6558,21 @@
 
     $("modeMeeting").addEventListener("click", function () { setMode("meeting"); });
     $("modeChat").addEventListener("click", function () { setMode("chatroom"); });
+    $("modePlay").addEventListener("click", function () { setMode("playground"); });
     $("stageToggle").addEventListener("click", toggleStage);
+    /* 🎪 AI 놀이터 조작 */
+    $("partyBtn").addEventListener("click", function () { setParty(!state.playParty); });
+    $("playAutoBtn").addEventListener("click", function () {
+      if (state.relay) stopRelay("user");
+      else startRelay();
+    });
+    $("playExpandBtn").addEventListener("click", function () { togglePlayFocus(!state.playFocus); });
+
+    /* 놀이터를 떠나거나 탭이 가려지면 걷기 루프를 멈춘다 */
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) stopRoam();
+      else if (isPlayMode()) startRoam();
+    });
     relayStartBtn.addEventListener("click", function () { startRelay(); });
     relayPauseBtn.addEventListener("click", function () { stopRelay("user"); });
 
@@ -5815,6 +6669,22 @@
       stageThinking: stageThinking,
       stageSpeechLine: stageSpeechLine,
       toggleStage: toggleStage,
+      /* v13 · 🎪 AI 놀이터 */
+      isPlayMode: isPlayMode,
+      isTalkMode: isTalkMode,
+      detectGesture: detectGesture,
+      playViews: playViews,
+      playSpotFor: playSpotFor,
+      renderPlayStage: renderPlayStage,
+      playSpeech: playSpeech,
+      playThinking: playThinking,
+      playCast: function () { return playCast; },
+      playRecent: function () { return playRecent; },
+      startRoam: startRoam,
+      stopRoam: stopRoam,
+      roamRunning: function () { return playRoam.raf !== null || playRoam.timer !== null; },
+      setParty: setParty,
+      togglePlayFocus: togglePlayFocus,
       /* 첨부 (📎) */
       acceptPickedFile: acceptPickedFile,
       setPendingAttachment: setPendingAttachment,
