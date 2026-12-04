@@ -992,7 +992,7 @@
   }
   .stage-toggle:hover{background:#fff6ea;}
   .stage-toggle:active{transform:scale(.95);}
-  .stage-inner{position:relative;height:150px;overflow:hidden;}
+  .stage-inner{position:relative;height:162px;overflow:hidden;}
   .chat-stage.collapsed .stage-inner{display:none;}
 
   /* 무대 바닥 — 따뜻한 파스텔 타원 */
@@ -1087,7 +1087,7 @@
     100%{transform:translateX(var(--st-tx)) scale(1);}
   }
   .st-bubble.prev{
-    bottom:auto;top:2px;max-width:132px;font-size:8.5px;font-weight:700;
+    bottom:calc(100% + 59px);top:auto;max-width:132px;font-size:8.5px;font-weight:700;
     padding:2.5px 6px;opacity:.55;z-index:1;
     border-width:1px;border-style:dashed;
   }
@@ -1146,7 +1146,8 @@
     .st-body{width:34px;height:30px;}
     .st-face{font-size:14px;}
     .st-bubble{max-width:140px;font-size:9px;}
-    .st-bubble.prev{max-width:110px;font-size:8px;}
+    .st-bubble.prev{bottom:calc(100% + 41px);max-width:110px;font-size:8px;}
+    .st-bubble:not(.prev) .st-bubble-tx{-webkit-line-clamp:3;}
     .st-name{font-size:7.5px;}
   }
 
