@@ -3,8 +3,11 @@
  *  - 앱 셸(index.html, manifest, 아이콘): 캐시 우선 + 백그라운드 갱신
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
+ *
+ * v2: "응답 기다리는 중" 표시 + 25초 타임아웃 수정이 설치된 앱(PWA)에도 즉시 반영되도록
+ *     캐시 이름을 올렸습니다. (activate에서 이전 캐시는 지웁니다)
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v1';
+const CACHE_NAME = 'ai-meeting-room-shell-v2';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -50,10 +53,11 @@ self.addEventListener('fetch', (event) => {
   // 외부 도메인(AI API, 키 발급 링크 등)은 네트워크 전용.
   if (url.origin !== self.location.origin) return;
 
-  // 페이지 이동 요청: 캐시된 index.html로 먼저 응답하고, 온라인이면 갱신.
+  // 페이지 이동 요청은 항상 네트워크를 먼저 확인해서 새 index.html을 받아옵니다.
+  // (온라인이면 갱신, 오프라인이면 캐시된 화면)
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy)).catch(() => {});
@@ -67,7 +71,7 @@ self.addEventListener('fetch', (event) => {
   // 앱 셸 정적 파일: 캐시 우선 + 백그라운드 갱신(stale-while-revalidate).
   event.respondWith(
     caches.match(request).then((cached) => {
-      const network = fetch(request)
+      const network = fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
