@@ -3,6 +3,10 @@
 `ai-meeting-room-v4.html` 하나로 만들어진 웹앱을 **구글 플레이스토어에 올릴 수 있는 안드로이드 앱**으로 만드는 패키지입니다.
 같은 앱을 두 가지 방법으로 스토어에 올릴 수 있어요. 편한 쪽을 고르세요.
 
+> **라이브 주소 (배포 완료):** https://vipbong3379-gif.github.io/vip777/  
+> 저장소: https://github.com/vipbong3379-gif/vip777
+
+
 | 방법 | 난이도 | 필요한 것 | 결과물 |
 |---|---|---|---|
 | **A. PWABuilder** (추천 · 가장 쉬움) | ★☆☆ | 웹 주소(HTTPS) 하나 | `.aab` 파일 바로 다운로드 |
@@ -39,7 +43,7 @@ ai-meeting-room-app/
 전제: 이 앱이 **HTTPS 주소**로 열려 있어야 합니다. GitHub Pages, Netlify, Vercel 모두 무료이고 HTTPS를 자동으로 줍니다.
 아래는 이미 GitHub에 올려 둔 `gh-pages` 브랜치를 기준으로 설명합니다. (저장소에 `www/` 내용이 `gh-pages` 브랜치 루트에 들어 있는 상태)
 
-**주소 예시:** `https://<내깃허브아이디>.github.io/ai-meeting-room/`
+**주소 예시:** `https://vipbong3379-gif.github.io/vip777/` — 이미 gh-pages 브랜치로 배포되어 열려 있습니다.
 
 ### 1) 웹 주소가 제대로 열리는지 확인
 
