@@ -266,9 +266,9 @@ test('OpenAI: 중지하면 우회하지 않는다', async () => {
 
 /* ───────────── 배포 파일 ───────────── */
 
-test('Service Worker 캐시가 v3로 올라가 있다 (설치된 앱에도 수정이 반영되도록)', () => {
+test('Service Worker 캐시가 v4로 올라가 있다 (설치된 앱에도 수정이 반영되도록)', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v3';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v4';/);
   assert.match(readAppHtml(), new RegExp("register\\('\\./sw\\.js'\\)|register\\('\\.\\/sw\\.js'\\)"));
 });
 

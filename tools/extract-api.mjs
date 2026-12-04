@@ -21,10 +21,10 @@ function sliceBetween(src, startMarker, endMarker) {
   return src.slice(a, b);
 }
 
-/** PROVIDERS 정의 + API 호출 함수들 + humanError 를 하나의 스크립트 문자열로 뽑는다. */
+/** PROVIDERS 정의 + 모델 선택 도우미 + API 호출 함수들 + humanError 를 하나의 스크립트 문자열로 뽑는다. */
 export function extractApiSource(html) {
   const providers = sliceBetween(html, 'var PROVIDERS = {', 'var ORDER = [');
-  const api = sliceBetween(html, 'function apiError(', 'var CALL_TIMEOUT_MS = 25000;');
+  const api = sliceBetween(html, 'function apiError(', 'function humanError(err) {');
   const human = sliceBetween(html, 'function humanError(err) {', 'function askRetry(');
   return providers + '\n' + api + '\n' + human;
 }
@@ -32,14 +32,16 @@ export function extractApiSource(html) {
 /**
  * 가짜 fetch로 앱의 API 코드를 실행한다.
  * fetchImpl(url, opts) 은 { ok, status, text() } 모양의 응답을 Promise로 돌려주면 된다.
+ * globals 로 saveState·toast 같은 전역을 심으면 호출 기록을 검사할 수 있다.
  */
-export function loadApi({ html = readAppHtml(), fetchImpl }) {
+export function loadApi({ html = readAppHtml(), fetchImpl, globals = {} }) {
   const calls = [];
   const ctx = vm.createContext({
     console,
     AbortController,
     setTimeout,
     clearTimeout,
+    ...globals,
     __fetch: function (url, opts) {
       calls.push({ url: String(url), opts: opts || {} });
       return fetchImpl(String(url), opts || {});
@@ -50,9 +52,13 @@ export function loadApi({ html = readAppHtml(), fetchImpl }) {
     ctx
   );
   const api = vm.runInContext(
-    '({ callGemini: callGemini, callOpenAI: callOpenAI, humanError: humanError, PROVIDERS: PROVIDERS,' +
+    '({ callGemini: callGemini, callOpenAI: callOpenAI, callSlot: callSlot, humanError: humanError,' +
+    ' PROVIDERS: PROVIDERS, ATTEMPT_BUDGET: ATTEMPT_BUDGET,' +
     ' GEMINI_FALLBACK_MODELS: GEMINI_FALLBACK_MODELS, GEMINI_FALLBACK_STATUS: GEMINI_FALLBACK_STATUS,' +
-    ' OPENAI_FALLBACK_MODEL: OPENAI_FALLBACK_MODEL, OPENAI_FALLBACK_STATUS: OPENAI_FALLBACK_STATUS })',
+    ' OPENAI_FALLBACK_MODEL: OPENAI_FALLBACK_MODEL, OPENAI_FALLBACK_STATUS: OPENAI_FALLBACK_STATUS,' +
+    ' MODEL_CUSTOM: MODEL_CUSTOM, MODEL_NOTES: MODEL_NOTES, modelOptions: modelOptions,' +
+    ' modelOptionLabel: modelOptionLabel, resolveModelChoice: resolveModelChoice,' +
+    ' migrateSavedModel: migrateSavedModel })',
     ctx
   );
   return { api, calls };
