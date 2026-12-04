@@ -572,6 +572,7 @@
   }
   .eye:active{transform:scale(.97);}
   .mrow{display:flex;align-items:center;gap:6px;margin-top:6px;}
+  .mrow[hidden]{display:none;}
   .mlabel{flex:0 0 auto;font-size:9.5px;font-weight:800;color:#a3abbe;letter-spacing:-.1px;}
   .mrow .sc-input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;padding:6px 8px;}
   .key-hint{
@@ -1171,6 +1172,63 @@
       models: ["openrouter/auto", "anthropic/claude-sonnet-4.5", "openai/gpt-4o-mini"]
     }
   };
+  /* ── 모델 선택 드롭다운 ─────────────────────────────────────────
+     예전에는 모델을 글자로 직접 쳐야 해서 오타나 이미 바뀐 모델명이 그대로
+     저장됐다. 이제 제공사가 아는 모델은 목록에서 고르고, 목록에 없는 모델만
+     "✍️ 직접 입력"으로 넣는다. */
+  var MODEL_CUSTOM = "__custom__";
+  var MODEL_NOTES = {
+    "gemini-3.6-flash": "추천 · 빠름",
+    "gemini-3.5-flash-lite": "가벼움 · 한도 넉넉",
+    "gemini-3.8-flash": "고성능 · 혼잡 잦음",
+    "gemini-4-hydrogen": "최신 · 실험적",
+    "gpt-6-luna": "기본 · 빠름",
+    "gpt-6.1-terra": "균형",
+    "gpt-6.2-sol": "고성능 · 느림",
+    "gpt-4o-mini": "추천 · 안정",
+    "claude-sonnet-4-5": "추천 · 균형",
+    "claude-opus-4-1": "고성능 · 느림",
+    "claude-haiku-4-5": "빠름 · 저렴",
+    "llama-3.3-70b-versatile": "추천 · 균형",
+    "llama-3.1-8b-instant": "매우 빠름",
+    "qwen-3-32b": "다국어 강점",
+    "openrouter/auto": "추천 · 자동 선택",
+    "anthropic/claude-sonnet-4.5": "Claude · 균형",
+    "openai/gpt-4o-mini": "저렴 · 안정"
+  };
+
+  /* 드롭다운에 넣을 모델 목록. 저장된 모델이 목록에 없어도 지워 버리지 않고 함께 보여 준다. */
+  function modelOptions(providerId, current) {
+    var p = PROVIDERS[providerId] || PROVIDERS.gemini;
+    var out = p.models.slice();
+    if (current && out.indexOf(current) < 0) out.push(current);
+    return out;
+  }
+
+  function modelOptionLabel(model) {
+    var note = MODEL_NOTES[model];
+    return note ? model + " (" + note + ")" : model;
+  }
+
+  /* 저장된 모델 → 드롭다운 상태. 목록에 있으면 그 모델, 없으면 "직접 입력". */
+  function resolveModelChoice(providerId, current) {
+    var p = PROVIDERS[providerId] || PROVIDERS.gemini;
+    var model = current || p.model;
+    var known = p.models.indexOf(model) >= 0;
+    var options = p.models.slice();
+    if (!known) options.push(model);        /* 저장된 직접 입력 모델도 목록에서 사라지지 않게 */
+    if (known) return { value: model, custom: false, customValue: "", options: options };
+    return { value: MODEL_CUSTOM, custom: true, customValue: model, options: options };
+  }
+
+  /* 저장 형식 v3 이전의 기본값 gemini-3.8-flash는 혼잡이 잦아 응답을 오래 기다리게 했다.
+     예전 저장본(v1·v2)만 새 기본값으로 옮기고, 새 버전에서 사용자가 직접 고른 값은 그대로 둔다. */
+  function migrateSavedModel(providerId, model, savedVersion) {
+    if (savedVersion >= 3) return model;
+    if (providerId === "gemini" && model === "gemini-3.8-flash") return "gemini-3.6-flash";
+    return model;
+  }
+
   var ORDER = ["gemini", "chatgpt", "claude", "groq", "openrouter"];
   var DEFAULT_TRAITS = [
     "창의적 아이디어 뱅크",
@@ -1421,6 +1479,7 @@
   }
   var LS_SLOTS = "aimr.slots.v2";
   var LS_BANNER = "aimr.banner.v2";
+  var LS_VERSION = 3;   /* 저장 형식 버전 · 3 = 모델 드롭다운 + gemini-3.8-flash 이전 */
   var TOPIC_PLACEHOLDER = "회의 주제를 입력하세요";
   var FOLLOW_PLACEHOLDER = "후속 질문이나 지시 입력 (예: 2번 의견으로 비용 줄이는 법 찾아봐)";
 
@@ -1597,26 +1656,30 @@
     var saved = null;
     try { saved = JSON.parse(window.localStorage.getItem(LS_SLOTS) || "null"); } catch (e) { saved = null; }
     state.slots = defaultSlots();
+    var savedV = (saved && typeof saved.v === "number") ? saved.v : 1;
     if (saved && saved.slots && saved.slots.length === 5) {
       for (var i = 0; i < 5; i++) {
         var s = saved.slots[i] || {};
         var pid = PROVIDERS[s.provider] ? s.provider : ORDER[i];
+        var model = typeof s.model === "string" && s.model.length ? s.model : PROVIDERS[pid].model;
         state.slots[i] = {
           on: typeof s.on === "boolean" ? s.on : (i < 3),
           provider: pid,
           trait: typeof s.trait === "string" && s.trait.length ? s.trait : DEFAULT_TRAITS[i],
           preset: (typeof s.preset === "string" && presetById(s.preset).id === s.preset) ? s.preset : "custom",
-          model: typeof s.model === "string" && s.model.length ? s.model : PROVIDERS[pid].model,
+          model: migrateSavedModel(pid, model, savedV),
           key: typeof s.key === "string" ? s.key : ""
         };
       }
     }
     state.rounds = (saved && saved.rounds === 1) ? 1 : 2;
+    /* 예전 형식으로 저장돼 있었으면 옮긴 결과를 바로 다시 저장한다 */
+    if (saved && savedV < LS_VERSION) { try { saveState(); } catch (e) {} }
   }
 
   function saveState() {
     var data = {
-      v: 2,
+      v: LS_VERSION,
       rounds: state.rounds,
       slots: state.slots.map(function (s) {
         return { on: !!s.on, provider: s.provider, trait: s.trait, preset: s.preset, model: s.model, key: s.key };
@@ -1679,9 +1742,16 @@
       '  <div class="sc-field">' +
       '    <label class="sc-label" for="slotKey' + (i + 1) + '">API 키 <span class="opt">없으면 데모</span></label>' +
       '    <div class="keyrow"><input id="slotKey' + (i + 1) + '" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 붙여넣기"><button type="button" class="eye" id="slotEye' + (i + 1) + '">보기</button></div>' +
-      '    <div class="mrow"><span class="mlabel">모델</span><input class="sc-input" id="slotModel' + (i + 1) + '" autocomplete="off" spellcheck="false"></div>' +
       '    <p class="key-hint" id="slotHint' + (i + 1) + '"></p>' +
       '    <div class="sc-help"><button type="button" class="helper" id="slotPaste' + (i + 1) + '" hidden></button><button type="button" class="helper" id="slotCopy' + (i + 1) + '" hidden></button></div>' +
+      "  </div>" +
+      '  <div class="sc-field">' +
+      '    <label class="sc-label" for="slotModelSel' + (i + 1) + '">모델 <span class="opt">목록에서 고르기</span></label>' +
+      '    <select class="sc-select" id="slotModelSel' + (i + 1) + '"></select>' +
+      '    <div class="mrow" id="slotModelCustomRow' + (i + 1) + '" hidden>' +
+      '      <span class="mlabel">직접 입력</span>' +
+      '      <input class="sc-input" id="slotModel' + (i + 1) + '" autocomplete="off" spellcheck="false" placeholder="모델 이름">' +
+      "    </div>" +
       "  </div>" +
       "</div>";
   }
@@ -1702,13 +1772,37 @@
     $("slotPreset" + n).value = presetOf(i).id;
     $("slotTrait" + n).value = s.trait;
     $("slotKey" + n).value = s.key;
-    var mEl = $("slotModel" + n);
-    mEl.value = s.model;
-    mEl.setAttribute("placeholder", PROVIDERS[s.provider].model);
+    paintModelField(i);
     $("slotKey" + n).type = "password";
     $("slotEye" + n).textContent = "보기";
     $("slotHint" + n).textContent = PROVIDERS[s.provider].help;
     paintPreset(i);
+  }
+
+  /* 모델 드롭다운과 "직접 입력" 칸을 저장된 값에 맞춘다.
+     forceCustom=true 면 사용자가 방금 "✍️ 직접 입력"을 고른 것이므로 빈 입력 칸을 연다. */
+  function paintModelField(i, forceCustom) {
+    var n = i + 1;
+    var s = state.slots[i];
+    var sel = $("slotModelSel" + n);
+    var row = $("slotModelCustomRow" + n);
+    var input = $("slotModel" + n);
+    if (!sel) return;
+    var choice = resolveModelChoice(s.provider, s.model);
+    var custom = !!forceCustom || choice.custom;
+    var html = "";
+    for (var k = 0; k < choice.options.length; k++) {
+      var m = choice.options[k];
+      html += '<option value="' + esc(m) + '">' + esc(modelOptionLabel(m)) + "</option>";
+    }
+    html += '<option value="' + MODEL_CUSTOM + '">✍️ 직접 입력</option>';
+    sel.innerHTML = html;
+    sel.value = custom ? MODEL_CUSTOM : choice.value;
+    if (row) row.hidden = !custom;
+    if (input) {
+      input.value = custom ? (forceCustom ? "" : choice.customValue) : "";
+      input.setAttribute("placeholder", (PROVIDERS[s.provider] || PROVIDERS.gemini).model + " 등 직접 입력");
+    }
   }
 
   function paintPreset(i) {
@@ -1825,6 +1919,24 @@
       saveState();
     });
 
+    $("slotModelSel" + n).addEventListener("change", function () {
+      var s = state.slots[i];
+      if (this.value === MODEL_CUSTOM) {
+        /* 목록에 없는 모델을 쓰는 경우 — 빈 입력 칸을 열어 준다 */
+        s.model = "";
+        paintModelField(i, true);
+        var inp = $("slotModel" + n);
+        if (inp) { try { inp.focus(); } catch (e) {} }
+        saveState();
+        toast("모델 이름을 직접 입력해 주세요");
+        return;
+      }
+      s.model = this.value;
+      paintModelField(i);
+      saveState();
+      toast(this.value + " 모델로 설정했어요");
+    });
+
     $("slotModel" + n).addEventListener("input", function () {
       state.slots[i].model = this.value;
       saveState();
@@ -1873,11 +1985,11 @@
     var n = i + 1;
     var s = state.slots[i];
     var prevDefault = PROVIDERS[s.provider].model;
-    if (!s.model || s.model === prevDefault) s.model = PROVIDERS[val].model;
+    /* 모델은 새 제공사의 목록에 있을 때만 유지하고, 아니면 그 회사 기본 모델로 내린다. */
+    if (!s.model || s.model === prevDefault || PROVIDERS[val].models.indexOf(s.model) < 0) s.model = PROVIDERS[val].model;
     s.provider = val;
     $("slotProvider" + n).value = val;
-    $("slotModel" + n).value = s.model;
-    $("slotModel" + n).setAttribute("placeholder", PROVIDERS[val].model);
+    paintModelField(i);
     $("slotHint" + n).textContent = PROVIDERS[val].help;
     paintSlot(i);
     paintHelpers(i);
@@ -2324,8 +2436,11 @@
   }
 
   /* Gemini 호출: 저장된 모델이 503(혼잡)/429(한도)/404(모델 없음)면 다음 모델로 자동 우회.
+     시도 하나가 제한 시간을 넘겨도(느린 회선) 503과 똑같이 보고 다음 모델로 넘어간다.
      ■ 중지(signal abort)는 예외 없이 즉시 중단한다. */
-  async function callGemini(slot, sys, user, signal) {
+  async function callGemini(slot, sys, user, signal, opts) {
+    opts = opts || {};
+    var attempt = opts.attempt || function (run) { return run(signal); };
     var primary = slot.model || PROVIDERS.gemini.model;
     var queue = [primary];
     for (var f = 0; f < GEMINI_FALLBACK_MODELS.length; f++) {
@@ -2334,14 +2449,18 @@
     var tried = [];
     var lastErr = null;
     for (var i = 0; i < queue.length; i++) {
-      tried.push(queue[i]);
+      var model = queue[i];
+      tried.push(model);
       try {
-        return await geminiGenerate(slot, sys, user, queue[i], signal);
+        var text = await attempt(function (sig) { return geminiGenerate(slot, sys, user, model, sig); },
+                                 { final: i === queue.length - 1, model: model });
+        if (opts.onModelUsed) opts.onModelUsed(model);
+        return text;
       } catch (err) {
         if (wasAborted(signal, err)) throw asAbortError(err);   /* 사용자가 ■ 중지 — 우회하지 않는다 */
         lastErr = err;
-        if (!isFallbackStatus(err && err.status, GEMINI_FALLBACK_STATUS)) break;
-        /* 503·429·404만 다음 모델로 넘어간다 */
+        /* 503·429·404와 "제한 시간 초과"만 다음 모델로 넘어간다 */
+        if (!isTimeoutError(err) && !isFallbackStatus(err && err.status, GEMINI_FALLBACK_STATUS)) break;
       }
     }
     if (lastErr && tried.length > 1) lastErr.tried = tried.slice();
@@ -2389,34 +2508,49 @@
   }
 
   /* OpenAI 호출: 404/403(모델이 없거나 이 등급에서 접근 불가)이면 gpt-4o-mini로 한 번 더 시도.
-     404는 Responses API 전용 모델일 수도 있으므로 같은 모델로 Responses API를 먼저 시도한다. */
-  async function callOpenAI(slot, sys, user, signal) {
+     404는 Responses API 전용 모델일 수도 있으므로 같은 모델로 Responses API를 먼저 시도한다.
+     시도별 제한 시간과 ■ 중지는 Gemini와 똑같이 동작한다. */
+  async function callOpenAI(slot, sys, user, signal, opts) {
+    opts = opts || {};
+    var attempt = opts.attempt || function (run) { return run(signal); };
     var primary = slot.model || PROVIDERS.chatgpt.model;
+    var hasFallback = primary !== OPENAI_FALLBACK_MODEL;
+    var used = function (model) { if (opts.onModelUsed) opts.onModelUsed(model); };
     var tried = [primary];
     var err;
     try {
-      return await openAIChat(slot, sys, user, primary, signal);
+      var text = await attempt(function (sig) { return openAIChat(slot, sys, user, primary, sig); },
+                               { final: !hasFallback, model: primary });
+      used(primary);
+      return text;
     } catch (e) {
       if (wasAborted(signal, e)) throw asAbortError(e);
       err = e;
     }
     if (err && err.endpoint) {
       try {
-        return await callOpenAIResponses(slot, sys, user, primary, signal);
+        var text2 = await attempt(function (sig) { return callOpenAIResponses(slot, sys, user, primary, sig); },
+                                  { final: !hasFallback, model: primary });
+        used(primary);
+        return text2;
       } catch (e2) {
         if (wasAborted(signal, e2)) throw asAbortError(e2);
-        if (!isFallbackStatus(e2 && e2.status, OPENAI_FALLBACK_STATUS)) {
+        if (!isFallbackStatus(e2 && e2.status, OPENAI_FALLBACK_STATUS) && !isTimeoutError(e2)) {
           if (e2 && tried.length > 1) e2.tried = tried.slice();
           throw e2;
         }
         err = e2;
       }
-    } else if (!isFallbackStatus(err && err.status, OPENAI_FALLBACK_STATUS)) {
+    } else if (!isFallbackStatus(err && err.status, OPENAI_FALLBACK_STATUS) && !isTimeoutError(err)) {
       throw err;
     }
+    if (!hasFallback) throw err || apiError(0, "요청을 보내지 못했습니다", "ChatGPT");
     tried.push(OPENAI_FALLBACK_MODEL);
     try {
-      return await openAIChat(slot, sys, user, OPENAI_FALLBACK_MODEL, signal);
+      var text3 = await attempt(function (sig) { return openAIChat(slot, sys, user, OPENAI_FALLBACK_MODEL, sig); },
+                                { final: true, model: OPENAI_FALLBACK_MODEL });
+      used(OPENAI_FALLBACK_MODEL);
+      return text3;
     } catch (e3) {
       if (e3 && !wasAborted(signal, e3)) e3.tried = tried.slice();
       throw e3;
@@ -2559,71 +2693,135 @@
     });
   }
 
-  var CALL_TIMEOUT_MS = 25000;
-  var CALL_TIMEOUT_TEXT = "응답 시간이 25초를 넘어 중단되었습니다. 네트워크나 API 키 상태를 확인해 주세요.";
+  /* ── 시도별 제한 시간 ───────────────────────────────────────────
+     예전에는 폴백 전체에 25초 하나만 걸려 있어서, 저장된 모델이 LTE에서
+     응답하지 않으면 정작 빠른 다른 모델을 시도해 볼 기회도 없이 회의가
+     멈췄다. 이제는 "모델 하나 시도"마다 제한 시간을 따로 준다.
+       · 뒤에 아직 시도할 모델이 남아 있으면 8초 → 안 되면 다음 모델로
+       · 마지막 시도는 18초 → 여기서도 안 되면 사용자가 고를 오류 카드로
+     ■ 중지(바깥 signal)는 예산과 상관없이 언제나 즉시 끊는다. */
+  var ATTEMPT_BUDGET = { normal: 8000, final: 18000 };
 
-  function callSlot(slot, sys, user, signal) {
-    var p = PROVIDERS[slot.provider];
+  function newAbortController() {
+    try {
+      if (typeof AbortController === "function") return new AbortController();
+      if (typeof window !== "undefined" && window.AbortController) return new window.AbortController();
+    } catch (e) {}
+    return null;
+  }
+
+  function isTimeoutError(err) { return !!(err && err.timeout); }
+
+  /* 폴백 한 번(run)을 opt.ms 안에 끝낸다. 넘기면 timeout 표시가 붙은 오류를 던진다. */
+  function attemptWithTimeout(run, opt) {
+    opt = opt || {};
+    var ms = opt.ms || ATTEMPT_BUDGET.final;
+    var outer = opt.signal;
+    var label = opt.label || "AI";
+    var model = opt.model || "";
+    var ctrl = newAbortController();
+    if (!ctrl) return run(outer);            /* AbortController가 없는 환경: 예전처럼 제한 없이 */
+
+    var timedOut = false;
+    var timer = null;
+    var onOuter = null;
+
+    if (outer && outer.aborted) {
+      try { ctrl.abort(); } catch (e) {}
+    } else if (outer && outer.addEventListener) {
+      onOuter = function () { try { ctrl.abort(); } catch (e) {} };
+      outer.addEventListener("abort", onOuter);
+    }
+    if (typeof setTimeout === "function") {
+      timer = setTimeout(function () {
+        timedOut = true;
+        try { ctrl.abort(); } catch (e) {}
+      }, ms);
+    }
+
+    function cleanup() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (outer && onOuter && outer.removeEventListener) {
+        try { outer.removeEventListener("abort", onOuter); } catch (e) {}
+      }
+      onOuter = null;
+    }
+
+    return Promise.resolve().then(function () {
+      return run(ctrl.signal);
+    }).then(function (v) { cleanup(); return v; }, function (err) {
+      cleanup();
+      if (timedOut) {
+        /* AbortError로 두면 상위에서 "사용자가 중지"로 오해해 조용히 끝난다.
+           timeout 표시를 붙여 다음 모델로 넘어가거나 오류 카드가 뜨게 한다. */
+        var te = new Error(label + " 응답이 " + Math.round(ms / 1000) + "초 안에 오지 않았습니다");
+        te.timeout = true;
+        te.timeoutMs = ms;
+        te.network = true;
+        te.status = 0;
+        te.model = model;
+        throw te;
+      }
+      throw err;
+    });
+  }
+
+  function slotIndexOf(slot) {
+    if (typeof state === "undefined" || !state || !state.slots) return -1;
+    for (var i = 0; i < state.slots.length; i++) if (state.slots[i] === slot) return i;
+    return -1;
+  }
+
+  /* 우회로 건진 모델을 슬롯 설정에 기억한다 — 다음 턴에서 느린 모델을 또 기다리지 않게. */
+  function rememberWorkingModel(idx, model) {
+    if (typeof saveState === "function") { try { saveState(); } catch (e) {} }
+    if (idx >= 0 && typeof paintModelField === "function") { try { paintModelField(idx); } catch (e) {} }
+    if (typeof toast === "function") {
+      try { toast(model + " 모델로 자동 전환 · 다음부터 이 모델을 먼저 씁니다"); } catch (e) {}
+    }
+  }
+
+  /* 제공사 하나를 부른다. gemini·chatgpt는 안에서 여러 모델을 차례로 시도하고,
+     나머지는 한 번만 부른다. 어느 쪽이든 "시도 한 번"마다 제한 시간이 따로 걸린다. */
+  function callSlot(slot, sys, user, signal, opts) {
+    var p = PROVIDERS[slot.provider] || PROVIDERS.gemini;
     var fn = p.id === "gemini" ? callGemini
       : p.id === "chatgpt" ? callOpenAI
       : p.id === "claude" ? callClaude
       : p.id === "groq" ? callGroq
       : callOpenRouter;
+    var deepFallback = p.id === "gemini" || p.id === "chatgpt";
+    var currentModel = slot.model || p.model;
 
-    /* 모바일 네트워크에서 fetch가 영영 끝나지 않으면 앱이 "멈춘 것처럼" 보인다.
-       25초가 지나면 스스로 끊고, 사용자가 고를 수 있는 오류 카드(다시 시도/데모)로 넘긴다.
-       사용자가 ■ 중지를 누르면(바깥 signal) 즉시 끊는다. */
-    var localCtrl = window.AbortController ? new AbortController() : null;
-    var timedOut = false;
-    var timer = null;
-    var onOuterAbort = null;
-    var effSignal = localCtrl ? localCtrl.signal : signal;
-
-    if (localCtrl && signal) {
-      if (signal.aborted) {
-        try { localCtrl.abort(); } catch (e) {}
-      } else if (signal.addEventListener) {
-        onOuterAbort = function () { try { localCtrl.abort(); } catch (e) {} };
-        signal.addEventListener("abort", onOuterAbort);
-      }
-    }
-    if (localCtrl && typeof setTimeout === "function") {
-      timer = setTimeout(function () {
-        timedOut = true;
-        try { localCtrl.abort(); } catch (e) {}
-      }, CALL_TIMEOUT_MS);
+    function attempt(run, info) {
+      info = info || {};
+      return attemptWithTimeout(run, {
+        ms: info.final ? ATTEMPT_BUDGET.final : ATTEMPT_BUDGET.normal,
+        signal: signal,
+        label: p.label,
+        model: info.model || currentModel
+      });
     }
 
-    function cleanup() {
-      if (timer) { clearTimeout(timer); timer = null; }
-      if (signal && onOuterAbort && signal.removeEventListener) {
-        try { signal.removeEventListener("abort", onOuterAbort); } catch (e) {}
-      }
-      onOuterAbort = null;
+    /* 자동 우회로 답한 모델을 슬롯에 기억한다 (예: gemini-3.8-flash 실패 → 3.6-flash 성공) */
+    function modelWorked(model) {
+      if (!model || model === slot.model) return;
+      slot.model = model;
+      rememberWorkingModel(slotIndexOf(slot), model);
     }
 
-    function fail(err) {
-      cleanup();
-      if (timedOut) {
-        /* AbortError로 두면 상위에서 "사용자가 중지"로 오해해 조용히 끝난다.
-           고를 수 있는 오류로 바꿔 askRetry가 뜨게 한다. */
-        var te = new Error(CALL_TIMEOUT_TEXT);
-        te.network = true;
-        te.timeout = true;
-        te.provider = p.label;
-        throw te;
-      }
-      if (err && err.name === "AbortError") throw err;
+    var work = deepFallback
+      ? function () { return fn(slot, sys, user, signal, { attempt: attempt, onModelUsed: modelWorked }); }
+      : function () { return attempt(function (sig) { return fn(slot, sys, user, sig); }, { final: true, model: currentModel }); };
+
+    return Promise.resolve().then(work).then(function (text) { return text; }, function (err) {
+      if (err && err.name === "AbortError") throw err;   /* ■ 중지 — 그대로 올려보낸다 */
       if (err && typeof err.status !== "undefined") { err.provider = err.provider || p.label; throw err; }
       var e2 = new Error(err && err.message ? err.message : "네트워크 오류");
       e2.network = true;
       e2.provider = p.label;
       throw e2;
-    }
-
-    return Promise.resolve().then(function () {
-      return fn(slot, sys, user, effSignal);
-    }).then(function (text) { cleanup(); return text; }, fail);
+    });
   }
 
   function humanError(err) {
@@ -2638,7 +2836,13 @@
       ? "AI 서버가 혼잡해서(high demand) 다른 모델까지 자동으로 시도했지만 모두 답하지 못했어요. 1~2분 뒤 [다시 시도]를 눌러 주세요."
       : "AI 서버가 혼잡합니다(high demand). 잠시 뒤 [다시 시도]를 눌러 주세요.") + d;
     if (s >= 500) return "AI 서버가 잠시 불안정합니다. 조금 뒤 다시 시도해 주세요." + d;
-    if (err && err.timeout) return "응답이 25초 안에 오지 않아 요청을 중단했습니다. 모바일 네트워크 상태를 확인한 뒤 다시 시도해 주세요. 같은 증상이 반복되면 ☰ 메뉴에서 API 키·모델을 확인해 주세요.";
+    if (err && err.timeout) {
+      var sec = Math.max(1, Math.round((err.timeoutMs || ATTEMPT_BUDGET.final) / 1000));
+      if (err.tried && err.tried.length > 1) {
+        return "여러 모델로 자동 시도했지만 " + sec + "초 안에 답이 오지 않았어요. 모바일 네트워크 상태를 확인한 뒤 [다시 시도]를 눌러 주세요." + d;
+      }
+      return "응답이 " + sec + "초 안에 오지 않아 요청을 중단했습니다. 모바일 네트워크 상태를 확인한 뒤 다시 시도해 주세요. 같은 증상이 반복되면 ☰ 메뉴에서 API 키·모델을 확인해 주세요." + d;
+    }
     if (err && err.network) return "네트워크 또는 브라우저 보안(CORS) 문제로 요청이 막혔습니다. 인터넷 연결과 광고 차단 확장 프로그램을 확인해 주세요. (Claude는 이 앱이 헤더로 CORS를 허용 요청합니다)";
     return (err && err.message ? err.message : "알 수 없는 오류가 발생했습니다.") + d;
   }
