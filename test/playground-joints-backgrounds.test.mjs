@@ -138,7 +138,7 @@ test('CSS: 관절축(transform-origin)과 마디 굵기가 팔꿈치·무릎에 
   assert.match(css, /\.pc-fore\{[\s\S]*?transform-origin:50% 0/, '팔꿈치는 전완 위쪽 축');
   assert.match(css, /\.pc-shin\{[\s\S]*?transform-origin:50% 0/, '무릎은 종아리 위쪽 축');
   assert.match(css, /\.pc-hand\{[^}]*border-radius:50%/, '손');
-  assert.match(css, /\.pc-leg i\{[^}]*height:4\.2px/, '발');
+  assert.match(css, /\.pc-leg i\{[^}]*height:4\.4px/, '발');
 });
 
 /* ───────────── 2. 관절 애니메이션 ───────────── */
@@ -175,8 +175,8 @@ test('CSS: 춤·발구르기·점프·손짓·환호가 관절을 쓴다', () =>
 
 test('CSS: 크게 보기에서도 관절 마디가 비율에 맞게 커진다', () => {
   const css = sliceSrc(readAppHtml(), '/* 크게 보기에서는 캐릭터도', 'body.play-focus .pc-shadow');
-  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:10px/, '전완 확대');
-  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:8\.6px/, '종아리 확대');
+  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:10\.4px/, '전완 확대');
+  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:10px/, '종아리 확대');
   assert.match(css, /body\.play-focus \.pc-hand\{/, '손 확대');
 });
 
