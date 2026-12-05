@@ -175,8 +175,8 @@ test('CSS: 춤·발구르기·점프·손짓·환호가 관절을 쓴다', () =>
 
 test('CSS: 크게 보기에서도 관절 마디가 비율에 맞게 커진다', () => {
   const css = sliceSrc(readAppHtml(), '/* 크게 보기에서는 캐릭터도', 'body.play-focus .pc-shadow');
-  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:10\.4px/, '전완 확대');
-  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:10px/, '종아리 확대');
+  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:12px/, '전완 확대');
+  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:11\.6px/, '종아리 확대');
   assert.match(css, /body\.play-focus \.pc-hand\{/, '손 확대');
 });
 
@@ -260,7 +260,7 @@ test('playApplyBg: 무대 클래스·배경 레이어·버튼 글씨를 함께 �
   assert.match(app.els.playStage.className, /\bbg-camp\b/, '무대에 배경 클래스');
   assert.equal(app.els.playStage.attrs['data-bg'], 'camp');
   assert.equal(app.els.playBg.className, 'play-bg bg-camp');
-  assert.equal(app.els.playBgBtn.textContent, '🎲 밤하늘 캠핑');
+  assert.equal(app.els.playBgBtn.textContent, '🎲 캠핑', '긴 이름은 짧게');
   assert.match(app.els.playBgBtn.attrs['aria-label'], /지금 밤하늘 캠핑/);
 
   app.playApplyBg('없는배경');                 /* 모르는 id 는 첫 배경으로 */
