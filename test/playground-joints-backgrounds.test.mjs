@@ -138,7 +138,7 @@ test('CSS: 관절축(transform-origin)과 마디 굵기가 팔꿈치·무릎에 
   assert.match(css, /\.pc-fore\{[\s\S]*?transform-origin:50% 0/, '팔꿈치는 전완 위쪽 축');
   assert.match(css, /\.pc-shin\{[\s\S]*?transform-origin:50% 0/, '무릎은 종아리 위쪽 축');
   assert.match(css, /\.pc-hand\{[^}]*border-radius:50%/, '손');
-  assert.match(css, /\.pc-leg i\{[^}]*height:4\.4px/, '발');
+  assert.match(css, /\.pc-leg i\{[^}]*height:4\.8px/, '발');
 });
 
 /* ───────────── 2. 관절 애니메이션 ───────────── */
@@ -175,9 +175,58 @@ test('CSS: 춤·발구르기·점프·손짓·환호가 관절을 쓴다', () =>
 
 test('CSS: 크게 보기에서도 관절 마디가 비율에 맞게 커진다', () => {
   const css = sliceSrc(readAppHtml(), '/* 크게 보기에서는 캐릭터도', 'body.play-focus .pc-shadow');
-  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:13px/, '전완 확대');
-  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:12\.6px/, '종아리 확대');
+  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:18\.75px/, '전완 확대');
+  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:20\.25px/, '종아리 확대');
   assert.match(css, /body\.play-focus \.pc-hand\{/, '손 확대');
+});
+
+/* ───────────── v15: 팔다리가 한눈에 보이게 크게 움직인다 ───────────── */
+
+function angleOf(src, name) {
+  const start = src.indexOf('@keyframes ' + name + '{');
+  if (start < 0) throw new Error('키프레임을 찾지 못했습니다: ' + name);
+  const next = src.indexOf('@keyframes ', start + 1);
+  const block = src.slice(start, next > 0 ? next : src.length);
+  const out = [];
+  const re = /rotate\((-?[\d.]+)deg\)/g;
+  let m;
+  while ((m = re.exec(block))) out.push(Number(m[1]));
+  return out;
+}
+
+test('v15: 팔다리 마디가 충분히 길고 흔드는 각도가 크다', () => {
+  const css = sliceSrc(readAppHtml(), '.pc-arm{', '.pc-shadow{');
+  const num = (sel, prop) => {
+    const m = css.match(new RegExp(sel.replace('.', '\\.') + '\\{[^}]*' + prop + ':([\\d.]+)px'));
+    return m ? Number(m[1]) : NaN;
+  };
+  assert.ok(num('.pc-arm', 'height') >= 11, '위팔 길이');
+  assert.ok(num('.pc-fore', 'height') >= 11, '전완 길이');
+  assert.ok(num('.pc-leg', 'height') >= 11, '허벅지 길이');
+  assert.ok(num('.pc-shin', 'height') >= 12, '종아리 길이');
+
+  const walk = sliceSrc(readAppHtml(), '/* 걷기 — 좌우로 번갈아 내딛는 다리', '/* 표정 제스처 */');
+  const stepL = angleOf(walk, 'pcStepL').sort((a, b) => a - b);
+  assert.ok(stepL[stepL.length - 1] - stepL[0] >= 20, '걸을 때 허벅지 흔들림 폭 20도 이상');
+  const kneeL = angleOf(walk, 'pcKneeL');
+  assert.ok(Math.max(...kneeL.map(Math.abs)) >= 40, '걸을 때 무릎 굽힘 40도 이상');
+  const armL = angleOf(walk, 'pcArmWalkL').sort((a, b) => a - b);
+  assert.ok(armL[armL.length - 1] - armL[0] >= 30, '걸을 때 팔 흔들림 폭 30도 이상');
+});
+
+test('v15: 가만히 있을 때도 골반·무릎·발이 각자 움직인다', () => {
+  const css = sliceSrc(readAppHtml(), '.pc-arm{', '.pc-shadow{');
+  assert.match(css, /\.pc-leg\.l\{[^}]*animation:pcHipIdleL/, '왼골반 idle');
+  assert.match(css, /\.pc-leg\.r\{[^}]*animation:pcHipIdleR/, '오른골반 idle');
+  assert.match(css, /\.pc-leg i\{[^}]*animation:pcFootIdle/, '발 idle');
+  assert.match(css, /\.pc-leg\.r \.pc-shin\{animation-name:pcKneeIdleR/, '오른무릎은 반대 위상');
+});
+
+test('v15: 모션 줄이기 설정에서도 놀이터 팔다리는 천천히 움직인다', () => {
+  const html = readAppHtml();
+  const block = sliceSrc(html, '@media (prefers-reduced-motion:reduce){', '</style>');
+  assert.match(block, /\.pc-bodywrap,\.pc-arm,\.pc-fore,\.pc-leg,\.pc-shin,\.pc-leg i,\.pc-shadow\{/, '놀이터 팔다리 예외');
+  assert.match(block, /animation-duration:3\.6s !important/, '느린 속도로 유지');
 });
 
 /* ───────────── 3. 배경 마크업·CSS ───────────── */
@@ -353,6 +402,6 @@ test('배선: 배경 버튼 클릭이 cyclePlayBg 로 이어진다', () => {
 
 test('서비스 워커 주석: v14 관절·랜덤 배경 요약', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v14['"]/);
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v15['"]/);
   assert.match(sw, /산·바다·파티룸/);
 });

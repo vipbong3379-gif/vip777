@@ -268,7 +268,7 @@ test('OpenAI: 중지하면 우회하지 않는다', async () => {
 
 test('Service Worker 캐시가 v12로 올라가 있다 (설치된 앱에도 수정이 반영되도록)', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v14';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v15';/);
   assert.match(readAppHtml(), new RegExp("register\\('\\./sw\\.js'\\)|register\\('\\.\\/sw\\.js'\\)"));
 });
 
