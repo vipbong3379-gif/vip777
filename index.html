@@ -2484,6 +2484,11 @@
   .play-crit.lean-l .pc-fig{--lean:-5deg;}
   .play-crit.lean-r .pc-fig{--lean:5deg;}
   .pc-name{margin-top:24px;}
+  /* 그림은 머리까지 74px라 v16 말풍선 자리에서는 얼굴을 가린다 — 머리 위로 살짝 */
+  .pc-bubble{bottom:calc(100% + 16px);}
+  .pc-react{bottom:calc(100% + 16px);}
+  /* 반짝이·하트는 말풍선 뒤에 숨지 않게 얼굴 옆에서 피어오른다 */
+  .pc-fx{left:auto;right:12%;bottom:46%;}
   .pc-shadow{width:42px;height:8px;filter:blur(.8px);}
   body.play-focus .pc-fig{height:112px;bottom:-30px;}
   body.play-focus .pc-name{margin-top:34px;}
