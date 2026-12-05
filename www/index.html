@@ -1699,7 +1699,7 @@
   body.play-focus .play-cast{transform:translateY(-19%);}
   body.play-focus .play-floor{left:-4%;right:-4%;bottom:17%;height:160px;}
   /* 크게 보기에서는 캐릭터도 화면에 맞게 크게 키운다 */
-  body.play-focus .play-crit{width:100px;}
+  body.play-focus .play-crit{width:84px;}
   body.play-focus .pc-bodywrap{width:72px;height:60px;}
   body.play-focus .pc-head{width:64px;height:54px;border-radius:22px;}
   body.play-focus .pc-face{font-size:27px;}
@@ -2481,8 +2481,8 @@
   .play-crit.lean-r .pc-fig{--lean:5deg;}
   .pc-name{margin-top:24px;}
   .pc-shadow{width:42px;height:8px;filter:blur(.8px);}
-  body.play-focus .pc-fig{height:116px;bottom:-32px;}
-  body.play-focus .pc-name{margin-top:36px;}
+  body.play-focus .pc-fig{height:112px;bottom:-30px;}
+  body.play-focus .pc-name{margin-top:34px;}
   /* 말할 때 머리 옆으로 퍼지는 음성 파동 */
   .pc-voice{position:absolute;right:8%;top:4%;width:0;height:0;z-index:6;pointer-events:none;opacity:0;transition:opacity .2s ease;}
   .play-crit.talking .pc-voice,.play-crit.g-talk .pc-voice{opacity:1;}
@@ -2490,6 +2490,14 @@
   .pc-voice i:nth-child(2){animation-delay:.3s;border-color:rgba(255,122,168,.6);}
   .pc-voice i:nth-child(3){animation-delay:.6s;}
   @keyframes pcVoice{0%{transform:scale(.45);opacity:.85;}100%{transform:scale(2.6);opacity:0;}}
+  /* 말하는 동안 몸이 젤리처럼 탱글탱글 — 숨쉬기보다 빠른 결 */
+  .play-crit.talking .pc-bodywrap{animation:pcTalkJelly .72s ease-in-out infinite;}
+  @keyframes pcTalkJelly{
+    0%,100%{transform:translateY(0) scale(1,1);}
+    30%{transform:translateY(-3px) scale(1.045,.95);}
+    62%{transform:translateY(0) scale(.972,1.04);}
+    82%{transform:translateY(-1px) scale(1.01,.99);}
+  }
   /* 감정은 그림 전체의 빛으로 — 하트 눈·화남·놀람·졸림 */
   .play-crit.m-love .pc-fig{filter:drop-shadow(0 0 6px rgba(255,110,170,.6)) saturate(1.06);}
   .play-crit.m-angry .pc-fig{filter:drop-shadow(0 0 5px rgba(255,80,60,.55)) saturate(1.2) contrast(1.05);}
@@ -6748,8 +6756,8 @@
     function pick(biased) {
       for (var t = 0; t < 16; t++) {
         var x = (biased ? speakerX + (r() * 2 - 1) * 15 : 10 + r() * 80);
-        if (x < 8) x = 8;
-        if (x > 92) x = 92;
+        if (x < 10) x = 10;
+        if (x > 90) x = 90;
         var y = 14 + r() * 30;
         var gap = 99;
         if (taken && taken.length) {
