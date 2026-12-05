@@ -1393,7 +1393,7 @@
     box-shadow:0 0 0 1.5px rgba(255,255,255,.45) inset;
   }
   .pc-arm.l{left:-4px;animation:pcSwingL 2.3s ease-in-out infinite;animation-delay:var(--pc-delay,0s);}
-  .pc-arm.r{right:-4px;animation:pcSwingR 2.3s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) + .4s);}
+  .pc-arm.r{right:-4px;animation:pcSwingR 2.3s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) - .4s);}
   .pc-fore{
     position:absolute;left:50%;top:10.5px;width:8px;height:12.5px;margin-left:-4px;
     border-radius:99px;transform-origin:50% 0;
@@ -1402,7 +1402,7 @@
     box-shadow:0 0 0 1.2px rgba(255,255,255,.45) inset;
     animation:pcElbowIdleL 2.3s ease-in-out infinite;animation-delay:var(--pc-delay,0s);
   }
-  .pc-arm.r .pc-fore{animation-name:pcElbowIdleR;animation-delay:calc(var(--pc-delay,0s) + .4s);}
+  .pc-arm.r .pc-fore{animation-name:pcElbowIdleR;animation-delay:calc(var(--pc-delay,0s) - .4s);}
   .pc-hand{
     position:absolute;left:50%;top:11.6px;width:8.4px;height:8.4px;margin-left:-4.2px;
     border-radius:50%;background:var(--pg-a,#6d8bff);
@@ -1414,7 +1414,7 @@
     box-shadow:0 0 0 1.5px rgba(255,255,255,.4) inset;
   }
   .pc-leg.l{left:10px;animation:pcHipIdleL 2.9s ease-in-out infinite;animation-delay:var(--pc-delay,0s);}
-  .pc-leg.r{right:10px;animation:pcHipIdleR 2.9s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) + .45s);}
+  .pc-leg.r{right:10px;animation:pcHipIdleR 2.9s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) - .45s);}
   .pc-shin{
     position:absolute;left:50%;top:10.5px;width:8.8px;height:13.5px;margin-left:-4.4px;
     border-radius:99px;transform-origin:50% 0;
@@ -1423,12 +1423,12 @@
     box-shadow:0 0 0 1.2px rgba(255,255,255,.4) inset;
     animation:pcKneeIdleL 2.9s ease-in-out infinite;animation-delay:var(--pc-delay,0s);
   }
-  .pc-leg.r .pc-shin{animation-name:pcKneeIdleR;animation-delay:calc(var(--pc-delay,0s) + .45s);}
+  .pc-leg.r .pc-shin{animation-name:pcKneeIdleR;animation-delay:calc(var(--pc-delay,0s) - .45s);}
   .pc-leg i{
     position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);
     width:10px;height:4.8px;border-radius:2.6px;background:var(--pg-b,#3557f0);
     box-shadow:0 0 0 1px rgba(255,255,255,.3) inset;
-    animation:pcFootIdle 2.9s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) + .45s);
+    animation:pcFootIdle 2.9s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) - .45s);
   }
   .pc-shadow{
     position:absolute;left:50%;bottom:-24px;width:34px;height:7px;border-radius:50%;
@@ -1609,16 +1609,16 @@
   .play-crit.g-angry .pc-arm.l .pc-fore{animation:pcElbowFistL .17s linear infinite;}
   .play-crit.g-angry .pc-arm.r .pc-fore{animation:pcElbowFistR .17s linear infinite;}
   .play-crit.g-angry .pc-leg.l{animation:pcStompL .34s ease-in-out infinite;}
-  .play-crit.g-angry .pc-leg.r{animation:pcStompR .34s ease-in-out infinite;animation-delay:.17s;}
+  .play-crit.g-angry .pc-leg.r{animation:pcStompR .34s ease-in-out infinite;animation-delay:-.17s;}
   .play-crit.g-angry .pc-leg.l .pc-shin{animation:pcKneeStompL .34s ease-in-out infinite;}
-  .play-crit.g-angry .pc-leg.r .pc-shin{animation:pcKneeStompR .34s ease-in-out infinite;animation-delay:.17s;}
+  .play-crit.g-angry .pc-leg.r .pc-shin{animation:pcKneeStompR .34s ease-in-out infinite;animation-delay:-.17s;}
   .play-crit.g-love .pc-bodywrap{animation:pcSway 1.15s ease-in-out infinite;}
   .play-crit.g-love .pc-arm.l{animation:pcHugL 1.15s ease-in-out infinite;}
   .play-crit.g-love .pc-arm.r{animation:pcHugR 1.15s ease-in-out infinite;}
   .play-crit.g-love .pc-arm.l .pc-fore{animation:pcElbowHugL 1.15s ease-in-out infinite;}
   .play-crit.g-love .pc-arm.r .pc-fore{animation:pcElbowHugR 1.15s ease-in-out infinite;}
   .play-crit.g-love .pc-leg.l .pc-shin{animation:pcKneeLoveL 1.15s ease-in-out infinite;}
-  .play-crit.g-love .pc-leg.r .pc-shin{animation:pcKneeLoveR 1.15s ease-in-out infinite;animation-delay:.58s;}
+  .play-crit.g-love .pc-leg.r .pc-shin{animation:pcKneeLoveR 1.15s ease-in-out infinite;animation-delay:-.58s;}
   .play-crit.g-shock .pc-bodywrap{animation:pcHop .55s ease-out 2;}
   .play-crit.g-shock .pc-arm.l{animation:pcArmUpL .55s ease-out 2;}
   .play-crit.g-shock .pc-arm.r{animation:pcArmUpR .55s ease-out 2;}
@@ -1639,9 +1639,9 @@
   .play-crit.g-jump .pc-arm.l .pc-fore{animation:pcElbowLeapL 1.15s ease-out 1;}
   .play-crit.g-jump .pc-arm.r .pc-fore{animation:pcElbowLeapR 1.15s ease-out 1;}
   .play-crit.g-jump .pc-leg.l{animation:pcThighJump 1.15s ease-out 1;}
-  .play-crit.g-jump .pc-leg.r{animation:pcThighJump 1.15s ease-out 1;animation-delay:.06s;}
+  .play-crit.g-jump .pc-leg.r{animation:pcThighJump 1.15s ease-out 1;animation-delay:-.06s;}
   .play-crit.g-jump .pc-leg.l .pc-shin{animation:pcKneeJumpL 1.15s ease-out 1;}
-  .play-crit.g-jump .pc-leg.r .pc-shin{animation:pcKneeJumpR 1.15s ease-out 1;animation-delay:.06s;}
+  .play-crit.g-jump .pc-leg.r .pc-shin{animation:pcKneeJumpR 1.15s ease-out 1;animation-delay:-.06s;}
 
   /* 파티 — 조명과 색종이, 전원 댄스 */
   .play-lights{
