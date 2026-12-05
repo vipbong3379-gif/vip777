@@ -2621,6 +2621,9 @@
   .play-stage.bg-galaxy .pc-shadow{background:rgba(8,4,24,.55);filter:blur(2px);}
   .play-stage.bg-galaxy .pc-name{box-shadow:0 1px 3px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.5) inset;}
 
+  /* 파티·자동 버튼을 누른 뒤 손가락이 남아 :hover 흰 배경이 되면 글씨가 사라진다 */
+  .play-party.on:hover,.play-party.on:active{background:linear-gradient(160deg,#ff8fc4,#a855f7);border-color:#e879c9;color:#fff;}
+  .play-auto.on:hover,.play-auto.on:active{background:linear-gradient(160deg,#ffd166,#f59e0b);border-color:#f2c14e;color:#6b3d00;}
   /* 낮은 화면 · 좁은 화면 보정 */
   @media (max-height:820px){
     .st-bob{width:50px;height:50px;}
