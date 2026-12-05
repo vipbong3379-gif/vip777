@@ -175,8 +175,8 @@ test('CSS: 춤·발구르기·점프·손짓·환호가 관절을 쓴다', () =>
 
 test('CSS: 크게 보기에서도 관절 마디가 비율에 맞게 커진다', () => {
   const css = sliceSrc(readAppHtml(), '/* 크게 보기에서는 캐릭터도', 'body.play-focus .pc-shadow');
-  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:12px/, '전완 확대');
-  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:11\.6px/, '종아리 확대');
+  assert.match(css, /body\.play-focus \.pc-fore\{[^}]*height:13px/, '전완 확대');
+  assert.match(css, /body\.play-focus \.pc-shin\{[^}]*height:12\.6px/, '종아리 확대');
   assert.match(css, /body\.play-focus \.pc-hand\{/, '손 확대');
 });
 
