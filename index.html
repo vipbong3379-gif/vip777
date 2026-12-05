@@ -2438,6 +2438,10 @@
   .avatar.s4,.m-av.s4,.sc-av.s4,.w-avatars .w4{background-image:var(--face-4),linear-gradient(150deg,#b18cff,#8b5cf6);background-size:110% auto,100% 100%;background-position:50% 44%,0 0;}
   .avatar.s5,.m-av.s5,.sc-av.s5,.w-avatars .w5{background-image:var(--face-5),linear-gradient(150deg,#ff86ad,#e0457b);background-size:118% auto,100% 100%;background-position:50% 36%,0 0;}
   .m-av,.w-list .m-av{background-size:132% auto,100% 100%;background-position:50% 36%,0 0;}
+  /* 다섯 마리가 서로 가리지 않게 환영 화면은 조금 덜 겹친다 */
+  .w-avatars span{margin:0 -2px;}
+  /* 단톡방 무대는 좁아서 지난 말풍선은 넘친다 — 지금 말풍선만 깔끔하게 */
+  .stage-inner .st-bubble.prev{display:none;}
 
   /* ── ② 단톡방 무대 = 전신 피규어 ── */
   .stage-crit{width:74px;}
