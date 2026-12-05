@@ -1183,7 +1183,7 @@
     display:flex;align-items:center;gap:4px;height:30px;padding:5px 7px 0;
   }
   .play-tag{font-size:10px;line-height:1;}
-  .play-title{font-size:9.5px;font-weight:900;color:#6b4bb0;letter-spacing:-.3px;}
+  .play-title{font-size:9.5px;font-weight:900;color:#6b4bb0;letter-spacing:-.3px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .play-live{
     display:inline-flex;align-items:center;gap:3px;padding:1px 5px;border-radius:999px;
     background:#f3efff;border:1px solid #ded2ff;
@@ -1191,6 +1191,7 @@
   }
   .play-live i{width:4px;height:4px;border-radius:50%;background:#8b5cf6;display:block;animation:stageLive 1.5s ease-in-out infinite;}
   .play-party,.play-auto,.play-expand{
+    flex:0 0 auto;
     border:1px solid #e5def6;background:rgba(255,255,255,.78);cursor:pointer;
     padding:3px 7px;border-radius:8px;
     font-size:8.5px;font-weight:900;color:#6b5a8f;letter-spacing:-.3px;white-space:nowrap;
@@ -1261,14 +1262,14 @@
   /* 🪩 파티룸 */
   .pbg-disco{background:linear-gradient(180deg,#3b2360 0%,#4d2b7c 44%,#2b1749 72%,#1d0f33 100%);}
   .pbg-disco .pb-ball{
-    left:50%;top:5%;width:22px;height:22px;margin-left:-11px;border-radius:50%;
+    left:50%;top:13%;width:26px;height:26px;margin-left:-13px;border-radius:50%;
     background:radial-gradient(circle at 34% 30%,#fff,#ded0ff 38%,#9d76f0 72%,#5b21b6 100%);
-    box-shadow:0 0 18px 5px rgba(196,168,255,.55);
+    box-shadow:0 0 20px 6px rgba(196,168,255,.6);
     animation:pbBall 4.4s ease-in-out infinite;
   }
-  .pbg-disco .pb-rope{left:50%;top:0;width:1.5px;height:5%;margin-left:-0.75px;background:rgba(255,255,255,.4);}
+  .pbg-disco .pb-rope{left:50%;top:0;width:1.5px;height:13%;margin-left:-0.75px;background:rgba(255,255,255,.4);}
   .pbg-disco .pb-beam{
-    left:50%;top:8%;width:140%;height:74%;margin-left:-70%;opacity:.85;filter:blur(1.4px);
+    left:50%;top:8%;width:140%;height:74%;margin-left:-70%;opacity:.95;filter:blur(1.4px);
     background:conic-gradient(from 200deg at 50% 0,
       rgba(255,94,168,.36),transparent 13%,rgba(125,211,252,.32) 27%,transparent 41%,
       rgba(255,209,102,.32) 55%,transparent 69%,rgba(168,85,247,.34) 83%,transparent 100%);
@@ -1296,7 +1297,7 @@
   .pbg-street .pb-b3{right:3%;bottom:26%;width:15%;height:52%;}
   .pbg-street .pb-b4{right:20%;bottom:26%;width:11%;height:36%;}
   .pbg-street .pb-road{left:0;right:0;bottom:0;height:26%;background:linear-gradient(180deg,#3c4160,#242739);}
-  .pbg-street .pb-road::after{content:"";position:absolute;left:0;right:0;top:42%;height:2px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.8) 0 14px,transparent 14px 30px);}
+  .pbg-street .pb-road::after{content:"";position:absolute;left:0;right:0;top:62%;height:2px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.8) 0 14px,transparent 14px 30px);}
   .pbg-street .pb-lamp{left:44%;bottom:26%;width:2.5px;height:40%;background:#151a34;}
   .pbg-street .pb-lamp::after{content:"";position:absolute;left:50%;top:-7px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:radial-gradient(circle,#fff8cc,#ffd166 70%);box-shadow:0 0 18px 7px rgba(255,209,102,.45);}
 
@@ -1348,6 +1349,7 @@
 
   /* 배경 바꾸기 버튼 */
   .play-bg-btn{
+    flex:0 0 auto;
     border:1px solid #ded2ff;background:rgba(255,255,255,.86);cursor:pointer;
     padding:3px 7px;border-radius:8px;white-space:nowrap;
     font-size:8.5px;font-weight:900;color:#6b3fd4;letter-spacing:-.3px;
@@ -1680,22 +1682,22 @@
   body.play-focus .play-cast{transform:translateY(-24%);}
   body.play-focus .play-floor{left:-4%;right:-4%;bottom:22%;height:150px;}
   /* 크게 보기에서는 캐릭터도 화면에 맞게 크게 키운다 */
-  body.play-focus .play-crit{width:78px;}
-  body.play-focus .pc-bodywrap{width:52px;height:45px;}
-  body.play-focus .pc-head{width:46px;height:41px;border-radius:17px;}
-  body.play-focus .pc-face{font-size:22px;}
-  body.play-focus .pc-arm{top:16px;width:8px;height:9.6px;}
-  body.play-focus .pc-arm.l{left:-6px;}
-  body.play-focus .pc-arm.r{right:-6px;}
-  body.play-focus .pc-fore{top:7.2px;width:7.2px;height:10.4px;margin-left:-3.6px;}
-  body.play-focus .pc-hand{top:8px;width:7.8px;height:7.8px;margin-left:-3.9px;}
-  body.play-focus .pc-leg{bottom:-8px;width:8px;height:9px;}
-  body.play-focus .pc-leg.l{left:15px;}
-  body.play-focus .pc-leg.r{right:15px;}
-  body.play-focus .pc-shin{top:7.2px;width:7.4px;height:10px;margin-left:-3.7px;}
-  body.play-focus .pc-shin i{width:11px;height:5px;}
-  body.play-focus .pc-shadow{width:40px;height:7px;bottom:-21px;}
-  body.play-focus .pc-name{margin-top:24px;font-size:9.5px;}
+  body.play-focus .play-crit{width:92px;}
+  body.play-focus .pc-bodywrap{width:60px;height:52px;}
+  body.play-focus .pc-head{width:54px;height:47px;border-radius:19px;}
+  body.play-focus .pc-face{font-size:24px;}
+  body.play-focus .pc-arm{top:19px;width:8.6px;height:11px;}
+  body.play-focus .pc-arm.l{left:-8px;}
+  body.play-focus .pc-arm.r{right:-8px;}
+  body.play-focus .pc-fore{top:8.4px;width:8px;height:12px;margin-left:-4px;}
+  body.play-focus .pc-hand{top:9.4px;width:9px;height:9px;margin-left:-4.5px;}
+  body.play-focus .pc-leg{bottom:-9px;width:9px;height:10.4px;}
+  body.play-focus .pc-leg.l{left:16px;}
+  body.play-focus .pc-leg.r{right:16px;}
+  body.play-focus .pc-shin{top:8.4px;width:8.2px;height:11.6px;margin-left:-4.1px;}
+  body.play-focus .pc-shin i{width:13px;height:6px;}
+  body.play-focus .pc-shadow{width:44px;height:8px;bottom:-23px;}
+  body.play-focus .pc-name{margin-top:27px;font-size:10px;}
   body.play-focus .pc-bubble{max-width:220px;font-size:11.5px;padding:6px 10px;}
   body.play-focus .pc-bubble.prev{bottom:calc(100% + 60px);max-width:180px;font-size:9.5px;}
   body.play-focus .pc-think{padding:5px 9px;}
@@ -5711,7 +5713,7 @@
     { id: "sea", icon: "🏖️", name: "바다" },
     { id: "disco", icon: "🪩", name: "파티룸" },
     { id: "street", icon: "🏙️", name: "길거리" },
-    { id: "camp", icon: "🏕️", name: "밤하늘 캠핑" }
+    { id: "camp", icon: "🏕️", name: "밤하늘 캠핑", short: "캠핑" }
   ];
 
   var GESTURE_WORDS = {
@@ -5877,7 +5879,7 @@
     if (box) box.className = "play-bg bg-" + bg.id;
     var btn = $("playBgBtn");
     if (btn) {
-      btn.textContent = "🎲 " + bg.name;
+      btn.textContent = "🎲 " + (bg.short || bg.name);
       btn.setAttribute("title", "지금 배경 · " + bg.icon + " " + bg.name + " — 누르면 랜덤으로 바뀝니다");
       btn.setAttribute("aria-label", "배경 바꾸기 — 지금 " + bg.name + ", 누르면 랜덤으로 바뀝니다");
     }
