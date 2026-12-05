@@ -231,10 +231,10 @@ test('v15: 모션 줄이기 설정에서도 놀이터 팔다리는 천천히 움
 
 /* ───────────── 3. 배경 마크업·CSS ───────────── */
 
-test('마크업: 무대 안에 5종 배경 레이어가 겹쳐 있다', () => {
+test('마크업: 무대 안에 6종 배경 레이어가 겹쳐 있다', () => {
   const html = readAppHtml();
   const box = sliceSrc(html, '<div class="play-bg" id="playBg"', '<div class="play-lights"');
-  for (const id of ['mountain', 'sea', 'disco', 'street', 'camp']) {
+  for (const id of ['mountain', 'sea', 'disco', 'street', 'camp', 'galaxy']) {
     assert.match(box, new RegExp(`class="pbg pbg-${id}"`), `${id} 레이어`);
   }
   assert.match(html, /id="playBgBtn"[^>]*type="button"/, '배경 바꾸기 버튼');
@@ -244,7 +244,7 @@ test('마크업: 무대 안에 5종 배경 레이어가 겹쳐 있다', () => {
   assert.ok(html.indexOf('id="playCast"') > html.indexOf('id="playBg"'), '캐릭터가 배경 위에 온다');
 });
 
-test('CSS: 배경 5종 — 하늘·바다·파티룸·길거리·밤하늘 도형과 전환', () => {
+test('CSS: 배경 6종 — 하늘·바다·파티룸·길거리·밤하늘·우주 은하 도형과 전환', () => {
   const css = sliceSrc(readAppHtml(), '/* ═════════ v14 · 🎲 랜덤 배경', '/* 한 명의 다리 달린 캐릭터 */');
   assert.match(css, /\.play-bg\{position:absolute;inset:0;z-index:0/, '무대 배경 레이어');
   assert.match(css, /\.play-bg \.pbg\{[^}]*opacity:0/, '기본은 숨김');
@@ -271,6 +271,7 @@ test('CSS: 배경마다 바닥색이 맞고, 어두운 배경은 글씨 대비�
   for (const id of ['mountain', 'sea', 'disco', 'street', 'camp']) {
     assert.match(css, new RegExp(`\\.play-stage\\.bg-${id} \\.play-floor\\{`), `${id} 바닥`);
   }
+  /* v17 의 🌌 은하수 바닥은 뒤쪽 v17 블록에서 따로 검사한다 */
   assert.match(css, /\.play-stage\.bg-disco \.play-crit,/, '어두운 배경 그림자');
   assert.match(css, /\.play-stage\.bg-camp \.play-crit/);
   assert.match(css, /\.play-stage\.bg-disco \.pc-name/, '어두운 배경 이름표 대비');
@@ -279,19 +280,19 @@ test('CSS: 배경마다 바닥색이 맞고, 어두운 배경은 글씨 대비�
 
 /* ───────────── 4. 배경 JS ───────────── */
 
-test('PLAY_BG: 산·바다·파티룸·길거리·캠핑 5종에 아이콘과 이름', () => {
+test('PLAY_BG: 산·바다·파티룸·길거리·캠핑·우주 은하수 6종에 아이콘과 이름', () => {
   const app = loadPlayApp();
-  assert.equal(app.PLAY_BG.length, 5);
-  assert.deepEqual(Array.from(app.PLAY_BG, (b) => b.id), ['mountain', 'sea', 'disco', 'street', 'camp']);
-  assert.deepEqual(Array.from(app.PLAY_BG, (b) => b.name), ['산', '바다', '파티룸', '길거리', '밤하늘 캠핑']);
-  for (const b of app.PLAY_BG) assert.match(b.icon, /⛰️|🏖️|🪩|🏙️|🏕️/);
+  assert.equal(app.PLAY_BG.length, 6);
+  assert.deepEqual(Array.from(app.PLAY_BG, (b) => b.id), ['mountain', 'sea', 'disco', 'street', 'camp', 'galaxy']);
+  assert.deepEqual(Array.from(app.PLAY_BG, (b) => b.name), ['산', '바다', '파티룸', '길거리', '밤하늘 캠핑', '우주 은하수']);
+  for (const b of app.PLAY_BG) assert.match(b.icon, /⛰️|🏖️|🪩|🏙️|🏕️|🌌/);
 });
 
 test('playPickBg: 무작위로 고르되 지금 배경은 피한다', () => {
   const app = loadPlayApp();
   app.playApplyBg('sea');
   const twice = [];
-  const rnd = () => 0.4;                      /* 0.4*5 = 2 → 파티룸 */
+  const rnd = () => 0.4;                      /* 0.4*6 = 2 → 파티룸 */
   twice.push(app.playPickBg(rnd).id);
   assert.equal(twice[0], 'disco');
 
@@ -402,6 +403,6 @@ test('배선: 배경 버튼 클릭이 cyclePlayBg 로 이어진다', () => {
 
 test('서비스 워커 주석: v14 관절·랜덤 배경 요약', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v16['"]/);
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v17['"]/);
   assert.match(sw, /산·바다·파티룸/);
 });
