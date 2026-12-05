@@ -71,7 +71,7 @@ function loadPlayApp(opts = {}) {
   const classSrc = sliceSrc(html, 'function stageAddClass(el, cls) {', '/* 무대에 올릴 AI 목록');
   const playSrc = sliceSrc(
     html,
-    '/* ═══════════════════ 🎪 AI 놀이터 (v13)',
+    '/* ═══════════════════ 🎪 AI 놀이터 (v14)',
     '/* ═══════════════════ AI 단톡방 엔진 (v4)'
   );
 
@@ -308,8 +308,8 @@ test('renderPlayStage: 놀이터에서만 다리 달린 캐릭터 5명을 그린
     assert.match(wrap.innerHTML, new RegExp(EMOJI[k]), `얼굴 ${EMOJI[k]}`);
     assert.match(wrap.innerHTML, /class="pc-arm l"/, '왼팔');
     assert.match(wrap.innerHTML, /class="pc-arm r"/, '오른팔');
-    assert.match(wrap.innerHTML, /class="pc-leg l"><i><\/i><\/span>/, '왼다리 + 발');
-    assert.match(wrap.innerHTML, /class="pc-leg r"><i><\/i><\/span>/, '오른다리 + 발');
+    assert.match(wrap.innerHTML, /class="pc-leg l"><span class="pc-shin"><i><\/i><\/span><\/span>/, '왼다리 + 종아리 + 발');
+    assert.match(wrap.innerHTML, /class="pc-leg r"><span class="pc-shin"><i><\/i><\/span><\/span>/, '오른다리 + 종아리 + 발');
     assert.match(wrap.innerHTML, /class="pc-shadow"/, '바닥 그림자');
     assert.equal(pop.children[0].className, 'pc-bubble', '말풍선');
     assert.equal(pop.children[1].className, 'pc-think', '생각 풍선');
@@ -519,9 +519,9 @@ test('탭·버튼 배선: modePlay · 파티 · 자동 · 크게 보기 · visib
 
 /* ───────────── 10. 서비스 워커 ───────────── */
 
-test('서비스 워커 캐시 이름이 v13 으로 올라간다', () => {
+test('서비스 워커 캐시 이름이 v14 로 올라간다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v13['"]/, 'ai-meeting-room-shell-v13');
-  assert.ok(sw.indexOf('ai-meeting-room-shell-v12') < 0, 'v12 캐시 이름은 남아 있지 않다');
-  assert.match(sw, /v13: 3번째 모드 '🎪 AI 놀이터'/, 'sw 주석에 v13 변경 요약');
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v14['"]/, 'ai-meeting-room-shell-v14');
+  assert.ok(sw.indexOf('ai-meeting-room-shell-v13') < 0, 'v13 캐시 이름은 남아 있지 않다');
+  assert.match(sw, /v14: '🎪 AI 놀이터'의 AI 캐릭터에 팔꿈치·무릎 2단 관절/, 'sw 주석에 v14 변경 요약');
 });
