@@ -1243,19 +1243,19 @@
   .pbg-mountain .pb-tree3{right:10%;bottom:25%;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:20px solid #65b483;}
 
   /* 🏖️ 바다 */
-  .pbg-sea{background:linear-gradient(180deg,#bfe9ff 0%,#e6f8ff 40%,#3aa8d8 41%,#2b8fc0 70%,#f7e2ae 71%,#ffeec6 100%);}
+  .pbg-sea{background:linear-gradient(180deg,#bfe9ff 0%,#e6f8ff 31%,#3aa8d8 32%,#2b8fc0 50%,#f7e2ae 51%,#ffeec6 100%);}
   .pbg-sea .pb-sun{
     right:14%;top:8%;width:28px;height:28px;border-radius:50%;
     background:radial-gradient(circle at 38% 32%,#fffbe0,#ffe08a 60%,#f7bd4c 100%);
     box-shadow:0 0 20px 6px rgba(255,214,102,.45);
   }
   .pbg-sea .pb-cloud{left:14%;top:12%;width:34px;height:11px;border-radius:99px;background:rgba(255,255,255,.85);box-shadow:10px -5px 0 -2px rgba(255,255,255,.85),22px 1px 0 -3px rgba(255,255,255,.8);}
-  .pbg-sea .pb-wave{left:-10%;right:-10%;height:7px;border-radius:50%;background:rgba(255,255,255,.72);}
-  .pbg-sea .pb-wave.w1{top:47%;animation:pbWave 5.5s ease-in-out infinite;}
-  .pbg-sea .pb-wave.w2{top:56%;left:-18%;right:-4%;opacity:.6;animation:pbWave 7s ease-in-out infinite reverse;}
-  .pbg-sea .pb-wave.w3{top:65%;left:-4%;right:-18%;opacity:.45;animation:pbWave 6.2s ease-in-out infinite;}
-  .pbg-sea .pb-sand{left:-6%;right:-6%;bottom:0;height:22%;border-radius:50% 50% 0 0/34% 34% 0 0;background:linear-gradient(180deg,#ffeec6,#f6d68c);}
-  .pbg-sea .pb-para{right:12%;bottom:12%;width:26px;height:13px;border-radius:13px 13px 0 0;background:repeating-linear-gradient(90deg,#ff7aa8 0 5px,#fff 5px 10px);box-shadow:0 2px 0 -1px rgba(120,90,30,.25);}
+  .pbg-sea .pb-wave{left:-10%;right:-10%;height:6px;border-radius:50%;background:rgba(255,255,255,.7);}
+  .pbg-sea .pb-wave.w1{top:35%;animation:pbWave 5.5s ease-in-out infinite;}
+  .pbg-sea .pb-wave.w2{top:41%;left:-18%;right:-4%;opacity:.6;animation:pbWave 7s ease-in-out infinite reverse;}
+  .pbg-sea .pb-wave.w3{top:46%;left:-4%;right:-18%;opacity:.45;animation:pbWave 6.2s ease-in-out infinite;}
+  .pbg-sea .pb-sand{left:-6%;right:-6%;bottom:0;height:50%;border-radius:50% 50% 0 0/12% 12% 0 0;background:linear-gradient(180deg,#ffeec6,#f6d68c);}
+  .pbg-sea .pb-para{right:9%;bottom:26%;width:24px;height:12px;border-radius:12px 12px 0 0;background:repeating-linear-gradient(90deg,#ff7aa8 0 5px,#fff 5px 10px);box-shadow:0 2px 0 -1px rgba(120,90,30,.25);}
   .pbg-sea .pb-para::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:9px;margin-left:-1px;background:#b98a52;}
 
   /* 🪩 파티룸 */
@@ -1384,51 +1384,54 @@
      바깥 요소가 어깨·골반 축으로 크게 흔들리고, 안쪽 요소가 한 박자 늦게
      접히면서 걸음·춤·점프가 훨씬 역동적으로 보인다. */
   .pc-arm{
-    position:absolute;top:13px;width:7px;height:8.5px;border-radius:99px;
+    position:absolute;top:14px;width:6.5px;height:8px;border-radius:99px;
     background:var(--pg-b,#3557f0);transform-origin:50% 0;transform:rotate(9deg);
-    box-shadow:0 0 0 1.5px rgba(255,255,255,.4) inset;
+    box-shadow:0 0 0 1.5px rgba(255,255,255,.45) inset;
   }
-  .pc-arm.l{left:-3px;animation:pcSwingL 2.6s ease-in-out infinite;animation-delay:var(--pc-delay,0s);}
-  .pc-arm.r{right:-3px;animation:pcSwingR 2.6s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) + .4s);}
+  .pc-arm.l{left:-6px;animation:pcSwingL 2.6s ease-in-out infinite;animation-delay:var(--pc-delay,0s);}
+  .pc-arm.r{right:-6px;animation:pcSwingR 2.6s ease-in-out infinite;animation-delay:calc(var(--pc-delay,0s) + .4s);}
   .pc-fore{
-    position:absolute;left:50%;top:6.2px;width:6.4px;height:8.5px;margin-left:-3.2px;
-    border-radius:99px;background:var(--pg-b,#3557f0);transform-origin:50% 0;
+    position:absolute;left:50%;top:6px;width:6px;height:8.8px;margin-left:-3px;
+    border-radius:99px;transform-origin:50% 0;
+    background:linear-gradient(180deg,var(--pg-b,#3557f0),var(--pg-a,#6d8bff));
     transform:rotate(10deg);
-    box-shadow:0 0 0 1.4px rgba(255,255,255,.34) inset;
+    box-shadow:0 0 0 1.2px rgba(255,255,255,.45) inset;
     animation:pcElbowIdleL 2.6s ease-in-out infinite;animation-delay:var(--pc-delay,0s);
   }
   .pc-arm.r .pc-fore{animation-name:pcElbowIdleR;animation-delay:calc(var(--pc-delay,0s) + .4s);}
   .pc-hand{
-    position:absolute;left:50%;top:6.4px;width:6.6px;height:6.6px;margin-left:-3.3px;
+    position:absolute;left:50%;top:6.8px;width:6.6px;height:6.6px;margin-left:-3.3px;
     border-radius:50%;background:var(--pg-a,#6d8bff);
-    box-shadow:0 0 0 1.2px rgba(255,255,255,.5) inset;
+    box-shadow:0 0 0 1.4px rgba(255,255,255,.55) inset;
   }
   .pc-leg{
-    position:absolute;bottom:-9px;width:7px;height:7.2px;border-radius:99px;
+    position:absolute;bottom:-6.5px;width:6.8px;height:7.5px;border-radius:99px;
     background:var(--pg-b,#3557f0);transform-origin:50% 0;transform:rotate(0deg);
-    box-shadow:0 0 0 1.5px rgba(255,255,255,.35) inset;
+    box-shadow:0 0 0 1.5px rgba(255,255,255,.4) inset;
   }
   .pc-leg.l{left:12px;}
   .pc-leg.r{right:12px;}
   .pc-shin{
-    position:absolute;left:50%;top:5.4px;width:6.4px;height:7.2px;margin-left:-3.2px;
-    border-radius:99px;background:var(--pg-b,#3557f0);transform-origin:50% 0;
+    position:absolute;left:50%;top:6px;width:6.2px;height:8.4px;margin-left:-3.1px;
+    border-radius:99px;transform-origin:50% 0;
+    background:linear-gradient(180deg,var(--pg-b,#3557f0),var(--pg-a,#6d8bff));
     transform:rotate(4deg);
-    box-shadow:0 0 0 1.4px rgba(255,255,255,.3) inset;
+    box-shadow:0 0 0 1.2px rgba(255,255,255,.4) inset;
     animation:pcKneeIdle 2.9s ease-in-out infinite;animation-delay:var(--pc-delay,0s);
   }
   .pc-leg.r .pc-shin{animation-delay:calc(var(--pc-delay,0s) + .3s);}
   .pc-leg i{
-    position:absolute;left:50%;bottom:-1.4px;transform:translateX(-50%);
-    width:9.6px;height:4.2px;border-radius:3px;background:var(--pg-b,#3557f0);opacity:.9;
+    position:absolute;left:50%;bottom:-1.8px;transform:translateX(-50%);
+    width:9.6px;height:4.4px;border-radius:3px;background:var(--pg-b,#3557f0);
+    box-shadow:0 0 0 1px rgba(255,255,255,.3) inset;
   }
   .pc-shadow{
-    position:absolute;left:50%;bottom:-9px;width:32px;height:6px;border-radius:50%;
-    background:rgba(30,36,54,.16);transform:translateX(-50%);z-index:-1;
+    position:absolute;left:50%;bottom:-17px;width:32px;height:6px;border-radius:50%;
+    background:rgba(30,36,54,.18);transform:translateX(-50%);z-index:-1;
     animation:pcShadow 2.9s ease-in-out infinite;animation-delay:var(--pc-delay,0s);
   }
   .pc-name{
-    position:relative;z-index:3;margin-top:13px;padding:1px 5px;border-radius:6px;
+    position:relative;z-index:3;margin-top:20px;padding:1px 5px;border-radius:6px;
     font-size:8px;font-weight:900;letter-spacing:-.2px;line-height:1.35;
     color:var(--pg-ink,#2a45c9);background:var(--pg-soft,#eef1ff);
     box-shadow:0 1px 2px rgba(23,32,60,.08);
@@ -1681,18 +1684,18 @@
   body.play-focus .pc-bodywrap{width:52px;height:45px;}
   body.play-focus .pc-head{width:46px;height:41px;border-radius:17px;}
   body.play-focus .pc-face{font-size:22px;}
-  body.play-focus .pc-arm{top:15px;width:8px;height:10px;}
-  body.play-focus .pc-arm.l{left:-3px;}
-  body.play-focus .pc-arm.r{right:-3px;}
-  body.play-focus .pc-fore{top:7.4px;width:7.4px;height:10px;margin-left:-3.7px;}
-  body.play-focus .pc-hand{top:7.6px;width:7.6px;height:7.6px;margin-left:-3.8px;}
-  body.play-focus .pc-leg{bottom:-11px;width:8px;height:8.6px;}
+  body.play-focus .pc-arm{top:16px;width:8px;height:9.6px;}
+  body.play-focus .pc-arm.l{left:-6px;}
+  body.play-focus .pc-arm.r{right:-6px;}
+  body.play-focus .pc-fore{top:7.2px;width:7.2px;height:10.4px;margin-left:-3.6px;}
+  body.play-focus .pc-hand{top:8px;width:7.8px;height:7.8px;margin-left:-3.9px;}
+  body.play-focus .pc-leg{bottom:-8px;width:8px;height:9px;}
   body.play-focus .pc-leg.l{left:15px;}
   body.play-focus .pc-leg.r{right:15px;}
-  body.play-focus .pc-shin{top:6.4px;width:7.4px;height:8.6px;margin-left:-3.7px;}
-  body.play-focus .pc-leg i{width:11px;height:4.6px;}
-  body.play-focus .pc-shadow{width:40px;height:7px;bottom:-11px;}
-  body.play-focus .pc-name{margin-top:16px;font-size:9.5px;}
+  body.play-focus .pc-shin{top:7.2px;width:7.4px;height:10px;margin-left:-3.7px;}
+  body.play-focus .pc-shin i{width:11px;height:5px;}
+  body.play-focus .pc-shadow{width:40px;height:7px;bottom:-21px;}
+  body.play-focus .pc-name{margin-top:24px;font-size:9.5px;}
   body.play-focus .pc-bubble{max-width:220px;font-size:11.5px;padding:6px 10px;}
   body.play-focus .pc-bubble.prev{bottom:calc(100% + 60px);max-width:180px;font-size:9.5px;}
   body.play-focus .pc-think{padding:5px 9px;}
