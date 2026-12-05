@@ -5799,7 +5799,10 @@
         emo: slotAvatarClass(i) ? " emo" : "",
         left: Math.round((12 + t * 76) * 10) / 10,
         bottom: 24 + (k % 2 === 0 ? 0 : 15),
-        delay: Math.round(k * 37) / 100
+        /* 음수 지연 — 박자를 서로 어긋나게 두면서도 애니메이션이 바로 시작된다.
+           양수 지연이면 걷기를 멈출 때마다(클래스가 바뀔 때마다) 그 시간만큼
+           팔다리가 굳은 채로 서 있게 된다. */
+        delay: -(Math.round(k * 37) / 100)
       });
     }
     return out;
