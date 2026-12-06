@@ -4,19 +4,33 @@
 // 앱 본문을 따로 관리하지 않으므로 두 파일이 어긋날 일이 없다.
 //   node tools/build-single-file.mjs            → 파일 생성
 //   node tools/build-single-file.mjs --check    → 지금 파일과 같은지만 확인
+//
+// v19: 실시간 3D 무대의 Three.js(www/vendor/three.min.js)는 단일 파일에서도
+//      인터넷 없이 열리도록 <script> 안에 그대로 인라인한다.
 import fs from 'node:fs';
 import path from 'node:path';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SRC = path.join(REPO_ROOT, 'www', 'index.html');
-const OUT = path.resolve(REPO_ROOT, '..', 'ai-meeting-room-v4.html');
+const OUT = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-meeting-room-v4.html');
+const VENDOR_TAG = '<script src="vendor/three.min.js"></script>';
 
 const PWA_START = '<!-- ───────── PWA 설정 ───────── -->\n';
 const PWA_END = '<link rel="apple-touch-icon" sizes="512x512" href="icon-512.png">\n';
 const SW_START = '<script>\n  /* ───────── Service Worker 등록';
 
-export function toSingleFile(html) {
+export function toSingleFile(html, opts = {}) {
+  const root = opts.root || REPO_ROOT;
   let out = html;
+
+  /* 1) Three.js 로컬 번들을 인라인으로 (file:// 에서도 3D 무대가 열린다) */
+  if (out.indexOf(VENDOR_TAG) >= 0) {
+    const vendorPath = path.join(root, 'www', 'vendor', 'three.min.js');
+    const three = fs.readFileSync(vendorPath, 'utf8');
+    /* 치환 함수를 쓴다 — 압축된 Three.js 안의 '$&'·'$\'' 같은 조합이
+       replace 의 특수 패턴으로 해석되면 코드가 깨진다. */
+    out = out.replace(VENDOR_TAG, function () { return '<script>\n' + three + '\n</script>'; });
+  }
 
   const a = out.indexOf(PWA_START);
   if (a < 0) throw new Error('PWA 설정 블록을 찾지 못했습니다');
@@ -50,7 +64,8 @@ if (runDirect) {
     }
     console.log('✓ ai-meeting-room-v4.html 최신');
   } else {
+    fs.mkdirSync(path.dirname(OUT), { recursive: true });
     fs.writeFileSync(OUT, single);
-    console.log('✓ 작성: ' + OUT);
+    console.log('✓ 작성: ' + OUT + ' (' + single.length.toLocaleString() + '자)');
   }
 }

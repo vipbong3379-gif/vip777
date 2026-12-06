@@ -328,11 +328,11 @@ test('☰ 메뉴: 성격 프리셋이 단톡방 전용임을 알리는 안내가
 
 test('서비스 워커 v12 · 두 배포 파일이 같은 코드다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v18';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v19';/);
   assert.match(sw, /v11: '💼 회의실'과 '🍿 AI 단톡방'의 AI 성격을 분리했습니다/);
 
   const index = readAppHtml();
-  const single = fs.readFileSync(path.resolve(REPO_ROOT, '..', 'ai-meeting-room-v4.html'), 'utf8');
+  const single = fs.readFileSync(path.resolve(REPO_ROOT, '..', 'downloads', 'ai-meeting-room-v4.html'), 'utf8');
   assert.ok(single.length > 100000);
   ['MEETING_ROLES', 'roleViewOf', '전략·기획'].forEach((marker) => {
     assert.ok(index.indexOf(marker) >= 0, `index.html 에 ${marker} 가 없다`);

@@ -317,12 +317,12 @@ test('OpenRouter: 자동 선택(openrouter/auto)이 답하면 저장을 건드�
 
 test('Service Worker 캐시가 v12이고, index.html이 sw.js를 등록한다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v18';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v19';/);
   assert.match(readAppHtml(), /register\('\.\/sw\.js'\)/);
 });
 
 test('다른 사본(downloads/ai-meeting-room-v4.html)의 Groq 코드도 같은 내용이다', (t) => {
-  const v4 = path.resolve(REPO_ROOT, '..', 'ai-meeting-room-v4.html');
+  const v4 = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-meeting-room-v4.html');
   if (!fs.existsSync(v4)) return t.skip('사본 파일이 없는 환경');
   const html = fs.readFileSync(v4, 'utf8');
   const pick = (src) => {

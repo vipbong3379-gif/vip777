@@ -209,9 +209,8 @@ test('v18 움직임: 젤리 팔이 상태마다 살랑살랑·흔들흔들·들�
 
 /* ───────────── 6. 서비스 워커 ───────────── */
 
-test('v18 서비스 워커: 캐시 이름이 v18 이고 v18 변경 요약이 있다', () => {
+test('v18 서비스 워커: v18 변경 요약이 남아 있다 (캐시 이름은 최신 버전이 정한다)', () => {
   const sw = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v18';/);
   assert.ok(sw.indexOf('ai-meeting-room-shell-v17') < 0, 'v17 캐시 이름은 남아 있지 않다');
   assert.match(sw, /v18: '🎪 AI 놀이터'와 단톡방 무대의 AI 캐릭터가 사진 속 다섯 마리 반짝이는 젤리/);
 });

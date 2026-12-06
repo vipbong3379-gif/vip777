@@ -329,7 +329,7 @@ test('네트워크/CORS 오류 문구에 제공사와 원래 오류 메시지가
 });
 
 test('배포 사본(downloads/ai-meeting-room-v4.html)도 같은 코드다', (t) => {
-  const v4 = path.resolve(REPO_ROOT, '..', 'ai-meeting-room-v4.html');
+  const v4 = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-meeting-room-v4.html');
   if (!fs.existsSync(v4)) return t.skip('사본 파일이 없는 환경');
   const a = fs.readFileSync(v4, 'utf8');
   const b = readAppHtml();

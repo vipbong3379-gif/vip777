@@ -407,6 +407,6 @@ test('renderStage 는 저장된 최근 두 발언을 무대에 되살린다 (모
 
 test('서비스 워커 캐시 이름이 v18 으로 올라간다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v18['"]/, 'ai-meeting-room-shell-v18');
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v19['"]/, 'ai-meeting-room-shell-v19');
   assert.ok(sw.indexOf('ai-meeting-room-shell-v14') < 0, 'v14 캐시 이름은 남아 있지 않다');
 });

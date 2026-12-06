@@ -268,12 +268,12 @@ test('OpenAI: 중지하면 우회하지 않는다', async () => {
 
 test('Service Worker 캐시가 v12로 올라가 있다 (설치된 앱에도 수정이 반영되도록)', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v18';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v19';/);
   assert.match(readAppHtml(), new RegExp("register\\('\\./sw\\.js'\\)|register\\('\\.\\/sw\\.js'\\)"));
 });
 
 test('다른 사본(downloads/ai-meeting-room-v4.html)도 같은 코드를 갖고 있다', (t) => {
-  const v4 = path.resolve(REPO_ROOT, '..', 'ai-meeting-room-v4.html');
+  const v4 = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-meeting-room-v4.html');
   if (!fs.existsSync(v4)) return t.skip('사본 파일이 없는 환경');
   const pick = (html) => {
     const a = html.indexOf('var GEMINI_FALLBACK_MODELS');
