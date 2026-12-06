@@ -1937,10 +1937,19 @@ function importState(json) {
   }
 
   function drawGround(t) {
-    /* 도시 전체 그림자 (격자 한가운데) */
+    /* 도시 전체 그림자 — 가장자리가 부드러운 타원 */
     var gc = worldOf((GRID - 1) / 2, (GRID - 1) / 2);
-    ctx.fillStyle = "rgba(0,0,0,.22)";
-    ellipse(gc.x, gc.y + 6, GRID * TILE_W * 0.46, GRID * TILE_H * 0.62);
+    var rx = GRID * TILE_W * 0.46;
+    ctx.save();
+    ctx.translate(gc.x, gc.y + 8);
+    ctx.scale(1, 1.12);
+    var sg2 = ctx.createRadialGradient(0, 0, rx * 0.25, 0, 0, rx);
+    sg2.addColorStop(0, "rgba(0,0,0,.20)");
+    sg2.addColorStop(0.62, "rgba(0,0,0,.12)");
+    sg2.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = sg2;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, 7); ctx.fill();
+    ctx.restore();
 
     for (var sum = 0; sum <= (GRID - 1) * 2; sum++) {
       for (var gx = 0; gx < GRID; gx++) {
