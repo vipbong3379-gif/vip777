@@ -519,9 +519,9 @@ test('탭·버튼 배선: modePlay · 파티 · 자동 · 크게 보기 · visib
 
 /* ───────────── 10. 서비스 워커 ───────────── */
 
-test('서비스 워커 캐시 이름이 v17 으로 올라간다', () => {
+test('서비스 워커 캐시 이름이 v18 으로 올라간다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v17['"]/, 'ai-meeting-room-shell-v17');
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v18['"]/, 'ai-meeting-room-shell-v18');
   assert.ok(sw.indexOf('ai-meeting-room-shell-v15') < 0, 'v15 캐시 이름은 남아 있지 않다');
   assert.match(sw, /v14: '🎪 AI 놀이터'의 AI 캐릭터에 팔꿈치·무릎 2단 관절/, 'sw 주석에 v14 변경 요약');
 });
