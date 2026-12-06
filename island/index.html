@@ -1473,14 +1473,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (!haloIM && haloPos.length) {
         var hg = new T.RingGeometry(0.13, 0.2, 16);
         hg.rotateX(-Math.PI / 2);
-        haloIM = new T.InstancedMesh(hg, new T.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.4, side: T.DoubleSide, depthWrite: false }), 48);
+        haloIM = new T.InstancedMesh(hg, new T.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.4, side: T.DoubleSide, depthWrite: false }), 256);
         haloIM.frustumCulled = false;
         haloIM.renderOrder = 2;
         world.add(haloIM);
       }
       if (haloIM) {
-        haloIM.count = haloPos.length;
-        for (var i = 0; i < haloPos.length; i++) {
+        var hn = Math.min(haloPos.length, haloIM.instanceMatrix.count);
+        haloIM.count = hn;
+        for (var i = 0; i < hn; i++) {
           _im4.makeTranslation(haloPos[i][0], haloPos[i][1], haloPos[i][2]);
           haloIM.setMatrixAt(i, _im4);
         }
