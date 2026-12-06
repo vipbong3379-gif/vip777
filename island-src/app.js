@@ -31,7 +31,7 @@
   var settings = { commonProvider: "gemini", commonKey: "", commonModel: PROVIDERS.gemini.model, commonMode: "api" };
   var islandRng = makeRng((Date.now() ^ 0x51a7e3) >>> 0);
   var apiTurn = 0, liveBusy = false, apiFailShown = false;
-  var lastFrame = 0, walkPhase = 0;
+  var lastFrame = 0;
   var flash = 0, boltLife = 0, boltPath = null, nextBolt = 5000;
   var particles = { rain: generateRain(), splash: generateSplash() };
   var stars = generateStars();
@@ -1491,7 +1491,6 @@
     ambKey = sun.phase + "|" + Math.round(pal.alpha * 40) + "|" + pal.amb[0] + "," + pal.amb[1] + "," + pal.amb[2];
 
     updateDisp(Math.min(0.3, rawDt));   // 느린 기기(10fps)에서도 걸음이 논리 이동을 놓치지 않게
-    walkPhase += dt;
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     drawSky(t, sun, pal);
