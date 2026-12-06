@@ -2583,10 +2583,10 @@ function importState(json) {
   function drawTint() {
     var w = cam.viewW, h = cam.viewH;
     if (city.weather === "night") {
-      ctx.fillStyle = "rgba(6,12,34,.34)";
+      ctx.fillStyle = "rgba(6,12,34,.26)";
       ctx.fillRect(0, 0, w, h);
       var vg = ctx.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.25, w / 2, h * 0.55, Math.max(w, h) * 0.75);
-      vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.38)");
+      vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.32)");
       ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
     } else if (city.weather === "snow") {
       ctx.fillStyle = "rgba(230,245,255,.16)";
@@ -2605,9 +2605,9 @@ function importState(json) {
       if (s.kind !== "house" && s.kind !== "shop" && s.kind !== "library") continue;
       var w = worldOf(s.gx, s.gy);
       var p = projectWorld(w.x + 5, w.y - 16, cam);
-      var r = 22 * cam.zoom;
+      var r = 28 * cam.zoom;
       var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-      g.addColorStop(0, "rgba(255,200,110,.30)");
+      g.addColorStop(0, "rgba(255,200,110,.46)");
       g.addColorStop(1, "rgba(255,200,110,0)");
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
