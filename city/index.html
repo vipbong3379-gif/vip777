@@ -371,13 +371,13 @@ ul.mem li::marker{color:#6ee7ff}
 .log-list .log-item .tm{font-size:9px}
 
 .toast{
-  position:fixed;left:50%;top:66px;transform:translate(-50%,-8px);z-index:80;
+  position:absolute;left:0;right:0;bottom:38px;margin:0 auto;width:max-content;transform:translateY(8px);z-index:80;
   padding:9px 15px;border-radius:999px;background:rgba(12,18,34,.96);border:1px solid var(--line-2);
   font-size:11.5px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.45);
-  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100% - 28px);
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100% - 26px);
   text-align:center;
 }
-.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.show{opacity:1;transform:translateY(0)}
 
 </style>
 </head>
@@ -2424,8 +2424,18 @@ function importState(json) {
     cam.viewW = Math.max(220, r.width);
     cam.viewH = Math.max(200, r.height);
     applyCanvasSize();
+    computeFit();
     if (!resize._done) { defaultView(); resize._done = true; }
     else clampCamera();
+  }
+
+  function computeFit() {
+    var padX = 26, padY = 84;
+    var fitW = (cam.viewW - padX * 2) / (GRID * TILE_W);
+    var fitH = (cam.viewH - padY) / (GRID * TILE_H + 40);
+    cam.baseZoom = Math.max(0.18, Math.min(fitW, fitH));
+    cam.minZoom = Math.max(0.16, cam.baseZoom * 0.92);
+    cam.maxZoom = Math.max(2.6, cam.baseZoom * 4);
   }
 
   function applyCanvasSize() {
@@ -2446,14 +2456,7 @@ function importState(json) {
   function clampZoom(z) { return Math.max(cam.minZoom, Math.min(cam.maxZoom, z)); }
 
   function fitWorld() {
-    var padX = 26, padY = 84;
-    var worldW = GRID * TILE_W;       /* 832 */
-    var worldH = GRID * TILE_H;       /* 640 */
-    var fitW = (cam.viewW - padX * 2) / worldW;
-    var fitH = (cam.viewH - padY) / (worldH + 40);
-    cam.baseZoom = Math.min(fitW, fitH);
-    cam.minZoom = Math.max(0.18, cam.baseZoom * 0.92);
-    cam.maxZoom = Math.max(2.6, cam.baseZoom * 4);
+    computeFit();
     cam.zoom = clampZoom(cam.baseZoom);
     var c = worldCenter();
     cam.panX = -c.x;
@@ -2689,6 +2692,21 @@ function importState(json) {
     ctx.bezierCurveTo(w * 0.24, hz + 18, w * 0.44, hz + 64, w * 0.66, hz + 30);
     ctx.bezierCurveTo(w * 0.82, hz + 4, w * 0.94, hz + 46, w, hz + 24);
     ctx.lineTo(w, h + 10); ctx.lineTo(0, h + 10); ctx.closePath(); ctx.fill();
+
+    /* 도시 밖 먼 숲 — 배경의 빈 들판을 채운다 */
+    var forestCol = "rgba(" + Math.max(0, pal.hill2[0] - 16) + "," + Math.max(0, pal.hill2[1] - 12) + "," + Math.max(0, pal.hill2[2] - 14) + ",.75)";
+    var forestCol2 = "rgba(" + Math.max(0, pal.hill2[0] - 24) + "," + Math.max(0, pal.hill2[1] - 20) + "," + Math.max(0, pal.hill2[2] - 20) + ",.85)";
+    for (var f = 0; f < 18; f++) {
+      var fx = (f * 0.059 + (f % 3) * 0.017) * w - 10;
+      var fy = h * (0.66 + ((f * 7) % 5) * 0.043);
+      var fs = 0.75 + (f % 4) * 0.18;
+      ctx.fillStyle = forestCol;
+      ctx.beginPath(); ctx.ellipse(fx + 2, fy + 3, 9 * fs, 7 * fs, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(fx - 5 * fs, fy + 4, 6 * fs, 5 * fs, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = forestCol2;
+      ctx.fillRect(fx - 1, fy + 6, 2, 5);
+      ctx.beginPath(); ctx.ellipse(fx - 2 * fs, fy - 1, 6.5 * fs, 6 * fs, 0, 0, 7); ctx.fill();
+    }
   }
 
   /* ══════════════════ 지형 ══════════════════ */
@@ -3532,11 +3550,25 @@ function importState(json) {
     drawDoor(cx - 4, cy - 8, 7, 9, "#5b6b82");
   }
 
+  function parapet(cx, cy, hw, hd, h, color) {
+    ctx.strokeStyle = C(color || "#cfc3a8");
+    ctx.lineWidth = 2.4;
+    diamondPath(cx, cy - h, hw, hd); ctx.stroke();
+    ctx.strokeStyle = "rgba(50,40,25,.22)";
+    ctx.lineWidth = 0.8;
+    diamondPath(cx, cy - h - 1.3, hw - 1.2, hd - 1); ctx.stroke();
+  }
+
   /* ── 상점 ───────────────────────────────────────────── */
   function drawShop(cx, cy, s, t, sun) {
     var hw = 20, hd = 13.5, wh = 32;
     drawShadow(cx - 2, cy + 2, hw + 5, hd, sun, 0.26, 46);
-    isoBox(cx, cy, hw, hd, wh, "#fbeccd", "#e0c189", "#f0d8a8", sun);
+    isoBox(cx, cy, hw, hd, wh, "#e2d1b0", "#e0c189", "#f0d8a8", sun);
+    parapet(cx, cy, hw, hd, wh, "#d5c39f");
+    /* 옥상 실외기·환기구 */
+    isoBox(cx - 8, cy - wh + 4, 4, 2.6, 3.4, "#d9dee6", "#aab2bf", "#c5ccd8", sun);
+    ctx.fillStyle = C("#9aa3b0");
+    roundRect(cx + 7, cy - wh + 2.5, 4.6, 3, 0.8); ctx.fill();
     /* 지붕 처마 */
     ctx.fillStyle = C("#c98f4f");
     ctx.beginPath();
@@ -3562,7 +3594,8 @@ function importState(json) {
   function drawCafe(cx, cy, s, t, sun) {
     var hw = 18, hd = 12.5, wh = 30;
     drawShadow(cx - 2, cy + 2, hw + 4, hd, sun, 0.25, 40);
-    isoBox(cx, cy, hw, hd, wh, "#f6ecdc", "#dfc9a8", "#eddbc0", sun);
+    isoBox(cx, cy, hw, hd, wh, "#e6d8bd", "#dfc9a8", "#eddbc0", sun);
+    parapet(cx, cy, hw, hd, wh, "#d8c8a8");
     /* 초록 차양 */
     drawAwning(cx + 1, cy + hd - 11, 28, 5.5, "#5d8a63", "#f6f1e4", 5);
     drawWindow(cx + 4, cy - 12, 13, 9, sun.lampGlow > 0.2, "#ffd9a0");
@@ -3593,7 +3626,8 @@ function importState(json) {
   function drawMart(cx, cy, s, t, sun) {
     var hw = 19, hd = 13, wh = 26;
     drawShadow(cx - 2, cy + 2, hw + 4, hd, sun, 0.24, 34);
-    isoBox(cx, cy, hw, hd, wh, "#eef3fa", "#cfd9e8", "#e2eaf5", sun);
+    isoBox(cx, cy, hw, hd, wh, "#dde5ef", "#cfd9e8", "#e2eaf5", sun);
+    parapet(cx, cy, hw, hd, wh, "#c9d3e0");
     /* 파란 띠 */
     ctx.fillStyle = C("#3f78c8");
     ctx.beginPath();
@@ -3648,7 +3682,8 @@ function importState(json) {
   function drawLab(cx, cy, s, t, sun) {
     var hw = 20, hd = 13.5, wh = 42;
     drawShadow(cx - 2, cy + 2, hw + 5, hd, sun, 0.28, 58);
-    isoBox(cx, cy, hw, hd, wh, "#dfe7f0", "#b7c4d4", "#cfdae8", sun);
+    isoBox(cx, cy, hw, hd, wh, "#cdd8e4", "#b7c4d4", "#cfdae8", sun);
+    parapet(cx, cy, hw, hd, wh, "#bcc9d8");
     /* 유리 커튼월 */
     for (var row = 0; row < 3; row++) {
       for (var col = 0; col < 3; col++) {
@@ -5672,6 +5707,8 @@ function importState(json) {
   buildPanels();
   updateProviderUI();
   bind();
+  /* 토스트는 무대 안에서만 떠서 미니맵·레일을 가리지 않는다 */
+  stage.appendChild($("toast"));
   resize();
   initCars();
   initProps();
