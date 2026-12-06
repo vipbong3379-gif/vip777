@@ -274,17 +274,24 @@ ul.mem li::marker{color:#5eead4}
 #customTrait{width:100%;height:58px;margin:8px 0;border-radius:12px;background:rgba(255,255,255,.06);
   border:1px solid var(--line);padding:9px 11px;font-size:11.5px;outline:none;resize:none}
 .key-links{display:flex;flex-direction:column;gap:5px;margin:7px 0 2px}
-.key-link{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:11px;
+.key-row{display:flex;align-items:stretch;gap:5px}
+.key-link{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:11px;
   background:rgba(255,255,255,.05);border:1px solid var(--line);text-decoration:none;color:var(--txt)}
+.key-link:active{transform:scale(.99)}
 .key-link .kl-ico{width:22px;height:22px;border-radius:8px;display:grid;place-items:center;font-size:12px;
   background:rgba(255,255,255,.08);flex:0 0 auto}
 .key-link .kl-body{flex:1;min-width:0;line-height:1.25}
 .key-link .kl-body b{font-size:11px;display:block}
 .key-link .kl-body small{font-size:8.5px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.key-link .kl-url{font-style:normal;font-size:7.5px;color:rgba(214,246,242,.55);display:block;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.1px}
 .key-link .kl-tag{font-size:8px;font-weight:900;padding:2px 6px;border-radius:999px;flex:0 0 auto}
 .kl-tag.free{background:rgba(127,240,165,.16);color:#9ff7bd;border:1px solid rgba(127,240,165,.35)}
 .kl-tag.paid{background:rgba(255,209,102,.14);color:#ffe09a;border:1px solid rgba(255,209,102,.3)}
 .key-link .kl-go{font-size:13px;color:var(--muted);flex:0 0 auto}
+.kl-copy{flex:0 0 auto;width:40px;border-radius:11px;background:rgba(94,234,212,.10);border:1px solid rgba(94,234,212,.3);
+  color:#c8fff7;font-size:14px;display:grid;place-items:center;line-height:1}
+.kl-copy:active{transform:scale(.95);background:rgba(94,234,212,.2)}
 
 /* 시민별 두뇌 */
 .brain-list{display:flex;flex-direction:column;gap:7px;margin-top:6px}
@@ -308,6 +315,11 @@ ul.mem li::marker{color:#5eead4}
 .brain-foot button{flex:1;padding:6px 4px;border-radius:9px;font-size:9.5px;font-weight:800;
   background:rgba(255,255,255,.06);border:1px solid var(--line);color:#d6f6f2}
 .brain-foot button.test{background:rgba(94,234,212,.14);border-color:rgba(94,234,212,.4);color:#c8fff7}
+.brain-foot .key-open{flex:1;padding:6px 4px;border-radius:9px;font-size:9.5px;font-weight:800;
+  background:rgba(94,234,212,.14);border:1px solid rgba(94,234,212,.4);color:#c8fff7;
+  text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center}
+.brain-foot .copy-url{flex:0 0 34px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:#d6f6f2;font-size:12px}
+.brain-foot .copy-url:active,.brain-foot .key-open:active{transform:scale(.97)}
 .select-mini{width:100%}
 
 /* 도감 시트 */

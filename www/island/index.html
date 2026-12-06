@@ -283,17 +283,24 @@ ul.mem li::marker{color:#5eead4}
 #customTrait{width:100%;height:58px;margin:8px 0;border-radius:12px;background:rgba(255,255,255,.06);
   border:1px solid var(--line);padding:9px 11px;font-size:11.5px;outline:none;resize:none}
 .key-links{display:flex;flex-direction:column;gap:5px;margin:7px 0 2px}
-.key-link{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:11px;
+.key-row{display:flex;align-items:stretch;gap:5px}
+.key-link{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:11px;
   background:rgba(255,255,255,.05);border:1px solid var(--line);text-decoration:none;color:var(--txt)}
+.key-link:active{transform:scale(.99)}
 .key-link .kl-ico{width:22px;height:22px;border-radius:8px;display:grid;place-items:center;font-size:12px;
   background:rgba(255,255,255,.08);flex:0 0 auto}
 .key-link .kl-body{flex:1;min-width:0;line-height:1.25}
 .key-link .kl-body b{font-size:11px;display:block}
 .key-link .kl-body small{font-size:8.5px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.key-link .kl-url{font-style:normal;font-size:7.5px;color:rgba(214,246,242,.55);display:block;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.1px}
 .key-link .kl-tag{font-size:8px;font-weight:900;padding:2px 6px;border-radius:999px;flex:0 0 auto}
 .kl-tag.free{background:rgba(127,240,165,.16);color:#9ff7bd;border:1px solid rgba(127,240,165,.35)}
 .kl-tag.paid{background:rgba(255,209,102,.14);color:#ffe09a;border:1px solid rgba(255,209,102,.3)}
 .key-link .kl-go{font-size:13px;color:var(--muted);flex:0 0 auto}
+.kl-copy{flex:0 0 auto;width:40px;border-radius:11px;background:rgba(94,234,212,.10);border:1px solid rgba(94,234,212,.3);
+  color:#c8fff7;font-size:14px;display:grid;place-items:center;line-height:1}
+.kl-copy:active{transform:scale(.95);background:rgba(94,234,212,.2)}
 
 /* 시민별 두뇌 */
 .brain-list{display:flex;flex-direction:column;gap:7px;margin-top:6px}
@@ -317,6 +324,11 @@ ul.mem li::marker{color:#5eead4}
 .brain-foot button{flex:1;padding:6px 4px;border-radius:9px;font-size:9.5px;font-weight:800;
   background:rgba(255,255,255,.06);border:1px solid var(--line);color:#d6f6f2}
 .brain-foot button.test{background:rgba(94,234,212,.14);border-color:rgba(94,234,212,.4);color:#c8fff7}
+.brain-foot .key-open{flex:1;padding:6px 4px;border-radius:9px;font-size:9.5px;font-weight:800;
+  background:rgba(94,234,212,.14);border:1px solid rgba(94,234,212,.4);color:#c8fff7;
+  text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center}
+.brain-foot .copy-url{flex:0 0 34px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:#d6f6f2;font-size:12px}
+.brain-foot .copy-url:active,.brain-foot .key-open:active{transform:scale(.97)}
 .select-mini{width:100%}
 
 /* 도감 시트 */
@@ -533,7 +545,7 @@ ul.mem li::marker{color:#5eead4}
 
     <div class="set-sec" style="margin-top:0;padding-top:0;border-top:0">
       <h3>🔑 API 키 발급 바로가기</h3>
-      <p class="hint" style="margin:0 0 4px">무료 키 하나로도 시민들이 실제 AI로 생각합니다. 5곳 중 아무 곳이나!</p>
+      <p class="hint" style="margin:0 0 4px">무료 키 하나로도 시민들이 실제 AI로 생각합니다. 5곳 중 아무 곳이나! 새 창이 안 열리면 📋로 주소를 복사해 브라우저에 붙여넣으세요.</p>
       <div class="key-links" id="keyLinks"></div>
     </div>
 
@@ -1214,7 +1226,7 @@ function makeCitizen(index, city, rng) {
     thought: "아무것도 없다. 일단 뭐라도 주워야겠다.",
     memo: [],
     action: "idle", say: "", sayAt: -99,
-    target: null, pending: null, path: null,
+    target: null, pending: null, path: null, route: null,
     sleeping: false, facing: 1, stepPhase: 0,
     lastExperiment: -99, lastSocial: -99, lastGather: -99,
     experiments: 0, failures: 0, discoveries: 0,
@@ -1440,9 +1452,124 @@ function findPath(city, from, to) {
   return path;
 }
 function ensurePath(c, city) {
-  if (!c.target) { c.path = null; return; }
+  if (!c.target) { c.path = null; c.route = null; return; }
   if (c.path && c.path.length && sameTile(c.path[c.path.length - 1], c.target)) return;
   c.path = findPath(city, c, c.target);
+  /* 화면 쪽 보행기가 같은 계획을 이어 걷도록 전체 경로를 따로 남긴다 */
+  c.route = c.path ? c.path.slice() : null;
+}
+
+/* ══════════════════ 연속 보행 (시각 좌표) ══════════════════
+   논리 위치(c.gx, c.gy)는 한 틱에 한 칸씩 움직이지만, 화면 좌표(w.x, w.y)는
+   프레임마다 일정한 속도로 남은 경로의 웨이포인트를 이어 걸어
+   타일 경계에서 뚝뚝 끊기거나 멈칫거리지 않는다. */
+var WALK_TILES_PER_SEC = 0.9;   // 한 틱(약 1.15초)에 한 칸 — 논리 이동과 같은 걸음
+var WALK_ACCEL = 4.5;           // 타일/초² — 출발·도착에서만 부드럽게 가속/감속
+var WALK_STRIDE = 0.62;         // 한 걸음 주기(양발)에 나아가는 타일 수
+
+function makeWalker(c) {
+  var seed = 0;
+  var id = String((c && c.id) || "c1");
+  for (var i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) % 997;
+  return {
+    x: c ? c.gx : 0, y: c ? c.gy : 0,
+    speed: 0, moving: false,
+    dirX: 1, dirY: 0,
+    facing: c && c.facing < 0 ? -1 : 1,
+    stride: 0, idleT: (seed % 100) / 100 * 6.3,
+    route: null, idx: 0
+  };
+}
+
+/* 논리 위치와 크게 어긋난 만큼(불러오기·새 시민)은 걷지 않고 그 자리에 놓는다 */
+function syncWalker(w, c) {
+  if (!w || !c) return w;
+  if (Math.max(Math.abs(c.gx - w.x), Math.abs(c.gy - w.y)) > 6) {
+    w.x = c.gx; w.y = c.gy;
+    w.speed = 0; w.moving = false;
+    w.route = null; w.idx = 0;
+    return w;
+  }
+  if (c.route && c.route !== w.route) {
+    w.route = c.route;
+    w.idx = 0;
+    /* 이미 발을 딛고 있는 칸은 다시 걷지 않는다 */
+    while (w.idx < w.route.length - 1 &&
+           Math.abs(w.route[w.idx].gx - w.x) < 0.25 &&
+           Math.abs(w.route[w.idx].gy - w.y) < 0.25) w.idx++;
+  }
+  return w;
+}
+
+function walkerGoal(w, c) {
+  if (w.route && w.idx < w.route.length) return w.route[w.idx];
+  /* 걷던 경로를 다 걸었으면 그 자리에 선다 — 논리 위치가 한 걸음 뒤여도
+     거꾸로 걷지 않고, 바로 앞칸(0.6타일 이내)만 살짝 맞춰 준다 */
+  if (c) {
+    var dx = Math.abs(c.gx - w.x), dy = Math.abs(c.gy - w.y);
+    if ((dx > 0.05 || dy > 0.05) && Math.max(dx, dy) <= 0.6) return { gx: c.gx, gy: c.gy };
+  }
+  return null;
+}
+
+function stepWalker(w, c, city, dt) {
+  if (!w || !c) return w;
+  if (!(dt > 0)) return w;
+  if (dt > 0.25) dt = 0.25;
+  syncWalker(w, c);
+
+  var startX = w.x, startY = w.y;
+  var goal = walkerGoal(w, c);
+
+  if (goal) {
+    /* 경로의 마지막 칸에 다가갈 때만 감속 — 중간 칸에서는 속도를 줄이지 않는다 */
+    var last = (w.route && w.idx < w.route.length) ? w.route[w.route.length - 1] : goal;
+    var remain = Math.abs(last.gx - w.x) + Math.abs(last.gy - w.y);
+    var cruise = WALK_TILES_PER_SEC;
+    if (remain < 0.42) cruise = Math.max(0.12, WALK_TILES_PER_SEC * (remain / 0.42));
+    var dv = WALK_ACCEL * dt;
+    w.speed = w.speed < cruise ? Math.min(cruise, w.speed + dv) : Math.max(cruise, w.speed - dv * 1.6);
+  } else {
+    w.speed = Math.max(0, w.speed - WALK_ACCEL * 1.4 * dt);
+  }
+
+  var budget = w.speed * dt;
+  var guard = 0;
+  while (budget > 1e-5 && guard++ < 16) {
+    var g = walkerGoal(w, c);
+    if (!g) break;
+    var dx = g.gx - w.x, dy = g.gy - w.y;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 1e-4) {
+      if (w.route && w.idx < w.route.length) w.idx++;
+      continue;
+    }
+    var ux = dx / d, uy = dy / d;
+    /* 걷는 방향(좌/우/상/하)을 기억해 팔다리 스윙을 바꾼다 */
+    if (Math.abs(dx) >= Math.abs(dy)) { w.dirX = dx >= 0 ? 1 : -1; w.dirY = 0; w.facing = w.dirX; }
+    else { w.dirX = 0; w.dirY = dy >= 0 ? 1 : -1; }
+    if (budget >= d) {
+      w.x = g.gx; w.y = g.gy;
+      budget -= d;
+      if (w.route && w.idx < w.route.length) w.idx++;
+    } else {
+      w.x += ux * budget; w.y += uy * budget;
+      budget = 0;
+    }
+  }
+
+  var moved = Math.abs(w.x - startX) + Math.abs(w.y - startY);
+  w.moving = moved > 1e-4 && w.speed > 0.02;
+  if (w.moving) {
+    /* 이동 거리에 비례해 보폭 위상을 올린다 → 속도가 곧 걸음 빈도 */
+    w.stride += moved * (Math.PI * 2 / WALK_STRIDE);
+    if (w.stride > Math.PI * 4000) w.stride -= Math.PI * 4000;
+    if (w.idleT > 0) w.idleT = 0;
+  } else {
+    w.idleT += dt;
+    if (!goal && w.speed < 0.05) w.speed = 0;
+  }
+  return w;
 }
 
 /* ══════════════════ 관찰 일지 ══════════════════ */
@@ -2146,6 +2273,7 @@ function queueAction(city, c, a) {
   };
   c.action = c.pending.action;
   c.path = null;
+  c.route = null;
   c.thinking = false;
   c.apiWait = 0;
   if (a.say) { c.say = a.say; c.sayAt = city.tick; }
@@ -2168,6 +2296,7 @@ function resolveAction(city, c, rng) {
   c.pending = null;
   c.action = "idle";
   c.path = null;
+  c.route = null;
 
   switch (a.action) {
     case "experiment": {
@@ -2348,8 +2477,8 @@ function stepCitizen(c, city, rng) {
     ensurePath(c, city);
     if (c.path && c.path.length) {
       var next = c.path.shift();
+      if (next.gx !== c.gx) c.facing = next.gx > c.gx ? 1 : -1;
       c.gx = next.gx; c.gy = next.gy;
-      c.facing = 1;
       c.stepPhase += 0.5;
       return out;
     }
@@ -2474,7 +2603,7 @@ function importState(json, opts) {
       c.memory = Array.isArray(src && src.memory) ? src.memory.slice(-24) : base.memory;
       c.memo = Array.isArray(src && src.memo) ? src.memo.slice(-8) : [];
       c.brain = normalizeBrain(src && src.brain);
-      c.pending = null; c.path = null; c.target = null;
+      c.pending = null; c.path = null; c.target = null; c.route = null;
       c.thinking = false; c.apiWait = 0;
       c.apiFallbackUntil = 0;
       c.gx = clamp(Math.round(c.gx || 7), 0, GRID - 1);
@@ -2522,8 +2651,7 @@ function importState(json, opts) {
   var tool = null;
   var hoverTile = null;
   var selectedId = null;
-  var dispPos = {};
-  var facing = {};
+  var dispPos = {};   // 시민별 연속 보행기(시각 좌표) — makeWalker 참고
   var settings = { commonProvider: "gemini", commonKey: "", commonModel: PROVIDERS.gemini.model, commonMode: "api" };
   var islandRng = makeRng((Date.now() ^ 0x51a7e3) >>> 0);
   var apiTurn = 0, liveBusy = false, apiFailShown = false;
@@ -2677,7 +2805,7 @@ function importState(json, opts) {
   var bootParams = new URLSearchParams(location.search);
   city = bootParams.get("fresh") ? null : loadIsland();
   if (!city) city = createIsland({ seed: (Date.now() % 100000), citizens: 6, clock: 7 * 60 + 40 });
-  city.citizens.forEach(function (c) { dispPos[c.id] = { x: c.gx, y: c.gy }; facing[c.id] = 1; });
+  city.citizens.forEach(function (c) { dispPos[c.id] = makeWalker(c); });
 
   function worldCenter() { return worldOf((GRID - 1) / 2, (GRID - 1) / 2); }
 
@@ -3625,20 +3753,27 @@ function importState(json, opts) {
   var SHOES = ["#23262e", "#3a2c22", "#2c3340"];
 
   function drawCitizen(c, t, sun) {
-    var p = dispPos[c.id] || c;
+    var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
     var w = worldOf(p.x, p.y);
-    var moving = Math.abs(p.x - c.gx) + Math.abs(p.y - c.gy) > 0.03;
     var v = hashStr(c.id);
     var skin = SKINS[Math.floor(v * SKINS.length) % SKINS.length];
     var hair = HAIRS[Math.floor(v * 37 * HAIRS.length) % HAIRS.length];
     var pants = PANTS[Math.floor(v * 53 * PANTS.length) % PANTS.length];
     var shoe = SHOES[Math.floor(v * 71 * SHOES.length) % SHOES.length];
     var shirt = shadeHex(c.color, -6);
-    var phase = walkPhase * 7 + v * 6.2;
-    var swing = moving ? Math.sin(phase) : 0;
-    var bob = moving ? Math.abs(Math.sin(phase)) * 1.6 : Math.sin(t * 1.9 + v * 5) * 0.45;
+    /* 보폭 위상은 실제 이동 거리에 비례한다 → 빨리 걸을수록 다리가 빨리 흔들린다 */
+    var speedN = clamp((p.speed || 0) / WALK_TILES_PER_SEC, 0, 1.25);
+    var moving = !!p.moving && speedN > 0.04;
+    var vert = moving ? (p.dirY || 0) : 0;          // -1 위로, 1 아래로 걷는 중
+    var phase = p.stride || 0;
+    var swing = moving ? Math.sin(phase) * (0.5 + 0.5 * Math.min(1, speedN)) : 0;
+    var stepUp = moving ? Math.abs(Math.sin(phase)) : 0;
+    var bob = moving
+      ? stepUp * (0.9 + 1.0 * Math.min(1, speedN)) + (vert ? 0.3 : 0)
+      : Math.sin(p.idleT * 1.55) * 0.5;             // 서 있을 때 숨쉬기
+    var idleSway = moving ? 0 : Math.sin(p.idleT * 0.72 + v * 6.1) * 0.55;
     var cx = w.x, cy = w.y;
-    var dir = facing[c.id] || 1;
+    var dir = p.facing < 0 ? -1 : 1;
 
     if (selectedId === c.id) {
       ctx.strokeStyle = "rgba(94,234,212,.9)";
@@ -3651,33 +3786,43 @@ function importState(json, opts) {
     ctx.save();
     ctx.translate(cx, cy);
     if (c.sleeping) ctx.globalAlpha = 0.92;
-    ctx.scale(dir, 1);
+    /* 가만히 있을 때도 숨쉬기·가벼운 몸 흔들림 */
+    ctx.rotate(moving ? 0 : Math.sin(p.idleT * 0.7 + v * 6) * 0.022);
+    ctx.scale(dir * (vert ? 0.95 : 1), 1);
     var hip = -9.5 - bob;
-    var legPhase = swing * 2.4;
+    var legPhase = swing * 2.6;
+    var fx = vert ? 0 : legPhase * 0.55;
+    var fy = vert ? legPhase * 0.45 : 0;
     ctx.strokeStyle = C(pants); ctx.lineWidth = 2.5; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(-1.7, hip); ctx.lineTo(-2.1 + legPhase * 0.55, -1.2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(1.7, hip); ctx.lineTo(2.1 - legPhase * 0.55, -1.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-1.7, hip); ctx.lineTo(-2.1 - fx, -1.2 + fy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(1.7, hip); ctx.lineTo(2.1 + fx, -1.2 - fy); ctx.stroke();
     ctx.strokeStyle = C(shoe); ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.moveTo(-2.1 + legPhase * 0.55, -1.1); ctx.lineTo(-3.5 + legPhase * 0.55, -0.8); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(2.1 - legPhase * 0.55, -1.1); ctx.lineTo(3.7 - legPhase * 0.55, -0.8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-2.1 - fx, -1.1 + fy); ctx.lineTo(-3.4 - fx, -0.8 + fy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(2.1 + fx, -1.1 - fy); ctx.lineTo(3.5 + fx, -0.8 - fy); ctx.stroke();
 
-    var bodyTop = hip - 8.6;
+    var breath = moving ? 0 : Math.sin(p.idleT * 1.55) * 0.35;
+    var bodyTop = hip - 8.6 + breath * 0.5;
+    ctx.save();
+    ctx.translate(idleSway * 0.6, 0);
     ctx.fillStyle = C(shadeHex(shirt, -14));
-    roundRect(-3.8, bodyTop, 7.6, 9, 2.4); ctx.fill();
+    roundRect(-3.8, bodyTop, 7.6, 9 - breath, 2.4); ctx.fill();
     ctx.fillStyle = C(shadeHex(shirt, 16));
-    roundRect(-3.4, bodyTop + 0.4, 4.2, 8.2, 2); ctx.fill();
+    roundRect(-3.4, bodyTop + 0.4, 4.2, 8.2 - breath, 2); ctx.fill();
     ctx.strokeStyle = C(shadeHex(shirt, 30)); ctx.lineWidth = 0.7;
     ctx.beginPath(); ctx.moveTo(-1.2, bodyTop + 0.6); ctx.lineTo(0, bodyTop + 2.2); ctx.lineTo(1.2, bodyTop + 0.6); ctx.stroke();
     ctx.fillStyle = C(shadeHex(pants, 12));
     ctx.fillRect(-3.5, hip - 0.9, 7, 1.5);
 
-    var armSwing = moving ? -swing * 2.5 : Math.sin(t * 2 + v * 4) * 0.5;
+    var armAmp = moving ? (1.3 + 1.7 * Math.min(1, speedN)) : 0;
+    var armSwing = moving ? -swing * armAmp : Math.sin(p.idleT * 1.35 + v * 4) * 0.35;
+    var armX = vert ? armSwing * 0.25 : 0;
     ctx.strokeStyle = C(shadeHex(shirt, -22)); ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.moveTo(-3.1, bodyTop + 2.4); ctx.lineTo(-4.7, bodyTop + 5.8 + armSwing); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(3.1, bodyTop + 2.4); ctx.lineTo(4.8, bodyTop + 5.8 - armSwing); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-3.1, bodyTop + 2.4); ctx.lineTo(-4.6 - armX, bodyTop + 5.8 + armSwing); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(3.1, bodyTop + 2.4); ctx.lineTo(4.7 + armX, bodyTop + 5.8 - armSwing); ctx.stroke();
     ctx.fillStyle = C(skin);
-    ctx.beginPath(); ctx.arc(-4.8, bodyTop + 6.4 + armSwing, 1.15, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.arc(4.9, bodyTop + 6.4 - armSwing, 1.15, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(-4.7 - armX, bodyTop + 6.4 + armSwing, 1.15, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(4.8 + armX, bodyTop + 6.4 - armSwing, 1.15, 0, 7); ctx.fill();
+    ctx.restore();
 
     ctx.fillStyle = C(skin);
     ctx.fillRect(-1, bodyTop - 1.6, 2, 1.8);
@@ -3686,14 +3831,16 @@ function importState(json, opts) {
     ctx.fillStyle = C(hair);
     ctx.beginPath(); ctx.ellipse(0, headY - 2.4, 4.8, 3.6, 0, Math.PI, 0); ctx.fill();
     ctx.beginPath(); ctx.ellipse(-4.2, headY - 0.4, 1.5, 2.4, 0.3, 0, 7); ctx.fill();
-    /* 눈 */
-    ctx.fillStyle = "#2a2320";
-    ctx.beginPath(); ctx.arc(-1.6, headY + 0.4, 0.62, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.arc(1.6, headY + 0.4, 0.62, 0, 7); ctx.fill();
-    if (c.sleeping) {
+    /* 눈 — 가만히 있을 때 가끔 깜빡인다 */
+    var blink = !moving && !c.sleeping && ((p.idleT + v * 5) % 3.6) < 0.14;
+    if (c.sleeping || blink) {
       ctx.strokeStyle = "#2a2320"; ctx.lineWidth = 0.7;
       ctx.beginPath(); ctx.moveTo(-2.2, headY + 0.5); ctx.lineTo(-1.1, headY + 0.5); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(1.1, headY + 0.5); ctx.lineTo(2.2, headY + 0.5); ctx.stroke();
+    } else {
+      ctx.fillStyle = "#2a2320";
+      ctx.beginPath(); ctx.arc(-1.6, headY + 0.4, 0.62, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(1.6, headY + 0.4, 0.62, 0, 7); ctx.fill();
     }
     /* 볼 */
     ctx.fillStyle = "rgba(230,120,110,.25)";
@@ -3733,7 +3880,7 @@ function importState(json, opts) {
       return c.say && city.tick - c.sayAt < 4;
     }).sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 1).map(function (c) { return c.id; });
     city.citizens.forEach(function (c, ci) {
-      var p = dispPos[c.id] || c;
+      var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
       var w = worldOf(p.x, p.y);
       var s = projectWorld(w.x, w.y, cam);
       if (s.x < -60 || s.x > cam.viewW + 60 || s.y < -30 || s.y > cam.viewH + 30) return;
@@ -3905,7 +4052,7 @@ function importState(json, opts) {
     /* 횃불 든 시민 */
     city.citizens.forEach(function (c) {
       if (!knowsTech(c, "torch")) return;
-      var p = dispPos[c.id] || c;
+      var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
       glowAt(p.x, p.y, 17, 30, "255,190,110", 0.34);
     });
     /* 연못·바다 달빛 */
@@ -4005,7 +4152,7 @@ function importState(json, opts) {
     city.structures.forEach(function (s) { list.push({ z: s.gx + s.gy, kind: "struct", obj: s, gy: s.gy, gx: s.gx }); });
     city.items.forEach(function (it) { list.push({ z: it.gx + it.gy + 0.2, kind: "item", obj: it, gy: it.gy, gx: it.gx }); });
     city.citizens.forEach(function (c) {
-      var p = dispPos[c.id] || c;
+      var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
       list.push({ z: p.x + p.y + 0.4, kind: "cit", obj: c, gy: p.y, gx: p.x });
     });
     list.sort(function (a, b) {
@@ -4032,20 +4179,15 @@ function importState(json, opts) {
   }
 
   function updateDisp(dt) {
+    var seen = {};
     for (var i = 0; i < city.citizens.length; i++) {
       var c = city.citizens[i];
-      var d = dispPos[c.id];
-      if (!d) { d = dispPos[c.id] = { x: c.gx, y: c.gy }; }
-      var dx = c.gx - d.x, dy = c.gy - d.y;
-      var dd = Math.abs(dx) + Math.abs(dy);
-      if (dd > 2.5) { d.x = c.gx; d.y = c.gy; }
-      else if (dd > 0.01) {
-        var k = Math.min(1, dt * 9);
-        if (Math.abs(dx) > Math.abs(dy)) { d.x += dx * k; d.y = lerp(d.y, c.gy, k * 0.6); }
-        else { d.y += dy * k; d.x = lerp(d.x, c.gx, k * 0.6); }
-        facing[c.id] = dx !== 0 ? (dx > 0 ? 1 : -1) : (facing[c.id] || 1);
-      } else { d.x = c.gx; d.y = c.gy; }
+      var w = dispPos[c.id];
+      if (!w) w = dispPos[c.id] = makeWalker(c);
+      stepWalker(w, c, city, dt);
+      seen[c.id] = true;
     }
+    Object.keys(dispPos).forEach(function (id) { if (!seen[id]) delete dispPos[id]; });
   }
 
   /* ══════════════════ 미니맵 ══════════════════ */
@@ -4083,9 +4225,10 @@ function importState(json, opts) {
     }
     for (var k = 0; k < city.citizens.length; k++) {
       var c2 = city.citizens[k];
+      var wp = dispPos[c2.id] || c2;
       mctx.fillStyle = c2.color;
       mctx.beginPath();
-      mctx.arc(c2.gx * px + px / 2, c2.gy * px + px / 2, 1.7, 0, 7);
+      mctx.arc(wp.x * px + px / 2, wp.y * px + px / 2, 1.7, 0, 7);
       mctx.fill();
       mctx.strokeStyle = "rgba(255,255,255,.8)";
       mctx.lineWidth = 0.5;
@@ -4219,7 +4362,7 @@ function importState(json, opts) {
     var best = null, bestD = 20;
     for (var i = 0; i < city.citizens.length; i++) {
       var c = city.citizens[i];
-      var p = dispPos[c.id] || c;
+      var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
       var w = worldOf(p.x, p.y);
       var s = projectWorld(w.x, w.y, cam);
       var hy = s.y - 22 * cam.zoom;
@@ -4708,13 +4851,54 @@ function importState(json, opts) {
     var html = "";
     PROVIDER_ORDER.forEach(function (pid) {
       var p = PROVIDERS[pid];
-      html += '<a class="key-link" href="' + p.signup + '" target="_blank" rel="noopener noreferrer">' +
-        '<span class="kl-ico" style="color:' + p.color + '">🔑</span>' +
-        '<span class="kl-body"><b>' + p.label + '</b><small>' + escapeHtml(p.help) + '</small></span>' +
-        '<span class="kl-tag ' + (p.free ? "free" : "paid") + '">' + (p.free ? "무료" : "유료") + '</span>' +
-        '<span class="kl-go">↗</span></a>';
+      html += '<div class="key-row">' +
+        '<a class="key-link" href="' + p.signup + '" target="_blank" rel="noopener noreferrer" data-open-url="' + p.signup + '" title="' + p.signup + '">' +
+          '<span class="kl-ico" style="color:' + p.color + '">🔑</span>' +
+          '<span class="kl-body"><b>' + p.label + '</b><small>' + escapeHtml(p.help) + '</small>' +
+          '<em class="kl-url">' + escapeHtml(p.signup.replace(/^https?:\/\//, "")) + '</em></span>' +
+          '<span class="kl-tag ' + (p.free ? "free" : "paid") + '">' + (p.free ? "무료" : "유료") + '</span>' +
+          '<span class="kl-go">↗</span></a>' +
+        '<button class="kl-copy" data-copy-url="' + p.signup + '" data-copy-label="' + p.label + '" aria-label="' + p.label + ' 키 발급 주소 복사" title="주소 복사">📋</button></div>';
     });
     $("keyLinks").innerHTML = html;
+  }
+
+  /* 새 창이 막히는 인앱 브라우저(WebView)에서도 반드시 열리도록 */
+  function openExternal(url) {
+    if (!url) return;
+    var win = null;
+    try { win = window.open(url, "_blank"); } catch (e) { win = null; }
+    if (win) { try { win.opener = null; } catch (e2) {} return; }
+    /* window.open 이 막힌 환경 → 같은 창에서 이동 (뒤로 가기로 돌아온다) */
+    try { location.href = url; } catch (e3) {}
+  }
+  function copyText(text, label) {
+    var name = label ? label + " " : "";
+    var done = function (ok) {
+      if (ok) toast("📋 " + name + "주소 복사됨 · " + text);
+      else toast("📋 복사가 안 되면 주소를 길게 눌러 선택하세요 · " + text);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallbackCopy(text)); });
+      return;
+    }
+    done(fallbackCopy(text));
+  }
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-1000px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) { return false; }
   }
   function renderCommonProvider() {
     $("commonProviderGrid").innerHTML = PROVIDER_ORDER.map(function (pid) {
@@ -4768,7 +4952,8 @@ function importState(json, opts) {
             '<input data-bkey="' + c.id + '" type="password" value="' + escapeHtml(b.key) + '" placeholder="' + PROVIDERS[b.provider].label + ' 키" autocomplete="off"></label>' +
           '<div class="brain-foot">' +
             '<button data-btest="' + c.id + '" class="test">🧪 연결 테스트</button>' +
-            '<a class="brain-foot" style="flex:1" href="' + PROVIDERS[b.provider].signup + '" target="_blank" rel="noopener noreferrer"><button style="width:100%">🔑 키 발급</button></a>' +
+            '<a class="key-open" href="' + PROVIDERS[b.provider].signup + '" target="_blank" rel="noopener noreferrer" data-open-url="' + PROVIDERS[b.provider].signup + '">🔑 키 발급</a>' +
+            '<button class="copy-url" data-copy-url="' + PROVIDERS[b.provider].signup + '" data-copy-label="' + PROVIDERS[b.provider].label + '" aria-label="' + PROVIDERS[b.provider].label + ' 키 발급 주소 복사" title="주소 복사">📋</button>' +
           '</div>' +
         '</div></div>';
     });
@@ -4895,7 +5080,23 @@ function importState(json, opts) {
       renderBrainList();
       openSheet("sheetSettings");
     };
-    $("keyLinks").addEventListener("click", function () {});
+
+    /* 키 발급 바로가기·주소 복사 — 부모 시트 이벤트보다 먼저 잡는다 */
+    document.addEventListener("click", function (e) {
+      var openEl = e.target.closest ? e.target.closest("[data-open-url]") : null;
+      if (openEl) {
+        e.preventDefault();
+        e.stopPropagation();
+        openExternal(openEl.getAttribute("data-open-url"));
+        return;
+      }
+      var copyEl = e.target.closest ? e.target.closest("[data-copy-url]") : null;
+      if (copyEl) {
+        e.preventDefault();
+        e.stopPropagation();
+        copyText(copyEl.getAttribute("data-copy-url"), copyEl.getAttribute("data-copy-label"));
+      }
+    }, true);
 
     $("commonProviderGrid").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-cpid]");
@@ -5098,6 +5299,13 @@ function importState(json, opts) {
     },
     resume: function () { if (!running) { running = true; lastTickAt = performance.now(); tickLoop(); } },
     clearTool: function () { selectTool(null); document.querySelectorAll(".chips button").forEach(function (b) { b.classList.remove("active"); }); },
+    disp: function () { return dispPos; },
+    walk: function (id, gx, gy, action) {
+      var c = findCitizen(city, id);
+      if (!c) return false;
+      queueAction(city, c, { action: action || "wander", target: { gx: gx, gy: gy } });
+      return true;
+    },
     codex: function () { return codexList(city); }
   };
 })();

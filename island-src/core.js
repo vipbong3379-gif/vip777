@@ -625,7 +625,7 @@ function makeCitizen(index, city, rng) {
     thought: "아무것도 없다. 일단 뭐라도 주워야겠다.",
     memo: [],
     action: "idle", say: "", sayAt: -99,
-    target: null, pending: null, path: null,
+    target: null, pending: null, path: null, route: null,
     sleeping: false, facing: 1, stepPhase: 0,
     lastExperiment: -99, lastSocial: -99, lastGather: -99,
     experiments: 0, failures: 0, discoveries: 0,
@@ -851,9 +851,124 @@ function findPath(city, from, to) {
   return path;
 }
 function ensurePath(c, city) {
-  if (!c.target) { c.path = null; return; }
+  if (!c.target) { c.path = null; c.route = null; return; }
   if (c.path && c.path.length && sameTile(c.path[c.path.length - 1], c.target)) return;
   c.path = findPath(city, c, c.target);
+  /* 화면 쪽 보행기가 같은 계획을 이어 걷도록 전체 경로를 따로 남긴다 */
+  c.route = c.path ? c.path.slice() : null;
+}
+
+/* ══════════════════ 연속 보행 (시각 좌표) ══════════════════
+   논리 위치(c.gx, c.gy)는 한 틱에 한 칸씩 움직이지만, 화면 좌표(w.x, w.y)는
+   프레임마다 일정한 속도로 남은 경로의 웨이포인트를 이어 걸어
+   타일 경계에서 뚝뚝 끊기거나 멈칫거리지 않는다. */
+var WALK_TILES_PER_SEC = 0.9;   // 한 틱(약 1.15초)에 한 칸 — 논리 이동과 같은 걸음
+var WALK_ACCEL = 4.5;           // 타일/초² — 출발·도착에서만 부드럽게 가속/감속
+var WALK_STRIDE = 0.62;         // 한 걸음 주기(양발)에 나아가는 타일 수
+
+function makeWalker(c) {
+  var seed = 0;
+  var id = String((c && c.id) || "c1");
+  for (var i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) % 997;
+  return {
+    x: c ? c.gx : 0, y: c ? c.gy : 0,
+    speed: 0, moving: false,
+    dirX: 1, dirY: 0,
+    facing: c && c.facing < 0 ? -1 : 1,
+    stride: 0, idleT: (seed % 100) / 100 * 6.3,
+    route: null, idx: 0
+  };
+}
+
+/* 논리 위치와 크게 어긋난 만큼(불러오기·새 시민)은 걷지 않고 그 자리에 놓는다 */
+function syncWalker(w, c) {
+  if (!w || !c) return w;
+  if (Math.max(Math.abs(c.gx - w.x), Math.abs(c.gy - w.y)) > 6) {
+    w.x = c.gx; w.y = c.gy;
+    w.speed = 0; w.moving = false;
+    w.route = null; w.idx = 0;
+    return w;
+  }
+  if (c.route && c.route !== w.route) {
+    w.route = c.route;
+    w.idx = 0;
+    /* 이미 발을 딛고 있는 칸은 다시 걷지 않는다 */
+    while (w.idx < w.route.length - 1 &&
+           Math.abs(w.route[w.idx].gx - w.x) < 0.25 &&
+           Math.abs(w.route[w.idx].gy - w.y) < 0.25) w.idx++;
+  }
+  return w;
+}
+
+function walkerGoal(w, c) {
+  if (w.route && w.idx < w.route.length) return w.route[w.idx];
+  /* 걷던 경로를 다 걸었으면 그 자리에 선다 — 논리 위치가 한 걸음 뒤여도
+     거꾸로 걷지 않고, 바로 앞칸(0.6타일 이내)만 살짝 맞춰 준다 */
+  if (c) {
+    var dx = Math.abs(c.gx - w.x), dy = Math.abs(c.gy - w.y);
+    if ((dx > 0.05 || dy > 0.05) && Math.max(dx, dy) <= 0.6) return { gx: c.gx, gy: c.gy };
+  }
+  return null;
+}
+
+function stepWalker(w, c, city, dt) {
+  if (!w || !c) return w;
+  if (!(dt > 0)) return w;
+  if (dt > 0.25) dt = 0.25;
+  syncWalker(w, c);
+
+  var startX = w.x, startY = w.y;
+  var goal = walkerGoal(w, c);
+
+  if (goal) {
+    /* 경로의 마지막 칸에 다가갈 때만 감속 — 중간 칸에서는 속도를 줄이지 않는다 */
+    var last = (w.route && w.idx < w.route.length) ? w.route[w.route.length - 1] : goal;
+    var remain = Math.abs(last.gx - w.x) + Math.abs(last.gy - w.y);
+    var cruise = WALK_TILES_PER_SEC;
+    if (remain < 0.42) cruise = Math.max(0.12, WALK_TILES_PER_SEC * (remain / 0.42));
+    var dv = WALK_ACCEL * dt;
+    w.speed = w.speed < cruise ? Math.min(cruise, w.speed + dv) : Math.max(cruise, w.speed - dv * 1.6);
+  } else {
+    w.speed = Math.max(0, w.speed - WALK_ACCEL * 1.4 * dt);
+  }
+
+  var budget = w.speed * dt;
+  var guard = 0;
+  while (budget > 1e-5 && guard++ < 16) {
+    var g = walkerGoal(w, c);
+    if (!g) break;
+    var dx = g.gx - w.x, dy = g.gy - w.y;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 1e-4) {
+      if (w.route && w.idx < w.route.length) w.idx++;
+      continue;
+    }
+    var ux = dx / d, uy = dy / d;
+    /* 걷는 방향(좌/우/상/하)을 기억해 팔다리 스윙을 바꾼다 */
+    if (Math.abs(dx) >= Math.abs(dy)) { w.dirX = dx >= 0 ? 1 : -1; w.dirY = 0; w.facing = w.dirX; }
+    else { w.dirX = 0; w.dirY = dy >= 0 ? 1 : -1; }
+    if (budget >= d) {
+      w.x = g.gx; w.y = g.gy;
+      budget -= d;
+      if (w.route && w.idx < w.route.length) w.idx++;
+    } else {
+      w.x += ux * budget; w.y += uy * budget;
+      budget = 0;
+    }
+  }
+
+  var moved = Math.abs(w.x - startX) + Math.abs(w.y - startY);
+  w.moving = moved > 1e-4 && w.speed > 0.02;
+  if (w.moving) {
+    /* 이동 거리에 비례해 보폭 위상을 올린다 → 속도가 곧 걸음 빈도 */
+    w.stride += moved * (Math.PI * 2 / WALK_STRIDE);
+    if (w.stride > Math.PI * 4000) w.stride -= Math.PI * 4000;
+    if (w.idleT > 0) w.idleT = 0;
+  } else {
+    w.idleT += dt;
+    if (!goal && w.speed < 0.05) w.speed = 0;
+  }
+  return w;
 }
 
 /* ══════════════════ 관찰 일지 ══════════════════ */
@@ -1557,6 +1672,7 @@ function queueAction(city, c, a) {
   };
   c.action = c.pending.action;
   c.path = null;
+  c.route = null;
   c.thinking = false;
   c.apiWait = 0;
   if (a.say) { c.say = a.say; c.sayAt = city.tick; }
@@ -1579,6 +1695,7 @@ function resolveAction(city, c, rng) {
   c.pending = null;
   c.action = "idle";
   c.path = null;
+  c.route = null;
 
   switch (a.action) {
     case "experiment": {
@@ -1759,8 +1876,8 @@ function stepCitizen(c, city, rng) {
     ensurePath(c, city);
     if (c.path && c.path.length) {
       var next = c.path.shift();
+      if (next.gx !== c.gx) c.facing = next.gx > c.gx ? 1 : -1;
       c.gx = next.gx; c.gy = next.gy;
-      c.facing = 1;
       c.stepPhase += 0.5;
       return out;
     }
@@ -1885,7 +2002,7 @@ function importState(json, opts) {
       c.memory = Array.isArray(src && src.memory) ? src.memory.slice(-24) : base.memory;
       c.memo = Array.isArray(src && src.memo) ? src.memo.slice(-8) : [];
       c.brain = normalizeBrain(src && src.brain);
-      c.pending = null; c.path = null; c.target = null;
+      c.pending = null; c.path = null; c.target = null; c.route = null;
       c.thinking = false; c.apiWait = 0;
       c.apiFallbackUntil = 0;
       c.gx = clamp(Math.round(c.gx || 7), 0, GRID - 1);

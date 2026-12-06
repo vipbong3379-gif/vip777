@@ -49,6 +49,7 @@ function loadIsland(globals = {}) {
     discoverTech, placeRecipeResult, inventCustomTech, attemptExperiment, chooseExperiment, teachTech,
     knowsTech, codexList, logKinds, describeIsland,
     decideDemoAction, queueAction, resolveAction, stepCitizen, stepIsland,
+    makeWalker, syncWalker, stepWalker, walkerGoal, WALK_TILES_PER_SEC,
     exportState, importState
   })`, ctx);
   return api;
@@ -697,6 +698,184 @@ test('연결 실패 뒤에는 잠시 데모 두뇌로 대신 판단한다', () =
   ISLAND.stepIsland(c, ISLAND.makeRng(9));
   assert.equal(p.thinking, false);
   assert.ok(p.pending || p.action !== 'idle' || before !== p.action);
+});
+
+/* ───────────── 6.5 연속 보행(보간) ───────────── */
+function walkFrames(w, p, c, seconds, dt = 1 / 60) {
+  const track = [{ x: w.x, y: w.y, speed: w.speed, moving: w.moving, stride: w.stride }];
+  const n = Math.max(1, Math.round(seconds / dt));
+  for (let i = 0; i < n; i++) {
+    ISLAND.stepWalker(w, p, c, dt);
+    track.push({ x: w.x, y: w.y, speed: w.speed, moving: w.moving, stride: w.stride });
+  }
+  return track;
+}
+
+function routeFor(p, dirs) {
+  const route = [];
+  let gx = p.gx, gy = p.gy;
+  dirs.forEach(([dx, dy]) => { gx += dx; gy += dy; route.push({ gx, gy }); });
+  return route;
+}
+
+test('보행기는 시민의 칸에서 멈춘 채 시작한다', () => {
+  const c = ISLAND.createIsland({ seed: 50 });
+  const p = c.citizens[0];
+  const w = ISLAND.makeWalker(p);
+  assert.equal(w.x, p.gx);
+  assert.equal(w.y, p.gy);
+  assert.equal(w.speed, 0);
+  assert.equal(w.moving, false);
+  assert.equal(w.route, null);
+});
+
+test('연속 보행: 한 칸을 걷는 동안 프레임 이동량이 일정하고 타일 경계에서 멈추지 않는다', () => {
+  const c = ISLAND.createIsland({ seed: 51 });
+  const p = c.citizens[0];
+  p.route = routeFor(p, [[1, 0], [1, 0], [1, 0]]);
+  p.target = p.route[2];
+  const w = ISLAND.makeWalker(p);
+  const track = walkFrames(w, p, c, 4.9);
+
+  /* 가속이 끝난 구간(0.5~2.5초)의 프레임별 이동량 */
+  const start = 30, end = 150;
+  const steps = [];
+  for (let i = start; i < end; i++) steps.push(Math.abs(track[i + 1].x - track[i].x) + Math.abs(track[i + 1].y - track[i].y));
+  const min = Math.min(...steps), max = Math.max(...steps);
+  assert.ok(min > 0, '멈춰 선 프레임이 없어야 합니다 (min ' + min + ')');
+  assert.ok(max / min < 1.25, '프레임 이동량 편차 ' + (max / min).toFixed(2) + '배');
+
+  /* 3칸을 정확히 도착하고 서서히 멈춘다 */
+  assert.equal(track[track.length - 1].x, p.gx + 3);
+  assert.equal(track[track.length - 1].y, p.gy);
+  assert.equal(w.moving, false);
+  assert.equal(w.speed, 0);
+});
+
+test('연속 보행: 코너에서도 멈추지 않고 방향만 바뀐다 (오른쪽 → 아래)', () => {
+  const c = ISLAND.createIsland({ seed: 52 });
+  const p = c.citizens[0];
+  p.route = routeFor(p, [[1, 0], [1, 0], [0, 1], [0, 1]]);
+  p.target = p.route[3];
+  const w = ISLAND.makeWalker(p);
+
+  const seen = [];
+  let zeroFrames = 0;
+  for (let i = 0; i < 420; i++) {
+    const bx = w.x, by = w.y;
+    ISLAND.stepWalker(w, p, c, 1 / 60);
+    const moved = Math.abs(w.x - bx) + Math.abs(w.y - by);
+    if (w.route && w.idx < w.route.length && moved < 1e-6) zeroFrames++;
+    const dir = w.dirX + ',' + w.dirY;
+    if (!seen.length || seen[seen.length - 1] !== dir) seen.push(dir);
+  }
+  assert.deepEqual(seen, ['1,0', '0,1'], '오른쪽 다음 아래로만 바뀐다: ' + seen.join(' → '));
+  assert.equal(zeroFrames, 0, '코너에서 멈춘 프레임 ' + zeroFrames);
+  assert.equal(w.x, p.gx + 2);
+  assert.equal(w.y, p.gy + 2);
+});
+
+test('보폭 위상은 이동 거리에 비례해 늘어난다 (속도가 걸음 빈도를 만든다)', () => {
+  const c = ISLAND.createIsland({ seed: 53 });
+  const p = c.citizens[0];
+  p.route = routeFor(p, [[1, 0], [1, 0]]);
+  p.target = p.route[1];
+  const w = ISLAND.makeWalker(p);
+  const before = w.stride;
+  const track = walkFrames(w, p, c, 2.2);
+  const moved = Math.abs(track[track.length - 1].x - track[0].x);
+  const dStride = track[track.length - 1].stride - before;
+  assert.ok(moved > 1.5, '이동 거리 ' + moved);
+  assert.ok(Math.abs(dStride / moved - Math.PI * 2 / 0.62) < 0.2, '보폭 위상/거리 ' + (dStride / moved).toFixed(2));
+});
+
+test('걷는 속도는 한 틱(1150ms)에 한 칸에 맞춰져 논리 이동과 보조를 맞춘다', () => {
+  assert.ok(ISLAND.WALK_TILES_PER_SEC > 0.8 && ISLAND.WALK_TILES_PER_SEC < 1.0, '타일/초 ' + ISLAND.WALK_TILES_PER_SEC);
+  const c = ISLAND.createIsland({ seed: 54 });
+  const p = c.citizens[0];
+  p.route = routeFor(p, [[1, 0], [1, 0], [1, 0], [1, 0], [1, 0]]);
+  p.target = p.route[4];
+  const w = ISLAND.makeWalker(p);
+  const track = walkFrames(w, p, c, 1.15);
+  const moved = Math.abs(track[track.length - 1].x - p.gx);
+  assert.ok(moved > 0.7 && moved < 1.15, '1.15초 동안 ' + moved.toFixed(2) + '칸');
+});
+
+test('멈춰 있을 때는 좌표가 그대로이고 숨쉬기 위상만 흐른다', () => {
+  const c = ISLAND.createIsland({ seed: 55 });
+  const p = c.citizens[0];
+  const w = ISLAND.makeWalker(p);
+  const x0 = w.x, y0 = w.y, idle0 = w.idleT;
+  walkFrames(w, p, c, 2.5);
+  assert.equal(w.x, x0);
+  assert.equal(w.y, y0);
+  assert.equal(w.moving, false);
+  assert.ok(w.idleT > idle0 + 2, 'idle 위상 ' + w.idleT.toFixed(2));
+});
+
+test('순간이동(불러오기·새 시민)은 걷지 않고 그 자리에 놓는다', () => {
+  const c = ISLAND.createIsland({ seed: 56 });
+  const p = c.citizens[0];
+  const w = ISLAND.makeWalker(p);
+  p.gx = (p.gx + 9) % 16;
+  ISLAND.stepWalker(w, p, c, 1 / 60);
+  assert.equal(w.x, p.gx);
+  assert.equal(w.speed, 0);
+});
+
+test('시뮬레이션이 세운 경로를 보행기가 그대로 따라가 도착 즈음에 목표에 닿는다', () => {
+  const c = ISLAND.createIsland({ seed: 57 });
+  const p = c.citizens[0];
+  let target = null;
+  for (let gy = 0; gy < 16 && !target; gy++) {
+    for (let gx = 0; gx < 16; gx++) {
+      if (Math.abs(gx - p.gx) + Math.abs(gy - p.gy) < 3) continue;
+      const path = ISLAND.findPath(c, p, { gx, gy });
+      if (path && path.length >= 3 && path.length <= 6) { target = { gx, gy }; break; }
+    }
+  }
+  assert.ok(target, '3~6칸 떨어진 목표를 찾지 못했습니다');
+  ISLAND.queueAction(c, p, { action: 'wander', target, memo: '' });
+  ISLAND.stepIsland(c, ISLAND.makeRng(3));
+  assert.ok(p.route && p.route.length >= 2, '계획된 경로가 있어야 합니다');
+
+  const w = ISLAND.makeWalker({ gx: p.gx, gy: p.gy, id: p.id, facing: p.facing });
+  let resolvedAt = null, distThen = null;
+  for (let i = 0; i < 60 * 14; i++) {
+    ISLAND.stepWalker(w, p, c, 1 / 60);
+    if (i > 0 && i % 69 === 0) {
+      ISLAND.stepIsland(c, ISLAND.makeRng(10 + i));
+      if (!p.pending && resolvedAt === null) {
+        resolvedAt = i;
+        distThen = Math.abs(w.x - target.gx) + Math.abs(w.y - target.gy);
+        break;
+      }
+    }
+  }
+  assert.ok(resolvedAt !== null, '행동이 끝나지 않았습니다');
+  assert.ok(distThen < 1.1, '도착 시각의 화면 거리 ' + distThen.toFixed(2) + '칸');
+});
+
+test('API 키 발급 바로가기는 새 창 열기와 주소 복사를 함께 제공한다', () => {
+  const html = readIslandHtml();
+  /* 목록 행: 링크(새 창 + JS 대체 열기) + 📋 복사 */
+  assert.ok(html.includes('class="key-row"'), '키 발급 행 구조');
+  assert.ok(html.includes('class="key-link" href="\' + p.signup'), '키 발급 링크');
+  assert.ok(html.includes('data-open-url="\' + p.signup'), '인앱 브라우저 대체 열기');
+  assert.ok(html.includes('class="kl-copy" data-copy-url="\' + p.signup'), '주소 복사 버튼');
+  /* 시민별 두뇌: <a><button> 중첩 없이 링크 + 복사 버튼 */
+  assert.ok(html.includes('data-open-url="\' + PROVIDERS[b.provider].signup'), '개별 두뇌 발급 링크');
+  assert.ok(html.includes('data-copy-url="\' + PROVIDERS[b.provider].signup'), '개별 두뇌 복사 버튼');
+  assert.equal(/<a class="brain-foot"[^>]*>\s*<button/.test(html), false, '<a><button> 중첩');
+  /* 클릭 처리: window.open 실패 시 같은 창으로 이동 */
+  assert.ok(html.includes('function openExternal(url)'), '열기 함수');
+  assert.ok(html.includes('location.href = url'), '새 창이 막힌 환경의 대체 이동');
+  assert.ok(html.includes('closest("[data-open-url]")'), '위임 클릭 처리');
+  assert.ok(html.includes('navigator.clipboard.writeText'), '클립보드 복사');
+  assert.ok(html.includes('document.execCommand("copy")'), '클립보드 대체 경로');
+  ISLAND.PROVIDER_ORDER.forEach((pid) => {
+    assert.ok(ISLAND.BRAIN_PROVIDERS[pid].signup.startsWith('https://'), pid);
+  });
 });
 
 /* ───────────── 7. 저장·불러오기 ───────────── */
