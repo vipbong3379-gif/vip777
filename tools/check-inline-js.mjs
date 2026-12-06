@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 const targets = process.argv.slice(2);
-const files = targets.length ? targets : ['www/index.html', '../downloads/ai-meeting-room-v4.html', 'www/city/index.html', '../downloads/ai-city.html'];
+const files = targets.length ? targets : ['www/index.html', '../downloads/ai-meeting-room-v4.html', 'www/city/index.html', '../downloads/ai-city.html', 'www/island/index.html', '../downloads/ai-island.html'];
 
 let failed = false;
 for (const rel of files) {
