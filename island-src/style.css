@@ -47,15 +47,17 @@ h4{margin:0}
   background:rgba(255,255,255,.06);border:1px solid var(--line)}
 .icon-btn:active{transform:scale(.94)}
 
-/* 무대 */
-.stage{position:relative;flex:1;min-height:0;overflow:hidden}
+/* 무대 — 손가락 제스처는 브라우저 스크롤/확대에 절대 뺏기지 않는다 */
+.stage{position:relative;flex:1;min-height:0;overflow:hidden;
+  touch-action:none;-ms-touch-action:none;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #islandCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#island3d{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;opacity:0;pointer-events:none;z-index:1;transition:opacity .45s ease}
+#island3d{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;opacity:0;pointer-events:none;z-index:1;transition:opacity .45s ease;-webkit-user-drag:none}
 .stage.mode3d #island3d{opacity:1}
 .stage.mode3d #islandCanvas{visibility:hidden}
 
 /* 3D 피규어 머리 위 이름표·말풍선·두뇌 배지 */
-.labels3d{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:3}
+.labels3d{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:3;touch-action:none}
 .l3d{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
 .l3d-name{position:absolute;left:0;top:5px;transform:translateX(-50%);white-space:nowrap;
   font-size:9.5px;font-weight:800;letter-spacing:-.1px;color:#eaffff;padding:2px 7px;border-radius:999px;

@@ -1843,6 +1843,18 @@
     cam.panY = (p.y - cam.viewH / 2) / z - before.y;
   }, { passive: false });
 
+  /* 모바일 — 기본 스크롤·더블탭 확대·길게 누르기 메뉴를 막는다.
+     CSS touch-action:none 과 함께 걸어야 안드로이드 크롬에서 제스처가
+     pointercancel 로 끊기지 않고 끝까지 들어온다. */
+  function blockTouch(e) {
+    if (e.target && e.target.closest && (e.target.closest("button") || e.target.closest("#minimapCard"))) return;
+    if (e.cancelable) e.preventDefault();
+  }
+  stage.addEventListener("touchstart", blockTouch, { passive: false });
+  stage.addEventListener("touchmove", blockTouch, { passive: false });
+  stage.addEventListener("gesturestart", blockTouch, { passive: false });
+  stage.addEventListener("dblclick", function (e) { e.preventDefault(); }, { passive: false });
+
   function screenToWorld(sx, sy) {
     return { x: (sx - cam.viewW / 2) / cam.zoom - cam.panX,
              y: (sy - cam.viewH / 2) / cam.zoom - cam.panY };
