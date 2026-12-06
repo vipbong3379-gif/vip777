@@ -174,12 +174,14 @@ test('v20 복구: WebGL 컨텍스트를 잃어도 2D 로 굳지 않고 다시 �
 
 test('v20 견고성: 캐릭터·배경 하나가 실패해도 무대 전체가 2D 로 떨어지지 않는다', () => {
   const src = sliceSrc(readAppHtml(), P3_START, P3_END);
-  assert.match(src, /try \{\s*\n\s*var o = S\.chars\[c\.slot\];[\s\S]{0,320}?catch \(e\) \{ note\("캐릭터 "/, '캐릭터별 보호');
+  assert.match(src, /try \{\s*\n\s*var o = S\.chars\[c\.slot\];[\s\S]{0,600}?catch \(e\) \{ note\("캐릭터 "/, '캐릭터별 보호');
+  assert.match(src, /o\.root\.parent !== S\.scene[\s\S]{0,80}?S\.scene\.add\(o\.root\)/, '새 장면에 캐릭터를 다시 붙인다');
   assert.match(src, /if \(list\.length > 0 && built === 0\) \{[\s\S]{0,140}?failBoot\("3D 캐릭터를 만들지 못했습니다"\)/, '한 마리도 못 만들면 그때 2D');
   assert.match(src, /try \{ setBg\(/, '배경 실패도 따로 보호');
   assert.match(src, /try \{ setParty\(/, '파티 실패도 따로 보호');
   assert.match(src, /function jellyMat\(opts\) \{[\s\S]{0,700}?new T\.MeshStandardMaterial\(o\)/, '저사양은 표준 재질');
   assert.match(src, /if \(S\.mirrorRT && S\.floorMat && S\.floorMat\.uniforms\) renderMirror\(\);/, '반사 없이도 그린다');
+  assert.match(src, /if \(S\.floorMat && S\.floorMat\.uniforms && S\.floorMat\.uniforms\.uOpacity\)/, '저사양 바닥에는 uniforms 가 없다');
   assert.match(src, /function buildPlainFloor\(\)/, '반사 없는 바닥');
 });
 
