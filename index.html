@@ -2517,7 +2517,7 @@
   .pc-fx{left:auto;right:-8%;bottom:52%;}
   .pc-fx span{font-size:17px;filter:drop-shadow(0 1px 3px rgba(255,110,170,.45));}
   .pc-shadow{width:44px;height:8px;filter:blur(.9px);bottom:-6px;}
-  body.play-focus .pc-jelly{width:88px;height:88px;margin-left:-44px;bottom:-14px;}
+  body.play-focus .pc-jelly{width:84px;height:84px;margin-left:-42px;bottom:-12px;}
   body.play-focus .pc-name{margin-top:34px;}
   /* 말할 때 머리 옆으로 퍼지는 음성 파동 */
   .pc-voice{position:absolute;right:2%;top:0;width:0;height:0;z-index:6;pointer-events:none;opacity:0;transition:opacity .2s ease;}
@@ -7019,9 +7019,10 @@
     var gather = typeof speakerX === "number" && r() < 0.16;
     function pick(biased) {
       for (var t = 0; t < 16; t++) {
-        var x = (biased ? speakerX + (r() * 2 - 1) * 15 : 10 + r() * 80);
-        if (x < 10) x = 10;
-        if (x > 90) x = 90;
+        /* v18 — 젤리 몸통은 동그랗고 넓어서 양 끝 8%에 서면 무대 밖으로 잘린다. 12~88%로 좁힌다. */
+        var x = (biased ? speakerX + (r() * 2 - 1) * 15 : 12 + r() * 76);
+        if (x < 12) x = 12;
+        if (x > 88) x = 88;
         var y = 14 + r() * 30;
         var gap = 99;
         if (taken && taken.length) {
