@@ -138,7 +138,8 @@
 
   /* ══════════════════ 부팅 ══════════════════ */
   loadSettings();
-  city = loadCity();
+  var bootParams = new URLSearchParams(location.search);
+  city = bootParams.get("fresh") ? null : loadCity();
   if (!city) city = createCity({ seed: (Date.now() % 100000) });
   city.citizens.forEach(function (c) { dispPos[c.id] = { x: c.gx, y: c.gy }; facing[c.id] = 1; });
 
@@ -1765,12 +1766,12 @@
     $("btnResetCity").addEventListener("click", function () {
       if (!resetArmed) {
         resetArmed = true;
-        this.textContent = "⚠️ 한 번 더 누르면 초기화";
+        this.textContent = "⚠️ 정말 초기화? 6초 안에 한 번 더";
         clearTimeout(resetTimer);
         resetTimer = setTimeout(function () {
           resetArmed = false;
           $("btnResetCity").textContent = "🗑️ 도시 초기화";
-        }, 3200);
+        }, 6000);
         return;
       }
       clearTimeout(resetTimer);
