@@ -1825,7 +1825,7 @@
         queueAction(city, c, decideDemoAction(c, city, islandRng));
         return;
       }
-      if (a.action === "experiment" && (!a.mats || a.mats.length < 2)) {
+      if (a.action === "experiment" && (!a.mats || a.mats.length < 2 || !canUseMats(c, a.mats))) {
         var ch = chooseExperiment(city, c, islandRng);
         if (ch) a.mats = ch.mats;
       }
