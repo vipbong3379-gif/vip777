@@ -7866,6 +7866,8 @@
       btn.setAttribute("title", on ? "원래 화면으로 돌아갑니다" : "무대를 화면 가득 크게 봅니다");
     }
     if (on) startRoam();
+    /* v19 — 크게 보기로 무대 크기가 바뀌면 3D 캔버스도 바로 따라간다 */
+    setTimeout(function () { p3Do("resize"); }, 60);
     return on;
   }
 
@@ -8077,6 +8079,14 @@
       S.scene.add(S.bgGroup);
       buildFloor();
 
+      /* 모바일에서 GPU 컨텍스트를 잃으면 v18 SVG 젤리로 조용히 돌아간다 */
+      try {
+        cv.addEventListener("webglcontextlost", function (e) {
+          e.preventDefault();
+          S.why = "WebGL 컨텍스트 손실";
+          leave();
+        });
+      } catch (e) {}
       bindPointer();
       resize();
       if (typeof ResizeObserver === "function") {
@@ -9052,8 +9062,13 @@
       }
       S.drag = null;
     }
+    function ensureOn() {
+      var st = document.getElementById("playStage");
+      if (st && st.classList && st.classList.add) st.classList.add("p3-on");
+    }
     function setBg(id) {
       if (!S.on) { S.bgBuild = ""; S.bgId = id || ""; return; }
+      ensureOn();
       var use = id || "mountain";
       if (S.bgBuild === use) return;
       buildBg(use);
@@ -9061,6 +9076,7 @@
     function setParty(on) {
       S.party = !!on;
       if (!S.on) return;
+      ensureOn();
       if (S.party) makeConfetti();
       else dropConfetti();
     }
