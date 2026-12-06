@@ -926,6 +926,18 @@ function stepWalker(w, c, city, dt) {
     var remain = Math.abs(last.gx - w.x) + Math.abs(last.gy - w.y);
     var cruise = WALK_TILES_PER_SEC;
     if (remain < 0.42) cruise = Math.max(0.12, WALK_TILES_PER_SEC * (remain / 0.42));
+    /* 프레임이 오래 끊긴 기기에서만 살짝 따라잡는다 — 평소엔 일정 속도 */
+    if (w.route) {
+      var lag = Math.abs(c.gx - w.x) + Math.abs(c.gy - w.y);
+      if (lag > 1.4) {
+        for (var ri = w.idx; ri < w.route.length; ri++) {
+          if (w.route[ri].gx === c.gx && w.route[ri].gy === c.gy) {
+            cruise *= 1 + Math.min(0.5, (lag - 1.4) * 0.5);
+            break;
+          }
+        }
+      }
+    }
     var dv = WALK_ACCEL * dt;
     w.speed = w.speed < cruise ? Math.min(cruise, w.speed + dv) : Math.max(cruise, w.speed - dv * 1.6);
   } else {
