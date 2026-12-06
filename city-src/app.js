@@ -1005,10 +1005,13 @@
       var baseY = y;
       /* 겹치면 좌우로 먼저 비켜 보고, 그래도 겹치면 위로 올린다 */
       var shifts = [[0, 0], [tw / 2 + 12, 0], [-tw / 2 - 12, 0], [0, -16], [tw / 2 + 10, -16], [-tw / 2 - 10, -16]];
+      var fitted = false;
       for (var tries = 0; tries < shifts.length; tries++) {
         var cand = { x: x + shifts[tries][0] - tw / 2 - 7, y: y + shifts[tries][1] - 8, w: tw + 14, h: 16 };
-        if (!hits(cand)) { rect = cand; break; }
+        if (!hits(cand)) { rect = cand; fitted = true; break; }
       }
+      /* 너무 붙어 있어 자리가 없으면 이름표를 잠시 숨긴다 (선택된 시민은 항상 보인다) */
+      if (!fitted && selectedId !== c.id) continue;
       placed.push(rect);
       if (rect.x + rect.w / 2 !== x || baseY - (rect.y + 8) > 4) {
         ctx.strokeStyle = "rgba(10,16,32,.38)"; ctx.lineWidth = 1;

@@ -281,6 +281,14 @@ function countStructures(city, kind) {
 }
 function tileFree(city, gx, gy) { return inBounds(gx, gy) && !structureAt(city, gx, gy); }
 
+function itemClaimed(city, item, self) {
+  for (var i = 0; i < city.citizens.length; i++) {
+    var o = city.citizens[i];
+    if (o.id === self.id) continue;
+    if (o.pending && o.pending.itemId === item.id) return true;
+  }
+  return false;
+}
 function nearestItem(city, c, kinds) {
   var best = null, bestD = 999;
   for (var i = 0; i < city.items.length; i++) {
@@ -289,6 +297,7 @@ function nearestItem(city, c, kinds) {
       var list = Array.isArray(kinds) ? kinds : [kinds];
       if (list.indexOf(it.kind) < 0) continue;
     }
+    if (itemClaimed(city, it, c)) continue;
     var d = dist(c, it);
     if (d < bestD) { bestD = d; best = it; }
   }
