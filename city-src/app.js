@@ -221,10 +221,10 @@
     } else {
       /* 해 */
       var sx = w * 0.82, sy = h * 0.13;
-      var sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, city.weather === "rain" ? 66 : 92);
+      var sg = ctx.createRadialGradient(sx, sy, 3, sx, sy, city.weather === "rain" ? 52 : 74);
       sg.addColorStop(0, city.weather === "rain" ? "rgba(255,240,200,.30)" : "rgba(255,244,190,.75)");
       sg.addColorStop(1, "rgba(255,244,190,0)");
-      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 92, 0, 7); ctx.fill();
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 74, 0, 7); ctx.fill();
       ctx.fillStyle = city.weather === "rain" ? "rgba(255,244,200,.22)" : "#fff6c8";
       ctx.beginPath(); ctx.arc(sx, sy, city.weather === "rain" ? 11 : 14, 0, 7); ctx.fill();
     }
@@ -301,9 +301,10 @@
   }
 
   function drawGround(t) {
-    /* 도시 전체 그림자 */
-    ctx.fillStyle = "rgba(0,0,0,.20)";
-    ellipse(0, 0, GRID * TILE_W * 0.42, GRID * TILE_H * 0.55);
+    /* 도시 전체 그림자 (격자 한가운데) */
+    var gc = worldOf((GRID - 1) / 2, (GRID - 1) / 2);
+    ctx.fillStyle = "rgba(0,0,0,.22)";
+    ellipse(gc.x, gc.y + 6, GRID * TILE_W * 0.46, GRID * TILE_H * 0.62);
 
     for (var sum = 0; sum <= (GRID - 1) * 2; sum++) {
       for (var gx = 0; gx < GRID; gx++) {
@@ -978,7 +979,7 @@
   function drawLabels(t) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    var fontName = "800 10px -apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif";
+    var fontName = "800 9.5px -apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif";
     var fontSay = "600 10.5px -apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif";
     var placed = [];
 
@@ -1001,13 +1002,13 @@
       var label = c.emoji + " " + c.name;
       ctx.font = fontName;
       var tw = ctx.measureText(label).width;
-      var rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
+      var rect = { x: x - tw / 2 - 6, y: y - 7.5, w: tw + 12, h: 15 };
       var baseY = y;
       /* 겹치면 좌우로 먼저 비켜 보고, 그래도 겹치면 위로 올린다 */
       var shifts = [[0, 0], [tw / 2 + 12, 0], [-tw / 2 - 12, 0], [0, -16], [tw / 2 + 10, -16], [-tw / 2 - 10, -16]];
       var fitted = false;
       for (var tries = 0; tries < shifts.length; tries++) {
-        var cand = { x: x + shifts[tries][0] - tw / 2 - 7, y: y + shifts[tries][1] - 8, w: tw + 14, h: 16 };
+        var cand = { x: x + shifts[tries][0] - tw / 2 - 6, y: y + shifts[tries][1] - 7.5, w: tw + 12, h: 15 };
         if (!hits(cand)) { rect = cand; fitted = true; break; }
       }
       /* 너무 붙어 있어 자리가 없으면 이름표를 잠시 숨긴다 (선택된 시민은 항상 보인다) */
