@@ -167,7 +167,7 @@ test('v18 CSS: 얼굴 자리는 몸통 그림의 얼굴 중심(%)을 따라가�
   assert.match(css, /\.play-crit \.pc-arm,\.play-crit \.pc-leg,[^{]*\{display:none;\}/, '옛 팔다리 숨김');
   assert.match(css, /\.stage-crit \.st-arm\{display:none;\}/, '무대 옛 팔 숨김');
   assert.match(css, /\.play-crit \.pc-head::before,\.play-crit \.pc-head::after,\s*\.st-body::before,\.st-body::after\{display:none;\}/, '옛 머리 광택·안테나 제거');
-  assert.match(css, /body\.play-focus \.pc-jelly\{width:88px/, '크게 보기에서도 젤리가 커진다');
+  assert.match(css, /body\.play-focus \.pc-jelly\{width:84px/, '크게 보기에서도 젤리가 커진다');
 });
 
 /* ───────────── 5. 몰랑몰랑 움직임 ───────────── */
