@@ -3101,26 +3101,58 @@ function importState(json) {
   /* ══════════════════ UI 그리기 ══════════════════ */
   function renderRail() {
     var rail = $("citizenRail");
-    var html = "";
-    city.citizens.forEach(function (c) {
-      html += '<button class="rail-btn' + (selectedId === c.id ? " active" : "") + '" data-cit="' + c.id + '" title="' + c.name + '">' +
-        '<span>' + (c.thinking ? "🧠" : c.emoji) + '</span>' +
-        '<span class="mini-bar"><i style="width:' + Math.round(clamp(c.energy, 0, 100)) + '%"></i></span>' +
-        '</button>';
+    if (rail.children.length !== city.citizens.length) {
+      var html = "";
+      city.citizens.forEach(function (c) {
+        html += '<button class="rail-btn" data-cit="' + c.id + '" title="' + escapeHtml(c.name) + '">' +
+          '<span class="face">' + c.emoji + '</span>' +
+          '<span class="mini-bar"><i style="width:' + Math.round(clamp(c.energy, 0, 100)) + '%"></i></span>' +
+          '</button>';
+      });
+      rail.innerHTML = html;
+    }
+    city.citizens.forEach(function (c, i) {
+      var b = rail.children[i];
+      if (!b) return;
+      if (b.dataset.cit !== c.id) b.dataset.cit = c.id;
+      b.classList.toggle("active", selectedId === c.id);
+      var face = b.querySelector(".face");
+      var f = c.thinking ? "🧠" : c.emoji;
+      if (face && face.textContent !== f) face.textContent = f;
+      var bar = b.querySelector(".mini-bar i");
+      var wpc = Math.round(clamp(c.energy, 0, 100)) + "%";
+      if (bar && bar.style.width !== wpc) bar.style.width = wpc;
     });
-    rail.innerHTML = html;
   }
 
   function renderSide() {
     var box = $("sideCitizens");
-    var html = "";
-    city.citizens.forEach(function (c) {
-      html += '<div class="side-cit" data-cit="' + c.id + '">' +
-        '<span class="em">' + (c.thinking ? "🧠" : c.emoji) + '</span>' +
-        '<span class="nm">' + escapeHtml(c.name) + '<small>' + escapeHtml(c.say || c.persona) + '</small></span>' +
-        '<span class="ebar"><i style="width:' + Math.round(c.energy) + '%"></i></span></div>';
+    if (box.children.length !== city.citizens.length) {
+      var html = "";
+      city.citizens.forEach(function (c) {
+        html += '<div class="side-cit" data-cit="' + c.id + '">' +
+          '<span class="em">' + c.emoji + '</span>' +
+          '<span class="nm"><b></b><small></small></span>' +
+          '<span class="ebar"><i></i></span></div>';
+      });
+      box.innerHTML = html;
+    }
+    city.citizens.forEach(function (c, i) {
+      var el = box.children[i];
+      if (!el) return;
+      if (el.dataset.cit !== c.id) el.dataset.cit = c.id;
+      var em = el.querySelector(".em");
+      var f = c.thinking ? "🧠" : c.emoji;
+      if (em && em.textContent !== f) em.textContent = f;
+      var nm = el.querySelector(".nm b");
+      if (nm && nm.textContent !== c.name) nm.textContent = c.name;
+      var sm = el.querySelector(".nm small");
+      var line = c.say || c.persona;
+      if (sm && sm.textContent !== line) sm.textContent = line;
+      var bar = el.querySelector(".ebar i");
+      var wpc = Math.round(c.energy) + "%";
+      if (bar && bar.style.width !== wpc) bar.style.width = wpc;
     });
-    box.innerHTML = html;
   }
 
   function renderLog(el, count) {
@@ -3547,8 +3579,8 @@ function importState(json) {
     if (!c) return;
     $("citAvatar").textContent = c.emoji;
     $("citAvatar").style.borderColor = c.color;
-    $("citName").value = c.name;
-    $("citPersona").value = c.persona;
+    if (document.activeElement !== $("citName")) $("citName").value = c.name;
+    if (document.activeElement !== $("citPersona")) $("citPersona").value = c.persona;
     $("citEnergy").textContent = Math.round(c.energy);
     $("citEnergyBar").style.width = clamp(c.energy, 0, 100) + "%";
     $("citCredits").textContent = c.credits;
