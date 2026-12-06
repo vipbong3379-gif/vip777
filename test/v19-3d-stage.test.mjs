@@ -63,8 +63,11 @@ test('v19 단일 파일: 빌드가 Three.js 를 인라인해 file:// 에서도 3
 test('v19 3D 무대: WebGL 렌더러·거울 바닥·카메라·6종 배경이 모두 들어 있다', () => {
   const html = readAppHtml();
   const src = sliceSrc(html, P3_START, P3_END);
-  assert.match(src, /new T\.WebGLRenderer\(\{[^}]*antialias: true/, 'WebGL 렌더러');
-  assert.match(src, /new T\.MeshPhysicalMaterial\(\{/, '유리 젤리 재질(MeshPhysicalMaterial)');
+  /* v20: 렌더러 옵션은 단계별 표(TIERS)로 빼고 p3MakeRenderer 가 골라 만든다 */
+  assert.match(src, /antialias: true, alpha: true, preserveDrawingBuffer: true/, 'WebGL 렌더러(고품질 단계 옵션)');
+  assert.match(src, /new TT\.WebGLRenderer\(t\.opts\)/, '단계별 옵션으로 렌더러 생성');
+  assert.match(src, /new T\.MeshPhysicalMaterial\(opts\)/, '유리 젤리 재질(MeshPhysicalMaterial)');
+  assert.match(src, /function jellyMat\(opts\)/, '품질별 재질 선택');
   assert.match(src, /clearcoat: [\d.]+, clearcoatRoughness/, '클리어코트 광택');
   assert.match(src, /new T\.WebGLRenderTarget\(/, '실시간 반사용 렌더 타깃');
   assert.match(src, /makeScale\(1, -1, 1\)/, '거울 카메라 = y 반사 행렬');
@@ -108,7 +111,7 @@ test('v19 3D 무대: 톡·말하기·파티·실시간 반영 애니메이션이
   assert.match(src, /function makeConfetti\(\)/, '파티 색종이');
   assert.match(src, /c\.el\.style\.left = px\.toFixed\(2\) \+ "%"/, 'DOM 말풍선을 3D 위치에 붙인다');
   const html = readAppHtml();
-  assert.match(html, /p3Do\("sync"\);\s*\n  \}/, '놀이터를 그릴 때 3D 동기화');
+  assert.match(html, /p3Do\("sync"\);[\s\S]{0,120}?p3BadgeSync\(\);/, '놀이터를 그릴 때 3D 동기화 + 모드 배지');
 });
 
 /* ───────────── 3. 폴백 ───────────── */
@@ -117,8 +120,8 @@ test('v19 폴백: 3D 가 없거나 실패하면 조용히 v18 SVG 젤리로 돌�
   const html = readAppHtml();
   assert.match(html, /function p3Do\(name, arg\) \{/, 'p3Do 가드');
   assert.match(html, /if \(typeof P3 === "undefined" \|\| !P3 \|\| typeof P3\[name\] !== "function"\) return null;/, 'P3 없으면 null');
-  assert.match(html, /if \(!T\) \{ S\.why = "three\.js 없음"; return false; \}/, 'Three.js 없음 감지');
-  assert.match(html, /S\.why = "WebGL 불가: "/, 'WebGL 실패 감지');
+  assert.match(html, /if \(!T\) \{ failBoot\("three\.js 없음/, 'Three.js 없음 감지');
+  assert.match(html, /failBoot\("WebGL 사용 불가 — "/, 'WebGL 실패 감지');
   assert.match(html, /\.play-stage\.p3-on \.pc-bodywrap\{opacity:0;visibility:hidden;pointer-events:none;\}/, '3D 가 켜질 때만 옛 몸통을 숨긴다');
   assert.match(html, /\.play-stage\.p3-on \.play-bg,/, '3D 가 켜질 때만 2D 배경을 숨긴다');
 });
@@ -154,7 +157,7 @@ test('v19 CSS: 단톡방 무대 얼굴 위에 옛 몸통 광택 액자가 그려
 
 test('v19 서비스 워커: 캐시 v19 + Three.js 사전 캐시', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v19';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v20';/);
   assert.ok(sw.indexOf("'./vendor/three.min.js'") > 0, 'vendor 가 셸 파일 목록에 있다');
   assert.match(sw, /v19: '🎪 AI 놀이터'가 진짜 3D\(Three\.js WebGL\) 무대로 바뀌었습니다/);
 });

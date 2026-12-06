@@ -403,6 +403,6 @@ test('배선: 배경 버튼 클릭이 cyclePlayBg 로 이어진다', () => {
 
 test('서비스 워커 주석: v14 관절·랜덤 배경 요약', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v19['"]/);
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v20['"]/);
   assert.match(sw, /산·바다·파티룸/);
 });

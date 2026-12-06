@@ -1190,6 +1190,40 @@
     font-size:7.5px;font-weight:900;color:#7c4dd6;letter-spacing:.2px;
   }
   .play-live i{width:4px;height:4px;border-radius:50%;background:#8b5cf6;display:block;animation:stageLive 1.5s ease-in-out infinite;}
+  /* ═════════ v20 · 지금 무대가 3D 인지 2D 인지 바로 보이는 배지 ═════════
+     LIVE 옆에 붙어, 실제로 작동 중인 화면 모드를 보여 줍니다. 누르면 왜 그런지
+     짧은 진단 창이 열리고, 거기서 3D 를 다시 시도할 수 있습니다. */
+  .p3-mode{
+    display:inline-flex;align-items:center;gap:2px;padding:1px 5px;border-radius:999px;
+    font-size:7.5px;font-weight:900;letter-spacing:.2px;cursor:pointer;
+    background:#eef2f8;border:1px solid #d6deea;color:#54627a;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .p3-mode[data-mode="on"]{
+    background:linear-gradient(180deg,#e4f5ff,#cdeaff);border-color:#8fd0f5;color:#0d6a97;
+    box-shadow:0 1px 4px -1px rgba(30,140,200,.5);
+  }
+  .p3-mode[data-mode="try"]{background:#fff6e5;border-color:#f3d79a;color:#966a12;}
+  .p3-mode[data-mode="off"]{background:#f2f2f5;border-color:#dcdce3;color:#7a7a86;}
+  .p3-why{
+    position:absolute;left:8px;right:8px;top:34px;z-index:45;
+    padding:9px 11px 10px;border-radius:12px;
+    background:rgba(22,16,38,.96);color:#fff;
+    box-shadow:0 12px 28px -10px rgba(0,0,0,.8);
+    font-size:9.5px;line-height:1.5;letter-spacing:-.2px;
+  }
+  .p3-why[hidden]{display:none;}
+  .p3-why-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;}
+  .p3-why-head b{font-size:10px;}
+  .p3-why-head button{background:none;border:0;color:#cfc6e6;font-size:11px;cursor:pointer;padding:2px 4px;}
+  .p3-why-msg{margin:0 0 5px;font-weight:800;color:#ffe9a8;}
+  .p3-why-log{margin:0;padding-left:12px;max-height:76px;overflow:auto;color:#c9c2dd;font-size:8.5px;}
+  .p3-why-log li{margin:1px 0;}
+  .p3-why-act{margin-top:7px;display:flex;justify-content:flex-end;}
+  .p3-why-retry{
+    border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;
+    background:rgba(255,255,255,.14);color:#fff;font-size:9px;font-weight:900;cursor:pointer;
+  }
   .play-party,.play-auto,.play-expand{
     flex:0 0 auto;
     border:1px solid #e5def6;background:rgba(255,255,255,.78);cursor:pointer;
@@ -2909,10 +2943,19 @@
       <span class="play-tag" aria-hidden="true">🎪</span>
       <span class="play-title">AI 놀이터</span>
       <span class="play-live" aria-hidden="true"><i></i>LIVE</span>
+      <button class="p3-mode" id="p3Mode" type="button" data-mode="wait" title="지금 무대가 3D 인지 2D 인지 — 누르면 이유를 볼 수 있어요" aria-label="무대 화면 모드 확인">⏳ 3D</button>
       <button class="play-bg-btn" id="playBgBtn" type="button" title="무대 배경을 랜덤으로 바꿉니다">🎲 산</button>
       <button class="play-party" id="partyBtn" type="button" aria-pressed="false" title="파티 조명과 색종이, 모두 함께 춤춥니다">🎉 파티</button>
       <button class="play-auto" id="playAutoBtn" type="button" aria-pressed="false" title="5~8초 간격으로 AI들이 한 명씩 떠듭니다">▶ 자동</button>
       <button class="play-expand" id="playExpandBtn" type="button" aria-expanded="false" title="무대를 화면 가득 크게 봅니다">🔍 크게 보기</button>
+    </div>
+    <div class="p3-why" id="p3Why" hidden>
+      <div class="p3-why-head"><b>무대 화면 진단</b><button id="p3WhyClose" type="button" aria-label="닫기">✕</button></div>
+      <p class="p3-why-msg" id="p3WhyMsg">확인 중…</p>
+      <ul class="p3-why-log" id="p3WhyLog"></ul>
+      <div class="p3-why-act">
+        <button class="p3-why-retry" id="p3RetryBtn" type="button">🔄 3D 다시 시도</button>
+      </div>
     </div>
     <div class="play-inner" id="playInner">
       <div class="play-bg" id="playBg" aria-hidden="true">
@@ -7182,6 +7225,44 @@
     } catch (e) { return null; }
   }
 
+  /* v20 — '지금 3D 인가 2D 인가' 배지. P3 가 상태를 바꿀 때마다(켜짐·실패·재시도)
+     스스로 불러 갱신하고, 사용자가 배지를 누르면 이유와 진단 로그를 보여 준다. */
+  function p3BadgeSync() {
+    var btn = $("p3Mode");
+    if (!btn) return;
+    var st = null;
+    try { st = (typeof P3 !== "undefined" && P3 && P3.state) ? P3.state() : null; } catch (e) { st = null; }
+    var mode = !st ? "wait" : (st.on ? "on" : (st.retrying ? "try" : "off"));
+    btn.textContent = mode === "on" ? "🧊 3D" : (mode === "try" ? "⏳ 3D" : (mode === "off" ? "🖼 2D" : "⏳ 3D"));
+    btn.setAttribute("data-mode", mode);
+    btn.setAttribute("aria-label", mode === "on" ? "지금 3D 무대로 켜져 있어요 — 누르면 진단을 볼 수 있어요" :
+      (mode === "off" ? "지금 2D 화면입니다 — 누르면 이유와 3D 다시 시도를 볼 수 있어요" : "3D 무대를 준비 중이에요"));
+    btn.title = mode === "on" ? "지금 3D 무대가 켜져 있어요" : (mode === "off" ? "지금 2D 화면 — 누르면 이유를 볼 수 있어요" : "3D 무대 준비 중…");
+
+    var msg = $("p3WhyMsg");
+    if (msg) {
+      if (!st) msg.textContent = "3D 무대를 준비하는 중…";
+      else if (st.on) msg.textContent = "3D 무대가 켜져 있어요 (단계 " + (st.tier || "-") + " · 품질 " + (st.quality || "-") + ") · 화면 " + (st.w || 0) + "×" + (st.h || 0);
+      else if (st.retrying) msg.textContent = "다시 켜는 중… " + (st.why || "잠시만요");
+      else msg.textContent = st.why || "2D 화면으로 보이고 있어요";
+    }
+    var log = $("p3WhyLog");
+    if (log && st && st.log && log.innerHTML !== undefined) {
+      var html = "";
+      for (var i = Math.max(0, st.log.length - 6); i < st.log.length; i++) html += "<li>" + esc(st.log[i]) + "</li>";
+      log.innerHTML = html;
+    }
+  }
+
+  /* 배지 옆 작은 진단 창 열기/닫기 */
+  function p3WhyToggle(open) {
+    var box = $("p3Why");
+    if (!box) return;
+    var want = (typeof open === "boolean") ? open : !!box.hidden;
+    box.hidden = !want;
+    if (want) p3BadgeSync();
+  }
+
   /* 무대에 캐릭터를 다시 그린다 — 켜진 슬롯·모드가 바뀔 때마다 */
   function renderPlayStage() {
     var stage = $("playStage");
@@ -7301,6 +7382,8 @@
     playFaceUpdate();
     /* v19 — 무대를 진짜 3D 로. WebGL 을 못 쓰면 조용히 v18 SVG 젤리로 남는다. */
     p3Do("sync");
+    /* v20 — 지금 3D/2D 인지 배지에 반영 */
+    p3BadgeSync();
   }
 
   /* 저장해 둔 대화에서 무대 말풍선 두 줄을 되살린다(모드 전환·새로고침 대비) */
@@ -7899,7 +7982,11 @@
       camYaw: 0, camYawT: 0, camPitch: 0.06, camPitchT: 0.06, camZoom: 1, camZoomT: 1, camDist: 9.6,
       chars: {}, drag: null, rings: [], parts: [], confetti: null, sparks: [], lights: [],
       glowTex: null, sparkTex: null, chipTex: null, envMap: null, w: 0, h: 0, dpr: 1,
-      stats: { frames: 0, drawCalls: 0, tris: 0 }, lastPoke: 0
+      stats: { frames: 0, drawCalls: 0, tris: 0 }, lastPoke: 0,
+      /* v20 — 모바일 방어: 단계(tier)·품질·재시도·진단 로그 */
+      booting: false, tier: -1, tierId: "", qual: 2, maxTier: 0, tries: 0,
+      retryTimer: 0, retryAt: 0, retrying: false, frameErrs: 0, lostCount: 0,
+      resizeTimer: 0, mode: "wait", log: []
     };
     var PAL = {
       1: { base: 0xff5f9e, deep: 0xc90f6a, light: 0xffd0e4, glow: 0xff9ecd },
@@ -8017,25 +8104,152 @@
       });
     }
 
+    /* ═════════ v20 · 모바일에서도 3D 가 뜨게 만드는 부팅 키트 ═════════
+       v19 는 렌더러 옵션 한 벌로만 시도해서, 안드로이드 WebView·저사양 GPU 처럼
+       그 옵션 하나가 걸리는 기기에서는 곧바로 SVG 2D 로 떨어졌습니다(사용자 폰 증상).
+       v20 은 ① 좋은 설정 → 안전한 설정 → 직접 만든 컨텍스트 순서로 단계별 재시도,
+       ② 실패하면 잠시 뒤 자동 재시도(최대 3회, 단계는 더 안전한 쪽으로),
+       ③ 컨텍스트 손실·프레임 오류도 2D 로 굳지 않고 복구 시도,
+       ④ 지금 어떤 모드인지·왜 2D 인지 화면에 그대로 보여 줍니다. */
+    /* @@P3_BOOT_START@@ */
+    var TIERS = [
+      { id: "full", quality: 2, dpr: 2, opts: {
+        antialias: true, alpha: true, preserveDrawingBuffer: true,
+        powerPreference: "high-performance", failIfMajorPerformanceCaveat: false
+      } },
+      { id: "mobile", quality: 2, dpr: 1.5, opts: {
+        antialias: false, alpha: true, preserveDrawingBuffer: false,
+        powerPreference: "default", failIfMajorPerformanceCaveat: false
+      } },
+      { id: "low", quality: 1, dpr: 1, opts: {
+        antialias: false, alpha: true, preserveDrawingBuffer: false, depth: true, stencil: false,
+        powerPreference: "low-power", failIfMajorPerformanceCaveat: false
+      } }
+    ];
+    function p3TierList() { return TIERS; }
+    /* 무대 크기 — 0×0(아직 레이아웃 전·숨은 화면)을 1px 로 눌러 만들면
+       화면에 1px 짜리 3D 가 남는다. 0 은 0 으로 두고 호출한 쪽이 판단한다. */
+    function p3ClampSize(w, h) {
+      var W = Math.round(Number(w) || 0), H = Math.round(Number(h) || 0);
+      if (W < 8) W = 0;
+      if (H < 8) H = 0;
+      return { w: W, h: H, ok: W > 0 && H > 0 };
+    }
+    /* 렌더러 만들기 — 한 단계가 예외를 던지면 다음 단계로 넘어간다 */
+    function p3MakeRenderer(TT, from) {
+      var out = { renderer: null, tier: null, log: [] };
+      var start = Math.max(0, Math.min(from || 0, TIERS.length - 1));
+      for (var i = start; i < TIERS.length; i++) {
+        var t = TIERS[i];
+        try {
+          var r = new TT.WebGLRenderer(t.opts);
+          if (!r) { out.log.push(t.id + ": 렌더러 없음"); continue; }
+          if (typeof r.getContext === "function" && !r.getContext()) {
+            out.log.push(t.id + ": WebGL 컨텍스트 없음"); continue;
+          }
+          out.renderer = r; out.tier = t; return out;
+        } catch (e) {
+          out.log.push(t.id + ": " + ((e && e.message) || e));
+        }
+      }
+      /* 마지막 수단 — 캔버스와 컨텍스트를 우리가 직접 만들어 넘긴다.
+         (일부 WebView 는 옵션 객체를 보고 거절하지만 기본 컨텍스트는 열린다) */
+      if (typeof document !== "undefined" && document.createElement) {
+        try {
+          var cv = document.createElement("canvas");
+          var gl = cv.getContext("webgl2", { alpha: true, antialias: false, depth: true, stencil: false, failIfMajorPerformanceCaveat: false }) ||
+                   cv.getContext("webgl", { alpha: true, antialias: false, depth: true, stencil: false, failIfMajorPerformanceCaveat: false });
+          if (!gl) { out.log.push("manual: webgl(2) 컨텍스트 null"); }
+          else {
+            var r2 = new TT.WebGLRenderer({ canvas: cv, context: gl, antialias: false, alpha: true, preserveDrawingBuffer: false });
+            if (r2 && (!r2.getContext || r2.getContext())) {
+              out.renderer = r2;
+              out.tier = { id: "manual", quality: 1, dpr: 1 };
+              return out;
+            }
+            out.log.push("manual: 렌더러 생성 실패");
+          }
+        } catch (e2) { out.log.push("manual: " + ((e2 && e2.message) || e2)); }
+      }
+      return out;
+    }
+    /* @@P3_BOOT_END@@ */
+
+    function note(m) {
+      var line = String(m).slice(0, 140);
+      S.log.push(line);
+      if (S.log.length > 24) S.log.shift();
+      try { if (typeof window !== "undefined") { (window.__p3log = window.__p3log || []).push(line); if (window.__p3log.length > 40) window.__p3log.shift(); } } catch (e) {}
+    }
+    function notifyMode() {
+      S.mode = S.on ? "on" : (S.retrying ? "try" : (S.tried ? "off" : "wait"));
+      try { if (typeof p3BadgeSync === "function") p3BadgeSync(); } catch (e) {}
+    }
+    function failBoot(msg) {
+      S.why = msg;
+      S.on = false;
+      S.tried = true;
+      note(msg);
+      notifyMode();
+    }
+
+    /* v20 · 3D 번들이 그 순간 못 실렸을 때(서비스워커 캐시 미스·일시적 네트워크)를 대비해
+       한 번 직접 다시 불러 본다. 단일 파일(file://)에서는 경로가 없으므로 건너뛰다. */
+    function ensureThree() {
+      if (T || S.threeLoading) return;
+      if (typeof document === "undefined" || !document.createElement) return;
+      try { if (window.location && window.location.protocol === "file:") return; } catch (e) {}
+      S.threeLoading = true;
+      try {
+        var path = ["vendor", "three.min.js"].join("/");
+        var tag = document.createElement("script");
+        tag.src = path;
+        tag.onload = function () {
+          S.threeLoading = false;
+          T = (typeof window !== "undefined" && window.THREE) ? window.THREE : null;
+          note(T ? "3D 번들 재로드 성공" : "3D 번들 재로드했지만 THREE 없음");
+          if (T) { S.tries = 0; S.maxTier = 0; if (boot()) { try { sync(); } catch (e) {} } }
+          notifyMode();
+        };
+        tag.onerror = function () {
+          S.threeLoading = false;
+          note("3D 번들 재로드 실패");
+          notifyMode();
+        };
+        (document.head || document.body || document.documentElement).appendChild(tag);
+      } catch (e) { S.threeLoading = false; }
+    }
+
     /* ── 부팅 ────────────────────────────────────────────── */
     function boot() {
-      if (S.tried) return S.on;
-      S.tried = true;
-      if (!T) { S.why = "three.js 없음"; return false; }
+      if (S.on) return true;
+      if (S.booting) return false;
+      if (!T) { failBoot("three.js 없음 (3D 번들 로드 실패)"); ensureThree(); return false; }
       var host = document.getElementById("playInner");
-      if (!host) { S.why = "무대 없음"; return false; }
-      var r;
-      try {
-        r = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
-      } catch (e) { S.why = "WebGL 불가: " + (e && e.message); return false; }
-      if (!r || !r.getContext()) { S.why = "WebGL 컨텍스트 없음"; return false; }
+      if (!host) { failBoot("무대(#playInner) 없음"); return false; }
+      S.booting = true;
+      var made = p3MakeRenderer(T, S.maxTier);
+      for (var li = 0; li < made.log.length; li++) note(made.log[li]);
+      if (!made.renderer) {
+        S.booting = false;
+        S.maxTier = Math.min(S.maxTier + 1, TIERS.length - 1);
+        failBoot("WebGL 사용 불가 — " + (made.log.length ? made.log[made.log.length - 1] : "알 수 없음"));
+        scheduleRetry();
+        return false;
+      }
+      var r = made.renderer, tier = made.tier;
       S.renderer = r;
       S.host = host;
-      try { r.setPixelRatio(Math.min((window.devicePixelRatio || 1), 2)); } catch (e) {}
-      S.dpr = Math.min((window.devicePixelRatio || 1), 2);
-      r.outputColorSpace = T.SRGBColorSpace;
-      r.toneMapping = T.ACESFilmicToneMapping;
-      r.toneMappingExposure = 0.98;
+      S.tier = TIERS.indexOf(tier);
+      S.tierId = (tier && tier.id) || "manual";
+      S.qual = (tier && tier.quality != null) ? tier.quality : 2;
+      try { S.dpr = Math.min((window.devicePixelRatio || 1), (tier && tier.dpr) || 2); } catch (e) { S.dpr = 1; }
+      try { r.setPixelRatio(S.dpr); } catch (e) {}
+      try {
+        r.outputColorSpace = T.SRGBColorSpace;
+        r.toneMapping = T.ACESFilmicToneMapping;
+        r.toneMappingExposure = 0.98;
+      } catch (e) {}
 
       /* WebGLRenderer 가 만든 캔버스를 그대로 무대에 넣는다(다른 캔버스를 만들면
          그리기 결과가 화면에 붙지 않는다) */
@@ -8045,68 +8259,133 @@
       host.insertBefore(cv, host.firstChild);
       S.canvas = cv;
 
-      S.scene = new T.Scene();
-      S.camera = new T.PerspectiveCamera(34, 2, 0.1, 220);
-      S.mirrorCam = new T.PerspectiveCamera(34, 2, 0.1, 220);
-
-      /* 환경 반사 */
       try {
-        var pm = new T.PMREMGenerator(r);
-        pm.compileEquirectangularShader();
-        var eq = envTexture();
-        S.envMap = pm.fromEquirectangular(eq).texture;
-        S.scene.environment = S.envMap;
-        eq.dispose(); pm.dispose();
-      } catch (e) { S.envMap = null; }
+        S.scene = new T.Scene();
+        S.camera = new T.PerspectiveCamera(34, 2, 0.1, 220);
+        S.mirrorCam = new T.PerspectiveCamera(34, 2, 0.1, 220);
 
-      S.glowTex = glowTexture();
-      S.sparkTex = sparkTexture();
-      S.chipTex = discTexture();
-      S.shadowTex = shadowTexture();
+        /* 환경 반사 — 실패해도 3D 는 계속(품질만 떨어진다) */
+        if (S.qual >= 2) {
+          try {
+            var pm = new T.PMREMGenerator(r);
+            pm.compileEquirectangularShader();
+            var eq = envTexture();
+            S.envMap = pm.fromEquirectangular(eq).texture;
+            S.scene.environment = S.envMap;
+            eq.dispose(); pm.dispose();
+          } catch (e) { S.envMap = null; note("환경반사 생략: " + ((e && e.message) || e)); }
+        }
 
-      /* 빛 — 무대 위 스튜디오 조명 + 바닥에서 올라오는 색빛 */
-      var hemi = new T.HemisphereLight(0xdfeaff, 0x241a33, 1.15);
-      S.scene.add(hemi);
-      S.hemi = hemi;
-      var key = new T.DirectionalLight(0xffffff, 2.3);
-      key.position.set(4.2, 8.5, 6.4);
-      S.scene.add(key);
-      S.key = key;
-      var rim = new T.DirectionalLight(0xa8c8ff, 1.1);
-      rim.position.set(-5, 4.2, -6);
-      S.scene.add(rim);
-      S.rim = rim;
-      S.ambient = new T.AmbientLight(0xffffff, 0.08);
-      S.scene.add(S.ambient);
-      /* 카메라 앞쪽 고정 채움광 — 어두운 배경에서도 젤리 얼굴이 또렷하다 */
-      S.fill = new T.DirectionalLight(0xffffff, 0.45);
-      S.fill.position.set(0.6, 2.4, 9);
-      S.scene.add(S.fill);
+        S.glowTex = glowTexture();
+        S.sparkTex = sparkTexture();
+        S.chipTex = discTexture();
+        S.shadowTex = shadowTexture();
 
-      /* 배경 그룹 + 거울 바닥 */
-      S.bgGroup = new T.Group();
-      S.scene.add(S.bgGroup);
-      buildFloor();
+        /* 빛 — 무대 위 스튜디오 조명 + 바닥에서 올라오는 색빛 */
+        var hemi = new T.HemisphereLight(0xdfeaff, 0x241a33, 1.15);
+        S.scene.add(hemi);
+        S.hemi = hemi;
+        var key = new T.DirectionalLight(0xffffff, 2.3);
+        key.position.set(4.2, 8.5, 6.4);
+        S.scene.add(key);
+        S.key = key;
+        var rim = new T.DirectionalLight(0xa8c8ff, 1.1);
+        rim.position.set(-5, 4.2, -6);
+        S.scene.add(rim);
+        S.rim = rim;
+        S.ambient = new T.AmbientLight(0xffffff, 0.08);
+        S.scene.add(S.ambient);
+        /* 카메라 앞쪽 고정 채움광 — 어두운 배경에서도 젤리 얼굴이 또렷하다 */
+        S.fill = new T.DirectionalLight(0xffffff, 0.45);
+        S.fill.position.set(0.6, 2.4, 9);
+        S.scene.add(S.fill);
 
-      /* 모바일에서 GPU 컨텍스트를 잃으면 v18 SVG 젤리로 조용히 돌아간다 */
+        /* 배경 그룹 + 바닥(품질 1 은 거울 반사 없이) */
+        S.bgGroup = new T.Group();
+        S.scene.add(S.bgGroup);
+        if (S.qual >= 2) buildFloor();
+        else buildPlainFloor();
+      } catch (e) {
+        S.booting = false;
+        S.maxTier = Math.min(S.maxTier + 1, TIERS.length - 1);
+        teardown(true);
+        failBoot("3D 무대 준비 실패 — " + ((e && e.message) || e));
+        scheduleRetry();
+        return false;
+      }
+
+      /* GPU 컨텍스트를 잃으면 2D 로 굳지 않고 안전한 설정으로 다시 세운다 */
       try {
         cv.addEventListener("webglcontextlost", function (e) {
-          e.preventDefault();
-          S.why = "WebGL 컨텍스트 손실";
+          if (e && e.preventDefault) e.preventDefault();
+          note("WebGL 컨텍스트 손실 #" + (S.lostCount + 1));
+          S.lostCount++;
           S.on = false;
-          leave();
+          if (S.lostCount <= 2) {
+            S.maxTier = Math.min(S.maxTier + 1, TIERS.length - 1);
+            S.retrying = true;
+            notifyMode();
+            try {
+              window.setTimeout(function () {
+                teardown(true);
+                if (boot()) { try { sync(); } catch (e2) {} }
+                S.retrying = false;
+                notifyMode();
+              }, 120);
+            } catch (e2) { S.retrying = false; failBoot("WebGL 컨텍스트 손실"); }
+          } else {
+            failBoot("WebGL 컨텍스트를 계속 잃습니다");
+            leave();
+          }
         });
       } catch (e) {}
-      bindPointer();
-      resize();
+      try { bindPointer(); } catch (e) { note("입력 연결 실패: " + ((e && e.message) || e)); }
+      try { resize(); } catch (e) { note("크기 계산 실패: " + ((e && e.message) || e)); }
       if (typeof ResizeObserver === "function") {
         try {
           new ResizeObserver(function () { resize(); }).observe(host);
         } catch (e) {}
       }
-      window.addEventListener("resize", resize);
+      try { window.addEventListener("resize", resize); } catch (e) {}
+      try { document.addEventListener("visibilitychange", onVisibility); } catch (e) {}
       S.on = true;
+      S.booting = false;
+      S.tried = true;
+      S.tries = 0;
+      S.why = "";
+      note("3D 켜짐 · 단계 " + S.tierId + " · 품질 " + S.qual);
+      notifyMode();
       return true;
+    }
+
+    /* 실패해도 포기하지 않는다 — 잠시 뒤 더 안전한 설정으로 다시 */
+    function scheduleRetry() {
+      if (typeof window === "undefined" || !window.setTimeout) return;
+      if (S.on || S.retrying) return;
+      if (S.tries >= 3) { notifyMode(); return; }
+      S.tries++;
+      var delay = [400, 1200, 2600][Math.min(S.tries - 1, 2)];
+      S.retrying = true;
+      notifyMode();
+      try {
+        S.retryTimer = window.setTimeout(function () {
+          S.retryTimer = 0;
+          S.retrying = false;
+          if (S.on) { notifyMode(); return; }
+          try { if (typeof isPlayMode === "function" && !isPlayMode()) { notifyMode(); return; } } catch (e) {}
+          if (boot()) { try { sync(); } catch (e) {} }
+          notifyMode();
+        }, delay);
+      } catch (e) { S.retrying = false; }
+    }
+
+    /* 화면이 다시 보이면 크기·3D 상태를 한 번 더 확인한다(WebView 복귀 대비) */
+    function onVisibility() {
+      try {
+        if (typeof document !== "undefined" && document.hidden) return;
+      } catch (e) {}
+      if (!S.on) { if (!S.tries || S.tries < 3) scheduleRetry(); return; }
+      scheduleResize();
     }
 
     /* ── 거울 바닥(실시간 반사 + 물결) ────────────────────── */
@@ -8168,6 +8447,55 @@
       shine.position.y = 0.004;
       S.scene.add(shine);
       S.shine = shine;
+    }
+
+    /* v20 · 품질 1(저사양) 바닥 — 반사 렌더타깃·셰이더 없이 부드러운 원형 바닥만.
+       반사 타깃(512×512)이 문제인 기기에서도 젤리와 조명은 그대로 3D 로 뜬다. */
+    function buildPlainFloor() {
+      var tex = canvasTex(256, function (g, s) {
+        var gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+        gr.addColorStop(0, "rgba(255,255,255,.5)");
+        gr.addColorStop(.45, "rgba(255,255,255,.16)");
+        gr.addColorStop(1, "rgba(255,255,255,0)");
+        g.fillStyle = gr;
+        g.beginPath(); g.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2); g.fill();
+      });
+      S.floorMat = new T.MeshBasicMaterial({
+        map: tex, transparent: true, opacity: 0.5, depthWrite: false, blending: T.AdditiveBlending
+      });
+      S.floor = new T.Mesh(new T.CircleGeometry(9.5, 64), S.floorMat);
+      S.floor.rotation.x = -Math.PI / 2;
+      S.floor.position.y = 0.002;
+      S.floor.renderOrder = 2;
+      S.scene.add(S.floor);
+      S.shine = S.floor;
+    }
+
+    /* v20 · 무대를 다시 세울 때(재시도·컨텍스트 복구) 이전 장면을 말끔히 치운다 */
+    function teardown(dropStep) {
+      if (S.raf) {
+        try { window.cancelAnimationFrame(S.raf); } catch (e) {}
+        S.raf = 0;
+      }
+      try { if (S.renderer && S.renderer.dispose) S.renderer.dispose(); } catch (e) {}
+      if (S.canvas && S.canvas.parentNode) {
+        try { S.canvas.parentNode.removeChild(S.canvas); } catch (e) {}
+      }
+      if (dropStep && typeof GEO_CACHE === "object") {
+        /* 지오메트리 캐시는 다시 만들면 되므로 비운다(컨텍스트가 바뀌면 GPU 버퍼가 무효) */
+        try { for (var k in GEO_CACHE) delete GEO_CACHE[k]; } catch (e) {}
+      }
+      S.renderer = null; S.canvas = null; S.scene = null; S.camera = null; S.mirrorCam = null;
+      S.mirrorRT = null; S.floor = null; S.floorMat = null; S.shine = null;
+      S.bgGroup = null; S.bgId = ""; S.bgBuild = ""; S.bgTick = null; S.bgRefs = null;
+      S.chars = {}; S.parts = []; S.rings = []; S.confetti = null; S.sparks = [];
+      S.glowTex = null; S.sparkTex = null; S.chipTex = null; S.shadowTex = null; S.envMap = null;
+      S.heartTex = null; S.w = 0; S.h = 0; S.stats = { frames: 0, drawCalls: 0, tris: 0 };
+      S.on = false;
+      try {
+        var stage = document.getElementById("playStage");
+        if (stage && stage.classList && stage.classList.remove) stage.classList.remove("p3-on");
+      } catch (e) {}
     }
 
     /* ── 젤리 몸통 지오메트리 5종 ─────────────────────────── */
@@ -8312,6 +8640,20 @@
       5: { y: 0.02, z: 0.96, dx: 0.30, s: 1.0, armX: 0.98, armY: -0.50, armZ: 0.24, armRot: 0.74 }
     };
 
+    /* v20 · 젤리 재질 — 품질 2 는 유리(MeshPhysicalMaterial), 품질 1(저사양·구형 WebView)은
+       클리어코트·이리데센스 없이 MeshStandardMaterial 로 같은 색·발광을 낸다.
+       (일부 모바일 GPU 드라이버가 Physical 셰이더를 컴파일하지 못해 2D 로 떨어지던 문제 회피) */
+    function jellyMat(opts) {
+      if (S.qual >= 2) return new T.MeshPhysicalMaterial(opts);
+      var o = {};
+      for (var k in opts) {
+        if (/^(clearcoat|clearcoatRoughness|sheen|sheenColor|sheenRoughness|iridescence|iridescenceIOR|transmission|thickness|attenuationColor|attenuationDistance|specularIntensity|specularColor)$/.test(k)) continue;
+        o[k] = opts[k];
+      }
+      if (o.roughness == null) o.roughness = 0.34;
+      return new T.MeshStandardMaterial(o);
+    }
+
     /* ── 젤리 한 마리 만들기 ─────────────────────────────── */
     function buildChar(slot) {
       var pal = PAL[slot] || PAL[1];
@@ -8326,12 +8668,12 @@
       base.add(jelly);
       root.add(base);
 
-      var matArm = new T.MeshPhysicalMaterial({
+      var matArm = jellyMat({
         color: pal.base, emissive: pal.deep, emissiveIntensity: 0.14,
         metalness: 0.0, roughness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.08,
         envMapIntensity: 1.2, transparent: true, opacity: 0.97
       });
-      var mat = new T.MeshPhysicalMaterial({
+      var mat = jellyMat({
         color: 0xffffff, vertexColors: true, emissive: pal.deep, emissiveIntensity: 0.12,
         metalness: 0.0, roughness: 0.2, clearcoat: 0.75, clearcoatRoughness: 0.08,
         envMapIntensity: 1.35, transparent: true, opacity: 0.97,
@@ -8374,7 +8716,7 @@
       var face = new T.Group();
       face.position.set(0, f.y, 0);
       jelly.add(face);
-      var eyeMat = new T.MeshPhysicalMaterial({
+      var eyeMat = jellyMat({
         color: 0x20263c, roughness: 0.18, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.05
       });
       function makeEye(sx) {
@@ -8399,7 +8741,7 @@
       var mouth = new T.Group();
       mouth.position.set(0, -0.20 * f.s, f.z + 0.01);
       face.add(mouth);
-      var mouthMat = new T.MeshPhysicalMaterial({ color: 0x8a2340, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 });
+      var mouthMat = jellyMat({ color: 0x8a2340, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 });
       var smile = new T.Mesh(new T.TorusGeometry(0.112 * f.s, 0.03 * f.s, 8, 18, Math.PI), mouthMat);
       smile.rotation.z = Math.PI;
       mouth.add(smile);
@@ -8987,18 +9329,41 @@
     function resize() {
       if (!S.on || !S.renderer) return;
       var host = S.host;
-      var w = Math.max(1, host.clientWidth || 360);
-      var h = Math.max(1, host.clientHeight || 188);
+      if (!host) return;
+      var box = p3ClampSize(host.clientWidth, host.clientHeight);
+      if (!box.ok) {
+        /* v20 · 0×0(아직 레이아웃 전·탭이 숨은 상태)에서는 1px 짜리 캔버스를 만들지 않고,
+           이전 크기를 유지한 채 다음 프레임에 다시 잰다. */
+        if (S.w > 1 && S.h > 1) { scheduleResize(); return; }
+        box = { w: 360, h: 188, ok: false };
+        scheduleResize();
+      }
+      var w = box.w, h = box.h;
       S.w = w; S.h = h;
-      S.renderer.setSize(w, h, false);
-      S.canvas.style.width = w + "px";
-      S.canvas.style.height = h + "px";
-      S.camera.aspect = w / h;
-      S.camera.updateProjectionMatrix();
+      try {
+        S.renderer.setSize(w, h, false);
+        S.canvas.style.width = w + "px";
+        S.canvas.style.height = h + "px";
+        S.camera.aspect = w / h;
+        S.camera.updateProjectionMatrix();
+      } catch (e) { note("크기 적용 실패: " + ((e && e.message) || e)); }
       fitCam();
-      var rw = Math.min(512, Math.round(w * S.dpr * 0.6));
-      var rh = Math.min(512, Math.round(h * S.dpr * 0.6));
-      S.mirrorRT.setSize(Math.max(128, rw), Math.max(128, rh));
+      if (S.mirrorRT) {
+        var rw = Math.min(512, Math.round(w * S.dpr * 0.6));
+        var rh = Math.min(512, Math.round(h * S.dpr * 0.6));
+        try { S.mirrorRT.setSize(Math.max(128, rw), Math.max(128, rh)); } catch (e) {}
+      }
+    }
+    /* 크기를 다시 재야 할 때(숨은 탭이 열렸을 때 등) — 한 번만 예약 */
+    function scheduleResize() {
+      if (S.resizeTimer || typeof window === "undefined" || !window.setTimeout) return;
+      try {
+        S.resizeTimer = window.setTimeout(function () {
+          S.resizeTimer = 0;
+          if (!S.on) return;
+          resize();
+        }, 90);
+      } catch (e) { S.resizeTimer = 0; }
     }
     function fitCam() {
       var vf = (S.camera.fov * Math.PI) / 180;
@@ -9036,29 +9401,44 @@
     /* ── 캐릭터 동기화 ─────────────────────────────────── */
     function sync() {
       if (typeof isPlayMode !== "function" || !isPlayMode()) { leave(); return false; }
-      if (!boot()) return false;
+      if (!boot()) { notifyMode(); return false; }
       var stage = document.getElementById("playStage");
       if (!stage) return false;
+      /* v20 · 3D 가 켜졌으면 무대 표시를 먼저 한다. 캐릭터 하나가 실패해도
+         무대 전체가 2D 로 떨어지지 않게 캐릭터별로 따로 보호한다. */
+      try { stage.classList.add("p3-on"); } catch (e) {}
+      notifyMode();
       var keep = {};
+      var built = 0;
       var list = (typeof playCast !== "undefined" && playCast) ? playCast : [];
       for (var i = 0; i < list.length; i++) {
         var c = list[i];
         if (!c) continue;
         keep[c.slot] = 1;
-        var o = S.chars[c.slot];
-        if (!o) {
-          o = buildChar(c.slot + 1);
-          S.chars[c.slot] = o;
-          S.scene.add(o.root);
-        }
-        o.cast = c;
+        try {
+          var o = S.chars[c.slot];
+          if (!o) {
+            o = buildChar(c.slot + 1);
+            S.chars[c.slot] = o;
+            S.scene.add(o.root);
+          }
+          o.cast = c;
+          built++;
+        } catch (e) { note("캐릭터 " + (c.slot + 1) + " 실패: " + ((e && e.message) || e)); }
+      }
+      /* 한 마리도 못 만들었으면 3D 무대를 보여 봐야 빈 화면 → 2D 로 돌려준다 */
+      if (list.length > 0 && built === 0) {
+        failBoot("3D 캐릭터를 만들지 못했습니다");
+        leave();
+        return false;
       }
       for (var k in S.chars) {
-        if (!keep[k]) { disposeChar(S.chars[k]); delete S.chars[k]; }
+        if (!keep[k]) { try { disposeChar(S.chars[k]); } catch (e) {} delete S.chars[k]; }
       }
-      stage.classList.add("p3-on");
-      setBg((typeof state !== "undefined" && state.playBg) ? state.playBg : "mountain");
-      setParty(typeof state !== "undefined" && !!state.playParty);
+      try { setBg((typeof state !== "undefined" && state.playBg) ? state.playBg : "mountain"); }
+      catch (e) { note("배경 실패: " + ((e && e.message) || e)); }
+      try { setParty(typeof state !== "undefined" && !!state.playParty); }
+      catch (e) { note("파티 실패: " + ((e && e.message) || e)); }
       resize();
       if (!S.raf) { S.last = 0; S.raf = window.requestAnimationFrame(loop); }
       return true;
@@ -9080,6 +9460,7 @@
         S.raf = 0;
       }
       S.drag = null;
+      notifyMode();
     }
     function ensureOn() {
       var st = document.getElementById("playStage");
@@ -9416,7 +9797,7 @@
       tickConfetti(dt);
       if (S.bgTick) S.bgTick(dt);
       tickAmbience(dt);
-      if (S.mirrorRT) renderMirror();
+      if (S.mirrorRT && S.floorMat && S.floorMat.uniforms) renderMirror();
       S.renderer.render(S.scene, S.camera);
       S.stats.frames++;
       S.stats.frameMs = Math.round((performance.now() - S.frameStart) * 10) / 10;
@@ -9455,10 +9836,22 @@
       var dt = S.last ? Math.min(0.05, Math.max(0.001, (now - S.last) / 1000)) : 0.016;
       S.last = now;
       S.t += dt;
+      /* v20 · 크기가 0 이거나 바뀌었으면(탭이 늦게 열린 경우) 스스로 다시 잰다 */
+      if (S.host && (S.w < 2 || S.h < 2)) scheduleResize();
       try { frame(dt); } catch (e) {
-        S.why = "frame: " + (e && e.message);
+        S.frameErrs++;
+        note("frame 오류 #" + S.frameErrs + ": " + ((e && e.message) || e));
         if (window.console && console.warn) console.warn("[3D]", e);
-        leave();
+        /* v20 · 한 번의 오류로 2D 로 굳히지 않는다. 두 번까지는 더 안전한 설정으로
+           무대를 다시 세우고, 그것도 안 되면 그때 SVG 젤리로 돌아간다. */
+        if (S.frameErrs <= 2) {
+          S.maxTier = Math.min(S.maxTier + 1, TIERS.length - 1);
+          teardown(true);
+          scheduleRetry();
+        } else {
+          S.why = "frame: " + ((e && e.message) || e);
+          leave();
+        }
       }
     }
 
@@ -9584,9 +9977,25 @@
       dbg: function () { return { scene: S.scene, camera: S.camera, renderer: S.renderer, chars: S.chars, floor: S.floor, bgGroup: S.bgGroup, S: S }; },
       supported: function () { return boot(); },
       isOn: function () { return S.on; },
+      /* v20 · 배지의 '🔄 3D 다시 시도' — 처음 단계부터 다시, 포기하지 않고 */
+      retry: function (hard) {
+        if (hard) {
+          S.tries = 0; S.frameErrs = 0; S.lostCount = 0; S.maxTier = 0; S.why = "";
+          try { if (S.canvas || S.renderer || S.scene) teardown(true); } catch (e) {}
+        }
+        S.tried = false;
+        var ok = boot();
+        if (ok) { try { sync(); } catch (e) {} }
+        notifyMode();
+        return ok;
+      },
+      log: function () { return S.log.slice(); },
       state: function () {
         return {
           on: S.on, why: S.why, bg: S.bgId, party: S.party, chars: Object.keys(S.chars).length,
+          mode: S.mode, tier: S.tierId, tierIndex: S.tier, quality: S.qual, tries: S.tries,
+          retrying: !!S.retrying, frameErrs: S.frameErrs, lost: S.lostCount, dpr: S.dpr,
+          log: S.log.slice(-8),
           frames: S.stats.frames, frameMs: S.stats.frameMs, drawCalls: S.stats.drawCalls, tris: S.stats.tris,
           w: S.w, h: S.h, camDist: S.camDist, yaw: S.camYaw, pitch: S.camPitch, zoom: S.camZoom,
           camPos: S.camera ? [+S.camera.position.x.toFixed(2), +S.camera.position.y.toFixed(2), +S.camera.position.z.toFixed(2)] : null,
@@ -10303,6 +10712,17 @@
     });
     $("playExpandBtn").addEventListener("click", function () { togglePlayFocus(!state.playFocus); });
     $("playBgBtn").addEventListener("click", function () { cyclePlayBg(); });
+    /* v20 — 3D/2D 배지: 누르면 이유·진단 로그, 거기서 다시 시도 */
+    var modeBtn = $("p3Mode");
+    if (modeBtn) modeBtn.addEventListener("click", function () { p3WhyToggle(); });
+    var whyClose = $("p3WhyClose");
+    if (whyClose) whyClose.addEventListener("click", function () { p3WhyToggle(false); });
+    var whyRetry = $("p3RetryBtn");
+    if (whyRetry) whyRetry.addEventListener("click", function () {
+      var ok = p3Do("retry", true);
+      toast(ok ? "🧊 3D 무대를 다시 켰어요" : "지금 기기에서는 3D(WebGL)가 막혀 있어요 — 진단을 확인해 주세요");
+      p3BadgeSync();
+    });
     bindPlayTouch();
 
     /* 놀이터를 떠나거나 탭이 가려지면 걷기 루프를 멈춘다 */
