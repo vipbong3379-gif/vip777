@@ -2630,22 +2630,28 @@ function importState(json) {
       var tw = ctx.measureText(label).width;
       var rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
       var baseY = y;
-      for (var tries = 0; tries < 3 && hits(rect); tries++) {
-        y -= 15;
-        rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
+      /* 겹치면 좌우로 먼저 비켜 보고, 그래도 겹치면 위로 올린다 */
+      var shifts = [[0, 0], [tw / 2 + 12, 0], [-tw / 2 - 12, 0], [0, -16], [tw / 2 + 10, -16], [-tw / 2 - 10, -16]];
+      for (var tries = 0; tries < shifts.length; tries++) {
+        var cand = { x: x + shifts[tries][0] - tw / 2 - 7, y: y + shifts[tries][1] - 8, w: tw + 14, h: 16 };
+        if (!hits(cand)) { rect = cand; break; }
       }
       placed.push(rect);
-      if (baseY - y > 4) {
-        ctx.strokeStyle = "rgba(10,16,32,.4)"; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x, rect.y + rect.h); ctx.lineTo(x, s.y - 24 * cam.zoom); ctx.stroke();
+      if (rect.x + rect.w / 2 !== x || baseY - (rect.y + 8) > 4) {
+        ctx.strokeStyle = "rgba(10,16,32,.38)"; ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rect.x + rect.w / 2, rect.y + (rect.y + 8 > baseY ? 0 : rect.h));
+        ctx.lineTo(x, s.y - 24 * cam.zoom);
+        ctx.stroke();
       }
 
       /* 에너지 바 */
       var bw = 30, bh = 3;
-      roundRect(x - bw / 2, y + 9, bw, bh, 1.5);
+      var barX = rect.x + rect.w / 2;
+      roundRect(barX - bw / 2, rect.y + rect.h + 1, bw, bh, 1.5);
       ctx.fillStyle = "rgba(8,12,26,.55)"; ctx.fill();
       var ratio = clamp(c.energy / 100, 0, 1);
-      roundRect(x - bw / 2, y + 9, Math.max(2, bw * ratio), bh, 1.5);
+      roundRect(barX - bw / 2, rect.y + rect.h + 1, Math.max(2, bw * ratio), bh, 1.5);
       ctx.fillStyle = ratio > 0.5 ? "#6ee7a8" : (ratio > 0.22 ? "#ffd166" : "#ff7b7b");
       ctx.fill();
 
@@ -2654,7 +2660,7 @@ function importState(json) {
       ctx.fillStyle = "rgba(7,11,24,.78)"; ctx.fill();
       ctx.strokeStyle = c.color; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = "#f2f6ff";
-      ctx.fillText(label, x, y - 0.5);
+      ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2);
     }
 
     /* 말풍선은 최신 3개만, 겹치면 건너뛴다 */
