@@ -2785,7 +2785,10 @@
   .stage-crit.is-speaking .st-body,
   .stage-crit.is-thinking .st-body{background:none;box-shadow:none;border-radius:0;}
   .play-stage.p3-on .pc-bodywrap{opacity:0;visibility:hidden;pointer-events:none;}
-  .play-stage.p3-on .pc-jelly{visibility:hidden;}
+  /* 몸통 상자(.pc-bodywrap)는 말풍선 높이를 잡느라 자리를 지키고,
+     그 안의 그림은 통째로 그리지 않는다(일부 브라우저에서 필터가 걸린 SVG 가
+     opacity:0 을 무시하고 겹쳐 보이던 문제 회피). */
+  .play-stage.p3-on .pc-bodywrap > *{display:none;}
   .play-stage.p3-on .pc-bubble{
     background:rgba(255,255,255,.95);
     box-shadow:0 6px 16px -8px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.75) inset;
@@ -7118,6 +7121,12 @@
     if (!stage) return;
     stage.className = "play-stage" + (state.playParty ? " party" : "") +
       (state.playBg ? " bg-" + state.playBg : "");
+    /* v19 — 3D 무대가 켜져 있으면 클래스를 다시 계산해도 p3-on 을 잃지 않는다 */
+    try {
+      if (typeof P3 !== "undefined" && P3 && typeof P3.isOn === "function" && P3.isOn()) {
+        stage.className += " p3-on";
+      }
+    } catch (e) {}
     if (state.playBg) stage.setAttribute("data-bg", state.playBg);
     else if (typeof stage.removeAttribute === "function") stage.removeAttribute("data-bg");
   }
@@ -8084,6 +8093,7 @@
         cv.addEventListener("webglcontextlost", function (e) {
           e.preventDefault();
           S.why = "WebGL 컨텍스트 손실";
+          S.on = false;
           leave();
         });
       } catch (e) {}
@@ -9054,6 +9064,15 @@
       return true;
     }
     function leave() {
+      /* 3D 를 켜면서 비워 둔 몸통 상자를 되살린다(폴백·모드 전환) */
+      if (S.stripped) {
+        S.stripped = false;
+        try {
+          if (typeof isPlayMode === "function" && isPlayMode() && typeof renderPlayStage === "function") {
+            setTimeout(renderPlayStage, 0);
+          }
+        } catch (e) {}
+      }
       var stage = document.getElementById("playStage");
       if (stage && stage.classList && stage.classList.remove) stage.classList.remove("p3-on");
       if (S.raf) {
@@ -9064,7 +9083,20 @@
     }
     function ensureOn() {
       var st = document.getElementById("playStage");
-      if (st && st.classList && st.classList.add) st.classList.add("p3-on");
+      if (!st) return;
+      if (st.classList && st.classList.add) st.classList.add("p3-on");
+      /* 3D 가 확실히 켜졌으면 몸통 상자(.pc-bodywrap)는 말풍선 높이를 잡는 자리만 남기고
+         내용을 비운다. (일부 브라우저에서 opacity:0·display:none 인 SVG 가 겹쳐 그려져
+         젤리가 두 겹으로 보이던 문제를 원천 차단) */
+      var boxes = st.querySelectorAll ? st.querySelectorAll(".pc-bodywrap") : [];
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i];
+        if (b && b.firstChild && !b.__p3empty) {
+          while (b.firstChild) b.removeChild(b.firstChild);
+          b.__p3empty = true;
+          S.stripped = true;
+        }
+      }
     }
     function setBg(id) {
       if (!S.on) { S.bgBuild = ""; S.bgId = id || ""; return; }
@@ -9549,6 +9581,7 @@
       frame: function (dt) { if (S.on) frame(dt || 0.016); },
       dbg: function () { return { scene: S.scene, camera: S.camera, renderer: S.renderer, chars: S.chars, floor: S.floor, bgGroup: S.bgGroup, S: S }; },
       supported: function () { return boot(); },
+      isOn: function () { return S.on; },
       state: function () {
         return {
           on: S.on, why: S.why, bg: S.bgId, party: S.party, chars: Object.keys(S.chars).length,
