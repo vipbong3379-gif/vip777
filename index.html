@@ -8962,7 +8962,10 @@
       clearBg();
       var sky = SKY[id] || SKY.mountain;
       S.scene.fog = new T.Fog(sky.fog, 42, 135);
-      if (S.floorMat) S.floorMat.uniforms.uOpacity.value = (id === "disco" || id === "galaxy" || id === "camp" || id === "street") ? 0.8 : 0.62;
+      /* 품질 1(저사양) 무대는 반사 셰이더가 없어 uniforms 가 없다 — 있을 때만 조절 */
+      if (S.floorMat && S.floorMat.uniforms && S.floorMat.uniforms.uOpacity) {
+        S.floorMat.uniforms.uOpacity.value = (id === "disco" || id === "galaxy" || id === "camp" || id === "street") ? 0.8 : 0.62;
+      }
       if (S.hemi) { S.hemi.intensity = sky.amb * 0.62; S.hemi.color.setHex(sky.mid); S.hemi.groundColor.setHex(sky.ground); }
       if (S.key) S.key.intensity = (id === "disco" || id === "galaxy" || id === "camp" || id === "street") ? 1.7 : 2.3;
       if (S.ambient) S.ambient.intensity = (id === "mountain" || id === "sea") ? 0.45 : 0.22;
