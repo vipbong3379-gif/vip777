@@ -128,7 +128,7 @@ h4{margin:0}
 .dock{flex:0 0 auto;padding:0 8px calc(6px + var(--safe));position:relative;z-index:6}
 .dock-panel{
   background:var(--glass);border:1px solid var(--line);border-radius:18px 18px 14px 14px;
-  height:152px;overflow-y:auto;overflow-x:hidden;padding:10px 11px 9px;
+  height:176px;overflow-y:auto;overflow-x:hidden;padding:9px 11px 9px;
   box-shadow:0 -12px 30px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.05);
   backdrop-filter:blur(14px);
 }
@@ -139,7 +139,7 @@ h4{margin:0}
 .panel-head span{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{
-  display:inline-flex;align-items:center;gap:5px;padding:7px 10px;border-radius:11px;
+  display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border-radius:11px;
   background:rgba(255,255,255,.06);border:1px solid var(--line);font-size:11px;font-weight:700;
   color:#dbe4ff;line-height:1.15;
 }
@@ -182,6 +182,9 @@ h4{margin:0}
 .switch input:checked + i::after{transform:translateX(16px)}
 .switch.big{font-size:12px;padding:9px 10px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
 .switch.big small{display:block;font-size:9.5px;color:var(--muted);font-weight:600;margin-top:2px}
+.mini-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.mini-stats span{display:flex;align-items:center;gap:4px;padding:6px 7px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);font-size:9.5px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden}
+.mini-stats b{color:var(--txt);font-size:11px}
 .pop-row{display:flex;align-items:center;gap:10px;margin-top:9px;font-size:10.5px;color:var(--muted);font-weight:700}
 .pop-row b{color:var(--txt);font-size:12px}
 .pop-row input[type=range]{flex:1;accent-color:#6ee7ff;height:22px}
@@ -274,7 +277,9 @@ h4{margin:0}
 .cit-goal::before{content:"🎯 목표 · ";font-weight:800}
 .cit-sec{margin-bottom:12px}
 .cit-sec h4{font-size:10px;color:var(--muted);font-weight:800;margin-bottom:6px}
-ul.mem{margin:0;padding-left:15px;font-size:10.5px;line-height:1.55;color:#cbd6f2;max-height:104px;overflow-y:auto}
+ul.mem{margin:0;padding-left:15px;font-size:10.5px;line-height:1.55;color:#cbd6f2;max-height:104px;overflow-y:auto;scrollbar-width:thin}
+ul.mem::-webkit-scrollbar{width:3px}
+ul.mem::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:3px}
 ul.mem li::marker{color:#6ee7ff}
 .rel-list{display:flex;flex-wrap:wrap;gap:5px}
 .rel{font-size:9.5px;font-weight:700;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
@@ -376,6 +381,7 @@ ul.mem li::marker{color:#6ee7ff}
         <div class="panel active" data-panel="weather">
           <div class="panel-head"><b>🌦️ 날씨·시간</b><span id="weatherTip"></span></div>
           <div class="chips row5" id="weatherChips"></div>
+          <div class="mini-stats" id="miniStats"></div>
         </div>
 
         <div class="panel" data-panel="item">
@@ -625,6 +631,15 @@ var REVELATION_REPLIES = [
 /* ══════════════════ 작은 도우미 ══════════════════ */
 function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+/* 받침에 따라 조사를 고른다: josa("사과", "을", "를") → "를" */
+function josa(word, withBatchim, withoutBatchim) {
+  var str = String(word == null ? "" : word).trim();
+  if (!str) return withBatchim;
+  var code = str.charCodeAt(str.length - 1);
+  if (code < 0xAC00 || code > 0xD7A3) return withBatchim;
+  return (code - 0xAC00) % 28 !== 0 ? withBatchim : withoutBatchim;
+}
+
 function makeRng(seed) {
   var a = (seed >>> 0) || 0x9e3779b9;
   return function () {
@@ -755,7 +770,7 @@ function setCitizenCount(city, n, rng) {
     var spot = freeTileNear(city, c, rng) || { gx: 4, gy: 4 };
     c.gx = c.homeGx = spot.gx; c.gy = c.homeGy = spot.gy;
     city.citizens.push(c);
-    addLog(city, "✨ 새 시민 " + c.emoji + " " + c.name + "이(가) 도시에 도착했다.", "✨");
+    addLog(city, "✨ 새 시민 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " 도시에 도착했다.", "✨");
   }
   return city.citizens.length;
 }
@@ -870,7 +885,7 @@ function dropItem(city, kind, gx, gy, extra) {
     born: city.tick
   };
   city.items.push(item);
-  addLog(city, "🎁 창조주가 " + item.emoji + " " + item.name + "을(를) 내려놓았다.", "🎁");
+  addLog(city, "🎁 창조주가 " + item.emoji + " " + item.name + josa(item.name, "을", "를") + " 내려놓았다.", "🎁");
   if (kind === "ember") dropFire(city, gx, gy);
   return { ok: true, item: item };
 }
@@ -890,7 +905,7 @@ function placeStructure(city, kind, gx, gy) {
   }
   var s = { id: "s" + (city.nextId++), kind: kind, gx: gx, gy: gy, h: STRUCTURE_KINDS[kind].h, built: city.tick, fireTicks: 0 };
   city.structures.push(s);
-  addLog(city, "🏗️ 창조주가 " + STRUCTURE_KINDS[kind].name + "을(를) 세웠다.", "🏗️");
+  addLog(city, "🏗️ 창조주가 " + STRUCTURE_KINDS[kind].name + josa(STRUCTURE_KINDS[kind].name, "을", "를") + " 세웠다.", "🏗️");
   return { ok: true, structure: s };
 }
 
@@ -1077,7 +1092,7 @@ function decideDemoAction(c, city, rng) {
     if (shelter) {
       return { action: "enter", target: { gx: shelter.gx, gy: shelter.gy },
                say: pick(rng, LINES[city.weather] || LINES.clear),
-               memo: "날씨를 피해 " + STRUCTURE_KINDS[shelter.kind].name + "로 들어갔다" };
+               memo: "날씨를 피해 " + STRUCTURE_KINDS[shelter.kind].name + " 안으로 들어감" };
     }
   }
 
@@ -1096,7 +1111,7 @@ function decideDemoAction(c, city, rng) {
   if (item && !justMissed && c.inventory.length < 5 && rng() < 0.8) {
     return { action: "pickup", target: { gx: item.gx, gy: item.gy }, itemId: item.id,
              say: pick(rng, LINES.pickup).replace("{item}", item.emoji + " " + item.name),
-             memo: item.name + "을(를) 주우러 갔다" };
+             memo: item.name + " 주우러 감" };
   }
 
   /* 5) 농구공을 보면 논다 */
@@ -1115,7 +1130,7 @@ function decideDemoAction(c, city, rng) {
       if (kind === "shop" && c.credits < 80) kind = "tree";
       return { action: "build", target: spot, buildKind: kind,
                say: pick(rng, LINES.build).replace("{name}", STRUCTURE_KINDS[kind].name),
-               memo: STRUCTURE_KINDS[kind].name + "을(를) 지었다" };
+               memo: STRUCTURE_KINDS[kind].name + " 건설" };
     }
   }
 
@@ -1161,6 +1176,8 @@ function queueAction(city, c, a) {
 
 function remember(c, city, text) {
   if (!text) return;
+  var last = c.memory[c.memory.length - 1];
+  if (last && last.text === text) return;
   c.memory.push({ tick: city.tick, text: text });
   if (c.memory.length > 14) c.memory = c.memory.slice(-14);
 }
@@ -1494,7 +1511,7 @@ function tickFires(city, rng) {
       }
       if (nbr !== null) {
         var burned = city.structures[nbr];
-        out.push(ev("🔥", "불이 " + STRUCTURE_KINDS[burned.kind].name + "(으)로 번져 타 버렸다!"));
+        out.push(ev("🔥", "불이 " + STRUCTURE_KINDS[burned.kind].name + josa(STRUCTURE_KINDS[burned.kind].name, "으로", "로") + " 번져 타 버렸다!"));
         city.structures.splice(nbr, 1);
         s.fireTicks = 3;
       } else {
@@ -1772,7 +1789,7 @@ function importState(json) {
     cam.minZoom = cam.baseZoom * 0.75;
     cam.maxZoom = Math.max(2.2, cam.baseZoom * 2.8);
     cam.panX = 0;
-    cam.panY = -((GRID - 1) * TILE_H / 2) + 36;
+    cam.panY = -((GRID - 1) * TILE_H / 2) + 44;
   }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
   window.addEventListener("resize", resize);
@@ -1940,6 +1957,11 @@ function importState(json) {
     diamondPath(w.x, w.y, hw - 0.4, hd - 0.4);
     ctx.fillStyle = color;
     ctx.fill();
+    if (city.weather === "snow" && !road) {
+      ctx.fillStyle = "rgba(255,255,255,.34)";
+      diamondPath(w.x, w.y, hw - 0.4, hd - 0.4);
+      ctx.fill();
+    }
     ctx.strokeStyle = road ? "rgba(120,100,66,.18)" : "rgba(20,70,40,.16)";
     ctx.lineWidth = 1;
     ctx.stroke();
@@ -2076,6 +2098,15 @@ function importState(json) {
     ctx.closePath(); ctx.fillStyle = roof; ctx.fill();
     ctx.strokeStyle = "rgba(0,0,0,.18)"; ctx.lineWidth = 0.9;
     ctx.beginPath(); ctx.moveTo(cx - ow, cy - wh); ctx.lineTo(cx, cy + od - wh); ctx.lineTo(cx + ow, cy - wh); ctx.stroke();
+    if (city.weather === "snow") {
+      ctx.fillStyle = "rgba(255,255,255,.92)";
+      ctx.beginPath();
+      ctx.moveTo(cx - ow * 0.82, cy - wh - rh * 0.28);
+      ctx.lineTo(cx, cy - wh - rh * 0.74);
+      ctx.lineTo(cx + ow * 0.82, cy - wh - rh * 0.28);
+      ctx.lineTo(cx, cy + od - wh - 1.5);
+      ctx.closePath(); ctx.fill();
+    }
     /* 굴뚝 */
     drawBox(cx + 9, cy - wh - 6, 2.6, 1.8, 8, "#d9c3a3", "#c2a888", "#cfb695");
     /* 문 + 창문 */
@@ -2092,6 +2123,10 @@ function importState(json) {
     ctx.fillStyle = "rgba(0,0,0,.17)";
     ellipse(cx - 3, cy + 3, hw + 2, hd * 0.85);
     drawBox(cx, cy, hw, hd, wh, "#fbeccd", "#e0c189", "#f0d8a8");
+    if (city.weather === "snow") {
+      diamondPath(cx + 2, cy - wh + 1, hw - 4, hd - 3);
+      ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fill();
+    }
     /* 차양 줄무늬 */
     for (var i = 0; i < 5; i++) {
       ctx.beginPath();
@@ -2139,6 +2174,14 @@ function importState(json) {
     ctx.beginPath();
     ctx.moveTo(cx, cy + hd + 2 - wh); ctx.lineTo(cx + ow, cy - wh); ctx.lineTo(cx, cy - wh - rh);
     ctx.closePath(); ctx.fillStyle = "#5b8def"; ctx.fill();
+    if (city.weather === "snow") {
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      ctx.beginPath();
+      ctx.moveTo(cx - ow * 0.8, cy - wh - rh * 0.3);
+      ctx.lineTo(cx, cy - wh - rh * 0.8);
+      ctx.lineTo(cx + ow * 0.8, cy - wh - rh * 0.3);
+      ctx.closePath(); ctx.fill();
+    }
     ctx.fillStyle = "#2d4f92";
     roundRect(cx - 9, cy - wh - 8, 30, 10, 2.5); ctx.fill();
     ctx.fillStyle = "#eaf1ff";
@@ -2168,6 +2211,10 @@ function importState(json) {
     ellipse(cx + sway - 7, cy - 24, 7.5, 7);
     ctx.fillStyle = leaf;
     ellipse(cx + sway + 7, cy - 26, 7, 6.6);
+    if (city.weather === "snow") {
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ellipse(cx + sway - 2, cy - 37, 9, 3.6);
+    }
     if (v > 0.62) {
       ctx.fillStyle = "#ff8fab";
       ctx.beginPath(); ctx.arc(cx + sway + 3, cy - 35, 1.6, 0, 7); ctx.fill();
@@ -2582,11 +2629,16 @@ function importState(json) {
       ctx.font = fontName;
       var tw = ctx.measureText(label).width;
       var rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
+      var baseY = y;
       for (var tries = 0; tries < 3 && hits(rect); tries++) {
         y -= 15;
         rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
       }
       placed.push(rect);
+      if (baseY - y > 4) {
+        ctx.strokeStyle = "rgba(10,16,32,.4)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, rect.y + rect.h); ctx.lineTo(x, s.y - 24 * cam.zoom); ctx.stroke();
+      }
 
       /* 에너지 바 */
       var bw = 30, bh = 3;
@@ -2799,7 +2851,7 @@ function importState(json) {
   function tileUnder(sx, sy) { return tileFromScreen(sx, sy, cam); }
 
   function citizenNear(sx, sy) {
-    var best = null, bestD = 26;
+    var best = null, bestD = 18;
     for (var i = 0; i < city.citizens.length; i++) {
       var c = city.citizens[i];
       var p = dispPos[c.id] || c;
@@ -3070,6 +3122,10 @@ function importState(json) {
     $("modeBadge").textContent = city.rules.mode === "city" ? "🏙️ 생존 경쟁 도시" : "🏝️ 자유 놀이 섬";
     $("sideMode").textContent = city.rules.mode === "city" ? "생존 경쟁" : "자유 놀이";
     $("weatherTip").textContent = w.tip;
+    var avgE = Math.round(city.citizens.reduce(function (a, c) { return a + c.energy; }, 0) / Math.max(1, city.citizens.length));
+    var totalC = city.citizens.reduce(function (a, c) { return a + c.credits; }, 0);
+    $("miniStats").innerHTML = '<span>👥 시민 <b>' + city.citizens.length + '명</b></span>' +
+      '<span>⚡ 평균 <b>' + avgE + '</b></span><span>💰 크레딧 <b>' + totalC + '</b></span>';
     $("brainBadge").textContent = (settings.live && settings.key) ? "🧠 AI 실연동" : "🎮 데모 엔진";
     $("brainBadge").classList.toggle("live", !!(settings.live && settings.key));
 
