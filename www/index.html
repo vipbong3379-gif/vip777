@@ -9333,7 +9333,9 @@
         o.root.position.set(o.x, hop, o.z);
         var lean = walking ? -o.dir * 0.16 : Math.sin(t * 1.1) * 0.03;
         o.base.rotation.z = lean + (party ? Math.sin(t * 6) * 0.08 : 0);
-        o.jelly.rotation.y = o.turn * 1.9 + Math.sin(t * 0.7) * 0.08 + o.dir * (walking ? 0.35 : 0.0);
+        /* 카메라를 돌려도 젤리는 화면 쪽을 계속 바라보게(0.75만 따라 돈다) —
+           완전히 옆모습이 되면 납작한 판처럼 보이기 때문. 배경·바닥은 그대로 돌아간다. */
+        o.jelly.rotation.y = o.turn * 1.9 + Math.sin(t * 0.7) * 0.08 + o.dir * (walking ? 0.35 : 0.0) + S.camYaw * 0.75;
         o.jelly.rotation.x = -0.05;
 
         /* 눈 — 말하는 AI·터치한 곳을 바라본다 */
