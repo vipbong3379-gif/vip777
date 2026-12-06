@@ -106,6 +106,15 @@ var REVELATION_REPLIES = [
 /* ══════════════════ 작은 도우미 ══════════════════ */
 function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+/* 받침에 따라 조사를 고른다: josa("사과", "을", "를") → "를" */
+function josa(word, withBatchim, withoutBatchim) {
+  var str = String(word == null ? "" : word).trim();
+  if (!str) return withBatchim;
+  var code = str.charCodeAt(str.length - 1);
+  if (code < 0xAC00 || code > 0xD7A3) return withBatchim;
+  return (code - 0xAC00) % 28 !== 0 ? withBatchim : withoutBatchim;
+}
+
 function makeRng(seed) {
   var a = (seed >>> 0) || 0x9e3779b9;
   return function () {
@@ -236,7 +245,7 @@ function setCitizenCount(city, n, rng) {
     var spot = freeTileNear(city, c, rng) || { gx: 4, gy: 4 };
     c.gx = c.homeGx = spot.gx; c.gy = c.homeGy = spot.gy;
     city.citizens.push(c);
-    addLog(city, "✨ 새 시민 " + c.emoji + " " + c.name + "이(가) 도시에 도착했다.", "✨");
+    addLog(city, "✨ 새 시민 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " 도시에 도착했다.", "✨");
   }
   return city.citizens.length;
 }
@@ -351,7 +360,7 @@ function dropItem(city, kind, gx, gy, extra) {
     born: city.tick
   };
   city.items.push(item);
-  addLog(city, "🎁 창조주가 " + item.emoji + " " + item.name + "을(를) 내려놓았다.", "🎁");
+  addLog(city, "🎁 창조주가 " + item.emoji + " " + item.name + josa(item.name, "을", "를") + " 내려놓았다.", "🎁");
   if (kind === "ember") dropFire(city, gx, gy);
   return { ok: true, item: item };
 }
@@ -371,7 +380,7 @@ function placeStructure(city, kind, gx, gy) {
   }
   var s = { id: "s" + (city.nextId++), kind: kind, gx: gx, gy: gy, h: STRUCTURE_KINDS[kind].h, built: city.tick, fireTicks: 0 };
   city.structures.push(s);
-  addLog(city, "🏗️ 창조주가 " + STRUCTURE_KINDS[kind].name + "을(를) 세웠다.", "🏗️");
+  addLog(city, "🏗️ 창조주가 " + STRUCTURE_KINDS[kind].name + josa(STRUCTURE_KINDS[kind].name, "을", "를") + " 세웠다.", "🏗️");
   return { ok: true, structure: s };
 }
 
@@ -558,7 +567,7 @@ function decideDemoAction(c, city, rng) {
     if (shelter) {
       return { action: "enter", target: { gx: shelter.gx, gy: shelter.gy },
                say: pick(rng, LINES[city.weather] || LINES.clear),
-               memo: "날씨를 피해 " + STRUCTURE_KINDS[shelter.kind].name + "로 들어갔다" };
+               memo: "날씨를 피해 " + STRUCTURE_KINDS[shelter.kind].name + " 안으로 들어감" };
     }
   }
 
@@ -577,7 +586,7 @@ function decideDemoAction(c, city, rng) {
   if (item && !justMissed && c.inventory.length < 5 && rng() < 0.8) {
     return { action: "pickup", target: { gx: item.gx, gy: item.gy }, itemId: item.id,
              say: pick(rng, LINES.pickup).replace("{item}", item.emoji + " " + item.name),
-             memo: item.name + "을(를) 주우러 갔다" };
+             memo: item.name + " 주우러 감" };
   }
 
   /* 5) 농구공을 보면 논다 */
@@ -596,7 +605,7 @@ function decideDemoAction(c, city, rng) {
       if (kind === "shop" && c.credits < 80) kind = "tree";
       return { action: "build", target: spot, buildKind: kind,
                say: pick(rng, LINES.build).replace("{name}", STRUCTURE_KINDS[kind].name),
-               memo: STRUCTURE_KINDS[kind].name + "을(를) 지었다" };
+               memo: STRUCTURE_KINDS[kind].name + " 건설" };
     }
   }
 
@@ -642,6 +651,8 @@ function queueAction(city, c, a) {
 
 function remember(c, city, text) {
   if (!text) return;
+  var last = c.memory[c.memory.length - 1];
+  if (last && last.text === text) return;
   c.memory.push({ tick: city.tick, text: text });
   if (c.memory.length > 14) c.memory = c.memory.slice(-14);
 }
@@ -975,7 +986,7 @@ function tickFires(city, rng) {
       }
       if (nbr !== null) {
         var burned = city.structures[nbr];
-        out.push(ev("🔥", "불이 " + STRUCTURE_KINDS[burned.kind].name + "(으)로 번져 타 버렸다!"));
+        out.push(ev("🔥", "불이 " + STRUCTURE_KINDS[burned.kind].name + josa(STRUCTURE_KINDS[burned.kind].name, "으로", "로") + " 번져 타 버렸다!"));
         city.structures.splice(nbr, 1);
         s.fireTicks = 3;
       } else {

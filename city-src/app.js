@@ -162,7 +162,7 @@
     cam.minZoom = cam.baseZoom * 0.75;
     cam.maxZoom = Math.max(2.2, cam.baseZoom * 2.8);
     cam.panX = 0;
-    cam.panY = -((GRID - 1) * TILE_H / 2) + 36;
+    cam.panY = -((GRID - 1) * TILE_H / 2) + 44;
   }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
   window.addEventListener("resize", resize);
@@ -330,6 +330,11 @@
     diamondPath(w.x, w.y, hw - 0.4, hd - 0.4);
     ctx.fillStyle = color;
     ctx.fill();
+    if (city.weather === "snow" && !road) {
+      ctx.fillStyle = "rgba(255,255,255,.34)";
+      diamondPath(w.x, w.y, hw - 0.4, hd - 0.4);
+      ctx.fill();
+    }
     ctx.strokeStyle = road ? "rgba(120,100,66,.18)" : "rgba(20,70,40,.16)";
     ctx.lineWidth = 1;
     ctx.stroke();
@@ -466,6 +471,15 @@
     ctx.closePath(); ctx.fillStyle = roof; ctx.fill();
     ctx.strokeStyle = "rgba(0,0,0,.18)"; ctx.lineWidth = 0.9;
     ctx.beginPath(); ctx.moveTo(cx - ow, cy - wh); ctx.lineTo(cx, cy + od - wh); ctx.lineTo(cx + ow, cy - wh); ctx.stroke();
+    if (city.weather === "snow") {
+      ctx.fillStyle = "rgba(255,255,255,.92)";
+      ctx.beginPath();
+      ctx.moveTo(cx - ow * 0.82, cy - wh - rh * 0.28);
+      ctx.lineTo(cx, cy - wh - rh * 0.74);
+      ctx.lineTo(cx + ow * 0.82, cy - wh - rh * 0.28);
+      ctx.lineTo(cx, cy + od - wh - 1.5);
+      ctx.closePath(); ctx.fill();
+    }
     /* 굴뚝 */
     drawBox(cx + 9, cy - wh - 6, 2.6, 1.8, 8, "#d9c3a3", "#c2a888", "#cfb695");
     /* 문 + 창문 */
@@ -482,6 +496,10 @@
     ctx.fillStyle = "rgba(0,0,0,.17)";
     ellipse(cx - 3, cy + 3, hw + 2, hd * 0.85);
     drawBox(cx, cy, hw, hd, wh, "#fbeccd", "#e0c189", "#f0d8a8");
+    if (city.weather === "snow") {
+      diamondPath(cx + 2, cy - wh + 1, hw - 4, hd - 3);
+      ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fill();
+    }
     /* 차양 줄무늬 */
     for (var i = 0; i < 5; i++) {
       ctx.beginPath();
@@ -529,6 +547,14 @@
     ctx.beginPath();
     ctx.moveTo(cx, cy + hd + 2 - wh); ctx.lineTo(cx + ow, cy - wh); ctx.lineTo(cx, cy - wh - rh);
     ctx.closePath(); ctx.fillStyle = "#5b8def"; ctx.fill();
+    if (city.weather === "snow") {
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      ctx.beginPath();
+      ctx.moveTo(cx - ow * 0.8, cy - wh - rh * 0.3);
+      ctx.lineTo(cx, cy - wh - rh * 0.8);
+      ctx.lineTo(cx + ow * 0.8, cy - wh - rh * 0.3);
+      ctx.closePath(); ctx.fill();
+    }
     ctx.fillStyle = "#2d4f92";
     roundRect(cx - 9, cy - wh - 8, 30, 10, 2.5); ctx.fill();
     ctx.fillStyle = "#eaf1ff";
@@ -558,6 +584,10 @@
     ellipse(cx + sway - 7, cy - 24, 7.5, 7);
     ctx.fillStyle = leaf;
     ellipse(cx + sway + 7, cy - 26, 7, 6.6);
+    if (city.weather === "snow") {
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ellipse(cx + sway - 2, cy - 37, 9, 3.6);
+    }
     if (v > 0.62) {
       ctx.fillStyle = "#ff8fab";
       ctx.beginPath(); ctx.arc(cx + sway + 3, cy - 35, 1.6, 0, 7); ctx.fill();
@@ -972,11 +1002,16 @@
       ctx.font = fontName;
       var tw = ctx.measureText(label).width;
       var rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
+      var baseY = y;
       for (var tries = 0; tries < 3 && hits(rect); tries++) {
         y -= 15;
         rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
       }
       placed.push(rect);
+      if (baseY - y > 4) {
+        ctx.strokeStyle = "rgba(10,16,32,.4)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, rect.y + rect.h); ctx.lineTo(x, s.y - 24 * cam.zoom); ctx.stroke();
+      }
 
       /* 에너지 바 */
       var bw = 30, bh = 3;
@@ -1189,7 +1224,7 @@
   function tileUnder(sx, sy) { return tileFromScreen(sx, sy, cam); }
 
   function citizenNear(sx, sy) {
-    var best = null, bestD = 26;
+    var best = null, bestD = 18;
     for (var i = 0; i < city.citizens.length; i++) {
       var c = city.citizens[i];
       var p = dispPos[c.id] || c;
@@ -1460,6 +1495,10 @@
     $("modeBadge").textContent = city.rules.mode === "city" ? "🏙️ 생존 경쟁 도시" : "🏝️ 자유 놀이 섬";
     $("sideMode").textContent = city.rules.mode === "city" ? "생존 경쟁" : "자유 놀이";
     $("weatherTip").textContent = w.tip;
+    var avgE = Math.round(city.citizens.reduce(function (a, c) { return a + c.energy; }, 0) / Math.max(1, city.citizens.length));
+    var totalC = city.citizens.reduce(function (a, c) { return a + c.credits; }, 0);
+    $("miniStats").innerHTML = '<span>👥 시민 <b>' + city.citizens.length + '명</b></span>' +
+      '<span>⚡ 평균 <b>' + avgE + '</b></span><span>💰 크레딧 <b>' + totalC + '</b></span>';
     $("brainBadge").textContent = (settings.live && settings.key) ? "🧠 AI 실연동" : "🎮 데모 엔진";
     $("brainBadge").classList.toggle("live", !!(settings.live && settings.key));
 
