@@ -238,7 +238,7 @@ h4{margin:0}
   position:relative;width:100%;max-width:620px;max-height:86vh;overflow-y:auto;
   background:linear-gradient(180deg,#151d35,#0d1326 40%,#0b1020);
   border:1px solid var(--line-2);border-bottom:0;border-radius:24px 24px 0 0;
-  padding:8px 16px calc(18px + var(--safe));box-shadow:0 -20px 60px rgba(0,0,0,.5);
+  padding:8px 16px calc(28px + var(--safe));box-shadow:0 -20px 60px rgba(0,0,0,.5);
   scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent;
   animation:sheetUp .24s cubic-bezier(.2,.9,.3,1);
 }
@@ -293,7 +293,7 @@ ul.mem li::marker{color:#6ee7ff}
   background:rgba(255,123,123,.08);color:#ffb3b3;font-size:11px;font-weight:800;
 }
 
-.provider-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:10px 0}
+.provider-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:10px 0}
 .provider-grid button{
   padding:7px 2px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);
   font-size:9px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
