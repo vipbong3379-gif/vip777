@@ -573,7 +573,8 @@ function decideDemoAction(c, city, rng) {
 
   /* 4) 가까운 물건 줍기 (농구공 제외) */
   var item = nearestItem(city, c, ["apple", "coin", "box", "ember", "custom"]);
-  if (item && c.inventory.length < 5 && rng() < 0.8) {
+  var justMissed = c.pickupMiss !== undefined && city.tick - c.pickupMiss < 8;
+  if (item && !justMissed && c.inventory.length < 5 && rng() < 0.8) {
     return { action: "pickup", target: { gx: item.gx, gy: item.gy }, itemId: item.id,
              say: pick(rng, LINES.pickup).replace("{item}", item.emoji + " " + item.name),
              memo: item.name + "을(를) 주우러 갔다" };
@@ -581,7 +582,7 @@ function decideDemoAction(c, city, rng) {
 
   /* 5) 농구공을 보면 논다 */
   var ball = nearestItem(city, c, "ball");
-  if (ball && rng() < 0.35 && (c.lastPlay === undefined || city.tick - c.lastPlay > 6)) {
+  if (ball && rng() < 0.3 && (c.lastPlay === undefined || city.tick - c.lastPlay > 12)) {
     c.lastPlay = city.tick;
     return { action: "play", target: { gx: ball.gx, gy: ball.gy },
              say: "슛! 들어갔다 🏀", memo: "농구공을 가지고 놀았다" };
@@ -684,6 +685,7 @@ function resolveAction(c, city, rng) {
         }
       } else {
         say = "어? 없어졌네…";
+        c.pickupMiss = city.tick;
         out.push(ev("❓", c.name + " · 빈 자리를 발견"));
       }
       break;

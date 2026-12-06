@@ -219,13 +219,13 @@
       ctx.beginPath(); ctx.arc(mx + 4, my + 4, 1.8, 0, 7); ctx.fill();
     } else {
       /* 해 */
-      var sx = w * 0.80, sy = h * 0.16;
+      var sx = w * 0.82, sy = h * 0.13;
       var sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, city.weather === "rain" ? 66 : 92);
       sg.addColorStop(0, city.weather === "rain" ? "rgba(255,240,200,.30)" : "rgba(255,244,190,.75)");
       sg.addColorStop(1, "rgba(255,244,190,0)");
       ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 92, 0, 7); ctx.fill();
       ctx.fillStyle = city.weather === "rain" ? "rgba(255,244,200,.22)" : "#fff6c8";
-      ctx.beginPath(); ctx.arc(sx, sy, city.weather === "rain" ? 12 : 17, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx, sy, city.weather === "rain" ? 11 : 14, 0, 7); ctx.fill();
     }
 
     /* 구름 */
@@ -235,22 +235,35 @@
       drawCloud(cx, cy, c.s * Math.min(1.2, w / 420), c.a * (city.weather === "rain" ? 1.25 : 1), city.weather);
     });
 
-    /* 언덕 */
-    var hz = h * 0.47;
-    var hillTop = city.weather === "night" ? "rgba(12,24,44,.95)" : (city.weather === "snow" ? "rgba(190,208,225,.95)" : "rgba(72,146,122,.85)");
-    var hillTop2 = city.weather === "night" ? "rgba(18,32,58,.95)" : (city.weather === "snow" ? "rgba(210,225,240,.95)" : "rgba(94,170,138,.9)");
-    ctx.fillStyle = hillTop;
+    /* 먼 언덕 — 도시 뒤로 겹겹이 */
+    var hz = h * 0.50;
+    var night = city.weather === "night", snow = city.weather === "snow";
+    var far1 = ctx.createLinearGradient(0, hz - 70, 0, h);
+    far1.addColorStop(0, night ? "rgba(24,44,78,.95)" : snow ? "rgba(196,214,232,.98)" : "rgba(132,199,171,.95)");
+    far1.addColorStop(1, night ? "rgba(10,20,40,.98)" : snow ? "rgba(168,192,214,.98)" : "rgba(63,137,110,.98)");
+    ctx.fillStyle = far1;
     ctx.beginPath();
-    ctx.moveTo(0, hz + 40);
-    ctx.bezierCurveTo(w * 0.18, hz - 34, w * 0.34, hz + 22, w * 0.55, hz - 10);
-    ctx.bezierCurveTo(w * 0.72, hz - 40, w * 0.86, hz + 12, w, hz - 18);
+    ctx.moveTo(0, hz + 26);
+    ctx.bezierCurveTo(w * 0.20, hz - 48, w * 0.38, hz + 10, w * 0.58, hz - 26);
+    ctx.bezierCurveTo(w * 0.74, hz - 56, w * 0.88, hz + 4, w, hz - 26);
     ctx.lineTo(w, h + 10); ctx.lineTo(0, h + 10); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = hillTop2;
+    var far2 = ctx.createLinearGradient(0, hz, 0, h);
+    far2.addColorStop(0, night ? "rgba(18,34,62,.95)" : snow ? "rgba(214,228,242,.98)" : "rgba(104,179,146,.97)");
+    far2.addColorStop(1, night ? "rgba(7,14,30,.99)" : snow ? "rgba(190,208,226,.98)" : "rgba(46,116,86,.98)");
+    ctx.fillStyle = far2;
     ctx.beginPath();
-    ctx.moveTo(0, hz + 62);
-    ctx.bezierCurveTo(w * 0.22, hz + 20, w * 0.40, hz + 58, w * 0.62, hz + 28);
-    ctx.bezierCurveTo(w * 0.80, hz + 4, w * 0.92, hz + 44, w, hz + 26);
+    ctx.moveTo(0, hz + 70);
+    ctx.bezierCurveTo(w * 0.24, hz + 12, w * 0.44, hz + 62, w * 0.66, hz + 26);
+    ctx.bezierCurveTo(w * 0.82, hz - 2, w * 0.94, hz + 40, w, hz + 20);
     ctx.lineTo(w, h + 10); ctx.lineTo(0, h + 10); ctx.closePath(); ctx.fill();
+    /* 먼 나무 몇 그루 */
+    for (var hi = 0; hi < 7; hi++) {
+      var hx = (0.05 + hi * 0.145) * w;
+      var hyy = hz + 24 + ((hi * 37) % 40);
+      ctx.fillStyle = night ? "rgba(8,18,34,.9)" : "rgba(35,92,66,.75)";
+      ctx.beginPath(); ctx.ellipse(hx, hyy, 5, 9, 0, 0, 7); ctx.fill();
+      ctx.fillRect(hx - 0.8, hyy + 7, 1.6, 5);
+    }
 
     if (city.weather === "rainbow") drawRainbow(t);
   }
