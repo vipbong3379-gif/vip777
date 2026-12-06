@@ -380,7 +380,7 @@ function dropFire(city, gx, gy) {
   return s;
 }
 
-function placeStructure(city, kind, gx, gy) {
+function placeStructure(city, kind, gx, gy, by) {
   if (!STRUCTURE_KINDS[kind]) return { ok: false, reason: "그런 건물은 없어요" };
   if (!inBounds(gx, gy)) return { ok: false, reason: "도시 밖에는 지을 수 없어요" };
   if (structureAt(city, gx, gy)) return { ok: false, reason: "그 칸에는 이미 건물이 있어요" };
@@ -389,7 +389,8 @@ function placeStructure(city, kind, gx, gy) {
   }
   var s = { id: "s" + (city.nextId++), kind: kind, gx: gx, gy: gy, h: STRUCTURE_KINDS[kind].h, built: city.tick, fireTicks: 0 };
   city.structures.push(s);
-  addLog(city, "🏗️ 창조주가 " + STRUCTURE_KINDS[kind].name + josa(STRUCTURE_KINDS[kind].name, "을", "를") + " 세웠다.", "🏗️");
+  var who = by ? by + josa(by, "이", "가") : "창조주가";
+  addLog(city, "🏗️ " + who + " " + STRUCTURE_KINDS[kind].name + josa(STRUCTURE_KINDS[kind].name, "을", "를") + " 세웠다.", "🏗️");
   return { ok: true, structure: s };
 }
 
@@ -600,7 +601,7 @@ function decideDemoAction(c, city, rng) {
 
   /* 5) 농구공을 보면 논다 */
   var ball = nearestItem(city, c, "ball");
-  if (ball && rng() < 0.3 && (c.lastPlay === undefined || city.tick - c.lastPlay > 12)) {
+  if (ball && rng() < 0.25 && (c.lastPlay === undefined || city.tick - c.lastPlay > 16)) {
     c.lastPlay = city.tick;
     return { action: "play", target: { gx: ball.gx, gy: ball.gy },
              say: "슛! 들어갔다 🏀", memo: "농구공을 가지고 놀았다" };
@@ -700,8 +701,8 @@ function resolveAction(c, city, rng) {
         }
         if (res.gift) {
           var giftSpot = { gx: c.gx, gy: c.gy };
-          var gift = placeStructure(city, res.gift, giftSpot.gx, giftSpot.gy);
-          if (!gift.ok && inBounds(c.gx + 1, c.gy)) placeStructure(city, res.gift, c.gx + 1, c.gy);
+          var gift = placeStructure(city, res.gift, giftSpot.gx, giftSpot.gy, c.name);
+          if (!gift.ok && inBounds(c.gx + 1, c.gy)) placeStructure(city, res.gift, c.gx + 1, c.gy, c.name);
         }
       } else {
         say = "어? 없어졌네…";
@@ -723,11 +724,10 @@ function resolveAction(c, city, rng) {
       var cost = STRUCTURE_KINDS[kind].buildCost || 0;
       if (c.credits < cost) { say = "크레딧이 모자라…"; break; }
       var spot2 = (a.target && tileFree(city, a.target.gx, a.target.gy)) ? a.target : freeTileNear(city, c, rng);
-      var built = spot2 ? placeStructure(city, kind, spot2.gx, spot2.gy) : { ok: false };
+      var built = spot2 ? placeStructure(city, kind, spot2.gx, spot2.gy, c.name) : { ok: false };
       if (built.ok) {
         c.credits -= cost;
         c.mood = "😤";
-        out.push(ev("🏗️", c.name + " → " + STRUCTURE_KINDS[kind].name + " 건설"));
       } else {
         say = "여기엔 못 짓겠네…";
       }
