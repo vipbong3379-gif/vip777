@@ -173,6 +173,20 @@ test('✏️ 직접 만든 재료는 고유 id로 등록되고 AI가 그걸로 �
   assert.ok(out.tech.name.includes('용의 알'));
 });
 
+test('LLM이 지어낸 이름이 커스텀 조합 발명품에 붙는다', () => {
+  const c = ISLAND.createIsland({ seed: 7.5 });
+  const p = c.citizens[0];
+  const def = ISLAND.registerCustomMaterial(c, { name: '번개 구슬', emoji: '⚡', trait: '튀고 밝다' });
+  ISLAND.addMaterial(p, def.id, 1);
+  ISLAND.addMaterial(p, 'stone', 1);
+  ISLAND.queueAction(c, p, { action: 'experiment', mats: [def.id, 'stone'], invent: '천둥의 씨앗' });
+  ISLAND.resolveAction(c, p, () => 0);
+  const tech = Object.values(c.techs).find((t) => t.custom);
+  assert.ok(tech, '커스텀 발명품이 있어야 한다');
+  assert.equal(tech.name, '천둥의 씨앗');
+  assert.ok(c.log.some((l) => l.text.includes('천둥의 씨앗') && l.text.includes('이름')));
+});
+
 test('지형 도구: 야자수 심기·연못 파기·지우기가 동작한다', () => {
   const c = ISLAND.createIsland({ seed: 8 });
   const tree = ISLAND.placeNature(c, 'palm', 7, 7);

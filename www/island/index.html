@@ -2174,7 +2174,12 @@ function resolveAction(city, c, rng) {
       var mats = a.mats && a.mats.length >= 2 ? a.mats : (chooseExperiment(city, c, rng) || {}).mats;
       if (mats && mats.length >= 2) {
         var res = attemptExperiment(city, c, mats, rng);
-        if (res.ok && a.invent && res.tech && res.tech.custom) { /* 이름은 이미 반영 */ }
+        if (res.ok && a.invent && res.tech && res.tech.custom) {
+          res.tech.name = String(a.invent).slice(0, 30);
+          if (city.techs[res.tech.id]) city.techs[res.tech.id].name = res.tech.name;
+          addLog(city, "✨ " + c.name + josa(c.name, "이", "가") + " 방금 만든 것에 “" + res.tech.name + "”" +
+            josa(res.tech.name, "이라는", "라는") + " 이름을 붙였다!", "✨", "discover");
+        }
         if (res.ok) out.push(ev("💡", c.name + " 발명!"));
         else out.push(ev("💥", c.name + " 실험 실패"));
       }
