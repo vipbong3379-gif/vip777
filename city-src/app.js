@@ -153,7 +153,7 @@
     fitCamera(false);
   }
   function fitCamera(keepZoom) {
-    var pad = 9;
+    var pad = 8;
     var fitW = (cam.viewW - pad * 2) / (GRID * TILE_W);
     var fitH = (cam.viewH - 66) / (GRID * TILE_H + 118);
     cam.baseZoom = Math.min(fitW, fitH);
@@ -161,7 +161,7 @@
     cam.minZoom = cam.baseZoom * 0.75;
     cam.maxZoom = Math.max(2.2, cam.baseZoom * 2.8);
     cam.panX = 0;
-    cam.panY = -((GRID - 1) * TILE_H / 2) - 20;
+    cam.panY = -((GRID - 1) * TILE_H / 2) + 36;
   }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
   window.addEventListener("resize", resize);
@@ -364,8 +364,18 @@
     }
   }
 
+  var DECOR = [
+    { gx: -1.15, gy: 2.3, s: 1.05 }, { gx: 8.7, gy: 1.3, s: 0.9 },
+    { gx: 1.1, gy: 8.85, s: 1.15 }, { gx: 4.6, gy: 9.05, s: 1.0 },
+    { gx: 8.55, gy: 7.3, s: 0.85 }, { gx: -1.0, gy: 6.9, s: 0.95 },
+    { gx: 2.9, gy: -0.95, s: 0.8 }, { gx: 6.3, gy: -0.85, s: 0.75 }
+  ];
+
   function drawEntities(t) {
     var list = [];
+    for (var di = 0; di < DECOR.length; di++) {
+      list.push({ d: DECOR[di].gx + DECOR[di].gy, r: -1, dec: di });
+    }
     for (var i = 0; i < city.structures.length; i++) {
       var s = city.structures[i];
       list.push({ d: s.gx + s.gy + (s.kind === "lake" ? -0.4 : 0), r: 0, s: s });
@@ -382,10 +392,22 @@
     list.sort(function (a, b) { return a.d - b.d || a.r - b.r; });
     for (var n = 0; n < list.length; n++) {
       var e = list[n];
-      if (e.s) drawStructure(e.s, t);
+      if (e.dec !== undefined) drawDecor(DECOR[e.dec], t, e.dec);
+      else if (e.s) drawStructure(e.s, t);
       else if (e.it) drawItem(e.it, t);
       else drawCitizen(e.c, t);
     }
+  }
+
+  function drawDecor(d, t, i) {
+    var w = worldOf(d.gx, d.gy);
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    ctx.scale(d.s, d.s);
+    ctx.translate(-w.x, -w.y);
+    ctx.globalAlpha = 0.92;
+    drawTree(w.x, w.y, { id: "decor" + i, kind: "tree", gx: d.gx, gy: d.gy }, t);
+    ctx.restore();
   }
 
   function drawStructure(s, t) {
@@ -925,8 +947,17 @@
   function drawLabels(t) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    var fontName = "800 9.5px -apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif";
+    var fontName = "800 10px -apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif";
     var fontSay = "600 10.5px -apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif";
+    var placed = [];
+
+    function hits(r) {
+      for (var q = 0; q < placed.length; q++) {
+        var p = placed[q];
+        if (!(r.x + r.w < p.x || p.x + p.w < r.x || r.y + r.h < p.y || p.y + p.h < r.y)) return true;
+      }
+      return false;
+    }
 
     for (var i = 0; i < city.citizens.length; i++) {
       var c = city.citizens[i];
@@ -934,7 +965,17 @@
       var w = worldOf(p.x, p.y);
       var s = projectWorld(w.x, w.y, cam);
       var x = s.x;
-      var y = s.y - 35 * cam.zoom - 8;
+      var y = s.y - 36 * cam.zoom - 9;
+
+      var label = c.emoji + " " + c.name;
+      ctx.font = fontName;
+      var tw = ctx.measureText(label).width;
+      var rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
+      for (var tries = 0; tries < 3 && hits(rect); tries++) {
+        y -= 15;
+        rect = { x: x - tw / 2 - 7, y: y - 8, w: tw + 14, h: 16 };
+      }
+      placed.push(rect);
 
       /* 에너지 바 */
       var bw = 30, bh = 3;
@@ -946,29 +987,27 @@
       ctx.fill();
 
       /* 이름표 */
-      var label = c.emoji + " " + c.name;
-      ctx.font = fontName;
-      var tw = ctx.measureText(label).width;
-      roundRect(x - tw / 2 - 6, y - 8, tw + 12, 15, 7.5);
-      ctx.fillStyle = "rgba(7,11,24,.74)"; ctx.fill();
+      roundRect(rect.x, rect.y, rect.w, rect.h, 8);
+      ctx.fillStyle = "rgba(7,11,24,.78)"; ctx.fill();
       ctx.strokeStyle = c.color; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = "#f2f6ff";
       ctx.fillText(label, x, y - 0.5);
     }
 
-    /* 말풍선은 이름표 위에 */
-    for (var j = 0; j < city.citizens.length; j++) {
-      var c2 = city.citizens[j];
-      if (!c2.say || city.tick - c2.sayAt > 7) continue;
-      drawBubble(c2, fontSay);
+    /* 말풍선은 최신 3개만, 겹치면 건너뛴다 */
+    var speakers = city.citizens.filter(function (c2) {
+      return c2.say && city.tick - c2.sayAt <= 7;
+    }).sort(function (a, b) { return (b.sayAt || 0) - (a.sayAt || 0); }).slice(0, 3);
+    for (var j = 0; j < speakers.length; j++) {
+      drawBubble(speakers[j], fontSay, placed, hits);
     }
   }
 
-  function drawBubble(c, font) {
+  function drawBubble(c, font, placed, hits) {
     var p = dispPos[c.id] || c;
     var w = worldOf(p.x, p.y);
     var s = projectWorld(w.x, w.y, cam);
-    var maxW = Math.min(132, cam.viewW * 0.36);
+    var maxW = Math.min(126, cam.viewW * 0.34);
     ctx.font = font;
     var words = String(c.say).split(" ");
     var lines = [], line = "";
@@ -987,7 +1026,9 @@
     bw += padX * 2;
     var bh = lines.length * lh + padY * 2;
     var x = clamp(s.x - bw / 2, 6, cam.viewW - bw - 6);
-    var y = s.y - 35 * cam.zoom - 26 - bh;
+    var y = s.y - 36 * cam.zoom - 30 - bh;
+    if (hits && hits({ x: x, y: y, w: bw, h: bh })) return;
+    if (placed) placed.push({ x: x, y: y, w: bw, h: bh });
 
     roundRect(x, y, bw, bh, 8);
     ctx.fillStyle = "rgba(255,255,255,.96)"; ctx.fill();

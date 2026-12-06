@@ -6,7 +6,7 @@
 
 var GRID = 8;
 var TILE_W = 52;
-var TILE_H = 36;
+var TILE_H = 40;
 var STATE_VERSION = 1;
 var CITY_NAME = "루멘 시티";
 var MAX_LOG = 160;
