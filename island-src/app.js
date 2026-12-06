@@ -1478,7 +1478,8 @@
 
   function frame(now) {
     window.__frameCount = (window.__frameCount || 0) + 1;
-    var dt = Math.min(0.05, (now - lastFrame) / 1000 || 0.016);
+    var rawDt = (now - lastFrame) / 1000 || 0.016;
+    var dt = Math.min(0.05, rawDt);
     lastFrame = now;
     var t = now / 1000;
     var clock = displayClock(now);
@@ -1489,7 +1490,7 @@
     AMB.a = sun.phase === "night" ? Math.max(pal.alpha, 0.30) : pal.alpha;
     ambKey = sun.phase + "|" + Math.round(pal.alpha * 40) + "|" + pal.amb[0] + "," + pal.amb[1] + "," + pal.amb[2];
 
-    updateDisp(dt);
+    updateDisp(Math.min(0.12, rawDt));   // 느린 기기(10fps)에서도 걸음이 논리 이동을 놓치지 않게
     walkPhase += dt;
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
