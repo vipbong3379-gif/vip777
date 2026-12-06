@@ -8227,6 +8227,9 @@
       if (!T) { failBoot("three.js 없음 (3D 번들 로드 실패)"); ensureThree(); return false; }
       var host = document.getElementById("playInner");
       if (!host) { failBoot("무대(#playInner) 없음"); return false; }
+      /* v20 · 재시도로 다시 부팅할 때는 이전 장면을 먼저 치운다.
+         (안 치우면 새 Scene 이 생기면서 캐릭터가 이전 Scene 에 남아 투명해진다) */
+      if (S.scene || S.renderer || S.canvas) { try { teardown(true); } catch (e) {} }
       S.booting = true;
       var made = p3MakeRenderer(T, S.maxTier);
       for (var li = 0; li < made.log.length; li++) note(made.log[li]);
@@ -9423,6 +9426,9 @@
           if (!o) {
             o = buildChar(c.slot + 1);
             S.chars[c.slot] = o;
+            S.scene.add(o.root);
+          } else if (o.root && S.scene && o.root.parent !== S.scene) {
+            /* 장면이 새로 만들어진 경우(재시도·복구) 캐릭터를 새 장면에 다시 붙인다 */
             S.scene.add(o.root);
           }
           o.cast = c;
