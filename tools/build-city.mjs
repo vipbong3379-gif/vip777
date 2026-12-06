@@ -24,8 +24,8 @@ export function buildCityHtml(root = REPO_ROOT) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05070f">
-<meta name="description" content="AI 창조주 도시 — 날씨·물건·지형·규칙을 바꾸면 AI 시민들이 스스로 살아 움직이는 2.5D 샌드박스 도시">
-<title>🏙️ AI 창조주 도시 · AI Sandbox City</title>
+<meta name="description" content="AI 창조주 도시 v2 — 16×16 대도시에서 낮·노을·밤이 흐르고 AI 시민들이 일하고 먹고 자며 살아가는 2.5D 샌드박스 도시">
+<title>🏙️ AI 창조주 도시 v2 · AI Sandbox City</title>
 <style>
 ${css}
 </style>

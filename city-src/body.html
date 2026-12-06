@@ -20,10 +20,18 @@
     <main class="stage" id="stage">
       <canvas id="cityCanvas"></canvas>
       <div class="rail" id="citizenRail"></div>
+      <div class="minimap" id="minimapCard">
+        <div class="minimap-head">
+          <span id="miniClock">☀️ 08:40 · 1일차</span>
+          <button id="btnMiniFold" aria-label="미니맵 접기">–</button>
+        </div>
+        <canvas id="miniCanvas" width="208" height="208" aria-label="도시 미니맵"></canvas>
+      </div>
       <div class="hud">
         <button class="hud-btn" id="btnZoomIn" aria-label="확대">＋</button>
         <button class="hud-btn" id="btnZoomOut" aria-label="축소">－</button>
-        <button class="hud-btn" id="btnCenter" aria-label="시점 초기화">🎯</button>
+        <button class="hud-btn wide-hud" id="btnFitWorld" aria-label="도시 전체 보기">🗺️</button>
+        <button class="hud-btn wide-hud" id="btnPlaza" aria-label="광장 보기">🏛️</button>
       </div>
       <div class="tool-hint" id="toolHint" hidden></div>
       <div class="ticker" id="ticker"></div>
@@ -35,6 +43,8 @@
         <div class="panel active" data-panel="weather">
           <div class="panel-head"><b>🌦️ 날씨·시간</b><span id="weatherTip"></span></div>
           <div class="chips row5" id="weatherChips"></div>
+          <div class="chips row4 time-chips" id="timeChips"></div>
+          <label class="switch compact"><span>🕒 시간 자동 순환</span><input type="checkbox" id="autoTime" checked><i></i></label>
           <div class="mini-stats" id="miniStats"></div>
         </div>
 
@@ -50,7 +60,7 @@
         <div class="panel" data-panel="build">
           <div class="panel-head"><b>🏗️ 지형지물</b><span>설치할 칸을 터치</span></div>
           <div class="chips" id="buildChips"></div>
-          <p class="hint" style="margin:7px 0 0">설치한 건물은 AI의 행동을 바꿉니다 · 🏠 집=비·밤 피난처, 🏪 상점=에너지 회복, ⛓️ 감옥=도둑 수감</p>
+          <p class="hint" style="margin:7px 0 0">설치한 건물은 AI의 행동을 바꿉니다 · 🏠 집=잠자리, 🏪 상점·☕ 카페=일자리·식사, 🏛️ 시청=공무원 근무, 📚 도서관·🔬 연구소=학술지구</p>
         </div>
 
         <div class="panel" data-panel="rule">
@@ -65,7 +75,7 @@
           </div>
           <div class="pop-row">
             <span>👥 시민 <b id="popValue">5</b>명</span>
-            <input type="range" id="popRange" min="3" max="8" value="5">
+            <input type="range" id="popRange" min="3" max="12" value="8">
           </div>
         </div>
 
@@ -78,7 +88,7 @@
           <p class="hint" style="margin:6px 0 5px">적은 말은 모든 시민의 기억에 남고, 그대로 행동으로 이어집니다.</p>
           <div class="chips" id="voiceQuick">
             <button data-msg="다 같이 춤춰!">💃 다 같이 춤춰</button>
-            <button data-msg="배고프면 사과를 먹어">🍎 사과 먹어</button>
+            <button data-msg="배고프면 카페에서 먹어">🍔 밥 먹어</button>
             <button data-msg="집을 더 지어라">🏠 집 지어</button>
             <button data-msg="서로 싸우지 마">🕊️ 싸우지 마</button>
           </div>
