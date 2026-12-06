@@ -16,6 +16,10 @@ export function buildIslandHtml(root = REPO_ROOT) {
   const body = read('body.html');
   const core = read('core.js');
   const app = read('app.js');
+  const three3d = read('three3d.js');
+  /* 로컬 번들 Three.js — 단일 HTML에서도 그대로 인라인된다 */
+  const vendorPath = path.join(root, 'www', 'vendor', 'three.min.js');
+  const three = fs.existsSync(vendorPath) ? fs.readFileSync(vendorPath, 'utf8') : '';
 
   return `<!DOCTYPE html>
 <html lang="ko">
@@ -23,14 +27,20 @@ export function buildIslandHtml(root = REPO_ROOT) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04121a">
-<meta name="description" content="AI 무인도 문명 관찰기 — 16×16 텅 빈 무인도에서 AI들이 재료를 줍고 실험하고 실패하며 스스로 문명을 만들어 가는 2.5D 관찰 샌드박스">
-<title>🏝️ AI 무인도 문명 관찰기 · AI Deserted Island</title>
+<meta name="description" content="AI 무인도 문명 관찰기 — 16×16 텅 빈 무인도에서 AI들이 재료를 줍고 실험하고 실패하며 스스로 문명을 만들어 가는 장난감 디오라마 3D 관찰 샌드박스 (WebGL 불가 시 2.5D 자동 전환)">
+<title>🏝️ AI 무인도 문명 관찰기 · AI Deserted Island 3D</title>
 <style>
 ${css}
 </style>
 </head>
 <body>
 ${body}
+<script>
+${three}
+</script>
+<script>
+${three3d}
+</script>
 <script>
 ${core}
 </script>

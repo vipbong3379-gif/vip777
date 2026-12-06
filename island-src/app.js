@@ -60,6 +60,11 @@
   var stage = $("stage");
   var mini = $("miniCanvas");
   var mctx = mini ? mini.getContext("2d") : null;
+  var canvas3d = $("island3d");
+  var gl3d = null;          /* Three.js 장난감 디오라마 (WebGL 가능할 때만) */
+  var use3d = false;        /* 지금 이 프레임을 3D로 그리는가 */
+  var mode3dBroken = false; /* WebGL 실패 사유가 있으면 배지에 알린다 */
+  var hint3dShown = false;
 
   /* ══════════════════ 저장/불러오기 ══════════════════ */
   function loadSettings() {
@@ -193,6 +198,7 @@
     computeFit();
     if (!resize._done) { defaultView(); resize._done = true; }
     else clampCamera();
+    if (gl3d) gl3d.resize(cam.viewW, cam.viewH);
   }
   function computeFit() {
     var padX = 20, padY = 72;
@@ -217,6 +223,7 @@
   }
   function clampZoom(z) { return Math.max(cam.minZoom, Math.min(cam.maxZoom, z)); }
   function fitWorld() {
+    if (use3d && gl3d) { gl3d.fit(); toast("🧸 섬 전체를 내려다봅니다"); return; }
     computeFit();
     cam.zoom = clampZoom(cam.baseZoom);
     var c = worldCenter();
@@ -225,6 +232,11 @@
     toast("🏝️ 섬 전체를 내려다봅니다");
   }
   function focusTile(gx, gy, zoom) {
+    if (use3d && gl3d) {
+      gl3d.focus(gx, gy);
+      toast("지도를 옮겼어요 · " + districtAt(city, gx, gy));
+      return;
+    }
     var w = worldOf(gx, gy);
     cam.zoom = clampZoom(zoom || Math.max(0.95, cam.baseZoom * 1.9));
     cam.panX = -w.x;
@@ -242,6 +254,80 @@
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
   window.addEventListener("resize", resize);
   window.addEventListener("orientationchange", function () { setTimeout(resize, 250); });
+
+  /* ══════════════════ 3D 장난감 디오라마 ══════════════════ */
+  function initView3D() {
+    var forced2d = /[?&]mode=2d/.test(location.search);
+    if (!window.Island3D || !canvas3d) {
+      mode3dBroken = true;
+      setViewMode("2d", true);
+      return;
+    }
+    try {
+      gl3d = window.Island3D({
+        canvas: canvas3d,
+        labelHost: $("labels3d"),
+        getCity: function () { return city; },
+        getDisp: function () { return dispPos; },
+        onTap: function (x, y) { handleTap(x, y); },
+        onHover: function (tile) { hoverTile = tile; },
+        onFail: function (reason) {
+          mode3dBroken = true;
+          console.warn("[island] 3D 렌더러 중단:", reason);
+          if (use3d) { setViewMode("2d", true); toast("🧊 3D를 그리지 못해 2.5D로 이어갑니다"); }
+        }
+      });
+    } catch (e) {
+      gl3d = null; mode3dBroken = true;
+      console.warn("[island] 3D 생성 실패:", e && e.message);
+    }
+    if (!gl3d || !gl3d.ok) {
+      gl3d = null; mode3dBroken = true;
+      setViewMode("2d", true);
+      return;
+    }
+    setViewMode(forced2d ? "2d" : "3d", true);
+  }
+
+  function setViewMode(mode, silent) {
+    var want = mode === "3d" && !!gl3d;
+    use3d = want;
+    stage.classList.toggle("mode3d", use3d);
+    var badge = $("viewBadge");
+    if (badge) {
+      badge.classList.toggle("fallback", !use3d);
+      badge.classList.toggle("off", !gl3d);
+      badge.textContent = use3d ? "🧊 3D" : (gl3d ? "🖼 2D" : "🖼 2D · 크롬 권장");
+      badge.title = use3d ? "2.5D로 전환" : (gl3d ? "3D 장난감 디오라마로 전환" : "이 브라우저는 WebGL을 막고 있어 2.5D로 그립니다");
+    }
+    if (gl3d) gl3d.resize(cam.viewW, cam.viewH);
+    if (!use3d) {
+      /* 3D에서 2D로 돌아오면 섬 전체가 보이게 */
+      computeFit();
+      var wc = worldCenter();
+      cam.zoom = clampZoom(cam.baseZoom);
+      cam.panX = -wc.x;
+      cam.panY = -wc.y;
+    }
+    if (use3d) {
+      if (gl3d.stats) {
+        var st = gl3d.stats();
+        if (!silent) console.log("[island] 3D 모드 · " + st.glVersion + " · 카메라 " + st.radius.toFixed(1));
+      }
+      if (!silent && !hint3dShown) {
+        hint3dShown = true;
+        toast("🧸 장난감 디오라마 3D · 드래그로 돌리고 핀치로 확대!");
+      }
+    }
+  }
+
+  function toggleViewMode() {
+    if (!gl3d) {
+      toast("이 브라우저는 3D(WebGL)를 막고 있어요 · 크롬에서 열면 장난감 3D로 보입니다");
+      return;
+    }
+    setViewMode(use3d ? "2d" : "3d");
+  }
 
   /* ══════════════════ 입자 ══════════════════ */
   function generateRain() {
@@ -1492,23 +1578,28 @@
 
     updateDisp(Math.min(0.3, rawDt));   // 느린 기기(10fps)에서도 걸음이 논리 이동을 놓치지 않게
 
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    drawSky(t, sun, pal);
-    drawOcean(t, sun, pal);
+    if (use3d && gl3d) {
+      /* Three.js 장난감 디오라마 — 2D 캔버스는 잠시 숨는다 */
+      gl3d.frame(t, sun, clock, dt);
+    } else {
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      drawSky(t, sun, pal);
+      drawOcean(t, sun, pal);
 
-    ctx.save();
-    ctx.translate(cam.viewW / 2 + cam.panX * cam.zoom, cam.viewH / 2 + cam.panY * cam.zoom);
-    ctx.scale(cam.zoom, cam.zoom);
-    drawGround(t, sun);
-    drawEntities(t, sun);
-    if (hoverTile && tool) drawTileHighlight(hoverTile, t);
-    ctx.restore();
+      ctx.save();
+      ctx.translate(cam.viewW / 2 + cam.panX * cam.zoom, cam.viewH / 2 + cam.panY * cam.zoom);
+      ctx.scale(cam.zoom, cam.zoom);
+      drawGround(t, sun);
+      drawEntities(t, sun);
+      if (hoverTile && tool) drawTileHighlight(hoverTile, t);
+      ctx.restore();
 
-    drawWeatherFx(t, dt, sun);
-    drawSunWash(sun);
-    drawNightGlow(t, sun);
-    drawVignette();
-    drawLabels(t, sun);
+      drawWeatherFx(t, dt, sun);
+      drawSunWash(sun);
+      drawNightGlow(t, sun);
+      drawVignette();
+      drawLabels(t, sun);
+    }
 
     if (now - miniTimer > 380) { miniTimer = now; drawMinimap(); }
 
@@ -1610,26 +1701,28 @@
       mctx.lineWidth = 0.5;
       mctx.stroke();
     }
-    var cxw = -cam.panX, cyw = -cam.panY;
-    var hwWorld = cam.viewW / 2 / cam.zoom, hhWorld = cam.viewH / 2 / cam.zoom;
-    var corners = [
-      [cxw - hwWorld, cyw - hhWorld], [cxw + hwWorld, cyw - hhWorld],
-      [cxw - hwWorld, cyw + hhWorld], [cxw + hwWorld, cyw + hhWorld]
-    ];
-    var minGx = 99, maxGx = -99, minGy = 99, maxGy = -99;
-    for (var q = 0; q < 4; q++) {
-      var tx = corners[q][0] / TILE_W + corners[q][1] / TILE_H;
-      var ty = corners[q][1] / TILE_H - corners[q][0] / TILE_W;
-      minGx = Math.min(minGx, tx); maxGx = Math.max(maxGx, tx);
-      minGy = Math.min(minGy, ty); maxGy = Math.max(maxGy, ty);
+    if (!use3d) {
+      var cxw = -cam.panX, cyw = -cam.panY;
+      var hwWorld = cam.viewW / 2 / cam.zoom, hhWorld = cam.viewH / 2 / cam.zoom;
+      var corners = [
+        [cxw - hwWorld, cyw - hhWorld], [cxw + hwWorld, cyw - hhWorld],
+        [cxw - hwWorld, cyw + hhWorld], [cxw + hwWorld, cyw + hhWorld]
+      ];
+      var minGx = 99, maxGx = -99, minGy = 99, maxGy = -99;
+      for (var q = 0; q < 4; q++) {
+        var tx = corners[q][0] / TILE_W + corners[q][1] / TILE_H;
+        var ty = corners[q][1] / TILE_H - corners[q][0] / TILE_W;
+        minGx = Math.min(minGx, tx); maxGx = Math.max(maxGx, tx);
+        minGy = Math.min(minGy, ty); maxGy = Math.max(maxGy, ty);
+      }
+      var rx0 = clamp(minGx / GRID * size, 0, size);
+      var ry0 = clamp(minGy / GRID * size, 0, size);
+      var rx1 = clamp(maxGx / GRID * size, 0, size);
+      var ry1 = clamp(maxGy / GRID * size, 0, size);
+      mctx.strokeStyle = "rgba(120,255,235,.95)";
+      mctx.lineWidth = 1.6;
+      mctx.strokeRect(rx0, ry0, Math.max(8, rx1 - rx0), Math.max(8, ry1 - ry0));
     }
-    var rx0 = clamp(minGx / GRID * size, 0, size);
-    var ry0 = clamp(minGy / GRID * size, 0, size);
-    var rx1 = clamp(maxGx / GRID * size, 0, size);
-    var ry1 = clamp(maxGy / GRID * size, 0, size);
-    mctx.strokeStyle = "rgba(120,255,235,.95)";
-    mctx.lineWidth = 1.6;
-    mctx.strokeRect(rx0, ry0, Math.max(8, rx1 - rx0), Math.max(8, ry1 - ry0));
     var sn = sunAt(displayClock(performance.now()));
     var night = clamp((0.18 - sn.elevation) / 0.35, 0, 1);
     if (night > 0.15) {
@@ -1660,6 +1753,12 @@
 
   stage.addEventListener("pointerdown", function (e) {
     if (e.target.closest("button") || e.target.closest("#minimapCard")) return;
+    if (use3d && gl3d) {
+      var p3 = localPoint(e);
+      gl3d.pointerDown(p3.x, p3.y, e.pointerId);
+      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      return;
+    }
     var p = localPoint(e);
     pointers.set(e.pointerId, p);
     if (pointers.size === 1) {
@@ -1677,6 +1776,11 @@
   });
 
   stage.addEventListener("pointermove", function (e) {
+    if (use3d && gl3d) {
+      var q3 = localPoint(e);
+      gl3d.pointerMove(q3.x, q3.y, e.pointerId);
+      return;
+    }
     var p = localPoint(e);
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
     if (pointers.size === 2 && pinch) {
@@ -1703,6 +1807,11 @@
   });
 
   function endPointer(e) {
+    if (use3d && gl3d) {
+      var q3 = localPoint(e);
+      gl3d.pointerUp(q3.x, q3.y, e.pointerId);
+      return;
+    }
     var p = localPoint(e);
     var wasTap = drag.active && drag.moved < 7;
     pointers.delete(e.pointerId);
@@ -1714,12 +1823,18 @@
   }
   stage.addEventListener("pointerup", endPointer);
   stage.addEventListener("pointercancel", function (e) {
+    if (use3d && gl3d) { gl3d.pointerUp(0, 0, e.pointerId, true); return; }
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
     if (pointers.size === 0) drag.active = false;
   });
   stage.addEventListener("wheel", function (e) {
     e.preventDefault();
+    if (use3d && gl3d) {
+      var w3 = localPoint(e);
+      gl3d.wheel(e.deltaY, w3.x, w3.y);
+      return;
+    }
     var p = localPoint(e);
     var before = screenToWorld(p.x, p.y);
     var z = clamp(cam.zoom * (e.deltaY > 0 ? 0.9 : 1.1), cam.minZoom, cam.maxZoom);
@@ -1749,16 +1864,31 @@
   }
 
   function handleTap(sx, sy) {
+    if (use3d && gl3d) {
+      var hit = gl3d.pick(sx, sy);
+      if (!hit) return;
+      if (hit.citizenId) {
+        var c3 = findCitizen(city, hit.citizenId);
+        if (c3) openCitizen(c3);
+        return;
+      }
+      if (typeof hit.gx === "number") tapTile(hit.gx, hit.gy);
+      return;
+    }
     var c = citizenNear(sx, sy);
     if (c) { openCitizen(c); return; }
     var tile = tileUnder(sx, sy);
     if (!tile || !inBounds(tile.gx, tile.gy)) return;
+    tapTile(tile.gx, tile.gy);
+  }
 
+  /* 2D·3D 공통 — 한 칸을 탭했을 때 (재료 투하 / 지형 도구 / 설명) */
+  function tapTile(gx, gy) {
     if (tool && tool.kind === "mat") {
-      var res = dropMaterial(city, tool.id, tile.gx, tile.gy, tool.extra || {});
+      var res = dropMaterial(city, tool.id, gx, gy, tool.extra || {});
       if (res.ok) {
         skyDrops.push({ x: 0.5, y: 0.5, emoji: res.item.emoji, t: 0 });
-        toast(res.item.emoji + " " + res.item.name + " 투하! (" + tile.gx + "," + tile.gy + ")");
+        toast(res.item.emoji + " " + res.item.name + " 투하! (" + gx + "," + gy + ")");
         nudgeCitizensTo(res.item);
         saveSoon(); updateAll();
       } else toast(res.reason);
@@ -1766,21 +1896,21 @@
     }
     if (tool && tool.kind === "terrain") {
       var r;
-      if (tool.id === "pond") r = digPond(city, tile.gx, tile.gy);
-      else if (tool.id === "erase") r = removeAt(city, tile.gx, tile.gy);
-      else r = placeNature(city, tool.id, tile.gx, tile.gy);
+      if (tool.id === "pond") r = digPond(city, gx, gy);
+      else if (tool.id === "erase") r = removeAt(city, gx, gy);
+      else r = placeNature(city, tool.id, gx, gy);
       if (r.ok) {
         toast(tool.id === "erase" ? "🧽 지웠어요" : (NATURE_KINDS[tool.id] ? NATURE_KINDS[tool.id].emoji + " " + NATURE_KINDS[tool.id].name + " 심음!" : "💧 연못을 팠어요"));
         saveSoon(); updateAll();
       } else toast(r.reason);
       return;
     }
-    var s = structureAt(city, tile.gx, tile.gy);
+    var s = structureAt(city, gx, gy);
     if (s) toast((STRUCTURE_KINDS[s.kind] || {}).emoji + " " + (STRUCTURE_KINDS[s.kind] || {}).name + " · " + structureNote(s));
     else {
-      var n = natureAt(city, tile.gx, tile.gy);
+      var n = natureAt(city, gx, gy);
       if (n) toast(NATURE_KINDS[n.kind].emoji + " " + NATURE_KINDS[n.kind].name + " · " + NATURE_KINDS[n.kind].desc);
-      else toast(districtAt(city, tile.gx, tile.gy));
+      else toast(districtAt(city, gx, gy));
     }
   }
 
@@ -2114,6 +2244,7 @@
   var cardId = null;
   function openCitizen(c) {
     selectedId = c.id; cardId = c.id;
+    if (gl3d) gl3d.setSelected(c.id);
     fillCitizenCard(c);
     openSheet("sheetCitizen");
     updateAll();
@@ -2160,6 +2291,7 @@
   }
   function closeSheets() {
     document.querySelectorAll(".sheet").forEach(function (s) { s.hidden = true; });
+    if (gl3d) gl3d.setSelected(null);
   }
 
   /* ══════════════════ 패널 채우기 ══════════════════ */
@@ -2593,9 +2725,16 @@
       el.addEventListener("click", closeSheets);
     });
 
-    $("btnZoomIn").onclick = function () { cam.zoom = clampZoom(cam.zoom * 1.2); };
-    $("btnZoomOut").onclick = function () { cam.zoom = clampZoom(cam.zoom / 1.2); };
+    $("btnZoomIn").onclick = function () {
+      if (use3d && gl3d) gl3d.zoom(1.22);
+      else cam.zoom = clampZoom(cam.zoom * 1.2);
+    };
+    $("btnZoomOut").onclick = function () {
+      if (use3d && gl3d) gl3d.zoom(1 / 1.22);
+      else cam.zoom = clampZoom(cam.zoom / 1.2);
+    };
     $("btnFitWorld").onclick = fitWorld;
+    $("viewBadge").onclick = toggleViewMode;
     $("btnFire").onclick = function () {
       var f = findStructure(city, "campfire");
       if (f) focusTile(f.gx, f.gy, 1.15);
@@ -2637,6 +2776,7 @@
   renderKeyLinks();
   bind();
   updateAll();
+  initView3D();
   resize();
   requestAnimationFrame(frame);
   setTimeout(tickLoop, TICK_MS);
@@ -2653,10 +2793,25 @@
     hint: function (t, id) { return applyHint(city, t, id, islandRng); },
     fit: fitWorld,
     view: function (gx, gy, zoom) {
+      if (use3d && gl3d) { gl3d.view(gx, gy, zoom || 0.42); return; }
       var w = worldOf(gx, gy);
       if (zoom) cam.zoom = clampZoom(zoom);
       cam.panX = -w.x;
       cam.panY = -w.y + 8;
+    },
+    mode: function () { return use3d ? "3d" : "2d"; },
+    set3d: function (on) {
+      if (on && !gl3d) return false;
+      setViewMode(on ? "3d" : "2d", true);
+      return use3d;
+    },
+    glstats: function () { return gl3d ? gl3d.stats() : null; },
+    debug3d: function () { return gl3d && gl3d.debug ? gl3d.debug() : null; },
+    pickAt: function (x, y) { return gl3d ? gl3d.pick(x, y) : null; },
+    tapAt: function (x, y) { handleTap(x, y); },
+    cam3d: function (theta, phi, zoomK) {
+      if (!gl3d || !gl3d.setCam) return null;
+      return gl3d.setCam(theta, phi, zoomK);
     },
     bolt: function () { flash = 1; boltLife = 1; boltPath = makeBolt(); },
     pause: function () { running = false; clearTimeout(loopTimer); },

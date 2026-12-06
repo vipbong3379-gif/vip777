@@ -327,7 +327,9 @@ function tileFromScreen(sx, sy, cam) {
 function terrainAt(city, gx, gy) {
   if (!inBounds(gx, gy)) return "void";
   var map = (city && city.map) || ISLAND_MAP;
-  return map[gy].charAt(gx);
+  var row = map[gy];
+  if (!row) return "~";   /* 소수 좌표·깨진 저장 등으로 행이 없으면 바다로 본다 */
+  return row.charAt(gx);
 }
 function terrainInfo(city, gx, gy) {
   return TERRAINS[terrainAt(city, gx, gy)] || TERRAINS["."];
