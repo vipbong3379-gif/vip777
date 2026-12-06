@@ -13,7 +13,8 @@
     "cap:add": "cap add android",
     "cap:sync": "cap sync android",
     "cap:copy": "cap copy android",
-    "cap:open": "cap open android"
+    "cap:open": "cap open android",
+    "build:island": "node tools/build-island.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",

@@ -1,0 +1,229 @@
+<div class="app">
+  <section class="main">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-logo">🏝️</span>
+        <div class="brand-text">
+          <b>AI 무인도 문명 관찰기</b>
+          <span class="brand-sub" id="modeBadge">🏝️ 텅 빈 무인도 · 1일차</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="pill weather-pill" id="weatherPill" title="날씨 바꾸기">
+          <span id="weatherIcon">☀️</span><span id="weatherLabel">맑음</span>
+        </button>
+        <button class="icon-btn" id="btnCodex" aria-label="문명 발명 도감">📖</button>
+        <button class="icon-btn" id="btnLog" aria-label="관찰 일지">📜</button>
+        <button class="icon-btn" id="btnSettings" aria-label="설정">⚙️</button>
+      </div>
+    </header>
+
+    <main class="stage" id="stage">
+      <canvas id="islandCanvas"></canvas>
+      <div class="rail" id="citizenRail"></div>
+      <div class="minimap" id="minimapCard">
+        <div class="minimap-head">
+          <span id="miniClock">☀️ 07:40 · 1일차</span>
+          <button id="btnMiniFold" aria-label="미니맵 접기">–</button>
+        </div>
+        <canvas id="miniCanvas" width="208" height="208" aria-label="무인도 미니맵"></canvas>
+      </div>
+      <div class="hud">
+        <button class="hud-btn" id="btnZoomIn" aria-label="확대">＋</button>
+        <button class="hud-btn" id="btnZoomOut" aria-label="축소">－</button>
+        <button class="hud-btn wide-hud" id="btnFitWorld" aria-label="섬 전체 보기">🏝️</button>
+        <button class="hud-btn wide-hud" id="btnFire" aria-label="모닥불로 이동">🔥</button>
+      </div>
+      <div class="tool-hint" id="toolHint" hidden></div>
+      <div class="ticker" id="ticker"></div>
+      <div class="brain-badge" id="brainBadge">🎮 데모 엔진</div>
+    </main>
+
+    <div class="dock">
+      <div class="dock-panel" id="dockPanel">
+        <div class="panel active" data-panel="mat">
+          <div class="panel-head"><b>🪵 재료 지급</b><span>재료를 고르고 섬을 터치하세요</span></div>
+          <div class="chips row5" id="matChips"></div>
+          <div class="panel-foot">
+            <button class="ghost" id="btnRandomDrop">🎲 랜덤 5개 투하</button>
+            <button class="ghost" id="btnRainDrop">☔ 하늘에서 재료 비</button>
+            <button class="ghost" id="btnCustomMat">✏️ 직접 재료 만들기</button>
+          </div>
+          <p class="hint-note">AI는 주운 재료 2개를 합쳐 실험합니다. 실패도 관찰의 재미!</p>
+        </div>
+
+        <div class="panel" data-panel="nature">
+          <div class="panel-head"><b>🌦️ 자연·날씨</b><span>비·태풍·밤·무지개를 만들 수 있어요</span></div>
+          <div class="chips row4" id="weatherChips"></div>
+          <div class="chips row4 time-chips" id="timeChips"></div>
+          <label class="switch compact"><span>🕒 시간 자동 흐름</span><input type="checkbox" id="autoTime" checked><i></i></label>
+          <div class="mini-stats" id="miniStats"></div>
+        </div>
+
+        <div class="panel" data-panel="terrain">
+          <div class="panel-head"><b>🌱 자연 지형 도구</b><span>심거나 파거나 지울 칸을 터치</span></div>
+          <div class="chips" id="terrainChips"></div>
+          <p class="hint-note">야자수·바위·덩불·열매·갈대를 심고, 연못을 파거나 🧽로 지웁니다.</p>
+        </div>
+
+        <div class="panel" data-panel="hint">
+          <div class="panel-head"><b>📢 하늘의 힌트·계시</b><span>모든 AI가 듣고 기억합니다</span></div>
+          <div class="voice-row">
+            <input id="hintInput" maxlength="80" placeholder="예: 나무랑 돌을 합쳐봐">
+            <button id="btnHintSend">계시</button>
+          </div>
+          <div class="chips" id="hintQuick">
+            <button data-tech="axe" data-msg="나무랑 돌을 합쳐봐">🪓 돌도끼</button>
+            <button data-tech="campfire" data-msg="나무에 부싯돌 불을 붙여봐">🔥 모닥불</button>
+            <button data-tech="hut" data-msg="나뭇잎으로 오두막을 엮어봐">🛖 오두막</button>
+            <button data-tech="raft" data-msg="밧줄로 통나무를 묶어 뗏목을 만들어봐">🛶 뗏목</button>
+            <button data-tech="ballgame" data-msg="공과 돌로 던지기 놀이를 해봐">🏀 놀이</button>
+          </div>
+          <label class="switch compact"><span>👀 개입 없이 조용히 지켜보기</span><input type="checkbox" id="watchToggle"><i></i></label>
+        </div>
+
+        <div class="panel" data-panel="codex">
+          <div class="panel-head"><b>📖 문명 발명 도감</b><span>AI들이 터득한 기술 현황</span></div>
+          <div class="codex-grid" id="codexGrid"></div>
+          <div class="panel-foot">
+            <button class="ghost" id="btnCodexMore">📖 전체 도감 보기</button>
+            <button class="ghost" id="btnLogMore">📜 관찰 일지 보기</button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="mat"><i>🪵</i><span>재료</span></button>
+        <button class="tab" data-tab="nature"><i>🌦️</i><span>자연</span></button>
+        <button class="tab" data-tab="terrain"><i>🌱</i><span>지형</span></button>
+        <button class="tab" data-tab="hint"><i>📢</i><span>계시</span></button>
+        <button class="tab" data-tab="codex"><i>📖</i><span>도감</span></button>
+      </nav>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="side-block">
+      <div class="side-title">👥 AI 시민 <span id="sideMode">데모 엔진</span></div>
+      <div class="side-citizens" id="sideCitizens"></div>
+    </div>
+    <div class="side-block grow">
+      <div class="side-title">📜 관찰 일지</div>
+      <div class="side-log" id="sideLog"></div>
+    </div>
+  </aside>
+</div>
+
+<!-- 관찰 일지 -->
+<div class="sheet" id="sheetLog" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-card">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><b>📜 실시간 관찰 일지</b><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+    <div class="log-filter" id="logFilter"></div>
+    <div class="log-list" id="logList"></div>
+  </div>
+</div>
+
+<!-- 시민 카드 -->
+<div class="sheet" id="sheetCitizen" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-card">
+    <div class="sheet-grab"></div>
+    <div class="cit-head">
+      <div class="cit-avatar" id="citAvatar">🦊</div>
+      <div class="cit-titles">
+        <span class="cit-name" id="citName">에코</span>
+        <span class="cit-persona" id="citPersona">호기심 많은 탐험가</span>
+        <span class="brain-line" id="citBrainLine">🎮 데모 두뇌</span>
+      </div>
+      <button class="icon-btn" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><label>기력</label><div class="bar"><i id="citEnergyBar"></i></div><b id="citEnergy">80</b></div>
+      <div class="stat"><label>기분</label><b id="citJoy">65</b></div>
+      <div class="stat"><label>배고픔</label><b id="citHunger">20</b></div>
+    </div>
+    <div class="cit-goal" id="citGoal"></div>
+    <div class="cit-think" id="citThink"></div>
+    <div class="cit-sec"><h4>🎒 소지 재료</h4><div class="chips small" id="citInventory"></div></div>
+    <div class="cit-sec"><h4>💡 터득한 기술 <span id="citTechCount"></span></h4><div class="cit-techs" id="citTechs"></div></div>
+    <div class="cit-sec"><h4>📝 실험 메모</h4><ul class="mem" id="citMemo"></ul></div>
+    <div class="cit-sec"><h4>🧠 최근 기억</h4><ul class="mem" id="citMemory"></ul></div>
+    <div class="cit-sec"><h4>🤖 지금 상태</h4><p class="cit-now" id="citNow"></p></div>
+    <button class="primary wide" id="btnCitBrain">🔑 이 시민의 두뇌 설정</button>
+  </div>
+</div>
+
+<!-- 발명 도감 -->
+<div class="sheet" id="sheetCodex" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-card">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><b>📖 문명 발명 도감</b><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+    <p class="unknown-note" id="codexSummary"></p>
+    <div class="codex-list" id="codexList"></div>
+  </div>
+</div>
+
+<!-- 설정 -->
+<div class="sheet" id="sheetSettings" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-card">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><b>⚙️ 설정 · AI 두뇌</b><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+
+    <div class="set-sec" style="margin-top:0;padding-top:0;border-top:0">
+      <h3>🔑 API 키 발급 바로가기</h3>
+      <p class="hint" style="margin:0 0 4px">무료 키 하나로도 시민들이 실제 AI로 생각합니다. 5곳 중 아무 곳이나!</p>
+      <div class="key-links" id="keyLinks"></div>
+    </div>
+
+    <div class="set-sec">
+      <h3>⚡ 한 번에 적용</h3>
+      <div class="provider-grid" id="commonProviderGrid"></div>
+      <label class="field"><span>모델</span><select id="commonModel"></select></label>
+      <label class="field"><span>공통 API 키 <small>이 기기에만 저장·서버 전송 없음</small></span><input id="commonKey" type="password" placeholder="API 키를 붙여넣기" autocomplete="off"></label>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button class="ghost" id="btnApplyAll" style="flex:1">🔑 1개 공통 키 일괄 적용</button>
+        <button class="ghost" id="btnCopySame" style="flex:1">📋 같은 회사 키 복사</button>
+      </div>
+      <p class="hint" style="margin:6px 0 0">‘일괄 적용’은 모든 시민을 API 모드로 바꿉니다. ‘같은 회사 키 복사’는 이미 그 회사를 쓰는 시민에게만 키를 채워 넣습니다.</p>
+    </div>
+
+    <div class="set-sec">
+      <h3>🧠 시민별 개별 두뇌 <span id="brainCount" style="font-size:9px;color:var(--accent)"></span></h3>
+      <p class="hint" style="margin:0 0 4px">시민마다 다른 회사 AI를 붙이면 성격·발명 스타일 차이를 관찰할 수 있습니다. 시민을 눌러 펼치세요.</p>
+      <div class="brain-list" id="brainList"></div>
+    </div>
+
+    <div class="set-sec">
+      <div class="row between">
+        <button class="ghost" id="btnTestAll">🧪 전체 연결 테스트</button>
+        <span class="api-status" id="apiStatus"></span>
+      </div>
+      <div class="set-sec">
+        <button class="danger-ghost wide" id="btnResetIsland">🗑️ 섬 처음부터 다시 시작</button>
+      </div>
+      <p class="hint" style="margin-top:8px">키는 localStorage에만 저장되며, 이 앱은 GitHub Pages의 정적 페이지입니다. 브라우저에서 제공사 API로 직접 호출합니다.</p>
+    </div>
+  </div>
+</div>
+
+<!-- 직접 재료 -->
+<div class="sheet" id="sheetCustom" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-card">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><b>✏️ 직접 재료 만들기</b><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+    <div class="row">
+      <input id="customEmoji" class="emoji-input" maxlength="4" value="✨" aria-label="이모지">
+      <input id="customName" class="grow-input" maxlength="12" placeholder="이름 (예: 용의 알)">
+    </div>
+    <textarea id="customTrait" maxlength="60" placeholder="성질 설명 (예: 뜨겁고 단단하다 · 깨면 무언가 나온다)"></textarea>
+    <button class="primary wide" id="btnCustomDrop">🎁 지금 섬에 떨어뜨리기</button>
+    <p class="hint">적은 성질을 AI가 읽고 다르게 실험합니다. 커스텀 재료끼리 섞으면 LLM이 새 발명 이름을 즉석에서 지어냅니다.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>

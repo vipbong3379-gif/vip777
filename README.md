@@ -396,3 +396,26 @@ npx --yes http-server www -p 8080 -c-1
 - Service Worker(`www/sw.js`)는 **앱 셸만 캐시**하고, `api.openai.com` / `generativelanguage.googleapis.com` 등 **외부 AI API 요청은 가로채지 않고 그대로 네트워크로 통과**시킵니다. (키가 섞인 요청이 캐시에 남지 않습니다)
 - `manifest.json` 은 `start_url: "./index.html"`, `scope: "./"` 라서 하위 경로(GitHub Pages 프로젝트 페이지)에 올려도 그대로 동작합니다.
 - 앱 데이터는 `localStorage` 에 저장됩니다. 앱을 삭제하거나 브라우저 데이터를 지우면 함께 사라집니다.
+
+
+---
+
+## H. 🏝️ AI 무인도 문명 관찰기 (`www/island/`)
+
+`vip777` 저장소의 별도 앱입니다. 16×16 텅 빈 무인도에서 AI 시민들이 재료를 줍고, 합쳐 보고, 실패하면서 스스로 기술을 터득하는 2.5D 관찰 샌드박스입니다.
+
+- 라이브: `https://vipbong3379-gif.github.io/vip777/island/`
+- 단일 실행 파일: `../downloads/ai-island.html` (더블클릭으로 실행)
+- 소스: `island-src/core.js`(엔진) · `island-src/app.js`(화면) · `island-src/style.css` · `island-src/body.html`
+- 빌드: `npm run build:island` → `www/island/index.html` 과 `downloads/ai-island.html` 동시 생성
+- 검사: `npm run check:js` · `npm test` (`test/ai-island.test.mjs` 51개 포함)
+
+### 핵심 기능
+
+- **텅 빈 무인도**: 사방이 파도·모래사장, 안쪽은 초원·언덕·바위 지대·담수 연못. 처음엔 건물 0개, 시민은 빈손.
+- **창조주 패널**: 7종 재료 투하/재료 비/직접 만든 재료, 날씨(맑음·폭우·태풍·무지개)·시간(아침/낮/노을/밤), 야자수·바위·덤불·연못·지우기, 하늘의 계시와 조용히 지켜보기.
+- **시행착오 발명**: 재료 2개 이상이면 실험. 실패 이유를 남기고 3번째 시도에는 터득. 17개 레시피(돌도끼·모닥불·화덕·밧줄·오두막·통나무집·뗏목·조각상·점프 던지기·그물·횃불·철 곡괭이·바구니·나무 북·망원경·부두·야자잎 그늘).
+- **지식 전파**: 아는 시민이 대화 중 다른 시민에게 기술을 전수. 발명 도감에 최초 발명자·숙련 인원 표시.
+- **관찰 UI**: 실시간 관찰 일지(실패 포함 이유), 문명 발명 도감, 시민 상세 카드(소지 재료·기술·머릿속 고민·실험 메모).
+- **시민별 개별 AI 두뇌**: 시민마다 `데모` 또는 `Gemini·ChatGPT·Claude·Groq·OpenRouter`의 API 키·모델을 따로 지정. `1개 공통 키 일괄 적용`·`같은 회사 키 복사` 지원. 레일·머리 위 배지·시민 카드에 그 시민의 두뇌가 표시됩니다.
+- **API 키 발급 바로가기**: 설정에서 무료(Gemini·Groq·OpenRouter)/유료(OpenAI·Claude) 구분과 함께 제공사 콘솔로 바로 연결.
