@@ -9438,7 +9438,9 @@
       /* 한 마리도 못 만들었으면 3D 무대를 보여 봐야 빈 화면 → 2D 로 돌려준다 */
       if (list.length > 0 && built === 0) {
         failBoot("3D 캐릭터를 만들지 못했습니다");
-        leave();
+        /* leave() 는 몸통 상자를 되살리며 renderPlayStage 를 다시 예약한다.
+           여기서는 실패 직후이므로 무한 반복을 막고 표시만 2D 로 되돌린다. */
+        if (stage.classList && stage.classList.remove) stage.classList.remove("p3-on");
         return false;
       }
       for (var k in S.chars) {
