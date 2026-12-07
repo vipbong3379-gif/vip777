@@ -1014,9 +1014,13 @@
         '<button type="button" id="btnCommonCheck">✅ 공통 번호 체크</button>' +
         '<button type="button" id="btnCommonFixed">📌 공통 번호 고정수에 담기</button></div>';
     } else {
-      html += '<p class="cm-common-none">이번에는 2명 이상 겹친 번호가 없습니다 — 위원들이 완전히 갈렸습니다.</p>';
+      html += '<p class="cm-common-none">' + (res.members.length < 2
+        ? "혼자라서 겹칠 상대가 없습니다 — 키를 더 넣으면 공통 번호가 생깁니다."
+        : "이번에는 2명 이상 겹친 번호가 없습니다 — 위원들이 완전히 갈렸습니다.") + "</p>";
     }
-    html += '<p class="hint">표에서 금색 테두리와 ×배지가 붙은 번호가 공통 번호입니다. 탭해서 내 6개에 담을 수 있습니다.</p>';
+    if (c.dupes.length) {
+      html += '<p class="hint">표에서 금색 테두리와 ×배지가 붙은 번호가 공통 번호입니다. 탭해서 내 6개에 담을 수 있습니다.</p>';
+    }
     box.innerHTML = html;
     $$("#committeeCommon [data-common]").forEach(function (b) {
       b.addEventListener("click", function () { togglePickedNumber(Number(b.getAttribute("data-common"))); });
