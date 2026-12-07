@@ -2322,6 +2322,13 @@
     return ap.provider.label + (ap.key ? " ✓" : " (키 없음)");
   }
 
+  /* 해설 하단에 남기는 모델 이름 — 무료 한도·혼잡으로 예비 모델로 넘어갔으면 그 사실도 적는다 */
+  function aiMetaText(label, out) {
+    var meta = label + " · " + ((out && out.model) || "");
+    if (out && out.fallback) meta += " · 무료 한도 우회";
+    return meta;
+  }
+
   function askAI(auto) {
     if (S.aiBusy) return;
     if (S.mode === "total") { askTotalAI(auto); return; }
@@ -2362,10 +2369,10 @@
     var prompt = C.aiPrompt(ctx);
     C.callAI(ap.id, ap.key, ap.model, prompt, { timeout: 26000, maxTokens: 520 }).then(function (out) {
       S.aiBusy = false;
-      rememberModeAI(askedMode, out.text, ap.provider.label + " · " + out.model);
+      rememberModeAI(askedMode, out.text, aiMetaText(ap.provider.label, out));
       if (S.mode !== askedMode) return;
       $("#aiBody").innerHTML = '<div class="ai-text">' + escapeHtml(out.text) +
-        '<span class="ai-model">' + ap.provider.label + " · " + out.model + " · " + C.LOTTO_DISCLAIMER + "</span></div>";
+        '<span class="ai-model">' + escapeHtml(aiMetaText(ap.provider.label, out)) + " · " + C.LOTTO_DISCLAIMER + "</span></div>";
       if (res.itemId) updateHistoryAI(res.itemId, out.text);
     }).catch(function (err) {
       S.aiBusy = false;
@@ -2415,7 +2422,7 @@
     C.callAI(ap.id, ap.key, ap.model, C.aiPrompt(ctx), { timeout: 26000, maxTokens: 620 }).then(function (out) {
       S.aiBusy = false;
       if (btn) btn.disabled = false;
-      rememberModeAI("total", out.text, ap.provider.label + " · " + out.model);
+      rememberModeAI("total", out.text, aiMetaText(ap.provider.label, out));
       if (S.mode !== "total") return;
       renderTotalAI();
     }).catch(function (err) {
@@ -2511,6 +2518,8 @@
       '<select data-cmodel="' + i + '" aria-label="' + (i + 1) + '번 위원 모델">' + modelOptions + "</select>" +
       "</div>" +
       secretInputHtml({ attr: "ckey", index: i, name: "committee-key-" + (i + 1), value: slot.key, placeholder: p.label + " API 키 — 비우면 이 위원은 빠집니다" }) +
+      '<div class="key-test-row"><button type="button" class="test-btn" data-ctest="' + i + '">🔌 연결 테스트</button>' +
+      '<span class="test-badge" data-ctestbadge="' + i + '" role="status" aria-live="polite"></span></div>' +
       '<div class="cslot-foot"><a class="link-btn" href="' + p.signup + '" target="_blank" rel="noopener">🔑 ' + p.label + ' 키 발급</a>' +
       "<span>" + keyHint + "</span></div></div>";
   }
@@ -2645,6 +2654,64 @@
       ' value="' + escapeHtml(opts.value || "") + '">';
   }
 
+  /* ── 🔌 연결 테스트 — 키 칸에 넣은 키·고른 모델로 「OK 두 글자만」 요청을 실제로 보낸다 ── */
+  function setTestBadge(badge, cls, text) {
+    if (!badge) return;
+    badge.className = "test-badge " + cls;
+    badge.textContent = text;
+  }
+
+  function runKeyTest(btn, badge, providerId, key, model) {
+    var p = C.PROVIDERS[providerId];
+    if (!p || (btn && btn.disabled)) return;
+    if (btn) { btn.disabled = true; btn.classList.add("busy"); }
+    setTestBadge(badge, "busy", "⏳ 연결 확인 중…");
+    C.testAIKey(providerId, key, model).then(function (r) {
+      if (btn) { btn.disabled = false; btn.classList.remove("busy"); }
+      if (r.ok) {
+        var used = r.model + (r.fallback ? " · 자동 우회" : "");
+        setTestBadge(badge, "ok", "✅ 연결 성공 (" + used + ")");
+        toast("✅ " + p.label + " 연결 성공 — " + r.model);
+      } else {
+        setTestBadge(badge, "fail", "❌ " + r.message);
+        if (!r.auth) toast("❌ " + p.label + " 연결 실패");
+      }
+    });
+  }
+
+  /* 칸에 방금 입력한 키를 먼저 쓰고, 비어 있으면 저장된 키를 쓴다 */
+  function testKeyFromDom(attr, value, storedKey) {
+    var inp = document.querySelector("[data-" + attr + "=\"" + value + "\"]");
+    var v = readSecretInput(inp);
+    var key = v ? v : "";
+    return key || storedKey || "";
+  }
+  function modelFromDom(attr, value, fallback) {
+    var el = document.querySelector("[data-" + attr + "=\"" + value + "\"]");
+    return el && el.value ? el.value : fallback;
+  }
+
+  function bindConnectionTests() {
+    $$("[data-test]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-test");
+        if (!C.PROVIDERS[id]) return;
+        var slot = S.keys.providers[id] || {};
+        runKeyTest(btn, document.querySelector('[data-testbadge="' + id + '"]'),
+          id, testKeyFromDom("key", id, slot.key), modelFromDom("model", id, slot.model));
+      });
+    });
+    $$("[data-ctest]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var i = Number(btn.getAttribute("data-ctest"));
+        var slot = S.committee.slots[i];
+        if (!slot) return;
+        runKeyTest(btn, document.querySelector('[data-ctestbadge="' + i + '"]'),
+          slot.provider, testKeyFromDom("ckey", i, slot.key), modelFromDom("cmodel", i, slot.model));
+      });
+    });
+  }
+
   function renderSettings() {
     /* 시트를 다시 그리기 전에 입력 중인 위원 키를 먼저 거둔다 */
     syncCommitteeKeysFromDom();
@@ -2669,6 +2736,8 @@
         '<div class="prov-fields"><select data-model="' + id + '">' +
         p.models.map(function (m) { return '<option value="' + m + '"' + (slot.model === m ? " selected" : "") + ">" + m + "</option>"; }).join("") +
         "</select></div>" +
+        '<div class="key-test-row"><button type="button" class="test-btn" data-test="' + id + '">🔌 연결 테스트</button>' +
+        '<span class="test-badge" data-testbadge="' + id + '" role="status" aria-live="polite"></span></div>' +
         '<div class="prov-links"><a class="link-btn" href="' + p.signup + '" target="_blank" rel="noopener">🔑 키 발급 바로가기</a>' +
         '<button type="button" class="copy-url" data-copyurl="' + p.signup + '">📋 주소 복사</button></div>' +
         "</div>";
@@ -2680,6 +2749,7 @@
     html += '<p class="hint" style="margin-top:10px">· 실제 응답은 제공사 정책·크레딧에 따라 달라집니다. 키가 거부되면 다른 제공사로 바꿔 보세요.<br>· Gemini·Groq·OpenRouter 는 무료 키로 시작할 수 있습니다.</p>';
     body.innerHTML = html;
     bindCommitteeSettings();
+    bindConnectionTests();
 
     $$("[data-pick]").forEach(function (b) {
       b.addEventListener("click", function () {

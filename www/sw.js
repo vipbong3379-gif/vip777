@@ -4,6 +4,15 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v24: '🍀 AI 로또 발급기'가 Gemini 무료 한도(quota) 초과를 만나도 멈추지 않습니다.
+ *     Gemini 가 429(You exceeded your current quota)·RESOURCE_EXHAUSTED·혼잡(503)·
+ *     모델 없음(404)을 돌려주면 곧바로 다음 무료 모델(gemini-3.5-flash-lite →
+ *     gemini-2.5-flash-lite → gemini-2.5-flash → gemini-2.0-flash →
+ *     gemini-2.0-flash-lite)로 자동 우회해서 AI 해설·AI 위원회를 끝까지 마칩니다.
+ *     실기기에서 잘 통과한 gemini-3.5-flash-lite 는 설정 드롭다운에서도 바로 고를 수
+ *     있습니다. 반면 키 자체가 틀린 오류(400/401/403 · API key not valid)는 모델을
+ *     바꿔도 소용없으니 재시도하지 않고 기존처럼 키를 다시 넣으라고 안내합니다. (cache v24)
+ *
  * v23: '🍀 AI 로또 발급기'가 메뉴마다 지금까지 뽑은 번호를 버리지 않고 쌓습니다. 다중통계·
  *     주파수·이변번호·황금두꺼비·AI 위원회에서 1회·2회·3회… 발급할 때마다 이전 번호가 지워지지
  *     않고 '누적 기록'에 남고(lotto_mode_history_v1, 날짜·시각 포함), 발급 결과 아래에
@@ -131,7 +140,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v23';
+const CACHE_NAME = 'ai-meeting-room-shell-v24';
 const SHELL_FILES = [
   './',
   './index.html',

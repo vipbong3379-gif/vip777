@@ -566,6 +566,17 @@ b { font-weight: 800; }
   background: rgba(124, 196, 255, 0.1); border: 1px solid rgba(124, 196, 255, 0.28); color: #c8e6ff;
 }
 .copy-url { font-size: 10px; padding: 5px 9px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid var(--line); color: #cfe9d8; }
+/* 🔌 연결 테스트 — 키 칸 바로 아래 버튼과 성공·실패 배지 */
+.key-test-row { display: flex; align-items: center; gap: 7px; margin-top: 6px; flex-wrap: wrap; }
+.test-btn {
+  font-size: 10px; padding: 5px 9px; border-radius: 8px; flex: 0 0 auto;
+  background: rgba(124, 196, 255, 0.1); border: 1px solid rgba(124, 196, 255, 0.3); color: #c8e6ff;
+}
+.test-btn.busy { opacity: 0.55; }
+.test-badge { font-size: 9.5px; line-height: 1.35; word-break: break-all; }
+.test-badge.busy { color: #ffd166; }
+.test-badge.ok { color: #6ee7a8; font-weight: 700; }
+.test-badge.fail { color: #ff9b9b; font-weight: 700; }
 .sheet-actions { display: flex; gap: 7px; margin-top: 10px; }
 .sheet-actions button {
   flex: 1; height: 40px; border-radius: 11px; font-size: 12px; font-weight: 700;

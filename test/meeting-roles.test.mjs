@@ -328,7 +328,7 @@ test('☰ 메뉴: 성격 프리셋이 단톡방 전용임을 알리는 안내가
 
 test('서비스 워커 v12 · 두 배포 파일이 같은 코드다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v23';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v24';/);
   assert.match(sw, /v11: '💼 회의실'과 '🍿 AI 단톡방'의 AI 성격을 분리했습니다/);
 
   const index = readAppHtml();
