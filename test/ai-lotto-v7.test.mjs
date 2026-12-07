@@ -370,7 +370,7 @@ test('v7 보존: 주파수 결과표·발급 내역·3D 두꺼비·위원회·PW
     'runCommittee', 'LottoToad', 'LottoUniverse', 'manifest.json', 'sw.js']) {
     assert.ok(html.includes(part), part);
   }
-  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes("ai-meeting-room-shell-v26"));
+  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes("ai-meeting-room-shell-v27"));
 });
 
 test('v7 배포: ?v=7 파라미터로 열려도 기본 메뉴와 저장 결과 복원이 동작한다', () => {

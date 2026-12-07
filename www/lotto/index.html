@@ -262,6 +262,11 @@ b { font-weight: 800; }
 .universe-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
 #freqCanvas { flex: 1; width: 100%; height: 100%; display: block; touch-action: none; }
 .universe-wrap .toad-caption { top: auto; bottom: 6px; max-width: 84%; background: rgba(4, 10, 22, 0.62); border-color: rgba(150, 200, 255, 0.28); color: #dcebff; }
+
+/* v12: 🏛️ AI 원탁 우주 회의장 */
+.council-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
+#councilCanvas { flex: 1; width: 100%; height: 100%; display: block; touch-action: none; }
+.council-wrap .toad-caption { top: auto; bottom: 6px; max-width: 88%; background: rgba(6, 14, 24, 0.66); border-color: rgba(255, 214, 107, 0.3); color: #ffeec4; }
 .view-badge {
   position: absolute; top: 7px; right: 7px; z-index: 3;
   font-size: 10px; padding: 3px 8px; border-radius: 999px;
@@ -897,12 +902,71 @@ b { font-weight: 800; }
 .fav-empty-line { font-size: 9.5px; color: #8aa898; line-height: 1.5; margin-top: 2px; }
 .fav-empty { text-align: center; padding: 16px 8px 8px; }
 .fav-empty .fe-ico { display: block; font-size: 26px; margin-bottom: 8px; }
-.fav-empty b { display: block; font-size: 13px; color: #ffe7ab; margin-bottom: 5px; }
-.fav-empty span { font-size: 10.5px; color: #8aa898; line-height: 1.55; }
+.fav-empty > b { display: block; font-size: 13px; color: #ffe7ab; margin-bottom: 5px; }
+.fav-empty span { font-size: 10.5px; color: #8aa898; line-height: 1.55; word-break: keep-all; }
+/* 안내 문장 속 강조(발급 결과·누적 기록 …)는 줄을 바꾸지 않고 이어서 읽힌다 */
+.fav-empty span b { display: inline; font-size: inherit; color: #ffe7ab; margin: 0; }
 .fav-hint { font-size: 9.5px; color: #93b3a1; line-height: 1.5; margin-top: 6px; }
 
 .fav-freq { margin-top: 11px; }
 .fav-freq .fav-sec.freq { border-color: rgba(140, 200, 255, 0.22); }
+
+/* v12: ⭐ 내 관심표 맨 아래 — 최근 회차 실제 당첨번호 */
+.fav-latest {
+  position: relative; margin-top: 13px; border-radius: 16px; overflow: hidden;
+  padding: 11px 12px 12px;
+  border: 1px solid rgba(255, 214, 107, 0.4);
+  background:
+    radial-gradient(220px 120px at 50% -20%, rgba(255, 214, 107, 0.22), transparent 72%),
+    linear-gradient(172deg, rgba(38, 33, 13, 0.95), rgba(8, 20, 14, 0.97));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 214, 107, 0.16);
+}
+.fav-latest::after {
+  content: ""; position: absolute; left: -40%; top: -60%; width: 60%; height: 220%;
+  background: linear-gradient(100deg, transparent, rgba(255, 240, 200, 0.12), transparent);
+  transform: rotate(12deg); pointer-events: none; animation: favShine 7s ease-in-out infinite;
+}
+@keyframes favShine { 0%, 64% { left: -50%; } 82%, 100% { left: 120%; } }
+.fav-latest-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fav-latest-title { font-size: 13px; font-weight: 900; color: #ffe7ab; letter-spacing: -0.2px; }
+.fav-latest-meta { font-size: 9.5px; color: #cbbb8e; font-variant-numeric: tabular-nums; }
+.fav-latest-sub { font-size: 9.5px; color: #a8c4b2; margin-top: 3px; line-height: 1.4; }
+.fav-latest-balls {
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  margin: 9px 0 3px; flex-wrap: nowrap;
+}
+.fav-latest-balls .ball {
+  width: 40px; height: 40px; font-size: 16.5px; font-weight: 900;
+  box-shadow: inset -2px -3px 8px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.42);
+  animation: none;
+}
+.fav-latest-plus { font-size: 14px; font-weight: 900; color: #ffd66b; padding: 0; line-height: 1; }
+.fav-latest-balls .ball.bonus {
+  width: 32px; height: 32px; font-size: 13px;
+  box-shadow: inset -2px -3px 7px rgba(0, 0, 0, 0.3), 0 0 0 2px rgba(255, 214, 107, 0.85), 0 0 14px rgba(255, 214, 107, 0.4);
+}
+.fav-latest-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+.fav-latest-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 9.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #a8c4b2;
+}
+.fav-latest-badge.on {
+  color: #33240a; border-color: #ffd66b;
+  background: linear-gradient(180deg, rgba(255, 214, 107, 0.95), rgba(245, 166, 35, 0.82));
+  box-shadow: 0 0 14px rgba(255, 214, 107, 0.35);
+}
+.fav-latest-hits { font-size: 9px; color: #ffd9a3; line-height: 1.45; }
+.fav-latest-hits b { color: #ffe7ab; }
+.fav-row.hit { background: rgba(255, 214, 107, 0.07); border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255, 214, 107, 0.28); }
+/* 최근 회차 당첨번호와 겹친 공 — 금장 링 힌트 */
+.ball.hit {
+  box-shadow: inset -2px -3px 6px rgba(0, 0, 0, 0.28), 0 0 0 2.5px rgba(255, 214, 107, 0.95), 0 0 12px rgba(255, 214, 107, 0.45) !important;
+}
+@media (max-width: 360px) {
+  .fav-latest-balls .ball { width: 35px; height: 35px; font-size: 14.5px; }
+  .fav-latest-balls .ball.bonus { width: 28px; height: 28px; font-size: 12px; }
+}
 .fav-rank {
   margin-top: 10px; border: 1px solid rgba(255, 214, 107, 0.45); border-radius: 14px;
   padding: 10px; background: linear-gradient(170deg, rgba(48, 42, 16, 0.92), rgba(10, 22, 15, 0.96));
@@ -1014,6 +1078,9 @@ b { font-weight: 800; }
       <div class="fav-menus" id="favMenus"></div>
       <div class="fav-freq" id="favFreq"></div>
 
+      <!-- v12: 맨 아래 고정 카드 — 가장 최근 실제 회차 당첨번호 -->
+      <div class="fav-latest" id="favLatest"></div>
+
       <details class="fav-total" id="favTotal">
         <summary>📊 오늘 전체 자동 집계 (총통계) · 🤖 오늘 총평</summary>
         <div class="total-head">
@@ -1063,6 +1130,12 @@ b { font-weight: 800; }
           <button id="speedToggle" class="speed-toggle" type="button">🐢 차분</button>
           <div class="toad-caption" id="toadCaption">🐸 두꺼비가 자리를 잡았습니다</div>
           <div class="toad-tray" id="toadTray" aria-live="polite"></div>
+        </div>
+        <!-- v12: 🏛️ AI 원탁 우주 회의장 (Three.js · WebGL 차단 시 2D 캔버스 폴백) -->
+        <div class="council-wrap" id="councilWrap" hidden>
+          <canvas id="councilCanvas" aria-label="3D AI 원탁 우주 회의장"></canvas>
+          <button id="viewBadge3" class="view-badge" type="button">🧊 3D</button>
+          <div class="toad-caption" id="councilCaption">🏛️ 황금 45구체 코어가 위원들을 기다리고 있습니다</div>
         </div>
       </div>
 
@@ -1309,6 +1382,122 @@ function toadMotion(t, opt) {
   };
 }
 var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "⭐ 내 관심표" };
+
+/* ═══════════════ v12: 🐸 유리 통 속 버블 회전 ═══════════════
+   두꺼비의 유리 항아리 안 45개 공이 수조 속 거품처럼 바닥에서 위로 떠오르며
+   나선(소용돌이)을 그린다. 예전에는 중력만 있어 공이 아래에 가라앉아 있었다.
+   · lift  0→1 : 바닥(0.44)에서 물 높이(2.86)까지 한 번 떠오르는 진행도
+   · ang        : 공마다 다른 박자(황금각)로 도는 나선 각도 — 다 같이 돌지 않는다
+   · radius     : 아래·위에서는 좁고 가운데에서 넓어지는 수조 단면
+   · speed      : 두꺼비가 삼킬 때(swallow) 커지면 회오리가 빨라진다
+   순수 함수이므로 3D·2D·테스트가 같은 값을 쓴다. */
+var TOAD_BUBBLE = {
+  floor: 0.50,
+  height: 2.20,
+  rise: 0.30,          /* 초당 떠오르는 비율(0~1) — 차분한 수조 */
+  riseHz: 0.21,        /* 위아래로 살짝 흔들리는 부력 박자 */
+  swirl: 0.52,         /* 초당 나선 회전(라디안) */
+  turns: 1.35,         /* 한 번 떠오르는 동안 감기는 바퀴 수 */
+  radius: 1.02,        /* 가운데에서의 최대 반지름(항아리 안벽 1.32 보다 안쪽) */
+  minRadius: 0.36,     /* 아래·위에서 조여드는 반지름 */
+  exciteBoost: 2.4,    /* 삼킬 때 회오리 배속 */
+  bubbleCount: 44,     /* 기포 파티클 수 */
+  bubbleRise: 0.55     /* 기포가 떠오르는 속도 */
+};
+/* 번호마다 다른 박자 — 황금각(137.5°) */
+function toadBubblePhase(i) { return ((i * 2.399963229728653) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); }
+
+function toadBubbleMotion(i, t, opt) {
+  opt = opt || {};
+  var speed = opt.speed == null ? 1 : Math.max(0.2, Number(opt.speed) || 1);
+  var ph = toadBubblePhase(i);
+  var travels = t * TOAD_BUBBLE.rise * speed + ph / (Math.PI * 2);
+  var lift = travels - Math.floor(travels);                     /* 0→1 반복 */
+  var y = TOAD_BUBBLE.floor + lift * TOAD_BUBBLE.height;
+  /* 위아래 부력 흔들림 — 떠오르는 결을 거스르지 않게 작게 */
+  y += Math.sin(t * Math.PI * 2 * TOAD_BUBBLE.riseHz + ph) * 0.055;
+  var shape = Math.sin(lift * Math.PI);                          /* 0(바닥) → 1(가운데) → 0(위) */
+  /* 공마다 조금씩 다른 반지름 — 한 줄로 줄 서지 않고 수조를 채운다 */
+  var spread = 0.84 + 0.16 * Math.sin(i * 1.73 + 0.6);
+  var radius = (TOAD_BUBBLE.minRadius + (TOAD_BUBBLE.radius - TOAD_BUBBLE.minRadius) * shape) * spread;
+  var ang = toadBubblePhase(i) + t * TOAD_BUBBLE.swirl * speed + lift * TOAD_BUBBLE.turns * Math.PI * 2;
+  return {
+    x: Math.cos(ang) * radius,
+    y: y,
+    z: Math.sin(ang) * radius,
+    ang: ang,
+    lift: lift,
+    radius: radius,
+    speed: speed
+  };
+}
+/* 삼킬 때 회오리 배속 — 1 → 1+부스트 (0.5초 동안 부드럽게) */
+function toadBubbleSpeed(swallowPulse) {
+  var p = clamp(Number(swallowPulse) || 0, 0, 1);
+  return 1 + p * (TOAD_BUBBLE.exciteBoost - 1);
+}
+/* 기포 파티클 한 개 — i 번째 기포의 시작 위치와 떠오르는 위상 */
+function toadBubbleSpark(i, t, opt) {
+  opt = opt || {};
+  var speed = opt.speed == null ? 1 : Math.max(0.2, Number(opt.speed) || 1);
+  var ph = toadBubblePhase(i * 3 + 1);
+  var travels = t * TOAD_BUBBLE.bubbleRise * speed * (0.6 + (i % 7) * 0.08) + ph;
+  var lift = travels - Math.floor(travels);
+  var ang = ph + t * 0.8 * speed;
+  var radius = 0.16 + (i % 9) * 0.09;
+  return { x: Math.cos(ang) * radius, y: TOAD_BUBBLE.floor + lift * TOAD_BUBBLE.height, z: Math.sin(ang) * radius, lift: lift };
+}
+
+/* ═══════════════ v12: 🐸 대기 중 폴짝폴짝 ═══════════════
+   번호 발급 전(idle)에도 두꺼비가 돌 위에서 일정 리듬으로 1~2번 폴짝 뛰고 착지한다.
+   착지 순간에는 몸이 살짝 주저앉고 배가 출렁인다. 세 번째 바퀴는 한 번만 뛴다.
+   순수 함수 — 3D·2D·테스트가 같은 값을 쓴다. */
+var TOAD_IDLE_HOP = {
+  period: 3.2,      /* 한 바퀴(초) */
+  hopDur: 0.66,     /* 한 번 뛰는 체공 시간 */
+  gap: 0.24,        /* 두 번 뛸 때 사이 간격 */
+  height: 0.34,     /* 점프 높이 */
+  belly: 0.30,      /* 착지 후 배 출렁임 */
+  landDur: 0.55     /* 착지 여운 */
+};
+function toadIdleJump(t, offset, dur) {
+  var p = (t - offset) / dur;
+  if (!(p >= 0 && p <= 1)) return null;
+  var s = Math.sin(p * Math.PI);
+  return {
+    hop: s * TOAD_IDLE_HOP.height,
+    /* 이륙은 8자로 늘고 착지는 주저앉는다 */
+    squat: -0.22 * s + (p > 0.8 ? (p - 0.8) * 1.6 : 0),
+    move: 0.30 * s,
+    airborne: p > 0.04 && p < 0.96
+  };
+}
+function toadIdleHop(t) {
+  var P = TOAD_IDLE_HOP.period;
+  var cyc = Math.floor(t / P);
+  var local = t - cyc * P;
+  var jumps = (cyc % 3 === 2) ? 1 : 2;      /* 가끔은 한 번만 폴짝 */
+  var out = { hop: 0, squat: 0, belly: 0, move: 0, airborne: false, jump: 0, cycle: cyc };
+  for (var i = 0; i < jumps; i++) {
+    var start = i * (TOAD_IDLE_HOP.hopDur + TOAD_IDLE_HOP.gap);
+    var j = toadIdleJump(local, start, TOAD_IDLE_HOP.hopDur);
+    if (j) {
+      out.hop = Math.max(out.hop, j.hop);
+      out.squat = Math.min(out.squat, j.squat);
+      out.move = Math.max(out.move, j.move);
+      out.airborne = out.airborne || j.airborne;
+      out.jump = i + 1;
+    }
+    /* 착지 — 주저앉았다 일어나고 배가 출렁 */
+    var land = local - (start + TOAD_IDLE_HOP.hopDur);
+    if (land >= 0 && land < TOAD_IDLE_HOP.landDur) {
+      var d = 1 - land / TOAD_IDLE_HOP.landDur;
+      out.squat = Math.max(out.squat, 0.34 * d * Math.cos(land * 14));
+      out.belly = Math.max(out.belly, TOAD_IDLE_HOP.belly * d * Math.abs(Math.sin(land * 13)));
+    }
+  }
+  return out;
+}
 
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
 var BALL_COLORS = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
@@ -4197,6 +4386,72 @@ function dataBadge(stats) {
   return stats.N + "회 · 최신 " + stats.latestNo + "회(" + formatDate(stats.latestDate) + ")";
 }
 
+/* ═══════════════ v12: 🎯 최근 회차 당첨번호 카드 ═══════════════
+   ⭐ 내 관심표 맨 아래에 "가장 최근 실제 당첨번호"를 회차 · 추첨일 · 당첨 6개 · 보너스로
+   보여 준다. 내장 데이터(LOTTO_DRAWS_RAW)뿐 아니라 📊 데이터에서 직접 넣은 회차
+   (EXTRA_KEY)까지 합친 defaultStats().draws 의 마지막 회차를 쓴다. */
+var DRAW_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+function latestDraw(draws) {
+  /* 인자 없이 부르면 내장+직접 넣은 회차의 마지막, 빈 배열을 주면 null */
+  var list = draws;
+  if (list == null) {
+    try { list = defaultStats().draws; } catch (e) { list = []; }
+  }
+  if (!list || !list.length) return null;
+  var d = list[list.length - 1];
+  if (!d) return null;
+  return {
+    no: Number(d.no) || 0,
+    date: d.date || "",
+    nums: (d.nums || []).slice().sort(function (a, b) { return a - b; }),
+    bonus: Number(d.bonus) || 0
+  };
+}
+/* 2026-12-05 → "2026.12.05 (토)" — 날짜가 없거나 이상하면 빈 문자열 */
+function drawDateText(date) {
+  var iso = String(date || "");
+  if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return formatDate(iso);
+  var d = new Date(iso.slice(0, 10) + "T12:00:00");
+  var wd = isFinite(d.getTime()) ? DRAW_WEEKDAYS[d.getDay()] : "";
+  return formatDate(iso.slice(0, 10)) + (wd ? " (" + wd + ")" : "");
+}
+
+/* 내 관심표에 담은 번호 중 최근 회차 당첨번호와 겹친 것 — 카드의 힌트 배지가 쓴다 */
+function latestDrawMatch(list, draw) {
+  var d = draw || latestDraw();
+  var out = { draw: d, numbers: [], items: [], entries: 0, count: 0, bonusHit: false };
+  if (!d) return out;
+  var win = {}, seen = {}, i, n;
+  for (i = 0; i < d.nums.length; i++) win[d.nums[i]] = 1;
+  for (i = 0; i < (list || []).length; i++) {
+    var it = list[i] || {};
+    var hit = [];
+    var nums = it.numbers || [];
+    for (var j = 0; j < nums.length; j++) {
+      n = Number(nums[j]);
+      if (win[n]) hit.push(n);
+    }
+    if (!hit.length) continue;
+    hit.sort(function (a, b) { return a - b; });
+    out.items.push({
+      key: it.key || favoriteKey(it.mode, nums, it.hz),
+      mode: it.mode || "",
+      label: favoriteMenuLabel(it.mode),
+      count: hit.length,
+      numbers: hit
+    });
+    out.count += hit.length;
+    for (var k = 0; k < hit.length; k++) if (!seen[hit[k]]) { seen[hit[k]] = 1; out.numbers.push(hit[k]); }
+  }
+  out.entries = out.items.length;
+  out.numbers.sort(function (a, b) { return a - b; });
+  out.bonusHit = !!(d.bonus && ((list || []).some(function (x) {
+    return (x.numbers || []).indexOf(d.bonus) >= 0;
+  })));
+  return out;
+}
+
 /* ═══════════════ v5: 살아있는 무대 — 45개 공의 움직임 ═══════════════
    다중통계(평행우주 부유·맥박)와 이변번호(소용돌이·스파크) 무대가
    가만히 있어도 살아 숨 쉬도록 좌표를 시간에 따라 계산한다.
@@ -4350,6 +4605,11 @@ var LottoCore = {
   multiFloatPos: multiFloatPos, gridLinkPairs: gridLinkPairs,
   vortexPos: vortexPos, vortexSpark: vortexSpark, sparkPos: sparkPos,
   constellationPos: constellationPos, easeOutCubic: easeOutCubic,
+  TOAD_BUBBLE: TOAD_BUBBLE, toadBubblePhase: toadBubblePhase, toadBubbleMotion: toadBubbleMotion,
+  toadBubbleSpeed: toadBubbleSpeed, toadBubbleSpark: toadBubbleSpark,
+  TOAD_IDLE_HOP: TOAD_IDLE_HOP, toadIdleHop: toadIdleHop, toadIdleJump: toadIdleJump,
+  DRAW_WEEKDAYS: DRAW_WEEKDAYS, latestDraw: latestDraw, drawDateText: drawDateText,
+  latestDrawMatch: latestDrawMatch,
   setFeatures: setFeatures, featureRarity: featureRarity, anomalyScore: anomalyScore,
   anomalyLines: anomalyLines, pctText: pctText,
   cleanApiKey: cleanApiKey, cleanKeyText: cleanKeyText, modelFor: modelFor, aiPrompt: aiPrompt,
@@ -5195,7 +5455,7 @@ var ToadStage = (function () {
       var ang = Math.random() * Math.PI * 2;
       var rad = maxR * Math.sqrt(Math.random());
       mesh.position.set(Math.cos(ang) * rad, 0.54 + layer * 0.58 + Math.random() * 0.16, Math.sin(ang) * rad);
-      mesh.scale.set(0.50, 0.50, 1);
+      mesh.scale.set(0.54, 0.54, 1);
       mesh.visible = true;
     }
     function makeBallSprite(num) {
@@ -5205,7 +5465,7 @@ var ToadStage = (function () {
         depthWrite: true, depthTest: true
       });
       var sp = new THREE.Sprite(mat);
-      sp.scale.set(0.50, 0.50, 1);
+      sp.scale.set(0.54, 0.54, 1);
       return sp;
     }
     for (var b = 1; b <= BALL_N; b++) {
@@ -5270,36 +5530,43 @@ var ToadStage = (function () {
     var matGold = goldToy(), matCream = goldCream(), matDeep = goldDeep();
     var matRuby = gemStone(0xff2f57, 0x7a0016), matEmerald = gemStone(0x38f0a0, 0x00603a), matSapphire = gemStone(0x4fc3ff, 0x003a66);
 
-    /* 1) 몸통 — 넓은 어깨와 낮게 깔린 배 */
+    /* 1) 몸통 — 넓은 어깨와 낮게 깔린 배 (v12: 더 통통하고 묵직한 풍채) */
     var torso = new THREE.Mesh(new THREE.SphereGeometry(1.0, 34, 24), matGold);
-    torso.scale.set(1.30, 0.96, 1.12);
-    torso.position.y = 1.00;
+    torso.scale.set(1.36, 1.00, 1.16);
+    torso.position.y = 1.01;
     torso.castShadow = true;
     toad.add(torso);
     var belly = new THREE.Mesh(new THREE.SphereGeometry(0.80, 28, 20), matCream);
-    belly.scale.set(1.06, 0.80, 0.62);
-    belly.position.set(0, 0.74, 0.58);
+    belly.scale.set(1.08, 0.82, 0.62);
+    belly.position.set(0, 0.75, 0.59);
     toad.add(belly);
     var chest = new THREE.Mesh(new THREE.SphereGeometry(0.46, 20, 14), matCream);
-    chest.scale.set(1.16, 0.86, 0.56);
+    chest.scale.set(1.14, 0.86, 0.56);
     chest.position.set(0, 1.28, 0.60);
     toad.add(chest);
 
-    /* 2) 앉은 허벅지 — 뒤쪽 살집이 두꺼워 묵직하다 */
+    /* 2) 앉은 허벅지 — 뒤쪽 살집이 두툼하게 퍼져 묵직하다 */
     var haunchGeo = new THREE.SphereGeometry(0.62, 20, 14);
     var haunchL = new THREE.Mesh(haunchGeo, matGold);
-    haunchL.scale.set(0.98, 0.84, 1.06); haunchL.position.set(-0.90, 0.60, -0.24); haunchL.castShadow = true;
+    haunchL.scale.set(1.06, 0.92, 1.14); haunchL.position.set(-0.95, 0.61, -0.24); haunchL.castShadow = true;
     toad.add(haunchL);
-    var haunchR = haunchL.clone(); haunchR.position.x = 0.90; toad.add(haunchR);
+    var haunchR = haunchL.clone(); haunchR.position.x = 0.95; toad.add(haunchR);
 
     /* 3) 머리 — 넓고 납작한 두꺼비머리, 눈은 눈두덩 위에 얹힌다 */
     var headGroup = new THREE.Group();
-    headGroup.position.set(0, 1.58, 0.32);
+    headGroup.position.set(0, 1.66, 0.34);
     toad.add(headGroup);
     var head = new THREE.Mesh(new THREE.SphereGeometry(0.72, 32, 22), matGold);
-    head.scale.set(1.22, 0.86, 1.06);
+    head.scale.set(1.26, 0.90, 1.10);
     head.castShadow = true;
     headGroup.add(head);
+    /* v12: 복스러운 불목 — 입가 양 옆이 동글게 부푼다 */
+    for (var chs = -1; chs <= 1; chs += 2) {
+      var cheek = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 14), matGold);
+      cheek.scale.set(1.0, 0.78, 0.9);
+      cheek.position.set(chs * 0.44, -0.14, 0.46);
+      headGroup.add(cheek);
+    }
     /* 눈두덩이 툭 솟은 두꺼비 눈 — 흰자·금테·홍채·가로 동공 */
     var eyeRimMat = matGold;
     var eyes = [];
@@ -5348,8 +5615,8 @@ var ToadStage = (function () {
     throat.visible = false;
     headGroup.add(throat);
     var pouch = new THREE.Mesh(new THREE.SphereGeometry(0.40, 24, 16), matCream);
-    pouch.scale.set(1.06, 0.70, 0.92);
-    pouch.position.set(0, -0.50, 0.26);
+    pouch.scale.set(1.14, 0.78, 0.98);
+    pouch.position.set(0, -0.52, 0.28);
     pouch.castShadow = true;
     headGroup.add(pouch);
     var nostrilGeo = new THREE.SphereGeometry(0.034, 8, 8);
@@ -5377,10 +5644,10 @@ var ToadStage = (function () {
       g.scale.setScalar(scale);
       return g;
     }
-    var legFL = makeLeg(-0.64, 0.74, 0.95, true); toad.add(legFL);
-    var legFR = makeLeg(0.64, 0.74, 0.95, true); toad.add(legFR);
-    var legBL = makeLeg(-1.02, -0.22, 1.18, false); toad.add(legBL);
-    var legBR = makeLeg(1.02, -0.22, 1.18, false); toad.add(legBR);
+    var legFL = makeLeg(-0.67, 0.75, 0.99, true); toad.add(legFL);
+    var legFR = makeLeg(0.67, 0.75, 0.99, true); toad.add(legFR);
+    var legBL = makeLeg(-1.07, -0.22, 1.23, false); toad.add(legBL);
+    var legBR = makeLeg(1.07, -0.22, 1.23, false); toad.add(legBR);
 
     /* 7) 등 혹 — 황금 구슬 (인스턴싱 1콜) */
     var wartItems = [
@@ -5532,6 +5799,34 @@ var ToadStage = (function () {
     sparks.position.set(-0.4, 0.6, 1.0);
     diorama.add(sparks);
 
+    /* ── v12: 수조 속 기포 · 유리 돔 림라이트 ── */
+    var TOAD_BUB = (CORE && CORE.TOAD_BUBBLE) ? CORE.TOAD_BUBBLE : { bubbleCount: 44, floor: 0.44, height: 2.42 };
+    var bubbleCount = TOAD_BUB.bubbleCount || 44;
+    var bubbleGeo = new THREE.BufferGeometry();
+    var bubbleArr = new Float32Array(bubbleCount * 3);
+    bubbleGeo.setAttribute("position", new THREE.BufferAttribute(bubbleArr, 3));
+    var bubbleMat = new THREE.PointsMaterial({
+      map: K.glowTexture("jarBubble", "rgba(235,255,255,0.95)", "rgba(150,235,225,0.35)"),
+      color: 0xd8f8ff, size: 0.085, transparent: true, opacity: 0.72,
+      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
+    });
+    var jarBubbles = new THREE.Points(bubbleGeo, bubbleMat);
+    jarBubbles.position.y = 0;
+    jarGroup.add(jarBubbles);
+    bubbleMat.opacity = 0.7;
+
+    /* 유리 돔 테 위를 도는 청록 림라이트 — 유리가 물빛을 머금은 듯 */
+    var jarRim = new THREE.Mesh(
+      new THREE.TorusGeometry(1.335, 0.022, 6, 64),
+      new THREE.MeshBasicMaterial({ color: 0xa8f0ff, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    jarRim.rotation.x = Math.PI / 2;
+    jarRim.position.y = 2.86;
+    jarGroup.add(jarRim);
+    var jarLamp = new THREE.PointLight(0x9fe8ff, 5.5, 4.6);
+    jarLamp.position.set(0, 2.5, 0);
+    jarGroup.add(jarLamp);
+
     var shots = [];
     var captured = null;
 
@@ -5619,33 +5914,57 @@ var ToadStage = (function () {
       }
     }
 
-    /* ── 공 물리(항아리 안) ── */
+    /* ── v12: 공 물리(항아리 안) — 수조 속 거품처럼 나선을 그리며 떠오른다 ──
+       예전에는 중력만 있어 공 45개가 바닥에 깔려 있었다. 이제는 공마다 다른 박자(황금각)로
+       위로 떠오르며 소용돌이치고, 두꺼비가 삼킬 때(state.bubblePulse) 회오리가 빨라진다. */
+    var bubblePhase = 0;
     function updatePhysics(dt, excite) {
       var R = 1.02;
+      var speed = (CORE && CORE.toadBubbleSpeed) ? CORE.toadBubbleSpeed(state.bubblePulse || 0)
+        : 1 + (state.bubblePulse || 0) * 1.4;
+      bubblePhase += dt * speed;
+      state.bubblePulse = Math.max(0, (state.bubblePulse || 0) - dt * 0.7);
       for (var i = 0; i < ballMeshes.length; i++) {
         var m = ballMeshes[i], ph = ballPhysics[i];
         if (m.parent !== jarGroup || !m.visible) continue;
-        ph.v.y -= 1.9 * dt;
+        var bub = (CORE && CORE.toadBubbleMotion)
+          ? CORE.toadBubbleMotion(i + 1, bubblePhase, { speed: 1 })
+          : { x: Math.sin(bubblePhase * 0.6 + i) * 0.5, y: 0.44 + ((bubblePhase * 0.22 + i * 0.13) % 1) * 2.42, z: Math.cos(bubblePhase * 0.6 + i) * 0.5 };
+        var pull = Math.min(1, dt * 3.4);
+        m.position.x += (bub.x - m.position.x) * pull;
+        m.position.z += (bub.z - m.position.z) * pull;
+        m.position.y += (bub.y - m.position.y) * pull;
         if (excite) {
-          ph.v.x += (Math.random() - 0.5) * 1.1 * dt;
-          ph.v.z += (Math.random() - 0.5) * 1.1 * dt;
-          ph.v.y += Math.random() * 0.7 * dt;
+          /* 삼킬 때는 공들이 조금 더 들떠 오른다 */
+          ph.v.x += (Math.random() - 0.5) * 0.9 * dt;
+          ph.v.z += (Math.random() - 0.5) * 0.9 * dt;
+          ph.v.y += Math.random() * 0.5 * dt;
+          m.position.x += ph.v.x * dt * 0.6;
+          m.position.z += ph.v.z * dt * 0.6;
+          m.position.y += ph.v.y * dt * 0.5;
         }
-        m.position.x += ph.v.x * dt;
-        m.position.z += ph.v.z * dt;
-        m.position.y += ph.v.y * dt;
         var rr = Math.hypot(m.position.x, m.position.z);
         if (rr > R) {
           var nx = m.position.x / (rr || 1), nz = m.position.z / (rr || 1);
           m.position.x = nx * R; m.position.z = nz * R;
-          var dot = ph.v.x * nx + ph.v.z * nz;
-          ph.v.x -= 2 * dot * nx; ph.v.z -= 2 * dot * nz;
-          ph.v.x *= -0.5; ph.v.z *= -0.5;
+          ph.v.x *= -0.4; ph.v.z *= -0.4;
         }
-        if (m.position.y < 0.44) { m.position.y = 0.44; ph.v.y = Math.abs(ph.v.y) * 0.45 + 0.16; }
-        if (m.position.y > 2.86) { m.position.y = 2.86; ph.v.y = -Math.abs(ph.v.y) * 0.45; }
-        ph.v.multiplyScalar(1 - 0.55 * dt);
+        if (m.position.y < 0.44) { m.position.y = 0.44; ph.v.y = Math.abs(ph.v.y) * 0.4; }
+        if (m.position.y > 2.84) { m.position.y = 2.84; ph.v.y = -Math.abs(ph.v.y) * 0.4; }
+        ph.v.multiplyScalar(1 - 1.1 * dt);
       }
+      /* 기포 파티클 — 바닥에서 피어올라 수면에서 사라진다 */
+      for (var s = 0; s < bubbleCount; s++) {
+        var sp = (CORE && CORE.toadBubbleSpark)
+          ? CORE.toadBubbleSpark(s, bubblePhase, { speed: 1 })
+          : { x: Math.sin(bubblePhase + s) * 0.4, y: 0.44 + ((bubblePhase * 0.5 + s * 0.1) % 1) * 2.42, z: Math.cos(bubblePhase + s) * 0.4, lift: 0 };
+        bubbleArr[s * 3] = sp.x;
+        bubbleArr[s * 3 + 1] = sp.y;
+        bubbleArr[s * 3 + 2] = sp.z;
+      }
+      bubbleGeo.attributes.position.needsUpdate = true;
+      bubbleMat.opacity = 0.5 + 0.25 * Math.abs(Math.sin(bubblePhase * 1.7)) + (state.bubblePulse || 0) * 0.2;
+      bubbleMat.size = 0.075 + (state.bubblePulse || 0) * 0.035;
     }
 
     /* ── 두꺼비 몸짓 ── */
@@ -5667,9 +5986,9 @@ var ToadStage = (function () {
       contact.material.opacity = 0.55 - hop * 1.2;
       contact.scale.setScalar(1 + hop * 0.15);
       toad.scale.set(
-        0.92 * (pose ? pose.scaleX : 1 + bellyAmt * 0.05 + squat * 0.04),
-        0.92 * (pose ? pose.scaleY : 1 - squat * 0.08 + bellyAmt * 0.02),
-        0.92 * (pose ? pose.scaleZ : 1 + bellyAmt * 0.04 + squat * 0.04)
+        1.0 * (pose ? pose.scaleX : 1 + bellyAmt * 0.05 + squat * 0.04),
+        0.975 * (pose ? pose.scaleY : 1 - squat * 0.08 + bellyAmt * 0.02),
+        1.0 * (pose ? pose.scaleZ : 1 + bellyAmt * 0.04 + squat * 0.04)
       );
       toad.rotation.z = pose ? pose.rollZ : 0;
       toad.rotation.x = pose ? pose.pitchX : 0;
@@ -5677,7 +5996,7 @@ var ToadStage = (function () {
       state.headYaw += (state.headYawTarget - state.headYaw) * Math.min(1, dt * 2.6);
       headGroup.rotation.y = state.headYaw;
       headGroup.rotation.x = -0.04 + (state.mouth || 0) * 0.06 + (state.lookUp || 0) * 0.2;
-      headGroup.position.y = 1.58 + breathe * 0.6 + squat * 0.04;
+      headGroup.position.y = 1.66 + breathe * 0.6 + squat * 0.04;
 
       /* 눈: 시선 추적 + 깜빡임(부드러운 닫힘) */
       var look = state.headYaw * 0.55;
@@ -5702,11 +6021,11 @@ var ToadStage = (function () {
       throat.position.set(0, -0.30 - mouthOpen * 0.02, 0.62);
       mouth.scale.setScalar(1 + mouthOpen * 0.35);
       mouth.position.y = -0.22 - mouthOpen * 0.06;
-      pouch.scale.set(1.06 + bellyAmt * 0.05, 0.70 + mouthOpen * 0.05, 0.92);
+      pouch.scale.set(1.14 + bellyAmt * 0.05, 0.78 + mouthOpen * 0.05, 0.98);
 
       /* 배 */
-      belly.scale.set(1.06 + bellyAmt * 0.09, 0.80 + bellyAmt * 0.10, 0.62 + bellyAmt * 0.12);
-      chest.scale.set(1.16 + bellyAmt * 0.05, 0.86 + bellyAmt * 0.04, 0.56 + bellyAmt * 0.05);
+      belly.scale.set(1.08 + bellyAmt * 0.09, 0.82 + bellyAmt * 0.10, 0.62 + bellyAmt * 0.12);
+      chest.scale.set(1.14 + bellyAmt * 0.05, 0.86 + bellyAmt * 0.04, 0.56 + bellyAmt * 0.05);
 
       /* 다리 — 깡충·쪼그림에 반응 */
       var legLift = hop > 0 ? hop * 0.6 : 0;
@@ -5805,8 +6124,7 @@ var ToadStage = (function () {
         st.mesh.material.opacity = Math.max(0, st.life * 0.35);
       }
 
-      /* 물결 · 반딧불 · 반짝임 · 석등 */
-      for (var r = 0; r < ripples.length; r++) {
+      /* 물결 · 반딧불 · 반짝임 · 석등 */      for (var r = 0; r < ripples.length; r++) {
         var rip = ripples[r];
         var ph = ((time * 0.22 + rip.userData.ph) % 1 + 1) % 1;
         var rs = 0.25 + ph * 1.85;
@@ -5824,6 +6142,10 @@ var ToadStage = (function () {
       }
       stars.rotation.y = time * 0.006;
       jarGlow.material.opacity = 0.42 + Math.sin(time * 1.2) * 0.07;
+      /* v12: 유리 돔 림라이트 · 물빛 램프 */
+      jarRim.rotation.z = time * 0.45;
+      jarRim.material.opacity = 0.3 + 0.16 * Math.sin(time * 1.6);
+      jarLamp.intensity = 4.6 + Math.sin(time * 2.2) * 1.4 + (state.bubblePulse || 0) * 3;
 
       /* 살짝 숨 쉬는 카메라 (사용자가 만지지 않을 때만) */
       if (!orbit.isDragging()) {
@@ -6019,17 +6341,25 @@ var ToadStage = (function () {
       ctx.strokeStyle = "rgba(255,207,92,0.6)"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(jar.cx, bottom, jar.r, 6, 0, 0, Math.PI * 2); ctx.stroke();
 
+      /* v12: 수조 속 거품처럼 나선을 그리며 떠오른다 */
+      var bubbleSpeed2 = 1 + (state.bubblePulse || 0) * 1.4;
+      state.bubblePulse = Math.max(0, (state.bubblePulse || 0) - 0.012);
       for (var i = 0; i < balls.length; i++) {
         var b = balls[i];
-        b.vx += (Math.random() - 0.5) * (state.running ? 0.9 : 0.25) * 0.16;
-        b.vy += (Math.random() - 0.5) * (state.running ? 0.9 : 0.25) * 0.16 + 0.008;
-        b.x += b.vx * 0.008; b.y += b.vy * 0.008;
+        var bub = (CORE && CORE.toadBubbleMotion) ? CORE.toadBubbleMotion(b.n, time * bubbleSpeed2 * 0.55, { speed: 1 }) : null;
+        if (bub) {
+          b.x += (bub.x - b.x) * 0.16;
+          b.y += (((bub.y - 1.65) / 1.21) - b.y) * 0.16;
+        } else {
+          b.vy += 0.008;
+          b.x += b.vx * 0.008; b.y += b.vy * 0.008;
+        }
         var lim = 1 - b.r / (jar.r * 1.1);
         if (b.x < -lim) { b.x = -lim; b.vx = Math.abs(b.vx) * 0.7; }
         if (b.x > lim) { b.x = lim; b.vx = -Math.abs(b.vx) * 0.7; }
-        if (b.y < -0.95) { b.y = -0.95; b.vy = Math.abs(b.vy) * 0.86 + 0.05; }
-        if (b.y > 0.95) { b.y = 0.95; b.vy = -Math.abs(b.vy) * 0.86 - 0.02; }
-        b.vx *= 0.995; b.vy *= 0.997;
+        if (b.y < -0.95) { b.y = -0.95; b.vy = Math.abs(b.vy) * 0.6; }
+        if (b.y > 0.95) { b.y = 0.95; b.vy = -Math.abs(b.vy) * 0.4; }
+        b.vx *= 0.985; b.vy *= 0.99;
         var bx = jar.cx + b.x * jar.r * 1.02;
         var by = jar.cy + b.y * (jar.h * 0.44);
         var rg = ctx.createRadialGradient(bx - b.r * 0.35, by - b.r * 0.4, b.r * 0.15, bx, by, b.r);
@@ -6048,6 +6378,22 @@ var ToadStage = (function () {
           ctx.beginPath(); ctx.arc(bx, by, b.r + 4, 0, Math.PI * 2); ctx.stroke();
         }
       }
+
+      /* v12: 피어오르는 기포 · 유리 테 림라이트 */
+      ctx.save();
+      for (var bb = 0; bb < 22; bb++) {
+        var bp = ((time * 0.28 + bb * 0.137) % 1);
+        var bxx = jar.cx + Math.sin(bb * 2.1 + time * 0.6) * jar.r * 0.62;
+        var byy = bottom - bp * jar.h * 0.96;
+        ctx.globalAlpha = Math.sin(bp * Math.PI) * 0.5;
+        ctx.fillStyle = "rgba(210,250,255,0.85)";
+        ctx.beginPath(); ctx.arc(bxx, byy, 1 + (bb % 4) * 0.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 0.35 + 0.2 * Math.sin(time * 1.6);
+      ctx.strokeStyle = "rgba(168,240,255,0.9)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.ellipse(jar.cx, top + 4, jar.r * 0.99, 5.5, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
     }
 
     function drawToad(time) {
@@ -6190,14 +6536,23 @@ var ToadStage = (function () {
     var currentIndex = 0;
     var ejectIndex = 0;
     var capturedInfo = null;
+    var idleT = 0;
 
     var hook = {
       tick: function (dt) {
         if (!state.running) {
-          /* 가만히 있을 때도 아주 느리게 숨 쉬고 부드럽게 깜빡인다 */
-          state.blink = blinkAt(Date.now() / 1000);
-          state.belly = Math.max(0, state.belly - dt * 0.6);
-          state.hop = 0;
+          /* v12: 번호 발급 전에도 연못가 돌 위에서 폴짝폴짝 — 착지하면 배가 출렁인다 */
+          idleT += dt;
+          var ih = (CORE && CORE.toadIdleHop) ? CORE.toadIdleHop(idleT)
+            : { hop: 0, squat: 0, belly: 0, move: 0 };
+          state.blink = blinkAt(idleT);
+          state.hop = ih.hop;
+          state.squat = Math.max(0, ih.squat);
+          state.belly = Math.max(0, ih.belly);
+          state.move = ih.move;
+          state.mouth = 0;
+          state.squint = 0.18;
+          state.headTurn = Math.sin(idleT * 0.9) * 0.24;
           return;
         }
         var ph = PHASES[PHASE_INDEX[state.phase]];
@@ -6291,6 +6646,8 @@ var ToadStage = (function () {
         capturedInfo = null;
         emit("msg", { text: caption, step: currentIndex });
       } else if (phaseId === "swallow") {
+        /* v12: 삼키는 순간 유리 통 속 회오리가 빨라진다 */
+        state.bubblePulse = 1;
         emit("msg", { text: caption, step: currentIndex });
         emit("swallow", { number: num, step: currentIndex });
       } else if (phaseId === "strain") {
@@ -6329,7 +6686,10 @@ var ToadStage = (function () {
       state.running = true;
       state.done = false;
       state.belly = 0;
+      state.hop = 0;
+      state.squat = 0;
       state.headYawTarget = 0;
+      idleT = 0;
       currentIndex = 0;
       ejectIndex = 0;
       capturedInfo = null;
@@ -7137,7 +7497,694 @@ var LottoUniverse = (function () {
 })();
 
 if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
+/* ═══════════════════════════════════════════════════════════════
+   🏛️ 3. AI 원탁 우주 회의장 (v12)
+   · 가운데 빛나는 황금·에메랄드 코어 = 로또 45구체 홀로그램(인스턴스 1드로우콜)
+   · 활성화된 위원 수(1~5명)만큼 고유 색 오브 + 오라 링이 코어 주위를 둥실둥실 공전
+   · 🗳️ 위원회 소집 중에는 오브가 코어로 에너지 광선·입자를 쏘며 빠르게 공전
+   · 집계가 끝나면 공통 번호 링이 황금빛으로 빛난다
+   · WebGL 이 막히면 같은 장면을 2D 캔버스로 그린다 (드로우콜 예산 96 이하)
+   ═══════════════════════════════════════════════════════════════ */
+var LottoCouncil = (function () {
+  var K = Lotto3DKit;
+  var CORE = (typeof window !== "undefined" && window.LottoCore) ? window.LottoCore : null;
+  var MEMBER_MAX = 5;
+  var MEMBER_COLORS = [0x7cc4ff, 0x6ee7a8, 0xffd66b, 0xc4a7ff, 0xff9ec4];
+  var MEMBER_CSS = ["#7cc4ff", "#6ee7a8", "#ffd66b", "#c4a7ff", "#ff9ec4"];
+  var ORBIT_R = 2.55;
+  var TIMING = { orbit: 0.42, summonBoost: 2.8, beat: 1.9, reveal: 1.4 };
+  var DRAW_BUDGET = 96;
+
+  /* 위원 목록 정리 — 코어와 테스트가 같은 모양을 쓴다 */
+  function normalizeMembers(list) {
+    var out = [];
+    var src = list || [];
+    for (var i = 0; i < src.length && i < MEMBER_MAX; i++) {
+      var m = src[i] || {};
+      out.push({
+        index: Number(m.index) || i + 1,
+        name: m.name || ("위원 " + (i + 1)),
+        emoji: m.emoji || "🗳️",
+        color: MEMBER_COLORS[i % MEMBER_COLORS.length],
+        css: MEMBER_CSS[i % MEMBER_CSS.length]
+      });
+    }
+    return out;
+  }
+
+  function makeState() {
+    return {
+      members: [], phase: "idle", t: 0, active: true,
+      summon: 0, revealP: 0, done: true, pending: null, onDone: null, common: null
+    };
+  }
+
+  function fire(opts, type, data) {
+    if (!opts || typeof opts.onEvent !== "function") return;
+    var ev = { type: type };
+    if (data) for (var k in data) if (Object.prototype.hasOwnProperty.call(data, k)) ev[k] = data[k];
+    try { opts.onEvent(ev); } catch (e) { /* 화면 이벤트는 무대를 멈추지 않는다 */ }
+  }
+
+  /* ── 3D ── */
+  function build3D(canvas, opts) {
+    opts = opts || {};
+    var state = makeState();
+    var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+
+    var scene = new THREE.Scene();
+    scene.background = null;
+    scene.fog = new THREE.FogExp2(0x040610, 0.026);
+    var camera = new THREE.PerspectiveCamera(44, 1, 0.1, 200);
+    var cam = { theta: 0.42, phi: 0.36, dist: 8.7, target: new THREE.Vector3(0, -0.02, 0) };
+    scene.add(new THREE.AmbientLight(0xa9c6ff, 0.72));
+    var keyLight = new THREE.PointLight(0xffd66b, 30, 34);
+    keyLight.position.set(2.4, 4.8, 4.6);
+    scene.add(keyLight);
+    var rimLight = new THREE.PointLight(0x46f0bd, 22, 28);
+    rimLight.position.set(-4.4, -1.8, -3.8);
+    scene.add(rimLight);
+
+    /* 별 + 은은한 성운 (드로우콜 2) */
+    var stars = K.starField(900, 20, 58, 0.36, 0xffffff, 0.95);
+    scene.add(stars);
+    var nebula = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: K.nebulaTexture(21, "#1d6f5a", "#7a5a12"), transparent: true, opacity: 0.3,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    nebula.scale.set(28, 28, 1);
+    nebula.position.set(0, 1.5, -17);
+    scene.add(nebula);
+
+    /* 원탁 — 황금 테 + 반투명 상판 (드로우콜 2) */
+    var tableRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.02, 0.05, 8, 76),
+      new THREE.MeshStandardMaterial({ color: 0xffd66b, metalness: 0.92, roughness: 0.26, emissive: 0x3a2400, emissiveIntensity: 0.8 })
+    );
+    tableRing.rotation.x = Math.PI / 2;
+    tableRing.position.y = -0.94;
+    scene.add(tableRing);
+    var tableDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(2.98, 64),
+      new THREE.MeshBasicMaterial({ color: 0x123a26, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false })
+    );
+    tableDisc.rotation.x = -Math.PI / 2;
+    tableDisc.position.y = -0.95;
+    scene.add(tableDisc);
+    var tableInner = new THREE.Mesh(
+      new THREE.TorusGeometry(2.1, 0.012, 6, 64),
+      new THREE.MeshBasicMaterial({ color: 0x6ee7a8, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    tableInner.rotation.x = Math.PI / 2;
+    tableInner.position.y = -0.93;
+    scene.add(tableInner);
+
+    /* ── 중앙 코어: 황금·에메랄드 45구체 홀로그램 ── */
+    var coreGroup = new THREE.Group();
+    scene.add(coreGroup);
+    var coreMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.74, 32, 22),
+      new THREE.MeshStandardMaterial({ color: 0xffd66b, emissive: 0xffab25, emissiveIntensity: 1.05, metalness: 0.62, roughness: 0.22 })
+    );
+    coreGroup.add(coreMesh);
+    var coreShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.9, 26, 18),
+      new THREE.MeshBasicMaterial({ color: 0x5cffc0, transparent: true, opacity: 0.15, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    coreGroup.add(coreShell);
+    var coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: K.glowTexture("councilcore", "rgba(255,234,168,0.95)", "rgba(70,240,190,0.34)"),
+      transparent: true, opacity: 0.82, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    coreGlow.scale.set(3.6, 3.6, 1);
+    coreGroup.add(coreGlow);
+
+    /* 45개 번호 구체 — 인스턴스 1장으로 묶어 드로우콜을 아낀다 */
+    var orbGeo = new THREE.SphereGeometry(0.048, 6, 5);
+    var orbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96 });
+    var orbs = new THREE.InstancedMesh(orbGeo, orbMat, 45);
+    var tmpColor = new THREE.Color();
+    for (var bn = 1; bn <= 45; bn++) {
+      tmpColor.set(K.ballColor(bn));
+      if (orbs.setColorAt) orbs.setColorAt(bn - 1, tmpColor);
+    }
+    if (orbs.instanceColor) orbs.instanceColor.needsUpdate = true;
+    coreGroup.add(orbs);
+
+    /* 궤도 링 3겹 (드로우콜 3) */
+    var coreRings = [];
+    for (var cr = 0; cr < 3; cr++) {
+      var ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.08 + cr * 0.26, 0.007, 4, 64),
+        new THREE.MeshBasicMaterial({ color: cr % 2 ? 0x6ee7a8 : 0xffd66b, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      ring.rotation.x = Math.PI / 2 - 0.22 + cr * 0.18;
+      ring.rotation.z = cr * 0.6;
+      coreGroup.add(ring);
+      coreRings.push(ring);
+    }
+
+    /* ── 위원 오브 ── */
+    var memberGroup = new THREE.Group();
+    scene.add(memberGroup);
+    var orbs3d = [];
+    function clearGroup(g) {
+      for (var i = g.children.length - 1; i >= 0; i--) {
+        var ch = g.children[i];
+        g.remove(ch);
+        if (ch.geometry) ch.geometry.dispose();
+        if (ch.material) {
+          if (ch.material.map && ch.material.map.dispose) ch.material.map.dispose();
+          ch.material.dispose();
+        }
+      }
+    }
+    function setMembers(list) {
+      state.members = normalizeMembers(list);
+      clearGroup(memberGroup);
+      orbs3d = [];
+      for (var i = 0; i < state.members.length; i++) {
+        var m = state.members[i];
+        var g = new THREE.Group();
+        var body = new THREE.Mesh(
+          new THREE.SphereGeometry(0.19, 16, 12),
+          new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: 1.25, metalness: 0.35, roughness: 0.22 })
+        );
+        g.add(body);
+        var aura = new THREE.Mesh(
+          new THREE.TorusGeometry(0.33, 0.02, 6, 34),
+          new THREE.MeshBasicMaterial({ color: m.color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        aura.rotation.x = Math.PI / 2 - 0.35;
+        g.add(aura);
+        var halo = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: K.glowTexture("council" + i, m.css, m.css),
+          color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending
+        }));
+        halo.scale.set(0.95, 0.95, 1);
+        g.add(halo);
+        memberGroup.add(g);
+        orbs3d.push({ group: g, body: body, aura: aura, halo: halo, base: (i / Math.max(1, state.members.length)) * Math.PI * 2 });
+      }
+      state.done = true;
+    }
+
+    /* ── 에너지 광선 (전 위원 합쳐 1드로우콜) ── */
+    var beamGeo = new THREE.BufferGeometry();
+    var beamArr = new Float32Array(MEMBER_MAX * 6);
+    beamGeo.setAttribute("position", new THREE.BufferAttribute(beamArr, 3));
+    var beamMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    var beams = new THREE.LineSegments(beamGeo, beamMat);
+    scene.add(beams);
+
+    /* ── 코어로 빨려드는 에너지 입자 (1드로우콜) ── */
+    var sparkCount = 72;
+    var sparkGeo = new THREE.BufferGeometry();
+    var sparkArr = new Float32Array(sparkCount * 3);
+    sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkArr, 3));
+    var sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
+      map: K.glowTexture("councilspark", "rgba(255,255,255,1)", "rgba(255,214,107,0.4)"),
+      color: 0xffe6a0, size: 0.11, transparent: true, opacity: 0,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    scene.add(sparks);
+    var sparkSeed = [];
+    for (var sp = 0; sp < sparkCount; sp++) sparkSeed.push({ ph: Math.random(), ang: Math.random() * Math.PI * 2, r: 1.4 + Math.random() * 1.5 });
+
+    /* ── 공통 번호 링 (소집 완료 후 빛난다) ── */
+    var commonRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.3, 0.05, 8, 72),
+      new THREE.MeshBasicMaterial({ color: 0xffd66b, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    commonRing.rotation.x = Math.PI / 2 - 0.3;
+    commonRing.visible = false;
+    coreGroup.add(commonRing);
+    var commonRing2 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.48, 0.02, 8, 72),
+      new THREE.MeshBasicMaterial({ color: 0x6ee7a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    commonRing2.rotation.x = Math.PI / 2 - 0.3;
+    commonRing2.visible = false;
+    coreGroup.add(commonRing2);
+
+    /* 카메라 · 입력 */
+    function updateCamera() {
+      var x = cam.target.x + cam.dist * Math.sin(cam.theta) * Math.cos(cam.phi);
+      var y = cam.target.y + cam.dist * Math.sin(cam.phi);
+      var z = cam.target.z + cam.dist * Math.cos(cam.theta) * Math.cos(cam.phi);
+      camera.position.set(x, y, z);
+      camera.lookAt(cam.target);
+    }
+    updateCamera();
+    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 3.6, maxDist: 13, minPhi: 0.04, maxPhi: 1.1 });
+
+    var dummy = new THREE.Object3D();
+    function updateCoreOrbs(time, boost) {
+      for (var n = 1; n <= 45; n++) {
+        var ringNo = n % 3;
+        var rr = 0.99 + ringNo * 0.17;
+        var dir = ringNo % 2 ? -1 : 1;
+        var a = (n / 45) * Math.PI * 2 * (ringNo + 1) + time * (0.32 + ringNo * 0.16) * dir * (1 + boost * 0.8);
+        dummy.position.set(Math.cos(a) * rr, Math.sin(a * 0.5 + n) * rr * 0.42, Math.sin(a) * rr);
+        dummy.scale.setScalar(1 + 0.35 * Math.sin(time * 2 + n));
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        orbs.setMatrixAt(n - 1, dummy.matrix);
+      }
+      orbs.instanceMatrix.needsUpdate = true;
+    }
+    updateCoreOrbs(0, 0);
+
+    /* ── 상태 ── */
+    function idle() {
+      state.phase = "idle";
+      state.summon = 0;
+      state.revealP = 0;
+      state.pending = null;
+      state.onDone = null;
+      state.common = null;
+      state.done = true;
+      commonRing.visible = false;
+      commonRing2.visible = false;
+      beamMat.opacity = 0;
+      sparks.material.opacity = 0;
+    }
+    function beginSummon(list) {
+      if (list && list.length) setMembers(list);
+      state.phase = "summon";
+      state.summon = 0;
+      state.revealP = 0;
+      state.pending = null;
+      state.done = false;
+      state.common = null;
+      commonRing.visible = false;
+      commonRing2.visible = false;
+      fire(opts, "summon", { members: state.members.slice() });
+    }
+    function reveal(common, cb) {
+      state.phase = "reveal";
+      state.revealP = 0;
+      state.done = false;
+      state.common = common || null;
+      state.onDone = cb || null;
+      commonRing.visible = true;
+      commonRing2.visible = true;
+      fire(opts, "reveal", { common: common || null });
+    }
+    function summon(members, common, cb) {
+      beginSummon(members);
+      state.pending = { wait: TIMING.beat, common: common || null, cb: cb || null };
+    }
+
+    function tick(dt, time) {
+      state.t = time;
+      var summoning = state.phase === "summon";
+      var revealing = state.phase === "reveal";
+      var boost = summoning ? 1 : revealing ? 0.4 : 0;
+      if (state.summon < 1 && (summoning || revealing)) state.summon = Math.min(1, state.summon + dt * 2.2);
+      if (!summoning && !revealing) state.summon = Math.max(0, state.summon - dt * 1.6);
+      var spin = TIMING.orbit * (1 + boost * (TIMING.summonBoost - 1));
+
+      /* 위원 오브 공전 — 소집 중에는 코어 쪽으로 조금씩 조여들며 빨라진다 */
+      for (var i = 0; i < orbs3d.length; i++) {
+        var o = orbs3d[i];
+        var ang = o.base + time * spin;
+        var rad = ORBIT_R - state.summon * 0.34 + Math.sin(time * 1.3 + i) * 0.06;
+        var y = 0.28 + Math.sin(time * 0.85 + i * 1.7) * 0.24;
+        o.group.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+        o.aura.rotation.z += dt * (1.4 + boost * 3.4);
+        var pulse = 0.55 + 0.45 * Math.sin(time * 2.4 + i * 0.9);
+        o.halo.material.opacity = 0.34 + pulse * 0.2 + boost * 0.12;
+        o.halo.scale.setScalar(1.0 + pulse * 0.1 + boost * 0.14);
+        o.body.scale.setScalar(1 + pulse * 0.05 + boost * 0.08);
+      }
+
+      /* 광선: 위원 → 코어 */
+      beamMat.opacity = 0;
+      if (state.summon > 0.02) {
+        beamMat.opacity = (0.42 + 0.3 * Math.sin(time * 9)) * state.summon;
+        for (var b = 0; b < MEMBER_MAX; b++) {
+          var p = orbs3d[b] ? orbs3d[b].group.position : null;
+          var o6 = b * 6;
+          if (p) {
+            beamArr[o6] = p.x; beamArr[o6 + 1] = p.y; beamArr[o6 + 2] = p.z;
+          } else {
+            beamArr[o6] = 0; beamArr[o6 + 1] = 0; beamArr[o6 + 2] = 0;
+          }
+          beamArr[o6 + 3] = 0; beamArr[o6 + 4] = 0; beamArr[o6 + 5] = 0;
+        }
+        beamGeo.attributes.position.needsUpdate = true;
+      }
+
+      /* 에너지 입자 — 바깥에서 코어로 */
+      sparks.material.opacity = state.summon * 0.85;
+      if (state.summon > 0.02) {
+        for (var s = 0; s < sparkCount; s++) {
+          var sd = sparkSeed[s];
+          var prog = ((time * (0.6 + boost * 0.9) + sd.ph) % 1);
+          var rr2 = sd.r * (1 - prog);
+          var aa = sd.ang + time * 1.1;
+          sparkArr[s * 3] = Math.cos(aa) * rr2;
+          sparkArr[s * 3 + 1] = Math.sin(time * 1.4 + sd.ph * 7) * rr2 * 0.4;
+          sparkArr[s * 3 + 2] = Math.sin(aa) * rr2;
+        }
+        sparkGeo.attributes.position.needsUpdate = true;
+      }
+
+      /* 코어 자전·맥박 */
+      coreMesh.rotation.y += dt * (0.35 + boost * 0.8);
+      coreShell.rotation.y -= dt * (0.22 + boost * 0.5);
+      var corePulse = 0.86 + 0.14 * Math.sin(time * 1.9) + state.summon * 0.16;
+      coreMesh.scale.setScalar(corePulse);
+      coreGlow.material.opacity = 0.68 + 0.18 * Math.sin(time * 1.7) + state.summon * 0.12;
+      coreGlow.scale.setScalar(3.4 + Math.sin(time * 1.3) * 0.22 + state.summon * 0.5);
+      for (var r2 = 0; r2 < coreRings.length; r2++) {
+        coreRings[r2].rotation.z += dt * (0.1 + r2 * 0.06) * (r2 % 2 ? -1 : 1) * (1 + boost);
+      }
+      updateCoreOrbs(time, boost);
+      stars.rotation.y = time * 0.006;
+
+      /* 공통 번호 링 */
+      if (revealing) {
+        state.revealP = Math.min(1, state.revealP + dt / TIMING.reveal);
+        var e = state.revealP;
+        var k = K.easeOut(e);
+        commonRing.scale.setScalar(0.55 + k * 0.55);
+        commonRing2.scale.setScalar(0.5 + k * 0.7);
+        if (e < 1) {
+          commonRing.material.opacity = Math.sin(e * Math.PI * 0.85) * 0.95;
+          commonRing2.material.opacity = Math.sin(e * Math.PI) * 0.62;
+        } else {
+          /* 집계가 끝난 뒤에도 공통 번호 링은 은은하게 계속 빛난다 */
+          commonRing.material.opacity = 0.52 + 0.2 * Math.sin(time * 2.2);
+          commonRing2.material.opacity = 0.26 + 0.12 * Math.sin(time * 1.7 + 1);
+        }
+        commonRing.rotation.z += dt * 0.6;
+        commonRing2.rotation.z -= dt * 0.4;
+        if (state.revealP >= 1 && !state.done) {
+          state.done = true;
+          var cb = state.onDone;
+          state.onDone = null;
+          if (cb) { try { cb(); } catch (err) {} }
+        }
+      }
+
+      /* 예약된 공개 (소집 시작 → 잠시 뒤 집계 연출) */
+      if (state.pending) {
+        state.pending.wait -= dt;
+        if (state.pending.wait <= 0) {
+          var pd = state.pending;
+          state.pending = null;
+          reveal(pd.common, pd.cb);
+        }
+      }
+    }
+
+    function resize() {
+      var w = canvas.clientWidth || 360;
+      var h = canvas.clientHeight || 240;
+      if (w < 2 || h < 2) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
+    resize();
+
+    var last = 0, tAcc = 0, raf = null;
+    function drawFrame(dt, time) {
+      tick(dt, time);
+      if (!orbit.isDragging()) {
+        /* 기준 위치에서 아주 조금만 숨 쉰다 — 프레임마다 더하면 카메라가 흘러간다 */
+        var cx2 = cam.target.x + cam.dist * Math.sin(cam.theta) * Math.cos(cam.phi);
+        var cy2 = cam.target.y + cam.dist * Math.sin(cam.phi) + Math.sin(time * 0.22) * 0.08;
+        var cz2 = cam.target.z + cam.dist * Math.cos(cam.theta) * Math.cos(cam.phi);
+        camera.position.set(cx2, cy2, cz2);
+        camera.lookAt(cam.target);
+      }
+      renderer.render(scene, camera);
+    }
+    function loop(now) {
+      raf = requestAnimationFrame(loop);
+      if (!state.active) { last = 0; return; }
+      var t = now / 1000;
+      var dt = last ? Math.min(0.06, t - last) : 0.016;
+      last = t;
+      tAcc += dt;
+      drawFrame(dt, tAcc);
+    }
+    raf = requestAnimationFrame(loop);
+
+    return {
+      mode: "3d", scene: scene, camera: camera, renderer: renderer, state: state,
+      setMembers: setMembers, idle: idle, beginSummon: beginSummon, reveal: reveal, summon: summon,
+      step: function (dt) { tAcc += dt; drawFrame(dt, tAcc); },
+      pause: function () { state.active = false; last = 0; },
+      resume: function () { state.active = true; last = 0; },
+      setCamera: function (theta, phi, dist) { cam.theta = theta; cam.phi = phi; cam.dist = dist; updateCamera(); },
+      stats: function () { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, budget: DRAW_BUDGET }; },
+      resize: resize,
+      dispose: function () { if (raf) cancelAnimationFrame(raf); orbit.reset(); renderer.dispose(); }
+    };
+  }
+
+  /* ── 2D 폴백: 같은 이야기를 캔버스로 ── */
+  function build2D(canvas, opts) {
+    opts = opts || {};
+    var state = makeState();
+    var ctx = canvas.getContext("2d");
+    var W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    function resize() {
+      W = canvas.clientWidth || 360;
+      H = canvas.clientHeight || 240;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
+
+    var stars = [];
+    for (var s = 0; s < 110; s++) stars.push({ x: Math.random(), y: Math.random(), r: 0.5 + Math.random() * 1.5, ph: Math.random() * 6.28 });
+
+    function setMembers(list) { state.members = normalizeMembers(list); state.done = true; }
+    function idle() {
+      state.phase = "idle"; state.summon = 0; state.revealP = 0;
+      state.pending = null; state.onDone = null; state.common = null; state.done = true;
+    }
+    function beginSummon(list) {
+      if (list && list.length) setMembers(list);
+      state.phase = "summon"; state.summon = 0; state.revealP = 0; state.done = false; state.common = null;
+      fire(opts, "summon", { members: state.members.slice() });
+    }
+    function reveal(common, cb) {
+      state.phase = "reveal"; state.revealP = 0; state.done = false;
+      state.common = common || null; state.onDone = cb || null;
+      fire(opts, "reveal", { common: common || null });
+    }
+    function summon(members, common, cb) {
+      beginSummon(members);
+      state.pending = { wait: TIMING.beat, common: common || null, cb: cb || null };
+    }
+
+    function coreXY() { return { x: W / 2, y: H / 2 } }
+
+    function draw(time, dt) {
+      dt = dt || 0.016;
+      var c = coreXY(), cx = c.x, cy = c.y;
+      var boost = state.phase === "summon" ? 1 : state.phase === "reveal" ? 0.4 : 0;
+      if (state.summon < 1 && (state.phase === "summon" || state.phase === "reveal")) state.summon = Math.min(1, state.summon + dt * 1.8);
+      if (state.phase === "idle") state.summon = Math.max(0, state.summon - dt * 1.6);
+      ctx.clearRect(0, 0, W, H);
+      /* 별 */
+      for (var i = 0; i < stars.length; i++) {
+        var st = stars[i];
+        ctx.globalAlpha = 0.2 + 0.5 * Math.abs(Math.sin(time * 0.7 + st.ph));
+        ctx.fillStyle = i % 7 === 0 ? "#ffe3a4" : "#cfeaff";
+        ctx.beginPath(); ctx.arc(st.x * W, st.y * H, st.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      /* 원탁 */
+      var tw = Math.min(W * 0.46, 190), th = Math.min(H * 0.30, 62);
+      ctx.save();
+      var tg = ctx.createRadialGradient(cx, cy + 34, 4, cx, cy + 34, tw);
+      tg.addColorStop(0, "rgba(30,90,66,0.5)");
+      tg.addColorStop(1, "rgba(6,20,14,0.1)");
+      ctx.fillStyle = tg;
+      ctx.beginPath(); ctx.ellipse(cx, cy + 34, tw, th, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(255,214,107,0.55)"; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.ellipse(cx, cy + 34, tw, th, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      /* 위원 → 코어 광선 */
+      var n = state.members.length;
+      var pts = [];
+      for (var m = 0; m < n; m++) {
+        var ang = (m / Math.max(1, n)) * Math.PI * 2 + time * 0.42 * (1 + boost * 1.8);
+        var rad = Math.min(W * 0.34, 132) - state.summon * 12;
+        pts.push({ x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad * 0.42 + 8, member: state.members[m], ang: ang });
+      }
+      if (state.summon > 0.02) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,224,138," + (0.35 + 0.35 * Math.abs(Math.sin(time * 5))) * state.summon + ")";
+        ctx.lineWidth = 1.6;
+        for (var b2 = 0; b2 < pts.length; b2++) {
+          ctx.beginPath(); ctx.moveTo(pts[b2].x, pts[b2].y); ctx.lineTo(cx, cy); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /* 코어 — 황금·에메랄드 45구체 */
+      var R = Math.min(W, H) * 0.135;
+      var pulse = 0.5 + 0.5 * Math.sin(time * 1.8);
+      var halo = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 2.4);
+      halo.addColorStop(0, "rgba(255,226,150," + (0.32 + pulse * 0.14 + state.summon * 0.1) + ")");
+      halo.addColorStop(0.5, "rgba(90,240,190," + (0.12 + pulse * 0.06) + ")");
+      halo.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(cx, cy, R * 2.4, 0, Math.PI * 2); ctx.fill();
+      var core = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
+      core.addColorStop(0, "rgba(255,250,225,0.98)");
+      core.addColorStop(0.45, "rgba(255,214,107,0.94)");
+      core.addColorStop(1, "rgba(24,126,90,0.9)");
+      ctx.fillStyle = core;
+      ctx.beginPath(); ctx.arc(cx, cy, R * (0.92 + pulse * 0.06), 0, Math.PI * 2); ctx.fill();
+      for (var k = 1; k <= 45; k++) {
+        var ringNo = k % 3;
+        var rr = R * (1.14 + ringNo * 0.28);
+        var dir = ringNo % 2 ? -1 : 1;
+        var a = (k / 45) * Math.PI * 2 * (ringNo + 1) + time * (0.4 + ringNo * 0.2) * dir * (1 + boost);
+        ctx.globalAlpha = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(a + time * 0.6));
+        ctx.fillStyle = K.ballColor(k);
+        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.5, 2 + (k % 3) * 0.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      /* 공통 번호 링 */
+      if (state.phase === "reveal") {
+        var e = state.revealP;
+        var kk = K.easeOut(e);
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,214,107," + (Math.sin(Math.min(1, e * 1.2) * Math.PI) * 0.9 + 0.1 * kk) + ")";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.ellipse(cx, cy, R * (0.55 + kk * 0.9), R * (0.32 + kk * 0.5), 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "rgba(110,231,168," + (Math.sin(Math.min(1, e) * Math.PI) * 0.6) + ")";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.ellipse(cx, cy, R * (0.5 + kk * 1.3), R * (0.3 + kk * 0.7), 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+
+      /* 위원 오브 */
+      for (var p = 0; p < pts.length; p++) {
+        var pt = pts[p];
+        var pr = 15;
+        var pg = ctx.createRadialGradient(pt.x - pr * 0.3, pt.y - pr * 0.35, 2, pt.x, pt.y, pr);
+        pg.addColorStop(0, "rgba(255,255,255,0.95)");
+        pg.addColorStop(0.45, pt.member.css);
+        pg.addColorStop(1, "rgba(8,22,15,0.9)");
+        ctx.fillStyle = pg;
+        ctx.shadowColor = pt.member.css;
+        ctx.shadowBlur = 10 + state.summon * 8;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, pr, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.font = "13px -apple-system, 'Noto Sans KR', sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(pt.member.emoji, pt.x, pt.y + 1);
+        ctx.fillStyle = "rgba(220,240,230,0.85)";
+        ctx.font = "600 9px -apple-system, 'Noto Sans KR', sans-serif";
+        ctx.fillText(pt.member.name, pt.x, pt.y + pr + 11);
+        ctx.strokeStyle = "rgba(255,255,255," + (0.25 + 0.25 * Math.sin(time * 2 + p)) + ")";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.ellipse(pt.x, pt.y, pr + 6, pr * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      ctx.fillStyle = "#ffe7ab";
+      ctx.font = "800 12px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(n + "인 위원회", cx, cy + R + 18);
+      ctx.fillStyle = "rgba(190,220,203,0.75)";
+      ctx.font = "600 9px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText(state.phase === "summon" ? "소집 중 · 코어로 에너지 집중" : "각자 6개 · 공통 번호 집계", cx, cy + R + 30);
+
+      /* 예약 공개 */
+      if (state.phase === "reveal") {
+        state.revealP = Math.min(1, state.revealP + dt / TIMING.reveal);
+        if (state.revealP >= 1 && !state.done) {
+          state.done = true;
+          var cb = state.onDone; state.onDone = null;
+          if (cb) { try { cb(); } catch (err) {} }
+        }
+      }
+      if (state.pending) {
+        state.pending.wait -= dt;
+        if (state.pending.wait <= 0) {
+          var pd = state.pending; state.pending = null;
+          reveal(pd.common, pd.cb);
+        }
+      }
+    }
+
+    var tAcc = 0, lastT = 0, raf = null;
+    function loop(now) {
+      raf = requestAnimationFrame(loop);
+      if (!state.active) { lastT = 0; return; }
+      var t = now / 1000;
+      var dt = lastT ? Math.min(0.06, t - lastT) : 0.016;
+      lastT = t; tAcc += dt;
+      draw(tAcc, dt);
+    }
+    raf = requestAnimationFrame(loop);
+
+    return {
+      mode: "2d", state: state, ctx: ctx,
+      setMembers: setMembers, idle: idle, beginSummon: beginSummon, reveal: reveal, summon: summon,
+      step: function (dt) { tAcc += dt; draw(tAcc, dt); },
+      pause: function () { state.active = false; lastT = 0; },
+      resume: function () { state.active = true; lastT = 0; },
+      setCamera: function () {},
+      stats: function () { return { calls: 0, triangles: 0, budget: DRAW_BUDGET }; },
+      resize: resize,
+      dispose: function () { if (raf) cancelAnimationFrame(raf); }
+    };
+  }
+
+  function create(canvas, opts) {
+    opts = opts || {};
+    var lastError = null;
+    if (K.detectWebGL(canvas) && typeof THREE !== "undefined") {
+      try { return build3D(canvas, opts); }
+      catch (e) {
+        lastError = e;
+        try { console.warn("AI 원탁 우주 회의장을 만들지 못해 2D로 그립니다:", e && e.message); } catch (err) {}
+      }
+    }
+    /* WebGL 컨텍스트가 이미 잡힌 캔버스에서는 2D 를 다시 얻을 수 없다 → 새 캔버스로 교체 */
+    var target = canvas;
+    if (canvas && canvas.cloneNode && canvas.parentNode) {
+      var fresh = canvas.cloneNode(false);
+      canvas.parentNode.replaceChild(fresh, canvas);
+      target = fresh;
+    }
+    var r = build2D(target, opts);
+    r.error = lastError;
+    return r;
+  }
+
+  return {
+    create: create, normalizeMembers: normalizeMembers,
+    MEMBER_MAX: MEMBER_MAX, MEMBER_COLORS: MEMBER_COLORS, MEMBER_CSS: MEMBER_CSS,
+    TIMING: TIMING, ORBIT_R: ORBIT_R, DRAW_BUDGET: DRAW_BUDGET
+  };
+})();
+
+if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
 /* @@LOTTO_3D_END@@ */
+
 
 </script>
 <script>
@@ -7166,6 +8213,8 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     toadSpeed: "slow",
     universe: null,
     universeMode: "3d",
+    council: null,
+    councilMode: "3d",
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
@@ -7229,6 +8278,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     var cls = "ball " + (size || "");
     var extra = "";
     if (opts && opts.count > 1) { cls += " common"; extra = ' data-c="' + opts.count + '"'; }
+    if (opts && opts.hit) cls += " hit";
     return '<span class="' + cls + '"' + extra + ' style="background:' + C.ballColor(n) + ";color:" +
       C.ballTextColor(n) + '">' + n + "</span>";
   }
@@ -7424,6 +8474,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       $("#aiCard").hidden = true;
       $("#accumCard").hidden = true;
       if (S.universe) S.universe.pause();
+      if (S.council) S.council.pause();
       renderFavorites();
       return;
     }
@@ -7432,6 +8483,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";
     $("#universeWrap").hidden = id !== "freq";
+    if ($("#councilWrap")) $("#councilWrap").hidden = true;
     $("#stageCanvas").style.display = (id === "toad" || id === "freq") ? "none" : "block";
     $("#committeeCard").hidden = id !== "committee";
     $("#resultCard").hidden = id === "committee";
@@ -7442,7 +8494,23 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       var cst = C.committeeStatus(S.committee);
       $("#stageCounter").innerHTML = "위원 <b>" + cst.count + "</b>명 · " + (cst.demo ? "체험" : "AI");
       setCaption("🏛️ 위원들이 각자 6개를 뽑고, 두 명 이상 겹친 번호를 모읍니다. 키 1개 = 위원 1명입니다.");
-      drawCommitteeIdle();
+      /* v12: 3D AI 원탁 우주 회의장 — WebGL 이 막히면 아래 2D 캔버스 무대 */
+      var council = ensureCouncil();
+      var use3d = !!(council && S.councilMode === "3d");
+      if ($("#councilWrap")) $("#councilWrap").hidden = !use3d;
+      $("#stageCanvas").style.display = use3d ? "none" : "block";
+      if (use3d) {
+        var cm = committeeMembersNow();
+        council.setMembers(cm);
+        council.idle();
+        council.resize();
+        council.resume();
+        $("#stageSub").textContent = "3D AI 원탁 우주 회의장";
+        var cap3 = $("#councilCaption");
+        if (cap3) cap3.textContent = "🏛️ 45구체 황금 코어 주위를 " + cm.length + "명의 위원이 공전합니다";
+      } else {
+        drawCommitteeIdle();
+      }
       resetStatus();
       restoreCommitteeCard();
       renderAccum();
@@ -8389,6 +9457,46 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     return S.universe;
   }
 
+  /* ═══════════════ 🏛️ AI 원탁 우주 회의장 (v12) ═══════════════ */
+  function ensureCouncil() {
+    if (S.council) return S.council;
+    if (!window.LottoCouncil) return null;
+    var canvas = $("#councilCanvas");
+    if (!canvas) return null;
+    try {
+      S.council = window.LottoCouncil.create(canvas, {
+        onEvent: function (ev) {
+          if (!ev) return;
+          if (ev.type === "summon") {
+            $("#ovStage").textContent = "위원회 소집";
+            $("#ovUniverse").textContent = "에너지 집중";
+          } else if (ev.type === "reveal") {
+            var cc = $("#councilCaption");
+            if (cc) cc.textContent = "✨ 공통 번호 " + ((ev.common && ev.common.dupes) ? ev.common.dupes.length : 0) + "개 — 황금 링이 빛났습니다";
+          }
+        }
+      });
+      S.councilMode = S.council.mode;
+      var b = $("#viewBadge3");
+      if (b) {
+        b.textContent = S.councilMode === "3d" ? "🧊 3D 우주 회의장" : "🖼 2D · 크롬에서 열면 3D";
+        b.classList.toggle("fallback", S.councilMode !== "3d");
+        b.title = S.councilMode === "3d" ? "3D 원탁 우주 회의장 · 손가락으로 돌리고 두 손가락으로 줌"
+          : "2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.";
+      }
+    } catch (e) {
+      S.council = null; S.councilMode = "2d";
+      var cap = $("#councilCaption");
+      if (cap) cap.textContent = "무대를 만들지 못해 2D로 그립니다: " + (e && e.message ? e.message : e);
+    }
+    return S.council;
+  }
+
+  /* 3D 원탁장이 살아 있을 때만 돌려준다 — WebGL 이 막히면 기존 2D 캔버스 무대를 쓴다 */
+  function committeeCouncil() {
+    return (S.council && S.councilMode === "3d") ? S.council : null;
+  }
+
   /* ═══════════════ 🏛️ AI 위원회 (v3) ═══════════════ */
 
   function issueLabel() { return S.mode === "committee" ? "🗳️ 위원회 소집" : "🎰 번호 발급"; }
@@ -8452,8 +9560,36 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     ctx.restore();
   }
 
+  function drawCouncilCore2D(ctx, cx, cy, t, R) {
+    var pulse = 0.5 + 0.5 * Math.sin(t * 1.6);
+    var halo = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.9);
+    halo.addColorStop(0, "rgba(255,224,140," + (0.32 + pulse * 0.12) + ")");
+    halo.addColorStop(0.5, "rgba(110,231,168," + (0.12 + pulse * 0.06) + ")");
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 1.9, 0, Math.PI * 2); ctx.fill();
+    var core = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
+    core.addColorStop(0, "rgba(255,250,225,0.98)");
+    core.addColorStop(0.45, "rgba(255,214,107,0.92)");
+    core.addColorStop(1, "rgba(26,120,86,0.85)");
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+    /* 45개 번호 — 세 겹 궤도가 서로 반대 방향으로 자전한다 */
+    for (var n = 1; n <= 45; n++) {
+      var ring = n % 3;
+      var rr = R * (1.16 + ring * 0.30);
+      var dir = ring % 2 ? -1 : 1;
+      var a = (n / 45) * Math.PI * 2 * (ring + 1) + t * (0.55 + ring * 0.28) * dir;
+      ctx.globalAlpha = 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(a + t * 0.6));
+      ctx.fillStyle = C.ballColor(n);
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.52, 2.1 + (n % 3) * 0.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawCommitteeIdle() {
     if (S.mode !== "committee") return;
+    if (committeeCouncil()) return;              /* 3D 원탁장이 살아 있으면 2D는 쉰다 */
     stopAnim();
     var canvas = $("#stageCanvas");
     var env = canvasEnv(canvas), ctx = env.ctx, W = env.W, H = env.H;
@@ -8481,6 +9617,8 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.ellipse(cx, cy, W * 0.30 * (2 - br), H * 0.24 * (2 - br), 0, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
+      /* v12: 45구체 황금 코어 홀로그램 */
+      drawCouncilCore2D(ctx, cx, cy, t, Math.min(W, H) * 0.115);
       for (var i = 0; i < members.length; i++) {
         var p = committeeSeat(i, members.length, W, H);
         var pulse = 0.5 + 0.5 * Math.sin(t * 2.4 + i * 0.8);
@@ -8496,11 +9634,11 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       ctx.save();
       ctx.textAlign = "center";
       ctx.fillStyle = "#ffe7ab";
-      ctx.font = "800 17px -apple-system, 'Noto Sans KR', sans-serif";
-      ctx.fillText(members.length + "인 위원회", cx, cy - 4);
-      ctx.fillStyle = "rgba(190,220,203,0.8)";
-      ctx.font = "600 10px -apple-system, 'Noto Sans KR', sans-serif";
-      ctx.fillText("각자 6개 · 공통 번호 집계", cx, cy + 14);
+      ctx.font = "800 12px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText(members.length + "인 위원회", cx, cy + Math.min(W, H) * 0.115 + 17);
+      ctx.fillStyle = "rgba(190,220,203,0.75)";
+      ctx.font = "600 9px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText("각자 6개 · 공통 번호 집계", cx, cy + Math.min(W, H) * 0.115 + 29);
       ctx.restore();
       S.anim = requestAnimationFrame(frame);
     }
@@ -8509,6 +9647,21 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
 
   function animateCommittee(result, done) {
     stopAnim();
+    var council = committeeCouncil();
+    if (council) {
+      /* v12: 3D 원탁장 — 위원 오브가 코어로 광선을 쏘며 빨리 돌고, 끝나면 공통 번호 링이 빛난다 */
+      overlayHtml("committee");
+      var cm = result.members;
+      var cn = result.common;
+      council.summon(cm, cn, function () {
+        setCaption("🏛️ " + result.note + " — 공통 번호 " + cn.dupes.length + "개를 모았습니다.");
+        $("#stageCounter").innerHTML = "위원 <b>" + cm.length + "</b>명 · 공통 <b>" + cn.dupes.length + "</b>개";
+        $("#ovStage").textContent = "위원회 집계 완료";
+        $("#ovUniverse").textContent = "공통 " + cn.dupes.length + "개";
+        if (done) { done(); done = null; }
+      });
+      return;
+    }
     var canvas = $("#stageCanvas");
     var env = canvasEnv(canvas), ctx = env.ctx, W = env.W, H = env.H;
     overlayHtml("committee");
@@ -8936,10 +10089,17 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       " " + members.length + "인 위원회가 각자 6개를 고르는 중입니다…</div>";
     $("#stageCounter").innerHTML = "위원 <b>" + members.length + "</b>명 소집";
     setCaption("🏛️ " + members.length + "인 위원회가 각자 관점으로 6개를 뽑고 있습니다…");
+    /* v12: 소집이 시작되면 3D 원탁장이 먼저 빨라지고 코어로 광선을 뻗는다 */
+    var summonRoom = committeeCouncil();
+    if (summonRoom) {
+      summonRoom.setMembers(members);
+      summonRoom.beginSummon();
+    }
     var fail = function (msg) {
       S.busy = false;
       btn.classList.remove("busy"); btn.disabled = false; btn.textContent = issueLabel();
       $("#committeeTable").innerHTML = '<div class="cm-wait">⚠️ ' + escapeHtml(msg || "위원회 소집에 실패했습니다") + "</div>";
+      if (summonRoom) summonRoom.idle();
       toast(msg || "위원회 소집에 실패했습니다");
     };
     C.runCommittee({
@@ -9393,11 +10553,64 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
   var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee"];
 
   function favRowHtml(it, size) {
-    return '<div class="fav-row">' +
-      '<div class="fav-balls">' + it.numbers.map(function (n) { return ballHtml(n, size || "xl"); }).join("") + "</div>" +
+    var hit = latestHit(it);
+    return '<div class="fav-row' + (hit.count ? " hit" : "") + '">' +
+      '<div class="fav-balls">' + it.numbers.map(function (n) {
+        return ballHtml(n, size || "xl", { hit: hit.numbers.indexOf(n) >= 0 });
+      }).join("") + "</div>" +
       '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
       '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button>' +
       "</div>";
+  }
+
+  /* ══════════ v12: 🎯 최근 회차 당첨번호 카드 (내 관심표 맨 아래) ══════════
+     가장 최근 실제 회차(내장 데이터 + 직접 넣은 회차)의 6개 + 보너스를 크게 보여 주고,
+     담아 둔 관심표에서 그 회차 번호와 겹친 개수를 배지로 알린다. */
+  var LATEST = { draw: null, win: null };
+
+  function latestDrawNow() {
+    if (LATEST.draw === null) {
+      LATEST.draw = C.latestDraw();
+      LATEST.win = {};
+      var d = LATEST.draw;
+      if (d) for (var i = 0; i < d.nums.length; i++) LATEST.win[d.nums[i]] = 1;
+    }
+    return LATEST.draw;
+  }
+
+  function latestHit(it) {
+    latestDrawNow();
+    var nums = (it && it.numbers) || [];
+    var hit = [];
+    for (var i = 0; i < nums.length; i++) if (LATEST.win[nums[i]]) hit.push(nums[i]);
+    return { count: hit.length, numbers: hit };
+  }
+
+  function favLatestHtml() {
+    var d = latestDrawNow();
+    if (!d || !d.nums || !d.nums.length) {
+      return '<div class="fav-latest-head"><span class="fav-latest-title">🎯 최근 회차 당첨번호</span></div>' +
+        '<p class="fav-latest-sub">당첨 데이터를 읽지 못했습니다 — 📊 데이터에서 회차를 확인해 주세요.</p>';
+    }
+    var m = C.latestDrawMatch(S.favorites, d);
+    var balls = d.nums.map(function (n) { return ballHtml(n, ""); }).join("");
+    var bonus = d.bonus ? '<span class="fav-latest-plus">+</span>' + ballHtml(d.bonus, "bonus") : "";
+    var badge, hits = "";
+    if (m.entries > 0) {
+      badge = '<span class="fav-latest-badge on">직전 회차 일치 <b>' + m.count + '</b>개</span>';
+      hits = '<span class="fav-latest-hits">겹친 번호 <b>' + m.numbers.map(C.pad2).join(" · ") + "</b>" +
+        (m.bonusHit ? " · 보너스 " + C.pad2(d.bonus) + "번도 담았습니다" : "") + "</span>";
+    } else if (favCount() > 0) {
+      badge = '<span class="fav-latest-badge">이번 회차와 겹치는 번호 없음</span>';
+      hits = '<span class="fav-latest-hits">실제 당첨은 매 회차 독립 추첨입니다 — 참고용</span>';
+    } else {
+      badge = '<span class="fav-latest-badge">관심표에 담으면 겹친 번호를 표시합니다</span>';
+    }
+    return '<div class="fav-latest-head"><span class="fav-latest-title">🎯 최근 회차 당첨번호</span>' +
+      '<span class="fav-latest-meta">' + d.no + '회 · ' + C.drawDateText(d.date) + "</span></div>" +
+      '<div class="fav-latest-balls">' + balls + bonus + "</div>" +
+      '<div class="fav-latest-foot">' + badge + hits + "</div>" +
+      '<p class="fav-latest-sub">동행복권 로또 6/45 실제 당첨번호 · 보너스 번호는 금장 표시</p>';
   }
 
   function favSummaryHtml() {
@@ -9416,7 +10629,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
   function favEmptyHtml() {
     return '<div class="fav-empty"><span class="fe-ico">⭐</span>' +
       '<b>아직 담은 관심 번호가 없어요</b>' +
-      '<span>각 메뉴의 <b>발급 결과</b>·<b>누적 기록</b>·<b>주파수 결과표 줄</b>·<b>위원회 표</b>에서 <b>⭐</b>를 누르면<br>' +
+      '<span>각 메뉴의 <b>발급 결과</b> · <b>누적 기록</b> · <b>주파수 결과표 줄</b> · <b>위원회 표</b>에서 <b>⭐</b>를 누르면 ' +
       "여기에 메뉴별로 모입니다. 복권방에서는 이 화면만 보면 됩니다.</span></div>";
   }
 
@@ -9448,8 +10661,11 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     }
     items.forEach(function (it) {
       var label = it.label || (it.hz != null ? C.frequencyProfile(it.hz).label : "공통 최다");
-      html += '<div class="fav-row freq-row"><span class="fav-hz">' + escapeHtml(label) + "</span>" +
-        '<div class="fav-balls">' + it.numbers.map(function (n) { return ballHtml(n, "lg"); }).join("") + "</div>" +
+      var hit = latestHit(it);
+      html += '<div class="fav-row freq-row' + (hit.count ? " hit" : "") + '"><span class="fav-hz">' + escapeHtml(label) + "</span>" +
+        '<div class="fav-balls">' + it.numbers.map(function (n) {
+          return ballHtml(n, "lg", { hit: hit.numbers.indexOf(n) >= 0 });
+        }).join("") + "</div>" +
         '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
         '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button></div>';
     });
@@ -9488,6 +10704,8 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     if (menus) menus.innerHTML = favMenusHtml();
     var freq = $("#favFreq");
     if (freq) freq.innerHTML = favFreqHtml();
+    var latest = $("#favLatest");
+    if (latest) latest.innerHTML = favLatestHtml();
     var hasAny = favCount() > 0;
     var all = $("#btnFavCopyAll");
     if (all) all.disabled = !hasAny;
@@ -10513,6 +11731,13 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
         toast("🖼 2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D 우주로 보입니다.");
       }
     });
+    if ($("#viewBadge3")) $("#viewBadge3").addEventListener("click", function () {
+      if (S.councilMode === "3d") {
+        toast("🧊 3D 원탁 우주 회의장 · 손가락으로 돌리고 두 손가락으로 줌");
+      } else {
+        toast("🖼 2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D 원탁장으로 보입니다.");
+      }
+    });
     $("#speedToggle").addEventListener("click", toggleToadSpeed);
     $("#btnSound").addEventListener("click", toggleFreqSound);
     $("#btnFreqReset").addEventListener("click", resetFreqBoard);
@@ -10550,8 +11775,10 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     window.addEventListener("resize", function () {
       if (resizeT) clearTimeout(resizeT);
       resizeT = setTimeout(function () {
-        if (S.mode === "committee") drawCommitteeIdle();
-        else if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
+        if (S.mode === "committee") {
+          if (committeeCouncil()) S.council.resize();
+          else drawCommitteeIdle();
+        } else if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
         if (S.toad) S.toad.resize();
         if (S.universe) S.universe.resize();
       }, 180);
@@ -10585,7 +11812,12 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     switchMode(S.mode);
     registerServiceWorker();
     /* 모바일 주소창 높이 변화 대응 */
-    setTimeout(function () { if (S.mode === "committee") drawCommitteeIdle(); else drawIdle(); }, 300);
+    setTimeout(function () {
+      if (S.mode === "committee") {
+        if (committeeCouncil()) S.council.resize();
+        else drawCommitteeIdle();
+      } else drawIdle();
+    }, 300);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

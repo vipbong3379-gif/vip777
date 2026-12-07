@@ -40,6 +40,9 @@
       <div class="fav-menus" id="favMenus"></div>
       <div class="fav-freq" id="favFreq"></div>
 
+      <!-- v12: 맨 아래 고정 카드 — 가장 최근 실제 회차 당첨번호 -->
+      <div class="fav-latest" id="favLatest"></div>
+
       <details class="fav-total" id="favTotal">
         <summary>📊 오늘 전체 자동 집계 (총통계) · 🤖 오늘 총평</summary>
         <div class="total-head">
@@ -89,6 +92,12 @@
           <button id="speedToggle" class="speed-toggle" type="button">🐢 차분</button>
           <div class="toad-caption" id="toadCaption">🐸 두꺼비가 자리를 잡았습니다</div>
           <div class="toad-tray" id="toadTray" aria-live="polite"></div>
+        </div>
+        <!-- v12: 🏛️ AI 원탁 우주 회의장 (Three.js · WebGL 차단 시 2D 캔버스 폴백) -->
+        <div class="council-wrap" id="councilWrap" hidden>
+          <canvas id="councilCanvas" aria-label="3D AI 원탁 우주 회의장"></canvas>
+          <button id="viewBadge3" class="view-badge" type="button">🧊 3D</button>
+          <div class="toad-caption" id="councilCaption">🏛️ 황금 45구체 코어가 위원들을 기다리고 있습니다</div>
         </div>
       </div>
 

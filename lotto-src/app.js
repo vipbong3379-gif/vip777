@@ -23,6 +23,8 @@
     toadSpeed: "slow",
     universe: null,
     universeMode: "3d",
+    council: null,
+    councilMode: "3d",
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
@@ -86,6 +88,7 @@
     var cls = "ball " + (size || "");
     var extra = "";
     if (opts && opts.count > 1) { cls += " common"; extra = ' data-c="' + opts.count + '"'; }
+    if (opts && opts.hit) cls += " hit";
     return '<span class="' + cls + '"' + extra + ' style="background:' + C.ballColor(n) + ";color:" +
       C.ballTextColor(n) + '">' + n + "</span>";
   }
@@ -281,6 +284,7 @@
       $("#aiCard").hidden = true;
       $("#accumCard").hidden = true;
       if (S.universe) S.universe.pause();
+      if (S.council) S.council.pause();
       renderFavorites();
       return;
     }
@@ -289,6 +293,7 @@
     if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";
     $("#universeWrap").hidden = id !== "freq";
+    if ($("#councilWrap")) $("#councilWrap").hidden = true;
     $("#stageCanvas").style.display = (id === "toad" || id === "freq") ? "none" : "block";
     $("#committeeCard").hidden = id !== "committee";
     $("#resultCard").hidden = id === "committee";
@@ -299,7 +304,23 @@
       var cst = C.committeeStatus(S.committee);
       $("#stageCounter").innerHTML = "위원 <b>" + cst.count + "</b>명 · " + (cst.demo ? "체험" : "AI");
       setCaption("🏛️ 위원들이 각자 6개를 뽑고, 두 명 이상 겹친 번호를 모읍니다. 키 1개 = 위원 1명입니다.");
-      drawCommitteeIdle();
+      /* v12: 3D AI 원탁 우주 회의장 — WebGL 이 막히면 아래 2D 캔버스 무대 */
+      var council = ensureCouncil();
+      var use3d = !!(council && S.councilMode === "3d");
+      if ($("#councilWrap")) $("#councilWrap").hidden = !use3d;
+      $("#stageCanvas").style.display = use3d ? "none" : "block";
+      if (use3d) {
+        var cm = committeeMembersNow();
+        council.setMembers(cm);
+        council.idle();
+        council.resize();
+        council.resume();
+        $("#stageSub").textContent = "3D AI 원탁 우주 회의장";
+        var cap3 = $("#councilCaption");
+        if (cap3) cap3.textContent = "🏛️ 45구체 황금 코어 주위를 " + cm.length + "명의 위원이 공전합니다";
+      } else {
+        drawCommitteeIdle();
+      }
       resetStatus();
       restoreCommitteeCard();
       renderAccum();
@@ -1246,6 +1267,46 @@
     return S.universe;
   }
 
+  /* ═══════════════ 🏛️ AI 원탁 우주 회의장 (v12) ═══════════════ */
+  function ensureCouncil() {
+    if (S.council) return S.council;
+    if (!window.LottoCouncil) return null;
+    var canvas = $("#councilCanvas");
+    if (!canvas) return null;
+    try {
+      S.council = window.LottoCouncil.create(canvas, {
+        onEvent: function (ev) {
+          if (!ev) return;
+          if (ev.type === "summon") {
+            $("#ovStage").textContent = "위원회 소집";
+            $("#ovUniverse").textContent = "에너지 집중";
+          } else if (ev.type === "reveal") {
+            var cc = $("#councilCaption");
+            if (cc) cc.textContent = "✨ 공통 번호 " + ((ev.common && ev.common.dupes) ? ev.common.dupes.length : 0) + "개 — 황금 링이 빛났습니다";
+          }
+        }
+      });
+      S.councilMode = S.council.mode;
+      var b = $("#viewBadge3");
+      if (b) {
+        b.textContent = S.councilMode === "3d" ? "🧊 3D 우주 회의장" : "🖼 2D · 크롬에서 열면 3D";
+        b.classList.toggle("fallback", S.councilMode !== "3d");
+        b.title = S.councilMode === "3d" ? "3D 원탁 우주 회의장 · 손가락으로 돌리고 두 손가락으로 줌"
+          : "2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.";
+      }
+    } catch (e) {
+      S.council = null; S.councilMode = "2d";
+      var cap = $("#councilCaption");
+      if (cap) cap.textContent = "무대를 만들지 못해 2D로 그립니다: " + (e && e.message ? e.message : e);
+    }
+    return S.council;
+  }
+
+  /* 3D 원탁장이 살아 있을 때만 돌려준다 — WebGL 이 막히면 기존 2D 캔버스 무대를 쓴다 */
+  function committeeCouncil() {
+    return (S.council && S.councilMode === "3d") ? S.council : null;
+  }
+
   /* ═══════════════ 🏛️ AI 위원회 (v3) ═══════════════ */
 
   function issueLabel() { return S.mode === "committee" ? "🗳️ 위원회 소집" : "🎰 번호 발급"; }
@@ -1309,8 +1370,36 @@
     ctx.restore();
   }
 
+  function drawCouncilCore2D(ctx, cx, cy, t, R) {
+    var pulse = 0.5 + 0.5 * Math.sin(t * 1.6);
+    var halo = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.9);
+    halo.addColorStop(0, "rgba(255,224,140," + (0.32 + pulse * 0.12) + ")");
+    halo.addColorStop(0.5, "rgba(110,231,168," + (0.12 + pulse * 0.06) + ")");
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 1.9, 0, Math.PI * 2); ctx.fill();
+    var core = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
+    core.addColorStop(0, "rgba(255,250,225,0.98)");
+    core.addColorStop(0.45, "rgba(255,214,107,0.92)");
+    core.addColorStop(1, "rgba(26,120,86,0.85)");
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+    /* 45개 번호 — 세 겹 궤도가 서로 반대 방향으로 자전한다 */
+    for (var n = 1; n <= 45; n++) {
+      var ring = n % 3;
+      var rr = R * (1.16 + ring * 0.30);
+      var dir = ring % 2 ? -1 : 1;
+      var a = (n / 45) * Math.PI * 2 * (ring + 1) + t * (0.55 + ring * 0.28) * dir;
+      ctx.globalAlpha = 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(a + t * 0.6));
+      ctx.fillStyle = C.ballColor(n);
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.52, 2.1 + (n % 3) * 0.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawCommitteeIdle() {
     if (S.mode !== "committee") return;
+    if (committeeCouncil()) return;              /* 3D 원탁장이 살아 있으면 2D는 쉰다 */
     stopAnim();
     var canvas = $("#stageCanvas");
     var env = canvasEnv(canvas), ctx = env.ctx, W = env.W, H = env.H;
@@ -1338,6 +1427,8 @@
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.ellipse(cx, cy, W * 0.30 * (2 - br), H * 0.24 * (2 - br), 0, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
+      /* v12: 45구체 황금 코어 홀로그램 */
+      drawCouncilCore2D(ctx, cx, cy, t, Math.min(W, H) * 0.115);
       for (var i = 0; i < members.length; i++) {
         var p = committeeSeat(i, members.length, W, H);
         var pulse = 0.5 + 0.5 * Math.sin(t * 2.4 + i * 0.8);
@@ -1353,11 +1444,11 @@
       ctx.save();
       ctx.textAlign = "center";
       ctx.fillStyle = "#ffe7ab";
-      ctx.font = "800 17px -apple-system, 'Noto Sans KR', sans-serif";
-      ctx.fillText(members.length + "인 위원회", cx, cy - 4);
-      ctx.fillStyle = "rgba(190,220,203,0.8)";
-      ctx.font = "600 10px -apple-system, 'Noto Sans KR', sans-serif";
-      ctx.fillText("각자 6개 · 공통 번호 집계", cx, cy + 14);
+      ctx.font = "800 12px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText(members.length + "인 위원회", cx, cy + Math.min(W, H) * 0.115 + 17);
+      ctx.fillStyle = "rgba(190,220,203,0.75)";
+      ctx.font = "600 9px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText("각자 6개 · 공통 번호 집계", cx, cy + Math.min(W, H) * 0.115 + 29);
       ctx.restore();
       S.anim = requestAnimationFrame(frame);
     }
@@ -1366,6 +1457,21 @@
 
   function animateCommittee(result, done) {
     stopAnim();
+    var council = committeeCouncil();
+    if (council) {
+      /* v12: 3D 원탁장 — 위원 오브가 코어로 광선을 쏘며 빨리 돌고, 끝나면 공통 번호 링이 빛난다 */
+      overlayHtml("committee");
+      var cm = result.members;
+      var cn = result.common;
+      council.summon(cm, cn, function () {
+        setCaption("🏛️ " + result.note + " — 공통 번호 " + cn.dupes.length + "개를 모았습니다.");
+        $("#stageCounter").innerHTML = "위원 <b>" + cm.length + "</b>명 · 공통 <b>" + cn.dupes.length + "</b>개";
+        $("#ovStage").textContent = "위원회 집계 완료";
+        $("#ovUniverse").textContent = "공통 " + cn.dupes.length + "개";
+        if (done) { done(); done = null; }
+      });
+      return;
+    }
     var canvas = $("#stageCanvas");
     var env = canvasEnv(canvas), ctx = env.ctx, W = env.W, H = env.H;
     overlayHtml("committee");
@@ -1793,10 +1899,17 @@
       " " + members.length + "인 위원회가 각자 6개를 고르는 중입니다…</div>";
     $("#stageCounter").innerHTML = "위원 <b>" + members.length + "</b>명 소집";
     setCaption("🏛️ " + members.length + "인 위원회가 각자 관점으로 6개를 뽑고 있습니다…");
+    /* v12: 소집이 시작되면 3D 원탁장이 먼저 빨라지고 코어로 광선을 뻗는다 */
+    var summonRoom = committeeCouncil();
+    if (summonRoom) {
+      summonRoom.setMembers(members);
+      summonRoom.beginSummon();
+    }
     var fail = function (msg) {
       S.busy = false;
       btn.classList.remove("busy"); btn.disabled = false; btn.textContent = issueLabel();
       $("#committeeTable").innerHTML = '<div class="cm-wait">⚠️ ' + escapeHtml(msg || "위원회 소집에 실패했습니다") + "</div>";
+      if (summonRoom) summonRoom.idle();
       toast(msg || "위원회 소집에 실패했습니다");
     };
     C.runCommittee({
@@ -2250,11 +2363,64 @@
   var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee"];
 
   function favRowHtml(it, size) {
-    return '<div class="fav-row">' +
-      '<div class="fav-balls">' + it.numbers.map(function (n) { return ballHtml(n, size || "xl"); }).join("") + "</div>" +
+    var hit = latestHit(it);
+    return '<div class="fav-row' + (hit.count ? " hit" : "") + '">' +
+      '<div class="fav-balls">' + it.numbers.map(function (n) {
+        return ballHtml(n, size || "xl", { hit: hit.numbers.indexOf(n) >= 0 });
+      }).join("") + "</div>" +
       '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
       '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button>' +
       "</div>";
+  }
+
+  /* ══════════ v12: 🎯 최근 회차 당첨번호 카드 (내 관심표 맨 아래) ══════════
+     가장 최근 실제 회차(내장 데이터 + 직접 넣은 회차)의 6개 + 보너스를 크게 보여 주고,
+     담아 둔 관심표에서 그 회차 번호와 겹친 개수를 배지로 알린다. */
+  var LATEST = { draw: null, win: null };
+
+  function latestDrawNow() {
+    if (LATEST.draw === null) {
+      LATEST.draw = C.latestDraw();
+      LATEST.win = {};
+      var d = LATEST.draw;
+      if (d) for (var i = 0; i < d.nums.length; i++) LATEST.win[d.nums[i]] = 1;
+    }
+    return LATEST.draw;
+  }
+
+  function latestHit(it) {
+    latestDrawNow();
+    var nums = (it && it.numbers) || [];
+    var hit = [];
+    for (var i = 0; i < nums.length; i++) if (LATEST.win[nums[i]]) hit.push(nums[i]);
+    return { count: hit.length, numbers: hit };
+  }
+
+  function favLatestHtml() {
+    var d = latestDrawNow();
+    if (!d || !d.nums || !d.nums.length) {
+      return '<div class="fav-latest-head"><span class="fav-latest-title">🎯 최근 회차 당첨번호</span></div>' +
+        '<p class="fav-latest-sub">당첨 데이터를 읽지 못했습니다 — 📊 데이터에서 회차를 확인해 주세요.</p>';
+    }
+    var m = C.latestDrawMatch(S.favorites, d);
+    var balls = d.nums.map(function (n) { return ballHtml(n, ""); }).join("");
+    var bonus = d.bonus ? '<span class="fav-latest-plus">+</span>' + ballHtml(d.bonus, "bonus") : "";
+    var badge, hits = "";
+    if (m.entries > 0) {
+      badge = '<span class="fav-latest-badge on">직전 회차 일치 <b>' + m.count + '</b>개</span>';
+      hits = '<span class="fav-latest-hits">겹친 번호 <b>' + m.numbers.map(C.pad2).join(" · ") + "</b>" +
+        (m.bonusHit ? " · 보너스 " + C.pad2(d.bonus) + "번도 담았습니다" : "") + "</span>";
+    } else if (favCount() > 0) {
+      badge = '<span class="fav-latest-badge">이번 회차와 겹치는 번호 없음</span>';
+      hits = '<span class="fav-latest-hits">실제 당첨은 매 회차 독립 추첨입니다 — 참고용</span>';
+    } else {
+      badge = '<span class="fav-latest-badge">관심표에 담으면 겹친 번호를 표시합니다</span>';
+    }
+    return '<div class="fav-latest-head"><span class="fav-latest-title">🎯 최근 회차 당첨번호</span>' +
+      '<span class="fav-latest-meta">' + d.no + '회 · ' + C.drawDateText(d.date) + "</span></div>" +
+      '<div class="fav-latest-balls">' + balls + bonus + "</div>" +
+      '<div class="fav-latest-foot">' + badge + hits + "</div>" +
+      '<p class="fav-latest-sub">동행복권 로또 6/45 실제 당첨번호 · 보너스 번호는 금장 표시</p>';
   }
 
   function favSummaryHtml() {
@@ -2273,7 +2439,7 @@
   function favEmptyHtml() {
     return '<div class="fav-empty"><span class="fe-ico">⭐</span>' +
       '<b>아직 담은 관심 번호가 없어요</b>' +
-      '<span>각 메뉴의 <b>발급 결과</b>·<b>누적 기록</b>·<b>주파수 결과표 줄</b>·<b>위원회 표</b>에서 <b>⭐</b>를 누르면<br>' +
+      '<span>각 메뉴의 <b>발급 결과</b> · <b>누적 기록</b> · <b>주파수 결과표 줄</b> · <b>위원회 표</b>에서 <b>⭐</b>를 누르면 ' +
       "여기에 메뉴별로 모입니다. 복권방에서는 이 화면만 보면 됩니다.</span></div>";
   }
 
@@ -2305,8 +2471,11 @@
     }
     items.forEach(function (it) {
       var label = it.label || (it.hz != null ? C.frequencyProfile(it.hz).label : "공통 최다");
-      html += '<div class="fav-row freq-row"><span class="fav-hz">' + escapeHtml(label) + "</span>" +
-        '<div class="fav-balls">' + it.numbers.map(function (n) { return ballHtml(n, "lg"); }).join("") + "</div>" +
+      var hit = latestHit(it);
+      html += '<div class="fav-row freq-row' + (hit.count ? " hit" : "") + '"><span class="fav-hz">' + escapeHtml(label) + "</span>" +
+        '<div class="fav-balls">' + it.numbers.map(function (n) {
+          return ballHtml(n, "lg", { hit: hit.numbers.indexOf(n) >= 0 });
+        }).join("") + "</div>" +
         '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
         '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button></div>';
     });
@@ -2345,6 +2514,8 @@
     if (menus) menus.innerHTML = favMenusHtml();
     var freq = $("#favFreq");
     if (freq) freq.innerHTML = favFreqHtml();
+    var latest = $("#favLatest");
+    if (latest) latest.innerHTML = favLatestHtml();
     var hasAny = favCount() > 0;
     var all = $("#btnFavCopyAll");
     if (all) all.disabled = !hasAny;
@@ -3370,6 +3541,13 @@
         toast("🖼 2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D 우주로 보입니다.");
       }
     });
+    if ($("#viewBadge3")) $("#viewBadge3").addEventListener("click", function () {
+      if (S.councilMode === "3d") {
+        toast("🧊 3D 원탁 우주 회의장 · 손가락으로 돌리고 두 손가락으로 줌");
+      } else {
+        toast("🖼 2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D 원탁장으로 보입니다.");
+      }
+    });
     $("#speedToggle").addEventListener("click", toggleToadSpeed);
     $("#btnSound").addEventListener("click", toggleFreqSound);
     $("#btnFreqReset").addEventListener("click", resetFreqBoard);
@@ -3407,8 +3585,10 @@
     window.addEventListener("resize", function () {
       if (resizeT) clearTimeout(resizeT);
       resizeT = setTimeout(function () {
-        if (S.mode === "committee") drawCommitteeIdle();
-        else if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
+        if (S.mode === "committee") {
+          if (committeeCouncil()) S.council.resize();
+          else drawCommitteeIdle();
+        } else if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
         if (S.toad) S.toad.resize();
         if (S.universe) S.universe.resize();
       }, 180);
@@ -3442,7 +3622,12 @@
     switchMode(S.mode);
     registerServiceWorker();
     /* 모바일 주소창 높이 변화 대응 */
-    setTimeout(function () { if (S.mode === "committee") drawCommitteeIdle(); else drawIdle(); }, 300);
+    setTimeout(function () {
+      if (S.mode === "committee") {
+        if (committeeCouncil()) S.council.resize();
+        else drawCommitteeIdle();
+      } else drawIdle();
+    }, 300);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

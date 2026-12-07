@@ -428,7 +428,7 @@ test('배경 5종: 구름·파도 반짝임·보트·조명 회전·가로등·�
 
 test('서비스 워커 캐시 이름이 v18 으로 올라간다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v26['"]/, 'ai-meeting-room-shell-v26');
+  assert.match(sw, /CACHE_NAME\s*=\s*['"]ai-meeting-room-shell-v27['"]/, 'ai-meeting-room-shell-v27');
   assert.ok(sw.indexOf('ai-meeting-room-shell-v15') < 0, 'v15 캐시 이름은 남아 있지 않다');
   assert.match(sw, /v16: '🎪 AI 놀이터'의 AI 캐릭터에 진짜 눈·입/, 'sw 주석에 v16 변경 요약');
 });

@@ -245,6 +245,11 @@ b { font-weight: 800; }
 .universe-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
 #freqCanvas { flex: 1; width: 100%; height: 100%; display: block; touch-action: none; }
 .universe-wrap .toad-caption { top: auto; bottom: 6px; max-width: 84%; background: rgba(4, 10, 22, 0.62); border-color: rgba(150, 200, 255, 0.28); color: #dcebff; }
+
+/* v12: 🏛️ AI 원탁 우주 회의장 */
+.council-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
+#councilCanvas { flex: 1; width: 100%; height: 100%; display: block; touch-action: none; }
+.council-wrap .toad-caption { top: auto; bottom: 6px; max-width: 88%; background: rgba(6, 14, 24, 0.66); border-color: rgba(255, 214, 107, 0.3); color: #ffeec4; }
 .view-badge {
   position: absolute; top: 7px; right: 7px; z-index: 3;
   font-size: 10px; padding: 3px 8px; border-radius: 999px;
@@ -880,12 +885,71 @@ b { font-weight: 800; }
 .fav-empty-line { font-size: 9.5px; color: #8aa898; line-height: 1.5; margin-top: 2px; }
 .fav-empty { text-align: center; padding: 16px 8px 8px; }
 .fav-empty .fe-ico { display: block; font-size: 26px; margin-bottom: 8px; }
-.fav-empty b { display: block; font-size: 13px; color: #ffe7ab; margin-bottom: 5px; }
-.fav-empty span { font-size: 10.5px; color: #8aa898; line-height: 1.55; }
+.fav-empty > b { display: block; font-size: 13px; color: #ffe7ab; margin-bottom: 5px; }
+.fav-empty span { font-size: 10.5px; color: #8aa898; line-height: 1.55; word-break: keep-all; }
+/* 안내 문장 속 강조(발급 결과·누적 기록 …)는 줄을 바꾸지 않고 이어서 읽힌다 */
+.fav-empty span b { display: inline; font-size: inherit; color: #ffe7ab; margin: 0; }
 .fav-hint { font-size: 9.5px; color: #93b3a1; line-height: 1.5; margin-top: 6px; }
 
 .fav-freq { margin-top: 11px; }
 .fav-freq .fav-sec.freq { border-color: rgba(140, 200, 255, 0.22); }
+
+/* v12: ⭐ 내 관심표 맨 아래 — 최근 회차 실제 당첨번호 */
+.fav-latest {
+  position: relative; margin-top: 13px; border-radius: 16px; overflow: hidden;
+  padding: 11px 12px 12px;
+  border: 1px solid rgba(255, 214, 107, 0.4);
+  background:
+    radial-gradient(220px 120px at 50% -20%, rgba(255, 214, 107, 0.22), transparent 72%),
+    linear-gradient(172deg, rgba(38, 33, 13, 0.95), rgba(8, 20, 14, 0.97));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 214, 107, 0.16);
+}
+.fav-latest::after {
+  content: ""; position: absolute; left: -40%; top: -60%; width: 60%; height: 220%;
+  background: linear-gradient(100deg, transparent, rgba(255, 240, 200, 0.12), transparent);
+  transform: rotate(12deg); pointer-events: none; animation: favShine 7s ease-in-out infinite;
+}
+@keyframes favShine { 0%, 64% { left: -50%; } 82%, 100% { left: 120%; } }
+.fav-latest-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fav-latest-title { font-size: 13px; font-weight: 900; color: #ffe7ab; letter-spacing: -0.2px; }
+.fav-latest-meta { font-size: 9.5px; color: #cbbb8e; font-variant-numeric: tabular-nums; }
+.fav-latest-sub { font-size: 9.5px; color: #a8c4b2; margin-top: 3px; line-height: 1.4; }
+.fav-latest-balls {
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  margin: 9px 0 3px; flex-wrap: nowrap;
+}
+.fav-latest-balls .ball {
+  width: 40px; height: 40px; font-size: 16.5px; font-weight: 900;
+  box-shadow: inset -2px -3px 8px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.42);
+  animation: none;
+}
+.fav-latest-plus { font-size: 14px; font-weight: 900; color: #ffd66b; padding: 0; line-height: 1; }
+.fav-latest-balls .ball.bonus {
+  width: 32px; height: 32px; font-size: 13px;
+  box-shadow: inset -2px -3px 7px rgba(0, 0, 0, 0.3), 0 0 0 2px rgba(255, 214, 107, 0.85), 0 0 14px rgba(255, 214, 107, 0.4);
+}
+.fav-latest-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+.fav-latest-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 9.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #a8c4b2;
+}
+.fav-latest-badge.on {
+  color: #33240a; border-color: #ffd66b;
+  background: linear-gradient(180deg, rgba(255, 214, 107, 0.95), rgba(245, 166, 35, 0.82));
+  box-shadow: 0 0 14px rgba(255, 214, 107, 0.35);
+}
+.fav-latest-hits { font-size: 9px; color: #ffd9a3; line-height: 1.45; }
+.fav-latest-hits b { color: #ffe7ab; }
+.fav-row.hit { background: rgba(255, 214, 107, 0.07); border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255, 214, 107, 0.28); }
+/* 최근 회차 당첨번호와 겹친 공 — 금장 링 힌트 */
+.ball.hit {
+  box-shadow: inset -2px -3px 6px rgba(0, 0, 0, 0.28), 0 0 0 2.5px rgba(255, 214, 107, 0.95), 0 0 12px rgba(255, 214, 107, 0.45) !important;
+}
+@media (max-width: 360px) {
+  .fav-latest-balls .ball { width: 35px; height: 35px; font-size: 14.5px; }
+  .fav-latest-balls .ball.bonus { width: 28px; height: 28px; font-size: 12px; }
+}
 .fav-rank {
   margin-top: 10px; border: 1px solid rgba(255, 214, 107, 0.45); border-radius: 14px;
   padding: 10px; background: linear-gradient(170deg, rgba(48, 42, 16, 0.92), rgba(10, 22, 15, 0.96));
