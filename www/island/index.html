@@ -9035,7 +9035,7 @@ function importState(json, opts) {
   /* API 두뇌 시민끼리 실제 LLM 티키타카 — 가끔 한 쌍 */
   var chatBusy = false;
   function maybeChatTurn() {
-    if (chatBusy || city.tick % 9 !== 0) return;
+    if (chatBusy || liveBusy || city.tick % 9 !== 0) return;
     var live = city.citizens.filter(brainActive);
     if (live.length < 1) return;
     var a = null, b = null;
