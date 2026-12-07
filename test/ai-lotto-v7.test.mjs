@@ -111,6 +111,38 @@ test('v7 빈 상태: 메뉴마다 다른 메뉴 번호를 빌려 오지 말라�
   assert.notEqual(comm.emoji, multi.emoji);
 });
 
+/* ───────────── v7 추가 요청: 주파수 공통 번호 횟수 순위 ───────────── */
+
+function commonBoard() {
+  let board = {};
+  board = C.freqBoardPut(board, { hz: 3, numbers: [3, 5, 18, 27, 40, 41] });
+  board = C.freqBoardPut(board, { hz: 6, numbers: [5, 18, 27, 42, 43, 44] });
+  board = C.freqBoardPut(board, { hz: 9, numbers: [1, 2, 3, 4, 5, 18] });
+  board = C.freqBoardPut(board, { hz: 369, numbers: [5, 6, 7, 8, 9, 27] });
+  return board;
+}
+
+test('v7 주파수 공통번호: 중복 횟수 내림차순 → 같으면 번호 오름차순으로 정렬한다', () => {
+  const stats = plain(C.freqBoardCommonStats(commonBoard()));
+  assert.deepEqual(stats, [
+    { n: 5, count: 4 },
+    { n: 18, count: 3 },
+    { n: 27, count: 3 },
+    { n: 3, count: 2 }
+  ]);
+  assert.ok(stats[0].count >= stats[1].count, '횟수 내림차순');
+  assert.deepEqual(plain(C.freqBoardCommon(commonBoard())), [3, 5, 18, 27], '기존 함수는 번호 오름차순 유지');
+});
+
+test('v7 주파수 공통번호: 화면 칩에 번호와 "N회"를 함께 표시하고 최상위를 금장으로 강조한다', () => {
+  assert.ok(html.includes('freqBoardCommonStats'), '화면이 횟수 통계를 쓴다');
+  assert.ok(html.includes('data-fix-common'), '칩을 탭해 고정수로 담는다');
+  assert.ok(html.includes('d.count + "회</i>'), '칩에 N회 표기');
+  assert.ok(html.includes('fb-common-chip'), '칩 스타일');
+  const css = fs.readFileSync(path.join(REPO_ROOT, 'lotto-src', 'style.css'), 'utf8');
+  assert.ok(css.includes('.fb-common-chip.top'), '최상위 금장 배지');
+});
+
 /* ───────────── 2. 화면 동작 (가짜 DOM 으로 실제 app.js 실행) ───────────── */
 
 function fakeClassList() {
@@ -307,6 +339,26 @@ test('v7 화면: 앱을 새로 열어도(같은 저장소) 메뉴별 결과가 �
   const freq = second.text('#resultBody');
   assert.ok(freq.includes('>41<'), '새로 열어도 주파수 번호');
   assert.ok(freq.includes('963Hz'), '주파수 값도 함께 복원');
+});
+
+test('v7 화면: 주파수 결과표 공통 번호가 횟수순 칩으로 보이고 탭하면 고정수가 된다', () => {
+  const { app, text } = openApp(makeStorage());
+  app.state.freqBoard = {
+    '3': { key: '3', hz: 3, label: '3Hz', numbers: [3, 5, 18, 27, 40, 41], count: 1, at: 1 },
+    '6': { key: '6', hz: 6, label: '6Hz', numbers: [5, 18, 27, 42, 43, 44], count: 1, at: 2 },
+    '9': { key: '9', hz: 9, label: '9Hz', numbers: [1, 2, 3, 4, 5, 18], count: 1, at: 3 },
+    '369': { key: '369', hz: 369, label: '369Hz', numbers: [5, 6, 7, 8, 9, 27], count: 1, at: 4 }
+  };
+  app.switchMode('freq');
+  const box = text('#freqBoardCommon');
+  assert.ok(box.includes('>05<') && box.includes('4회'), '번호와 횟수 배지');
+  assert.ok(box.indexOf('05') < box.indexOf('18'), '많이 겹친 05가 먼저');
+  assert.ok(box.indexOf('18') < box.indexOf('03'), '2회짜리 03은 뒤');
+  assert.ok(box.includes('fb-common-chip top'), '최상위 번호 금장 강조');
+  assert.equal(app.fixCommonNumber(5), true);
+  assert.deepEqual(plain(app.state.fixed), [5], '칩을 탭하면 고정수에 담긴다');
+  assert.ok(text('#freqBoardCommon').includes(' fixed'), '담긴 칩 표시');
+  assert.equal(app.fixCommonNumber(5), false, '이미 고정수면 다시 담지 않는다');
 });
 
 /* ───────────── 3. 기존 기능 보존 · 배포 ───────────── */

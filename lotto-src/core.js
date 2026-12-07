@@ -701,8 +701,10 @@ function freqBoardRows(board) {
   }
   return out;
 }
-/* 2개 이상 주파수 줄에 나온 번호 — 금색 강조 대상 */
-function freqBoardCommon(board) {
+/* 2개 이상 주파수 줄에 나온 번호 — 금색 강조 대상.
+   v7: 중복 횟수 내림차순 → 같으면 번호 오름차순으로 정렬해 돌려준다.
+   [ { n: 6, count: 4 }, { n: 18, count: 3 }, … ] */
+function freqBoardCommonStats(board) {
   var counts = zeros(46);
   var rows = freqBoardRows(board);
   for (var i = 0; i < rows.length; i++) {
@@ -715,7 +717,15 @@ function freqBoardCommon(board) {
     }
   }
   var out = [];
-  for (var v = LOTTO_MIN; v <= LOTTO_MAX; v++) if (counts[v] >= 2) out.push(v);
+  for (var v = LOTTO_MIN; v <= LOTTO_MAX; v++) if (counts[v] >= 2) out.push({ n: v, count: counts[v] });
+  out.sort(function (a, b) { return b.count - a.count || a.n - b.n; });
+  return out;
+}
+function freqBoardCommon(board) {
+  var stats = freqBoardCommonStats(board);
+  var out = [];
+  for (var i = 0; i < stats.length; i++) out.push(stats[i].n);
+  out.sort(function (a, b) { return a - b; });
   return out;
 }
 function loadFreqBoard() {
@@ -2417,6 +2427,7 @@ var LottoCore = {
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
   FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,
   freqBoardPut: freqBoardPut, freqBoardRows: freqBoardRows, freqBoardCommon: freqBoardCommon,
+  freqBoardCommonStats: freqBoardCommonStats,
   loadFreqBoard: loadFreqBoard, saveFreqBoard: saveFreqBoard, clearFreqBoard: clearFreqBoard,
   MODE_RESULTS_KEY: MODE_RESULTS_KEY, MODE_RESULT_MODES: MODE_RESULT_MODES,
   modeResultSnapshot: modeResultSnapshot, normalizeModeResult: normalizeModeResult,
