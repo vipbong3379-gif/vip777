@@ -320,8 +320,10 @@ test('v7 화면: AI 위원회 결과표와 공통 번호 체크사항까지 복�
   assert.ok(common.includes('data-common="5"') && common.includes('data-common="31"'), '공통 번호 칩');
   app.switchMode('multi');
   assert.ok(text('#resultBody').includes('아직 이 메뉴에서 발급한 번호가 없어요'));
+  app.state.picked = [5, 9, 31];
   app.switchMode('committee');
   assert.ok(text('#committeeTable').includes('역발상가'), '갔다 돌아와도 결과표가 남는다');
+  assert.ok(text('#committeePicked').includes('3/6'), '내 6개 체크도 그대로 남는다');
 });
 
 test('v7 화면: 앱을 새로 열어도(같은 저장소) 메뉴별 결과가 그대로 남는다', () => {
