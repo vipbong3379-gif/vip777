@@ -102,7 +102,7 @@ function toadMotion(t, opt) {
     scaleZ: 1 + belly * 0.04 + squat * 0.04
   };
 }
-var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "🏆 오늘 총통계" };
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "⭐ 내 관심표" };
 
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
 var BALL_COLORS = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
@@ -761,6 +761,173 @@ function loadFreqBoard() {
 function saveFreqBoard(board) { return storeSet(FREQ_BOARD_KEY, board || {}); }
 function clearFreqBoard() { storeRemove(FREQ_BOARD_KEY); return {}; }
 
+/* ═══════════════ v11 ⭐ 내 관심번호표 (lotto_favorites_v1) ═══════════════
+   복권방에 들고 가서 한눈에 보려고, 각 메뉴에서 뽑은 6자리와 주파수 결과표의 줄을
+   ⭐(관심)로 담아 두는 목록이다. 메뉴 + 같은 6개 번호는 같은 항목으로 보고, 한 번 더
+   누르면 목록에서 뺀다(토글). 주파수는 줄(3Hz·6Hz·…)마다 따로 담기므로 식별 키에
+   주파수를 넣는다 — 같은 6개가 다른 주파수 줄에 나와도 각각 담긴다.
+   저장 모양: [ { key, mode, label, numbers:[6], hz, at } ] — 담은 순서를 그대로 지킨다. */
+var FAVORITES_KEY = "lotto_favorites_v1";
+var FAVORITE_MODES = ["multi", "anomaly", "toad", "committee", "freq"];
+var FAVORITE_MAX = 60;
+var FAVORITE_MODE_LABEL = {
+  multi: "🌌 다중통계", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비",
+  committee: "🏛️ AI 위원회", freq: "〰️ 주파수"
+};
+
+function favoriteKey(mode, numbers, hz) {
+  var m = String(mode == null ? "" : mode);
+  var head = m === "freq" ? "freq:" + (hz == null || hz === "" ? "-" : String(hz)) : m;
+  return head + "|" + cleanResultNumbers(numbers).join(",");
+}
+
+/* 담을 항목 하나로 정리한다 — 6개가 아니면 null(담을 수 없다) */
+function favoriteEntry(mode, numbers, opts) {
+  opts = opts || {};
+  var m = String(mode == null ? "" : mode);
+  if (FAVORITE_MODES.indexOf(m) < 0) return null;
+  var nums = cleanResultNumbers(numbers);
+  if (nums.length !== LOTTO_PICK) return null;
+  var hz = m === "freq" ? (opts.hz == null || opts.hz === "" ? null : opts.hz) : null;
+  var label = String(opts.label || "");
+  if (!label && m === "freq" && hz != null) label = frequencyProfile(hz).label;
+  if (!label) label = FAVORITE_MODE_LABEL[m];
+  return {
+    key: favoriteKey(m, nums, hz), mode: m, label: label, numbers: nums,
+    hz: hz, at: Number(opts.at) || Date.now()
+  };
+}
+
+function favoriteIndexOf(list, item) {
+  var arr = Array.isArray(list) ? list : [];
+  var key = (typeof item === "string") ? item : (item && item.key);
+  if (!key) return -1;
+  for (var i = 0; i < arr.length; i++) {
+    if (arr[i] && arr[i].key === key) return i;
+  }
+  return -1;
+}
+
+function favoriteHas(list, item) { return favoriteIndexOf(list, item) >= 0; }
+
+/* 담기/빼기 토글 — 새 목록을 돌려준다(원본은 건드리지 않는다) */
+function favoriteToggle(list, item) {
+  var next = (Array.isArray(list) ? list : []).slice();
+  var i = favoriteIndexOf(next, item);
+  if (i >= 0) {
+    next.splice(i, 1);
+    return { list: next, added: false };
+  }
+  if (!item || !item.key) return { list: next, added: false };
+  next.push(item);
+  if (next.length > FAVORITE_MAX) next = next.slice(next.length - FAVORITE_MAX);
+  return { list: next, added: true };
+}
+
+function favoriteRemove(list, keyOrItem) {
+  var next = (Array.isArray(list) ? list : []).slice();
+  var i = favoriteIndexOf(next, keyOrItem);
+  if (i >= 0) next.splice(i, 1);
+  return next;
+}
+
+function favoritesByMode(list, mode) {
+  var arr = Array.isArray(list) ? list : [];
+  var m = String(mode == null ? "" : mode);
+  return arr.filter(function (it) { return it && it.mode === m; });
+}
+
+/* 담은 항목들만 합산해 번호별 출현 횟수 순위를 만든다 — 주파수 체크 줄들로 최다 순위를 낼 때 쓴다 */
+function favoriteStats(entries) {
+  var list = entries || [];
+  var counts = zeros(46);
+  var games = 0, entryCount = 0;
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i] || {};
+    var nums = cleanResultNumbers(it.numbers);
+    if (nums.length !== LOTTO_PICK) continue;
+    entryCount++;
+    games++;
+    for (var k = 0; k < nums.length; k++) counts[nums[k]]++;
+  }
+  var ranked = rankNumbers(counts);
+  return {
+    counts: counts, list: ranked, games: games, entries: entryCount,
+    maxCount: ranked.length ? ranked[0].count : 0,
+    top: ranked.slice(0, LOTTO_PICK)
+  };
+}
+
+function favoriteTopNumbers(entries, count) {
+  var st = favoriteStats(entries);
+  return st.list.slice(0, count || LOTTO_PICK).map(function (d) { return d.n; });
+}
+
+/* 복권방에서 그대로 마킹할 수 있는 표기 — 두 자리, 한 칸 띄어쓰기 */
+function formatFavNumbers(numbers) {
+  return cleanResultNumbers(numbers).map(pad2).join(" ");
+}
+
+function favoriteMenuLabel(mode) {
+  var m = String(mode == null ? "" : mode);
+  for (var i = 0; i < MODES.length; i++) if (MODES[i].id === m) return MODES[i].emoji + " " + MODES[i].name;
+  return FAVORITE_MODE_LABEL[m] || m;
+}
+
+/* 카톡·메모장에 붙여넣기 좋은 전체 관심번호표 */
+function favoritesCopyText(list, opts) {
+  opts = opts || {};
+  var arr = Array.isArray(list) ? list : [];
+  if (!arr.length) return "";
+  var lines = ["⭐ 내 관심번호표" + (opts.date ? " · " + opts.date : "")];
+  FAVORITE_MODES.forEach(function (mode) {
+    var items = favoritesByMode(arr, mode);
+    if (!items.length) return;
+    lines.push("");
+    lines.push("[" + favoriteMenuLabel(mode).replace(/^\S+\s/, "") + "]");
+    items.forEach(function (it) {
+      var tag = (mode === "freq" && it.label) ? it.label + "  " : "";
+      lines.push("  " + tag + formatFavNumbers(it.numbers));
+    });
+  });
+  var top = favoriteTopNumbers(favoritesByMode(arr, "freq"), LOTTO_PICK);
+  if (top.length) {
+    lines.push("");
+    lines.push("🏆 주파수 최다 " + top.length + "개  " + top.map(pad2).join(" "));
+  }
+  return lines.join("\n");
+}
+
+/* 주파수 체크 줄들만의 최다 6개 한 줄 복사 — 많이 나온 순서 그대로 적는다 */
+function favoriteTopCopyText(entries, count) {
+  var st = favoriteStats(entries);
+  var top = st.list.slice(0, count || LOTTO_PICK);
+  if (!top.length) return "";
+  return "🏆 주파수 최다 " + top.length + "개 (" + st.entries + "줄 · " + st.games + "게임 합산)\n" +
+    top.map(function (d) { return pad2(d.n); }).join(" ");
+}
+
+function loadFavorites() {
+  var raw = storeGet(FAVORITES_KEY, null);
+  var out = [];
+  if (!Array.isArray(raw)) return out;
+  for (var i = 0; i < raw.length && out.length < FAVORITE_MAX; i++) {
+    var row = raw[i];
+    if (!row || typeof row !== "object") continue;
+    var it = favoriteEntry(row.mode, row.numbers, { hz: row.hz, label: row.label, at: row.at });
+    if (!it) continue;
+    if (favoriteHas(out, it)) continue;
+    out.push(it);
+  }
+  return out;
+}
+
+function saveFavorites(list) {
+  var arr = Array.isArray(list) ? list : [];
+  return storeSet(FAVORITES_KEY, arr.slice(-FAVORITE_MAX));
+}
+function favoritesClear() { storeRemove(FAVORITES_KEY); return []; }
+
 /* ═══════════════ v7 메뉴별 마지막 발급 결과 ═══════════════
    메뉴(다중통계·주파수·이변번호·황금두꺼비·AI 위원회)마다 마지막 발급 결과를 따로
    보관한다. 다른 메뉴를 갔다가 돌아오거나 앱을 새로 열어도 그 메뉴에서 뽑았던 번호가
@@ -904,8 +1071,8 @@ var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "�
 /* 여섯 번째 메뉴 — 추첨 엔진이 아니라 오늘의 집계 화면이라 MODES 와 분리한다.
    MODES(추첨 엔진 5개)는 테스트·엔진 선택이 그대로 쓰고, 화면 탭은 TABS 를 쓴다. */
 var TOTAL_MODE = {
-  id: "total", emoji: "🏆", name: "오늘 총통계", tag: "5개 메뉴 오늘 전체 집계",
-  desc: "다중통계·주파수·이변번호·황금두꺼비·AI 위원회에서 오늘 뽑은 모든 번호를 한 번에"
+  id: "total", emoji: "⭐", name: "내 관심표", tag: "복권방용 · 담은 번호 한눈에",
+  desc: "메뉴별로 ⭐ 담은 조합과 주파수 체크 줄에서 가장 많이 나온 번호를 복권방에서 한눈에"
 };
 var TABS = MODES.concat([TOTAL_MODE]);
 
@@ -2997,6 +3164,14 @@ var LottoCore = {
   freqBoardPut: freqBoardPut, freqBoardRows: freqBoardRows, freqBoardCommon: freqBoardCommon,
   freqBoardCommonStats: freqBoardCommonStats, freqHistoryCommonStats: freqHistoryCommonStats,
   loadFreqBoard: loadFreqBoard, saveFreqBoard: saveFreqBoard, clearFreqBoard: clearFreqBoard,
+  FAVORITES_KEY: FAVORITES_KEY, FAVORITE_MODES: FAVORITE_MODES, FAVORITE_MAX: FAVORITE_MAX,
+  FAVORITE_MODE_LABEL: FAVORITE_MODE_LABEL, favoriteKey: favoriteKey, favoriteEntry: favoriteEntry,
+  favoriteIndexOf: favoriteIndexOf, favoriteHas: favoriteHas, favoriteToggle: favoriteToggle,
+  favoriteRemove: favoriteRemove, favoritesByMode: favoritesByMode, favoriteStats: favoriteStats,
+  favoriteTopNumbers: favoriteTopNumbers, formatFavNumbers: formatFavNumbers,
+  favoriteMenuLabel: favoriteMenuLabel, favoritesCopyText: favoritesCopyText,
+  favoriteTopCopyText: favoriteTopCopyText, loadFavorites: loadFavorites,
+  saveFavorites: saveFavorites, favoritesClear: favoritesClear,
   MODE_RESULTS_KEY: MODE_RESULTS_KEY, MODE_RESULT_MODES: MODE_RESULT_MODES,
   modeResultSnapshot: modeResultSnapshot, normalizeModeResult: normalizeModeResult,
   loadModeResults: loadModeResults, saveModeResults: saveModeResults,
