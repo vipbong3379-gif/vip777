@@ -1705,7 +1705,8 @@ var PROVIDERS = {
   gemini: {
     id: "gemini", label: "Gemini", short: "G", color: "#8ab4f8", free: true,
     model: "gemini-3.6-flash",
-    models: ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"],
+    /* 드롭다운 후보 — 자동 우회 목록(무료 예비 모델)을 그대로 고를 수 있게 둔다 */
+    models: ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-3.8-flash"],
     signup: "https://aistudio.google.com/apikey",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models/",
     help: "Google AI Studio에서 무료 발급"
@@ -1937,12 +1938,20 @@ function apiErrorMessage(status, raw) {
   return text.slice(0, 200) || ("HTTP " + status);
 }
 
+/* Gemini 무료 모델 자동 우회 목록 — 실기기에서 잘 통과한 gemini-3.5-flash-lite 를 맨 앞에 둔다.
+   무료 한도(quota) 초과(429 / RESOURCE_EXHAUSTED / You exceeded your current quota), 혼잡(503),
+   모델 없음(404) 이면 이 순서로 즉시 다음 무료 모델을 부른다. */
+var GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"];
+var GEMINI_FALLBACK_STATUS = [429, 503, 404];
+var GEMINI_QUOTA_TEXT = /RESOURCE_EXHAUSTED|exceeded your current quota|exceeded the quota|quota|rate limit|too many requests/i;
+var AI_AUTH_TEXT = /API key not valid|API_KEY_INVALID|API_KEY_EXPIRED|API key expired|invalid api key|PERMISSION_DENIED|unregistered callers/i;
+
 /* 빈 답변이 잦은 추론 모델의 비추론 빠른 대체 모델 — 자동으로 한 번 더 시도한다 */
 var AI_FALLBACK_MODELS = {
   groq: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
   openrouter: ["meta-llama/llama-3.3-70b-instruct:free", "openrouter/free", "openai/gpt-4o-mini"],
   chatgpt: ["gpt-4o-mini"],
-  gemini: [],
+  gemini: GEMINI_FALLBACK_MODELS,
   claude: []
 };
 function aiFallbackModels(providerId, model) {
@@ -1951,10 +1960,28 @@ function aiFallbackModels(providerId, model) {
   for (var i = 0; i < list.length; i++) if (list[i] !== model && out.indexOf(list[i]) < 0) out.push(list[i]);
   return out;
 }
-/* 같은 모델을 다시 부르지 않고, 빈 답변·모델 미지원 오류일 때만 다음 모델로 넘어간다 */
-function aiShouldFallback(err) {
+/* 키 자체가 거부된 오류는 모델을 바꿔도 소용없다 — 재시도하지 않고 그대로 알린다. */
+function aiAuthFailure(err) {
   if (!err) return false;
+  if (err.status === 401 || err.status === 403) return true;
+  return AI_AUTH_TEXT.test(String(err.detail || "") + " " + String(err.message || ""));
+}
+/* Gemini 무료 한도(quota)가 찼는지 — 상태 코드가 429 가 아니어도 문구로 잡는다. */
+function aiQuotaExceeded(err) {
+  if (!err) return false;
+  if (err.status === 429) return true;
+  return GEMINI_QUOTA_TEXT.test(String(err.detail || "") + " " + String(err.message || ""));
+}
+/* 같은 모델을 다시 부르지 않고, 빈 답변·모델 미지원·혼잡·무료 한도 초과일 때 다음 모델로 넘어간다 */
+function aiShouldFallback(err, providerId) {
+  if (!err) return false;
+  if (aiAuthFailure(err)) return false;
+  if (typeof err.name === "string" && err.name === "AbortError") return false;
   if (err.empty) return true;
+  if (providerId === "gemini") {
+    if (GEMINI_FALLBACK_STATUS.indexOf(err.status) >= 0) return true;
+    if (aiQuotaExceeded(err)) return true;
+  }
   return err.status === 400 || err.status === 404 || err.status === 422;
 }
 
@@ -2006,16 +2033,84 @@ function callAI(providerId, key, model, prompt, opts) {
   var chain = [m].concat(aiFallbackModels(providerId, m));
   var idx = 0;
   var lastErr = null;
+  var tried = [];
   function attempt() {
     if (idx >= chain.length) return Promise.reject(lastErr || apiError(0, p.label + " 응답이 비어 있습니다.", p.label));
     var useModel = chain[idx++];
-    return callAIOnce(providerId, useModel, clean, prompt, opts).catch(function (err) {
+    tried.push(useModel);
+    return callAIOnce(providerId, useModel, clean, prompt, opts).then(function (out) {
+      /* 예비 모델로 넘어가서 성공했으면 화면이 그 사실을 보여 줄 수 있게 남긴다 */
+      if (out && tried.length > 1) { out.fallback = true; out.tried = tried.slice(); }
+      return out;
+    }).catch(function (err) {
       lastErr = err;
-      if (idx < chain.length && aiShouldFallback(err)) return attempt();
-      throw err;
+      if (idx < chain.length && aiShouldFallback(err, providerId)) return attempt();
+      throw finishAIError(providerId, err, tried);
     });
   }
   return attempt();
+}
+
+/* 마지막 실패에 실제로 시도한 모델 목록을 남기고, Gemini 무료 한도가 전부 막혔으면
+   무엇이 막혔는지·어떻게 하면 되는지 한 줄 덧붙인다. */
+function finishAIError(providerId, err, tried) {
+  if (!err || typeof err !== "object") return err;
+  try { err.tried = (tried || []).slice(); } catch (e) {}
+  if (providerId === "gemini" && tried && tried.length > 1 && aiQuotaExceeded(err)) {
+    try {
+      err.message = String(err.message || "") +
+        " — 시도한 Gemini 모델(" + tried.join(", ") + ")이 모두 무료 한도에 막혔습니다. 잠시 뒤 다시 시도하거나 ⚙️에서 다른 제공사 키를 넣어 보세요.";
+    } catch (e) {}
+  }
+  return err;
+}
+
+/* ═══════════ 🔌 연결 테스트 — 넣은 키·모델이 실제로 통하는지 바로 확인 ═══════════ */
+
+var AI_TEST_PROMPT = "연결 확인용 테스트입니다. 설명 없이 OK 두 글자만 답하세요.";
+
+function aiTestErrorText(providerId, err) {
+  var p = PROVIDERS[providerId];
+  var label = p ? p.label : "AI";
+  if (!err) return "알 수 없는 오류가 났습니다.";
+  if (aiAuthFailure(err)) return "키가 유효하지 않습니다 — " + label + " 키를 다시 복사해 붙여넣어 주세요.";
+  if (aiQuotaExceeded(err)) return "무료 할당량(quota)이 찼습니다 — 잠시 뒤 다시 시도해 주세요.";
+  if (err.status === 404) return "모델을 찾지 못했습니다 — 설정에서 모델을 바꿔 주세요.";
+  if (err.status >= 500) return "제공사 서버가 혼잡합니다 — 잠시 뒤 다시 시도해 주세요.";
+  if (!err.status) return "네트워크 오류 — 인터넷 연결을 확인해 주세요. (" + (err.message || "연결 실패") + ")";
+  return err.message || ("HTTP " + err.status);
+}
+
+/*  키·모델로 가벼운 요청("OK 두 글자만")을 실제로 보낸다. Gemini 는 무료 한도·혼잡일 때
+    callAI 의 자동 우회를 그대로 타고, 성공한 모델·우회 여부를 함께 돌려준다. */
+function testAIKey(providerId, key, model, opts) {
+  opts = opts || {};
+  var p = PROVIDERS[providerId];
+  var label = p ? p.label : "AI";
+  var t0 = Date.now();
+  var clean = "";
+  try { clean = cleanApiKey(key, label); } catch (e) { clean = ""; }
+  if (!clean) {
+    return Promise.resolve({
+      ok: false, provider: providerId, status: 0, auth: false, quota: false,
+      message: label + " 키가 비어 있습니다 — 키를 먼저 넣어 주세요.", detail: "", tried: [], ms: 0
+    });
+  }
+  return callAI(providerId, clean, model, opts.prompt || AI_TEST_PROMPT,
+    { timeout: opts.timeout || 12000, maxTokens: opts.maxTokens || 24 }).then(function (out) {
+    return {
+      ok: true, provider: providerId, model: out.model, text: out.text,
+      fallback: !!out.fallback, tried: out.tried || [out.model], ms: Date.now() - t0
+    };
+  }).catch(function (err) {
+    return {
+      ok: false, provider: providerId, status: (err && err.status) || 0,
+      auth: aiAuthFailure(err), quota: aiQuotaExceeded(err),
+      message: aiTestErrorText(providerId, err),
+      detail: err && err.message ? err.message : "",
+      tried: (err && err.tried) || [], ms: Date.now() - t0
+    };
+  });
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2470,7 +2565,9 @@ function runCommittee(opts) {
         perspective: member.perspective, provider: member.provider, providerLabel: member.providerLabel,
         providerColor: member.providerColor, model: (out && out.model) || member.model, demo: false,
         numbers: parsed.numbers, reason: parsed.reason || committeeLocalReason(member, parsed.numbers, stats),
-        ai: true, repaired: parsed.repaired, note: parsed.repaired ? "AI 답을 고정수·제외수에 맞게 보정" : "",
+        ai: true, repaired: parsed.repaired,
+        note: (out && out.fallback ? "무료 한도·혼잡으로 " + out.model + " 자동 우회" : "") ||
+          (parsed.repaired ? "AI 답을 고정수·제외수에 맞게 보정" : ""),
         prompt: prompt, ms: Date.now() - t0
       };
     }).catch(function (err) {
@@ -2869,6 +2966,9 @@ var LottoCore = {
   providerRequest: providerRequest, extractAIText: extractAIText, apiErrorMessage: apiErrorMessage,
   callAI: callAI, callAIOnce: callAIOnce, apiError: apiError,
   AI_FALLBACK_MODELS: AI_FALLBACK_MODELS, aiFallbackModels: aiFallbackModels, aiShouldFallback: aiShouldFallback,
+  GEMINI_FALLBACK_MODELS: GEMINI_FALLBACK_MODELS, GEMINI_FALLBACK_STATUS: GEMINI_FALLBACK_STATUS,
+  aiAuthFailure: aiAuthFailure, aiQuotaExceeded: aiQuotaExceeded, finishAIError: finishAIError,
+  testAIKey: testAIKey, aiTestErrorText: aiTestErrorText, AI_TEST_PROMPT: AI_TEST_PROMPT,
   storeGet: storeGet, storeSet: storeSet, storeRemove: storeRemove,
   historyList: historyList, historyAdd: historyAdd, historyRemove: historyRemove,
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
