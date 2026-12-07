@@ -143,6 +143,25 @@ b { font-weight: 800; }
 .hz[data-hz="369"].on { background: linear-gradient(180deg, rgba(255, 214, 107, 0.4), rgba(255, 214, 107, 0.14)); color: #fff3cc; border-color: rgba(255, 214, 107, 0.5); box-shadow: 0 0 16px rgba(255, 214, 107, 0.28); }
 .hz[data-hz="639"].on { background: linear-gradient(180deg, rgba(255, 158, 196, 0.4), rgba(255, 158, 196, 0.14)); color: #ffe6f2; border-color: rgba(255, 158, 196, 0.5); box-shadow: 0 0 16px rgba(255, 158, 196, 0.28); }
 .hz[data-hz="963"].on { background: linear-gradient(180deg, rgba(155, 232, 255, 0.4), rgba(155, 232, 255, 0.14)); color: #e8faff; border-color: rgba(155, 232, 255, 0.5); box-shadow: 0 0 16px rgba(155, 232, 255, 0.28); }
+/* 🌍🌌 은하×지구 순수 공명 — 전용 버튼 */
+.hz.cosmic {
+  background: linear-gradient(135deg, rgba(92, 240, 192, 0.16), rgba(169, 140, 255, 0.18));
+  border-color: rgba(169, 140, 255, 0.42); color: #dff7ef;
+}
+.hz.cosmic small { font-size: 9px; font-weight: 700; opacity: .78; }
+.hz.cosmic.on {
+  background: linear-gradient(135deg, rgba(92, 240, 192, 0.45), rgba(169, 140, 255, 0.45), rgba(255, 214, 107, 0.38));
+  color: #fffbe8; border-color: rgba(255, 214, 107, 0.72);
+  box-shadow: 0 0 20px rgba(140, 230, 200, 0.4), 0 0 8px rgba(255, 214, 107, 0.3);
+}
+.bg-wave-badge {
+  position: absolute; left: 7px; top: 7px; z-index: 3;
+  font-size: 9.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(38, 16, 70, 0.72), rgba(6, 32, 40, 0.72));
+  border: 1px solid rgba(169, 140, 255, 0.42); color: #d9f4ee;
+  letter-spacing: .1px; white-space: nowrap;
+  box-shadow: 0 0 14px rgba(120, 200, 230, 0.18);
+}
 .hz-note { font-size: 9.5px; color: #7f9f8d; margin-left: auto; text-align: right; }
 
 /* 황금 두꺼비 무대 */

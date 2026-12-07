@@ -531,13 +531,71 @@ var FREQUENCIES = [
 var FREQ_BY_HZ = {};
 for (var _fi = 0; _fi < FREQUENCIES.length; _fi++) FREQ_BY_HZ[FREQUENCIES[_fi].hz] = FREQUENCIES[_fi];
 
+/* ═══════════════ v4 바탕 파동 — 은하 수소선 · 지구 슈만 공명 ═══════════════
+   1,420.4MHz 는 우주 수소가 21cm 파장으로 내는 '은하 수소선'이다. 우주 어디에나
+   깔려 있어 천문학이 은하의 구조를 읽는 기준 주파수로 쓴다.
+   7.83Hz 는 지구와 전리층 사이 공동(cavity)이 가장 낮게 울리는 '슈만 공명'으로,
+   지구가 스스로 내는 지구의 심박이다.
+   이 둘을 바탕에 깔면 3·6·9·369·639·963Hz 는 그 위에서 '3중 간섭'을 일으킨다. */
+var GALAXY_MHZ = 1420.4;
+var EARTH_SCHUMANN_HZ = 7.83;
+var COSMIC_HZ = "cosmic";
+/* 화면에서 천천히 맥동하도록 1,000분의 1 · 10분의 1 로 정규화한 위상 속도 */
+var GALAXY_BEAT = 1.4204;
+var EARTH_BEAT = 0.783;
+
+var COSMIC_PROFILE = {
+  hz: COSMIC_HZ, cosmic: true,
+  label: "🌍🌌 은하×지구", name: "은하×지구", family: "순수 공명",
+  color: "#ffd66b", beat: 3.4, digits: null,
+  galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ,
+  desc: "은하 수소선 1,420.4MHz × 지구 슈만 공명 7.83Hz 보강 간섭"
+};
+
+/* 3중 간섭 가중치 — 선택 주파수 · 은하 · 지구가 한 우주에서 겹치는 비율 */
+var INTERFERENCE = { galaxy: 0.32, earth: 0.24, freq: 0.44 };
+var COSMIC_INTERFERENCE = { galaxy: 0.5, earth: 0.5, freq: 0 };
+
+function interferenceWeights(hz) {
+  if (frequencyProfile(hz).cosmic) {
+    return {
+      galaxy: COSMIC_INTERFERENCE.galaxy, earth: COSMIC_INTERFERENCE.earth,
+      freq: COSMIC_INTERFERENCE.freq
+    };
+  }
+  return { galaxy: INTERFERENCE.galaxy, earth: INTERFERENCE.earth, freq: INTERFERENCE.freq };
+}
+
 function frequencyProfile(hz) {
-  return FREQ_BY_HZ[Number(hz)] || FREQ_BY_HZ[3];
+  if (hz === COSMIC_HZ) return COSMIC_PROFILE;
+  var num = Number(hz);
+  if (num === GALAXY_MHZ) return COSMIC_PROFILE;
+  return FREQ_BY_HZ[num] || FREQ_BY_HZ[3];
+}
+
+/* 바탕 파동 두 겹의 순간 진폭 (-1~1) — 3D 와 2D 가 같은 파동을 그린다 */
+function backgroundWave(t) {
+  return {
+    galaxy: Math.sin(2 * Math.PI * GALAXY_BEAT * t),
+    earth: Math.sin(2 * Math.PI * EARTH_BEAT * t)
+  };
+}
+
+/* 은하×지구 순수 공명 — 7.83 의 끝수(7·8·3)와 1,420.4 의 자리수(1·4·2·0)에
+   번호가 얼마나 얹혀 있는지 0~1 */
+function cosmicHarmonic(n) {
+  var last = n % 10;
+  var tens = Math.floor(n / 10);
+  var earth = (last === 7 || last === 8 || last === 3) ? 1 : ((last === 6 || last === 9) ? 0.58 : 0.3);
+  var galaxy = (last === 1 || last === 4 || last === 2) ? 1
+    : ((tens >= 1 && (tens === 1 || tens === 4 || tens === 2)) ? 0.85 : 0.4);
+  return clamp(0.5 * earth + 0.5 * galaxy, 0, 1);
 }
 
 /* 번호의 끝수(digit root)가 주파수의 하모닉에 얼마나 잘 맞는지 0~1 */
 function harmonicFor(n, hz) {
   var p = frequencyProfile(hz);
+  if (p.cosmic) return cosmicHarmonic(n);
   var r = n % 9;
   if (r === 0) r = 9;
   if (!p.digits) {
@@ -591,16 +649,24 @@ function runFrequency(opts) {
   opts = opts || {};
   var sel = normalizeSelection(opts.fixed, opts.excluded);
   if (!sel.ok) return { ok: false, message: sel.message };
-  var hz = frequencyProfile(Number(opts.hz) || 3).hz;
-  var prof = frequencyProfile(hz);
+  var prof = frequencyProfile(opts.hz);
+  var hz = prof.hz;
+  var cosmic = !!prof.cosmic;
   var seed = hashSeed(opts.seed == null ? Math.random() + "" : opts.seed);
   var rng = makeRng(seed);
   var stats = opts.stats;
   var pool = candidatesFor(sel);
   var pos = nodeLayout();
   var phases = zeros(46), energy = zeros(46), peak = zeros(46);
+  var bgPhaseG = zeros(46), bgPhaseE = zeros(46);
   var n;
-  for (n = 1; n <= 45; n++) phases[n] = rng() * Math.PI * 2;
+  for (n = 1; n <= 45; n++) {
+    phases[n] = rng() * Math.PI * 2;
+    bgPhaseG[n] = rng() * Math.PI * 2;
+    bgPhaseE[n] = rng() * Math.PI * 2;
+  }
+  var w3 = interferenceWeights(hz);
+  var useBg = opts.background !== false;
 
   var emitters = [
     { x: 0.5, y: 0.5, phase: phases[1], spin: 0 },
@@ -619,6 +685,11 @@ function runFrequency(opts) {
     for (var pi = 0; pi < pool.length; pi++) {
       var num = pool[pi];
       var p = pos[num];
+      /* 바탕 파동 두 겹 — 은하는 바깥에서 중심으로, 지구는 중심에서 바깥으로.
+         두 파동이 마주 보며 같은 위상으로 만나는 자리가 '보강 간섭' 지점이다. */
+      var rad = Math.sqrt((p.x - 0.5) * (p.x - 0.5) + (p.y - 0.5) * (p.y - 0.5)) / 0.475;
+      var galaxyW = Math.sin(2 * Math.PI * GALAXY_BEAT * t - rad * 9.42 + bgPhaseG[num]);
+      var earthW = Math.sin(2 * Math.PI * EARTH_BEAT * t + rad * 7.83 + bgPhaseE[num]);
       var amp = 0;
       for (var e2 = 0; e2 < emitters.length; e2++) {
         var dx = p.x - emitters[e2].x, dy = p.y - emitters[e2].y;
@@ -628,7 +699,17 @@ function runFrequency(opts) {
       }
       var resonance = harmonicFor(num, hz);
       var flutter = 0.55 + 0.45 * Math.abs(Math.sin(2 * Math.PI * (prof.beat / 3) * t + phases[num]));
-      var e = Math.abs(amp) * resonance * flutter;
+      var signal;
+      if (cosmic) {
+        /* 순수 공명 — 선택 주파수 없이 두 바탕 파동만. 같은 위상으로 포개질 때 2배로 커진다 */
+        signal = useBg ? Math.abs(galaxyW + earthW) * 0.5 : 0.5;
+      } else if (useBg) {
+        /* 3중 간섭 — 선택 주파수 + 은하 수소선 + 지구 슈만 공명 */
+        signal = Math.abs(amp * w3.freq + galaxyW * w3.galaxy + earthW * w3.earth);
+      } else {
+        signal = Math.abs(amp);
+      }
+      var e = signal * resonance * flutter;
       /* 실제 통계도 아주 약하게 섞는다 — 뜨거운 번호가 조금 더 잘 울린다 */
       var statBoost = 1 + 0.10 * ((stats.freq[num] / stats.maxFreq) - 0.5);
       energy[num] += e * statBoost;
@@ -654,13 +735,20 @@ function runFrequency(opts) {
 
   var best = ranked.slice(0, 6).sort(function (a, b) { return a - b; });
   return {
-    ok: true, mode: "freq", numbers: out, hz: hz,
+    ok: true, mode: "freq", numbers: out, hz: hz, cosmic: cosmic,
     hzLabel: prof.label, hzColor: prof.color, hzFamily: prof.family, hzBeat: prof.beat,
     top: best, energy: norm, peak: peak, positions: pos,
+    triple: {
+      galaxy: w3.galaxy, earth: w3.earth, frequency: w3.freq,
+      galaxyMhz: GALAXY_MHZ, earthHz: EARTH_SCHUMANN_HZ
+    },
+    background: { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ, active: useBg },
     emitters: emitters.map(function (e) { return { x: e.x, y: e.y }; }),
     stats: { resonant: out.map(function (x) { return harmonicFor(x, hz); }) },
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
-    note: prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다"
+    note: cosmic
+      ? "은하 1,420.4MHz × 지구 7.83Hz 보강 간섭 — " + out.length + "개가 가장 강하게 울렸습니다"
+      : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다"
   };
 }
 
@@ -1917,6 +2005,10 @@ var LottoCore = {
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
   commonNumbers: commonNumbers, historyCommon: historyCommon,
   FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
+  GALAXY_MHZ: GALAXY_MHZ, EARTH_SCHUMANN_HZ: EARTH_SCHUMANN_HZ, COSMIC_HZ: COSMIC_HZ,
+  GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
+  INTERFERENCE: INTERFERENCE, interferenceWeights: interferenceWeights,
+  backgroundWave: backgroundWave, cosmicHarmonic: cosmicHarmonic,
   pad2: pad2, formatDate: formatDate,
   loadKeys: loadKeys, saveKeys: saveKeys, activeProvider: activeProvider, anyKeyReady: anyKeyReady,
   defaultCommittee: defaultCommittee, normalizeCommittee: normalizeCommittee, loadCommittee: loadCommittee,
