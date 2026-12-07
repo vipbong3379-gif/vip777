@@ -93,6 +93,7 @@
 
   function switchMode(id) {
     if (S.busy) { toast("발급 중입니다. 잠시만요!"); return; }
+    stopAnim();
     S.mode = id;
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
     var m = C.MODES.filter(function (x) { return x.id === id; })[0];
@@ -363,6 +364,7 @@
     var stageDur = 0.52;
     var phase = "intro";
     var introT = 0;
+    var finalAnnounced = false;
     var cutFade = {};
     var start = performance.now();
     var last = start;
@@ -431,7 +433,8 @@
         });
       }
 
-      if (phase === "final") {
+      if (phase === "final" && !finalAnnounced) {
+        finalAnnounced = true;
         setCaption("🌌 다중우주가 수렴했습니다 — " + result.numbers.join(", "));
         if (done) { done(); done = null; }
       }
