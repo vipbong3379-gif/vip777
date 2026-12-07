@@ -715,6 +715,7 @@ function runAnomaly(opts) {
   var TOP_KEEP = 200;
   var top = [];
   var seen = {};
+  var considered = 0;
 
   function insertTop(entry) {
     if (top.length < TOP_KEEP) {
@@ -731,6 +732,7 @@ function runAnomaly(opts) {
     var key = set.join(",");
     if (seen[key]) return;
     seen[key] = 1;
+    considered++;
     var a = anomalyScore(set, stats);
     insertTop({ score: a.score, set: set.slice(), features: a.features, rarity: a.rarity, pNum: a.pNum });
   }
@@ -757,17 +759,24 @@ function runAnomaly(opts) {
       if (diverse.length >= 40) break;
     }
     if (!diverse.length) diverse = top.slice(0, 40);
-    var pickIdx = Math.min(diverse.length - 1, Math.floor(rng() * Math.min(diverse.length, 24)));
+    var pickIdx = Math.min(diverse.length - 1, Math.floor(rng() * Math.min(diverse.length, 16)));
     best = diverse[pickIdx];
+    best.rank = top.indexOf(best) + 1;
   } else {
     var fallback = finalizeSet(pool, baseScores(pool, stats), sel.fixed, sel, rng);
     best = { score: -999, set: fallback, features: setFeatures(fallback, stats), rarity: { comb: 0 }, pNum: 0 };
   }
 
   var lines = anomalyLines(best.set, best.features, best.rarity, stats);
+  /* 특징들이 한꺼번에 겹칠수록 100에 가까운 '희귀도 지수' (0~99) */
+  var consideredN = Math.max(considered, 1);
+  var rankN = Math.max(best.rank || 1, 1);
+  var topPercent = Math.max(0.1, Math.round((rankN / consideredN) * 10000) / 100);
+  var rarityIndex = Math.round(clamp(100 - (rankN / consideredN) * 100, 50, 99));
   return {
     ok: true, mode: "anomaly", numbers: best.set,
-    features: best.features, rarity: best.rarity,
+    features: best.features, rarity: best.rarity, rarityIndex: rarityIndex,
+    topPercent: topPercent, considered: consideredN,
     probability: best.pNum, lines: lines,
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
     note: "역대 " + stats.N.toLocaleString() + "회 기준 — 가장 희귀한 특징을 모은 조합"

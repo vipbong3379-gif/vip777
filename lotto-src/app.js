@@ -627,11 +627,11 @@
       ctx.textAlign = "center";
       ctx.fillStyle = phase === "reveal" ? "#ff9f9f" : "rgba(255,180,180,0.8)";
       ctx.font = "800 26px -apple-system, 'Noto Sans KR', sans-serif";
-      var pr = C.pctText(result.probability || 0);
-      ctx.fillText(phase === "reveal" ? pr : "탐색 " + Math.round(p * 100) + "%", cx, cy + 6);
+      var pr = "상위 " + (result.topPercent || 0.1) + "%";
+      ctx.fillText(phase === "reveal" ? pr : "탐색 " + Math.round(p * 100) + "%", cx, cy + 8);
       ctx.fillStyle = "rgba(200,225,210,0.75)";
-      ctx.font = "600 9px -apple-system, 'Noto Sans KR', sans-serif";
-      ctx.fillText("역대 데이터 가중 확률", cx, cy + 22);
+      ctx.font = "600 9.5px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText(phase === "reveal" ? "탐색한 조합 중 희귀도 순위" : "역대 1,253회 대조", cx, cy + 25);
       ctx.restore();
 
       /* 6개 번호를 고리 주변에 */
@@ -650,7 +650,7 @@
         if (t > 2.0 && !doneCalled) {
           doneCalled = true;
           setCaption("🌪️ 이변 조합 — " + nums.join(", "));
-          $("#stageCounter").innerHTML = "가중 확률 <b>" + pr + "</b>";
+          $("#stageCounter").innerHTML = "희귀도 <b>" + pr + "</b>";
           $("#ovStage").textContent = "이변 조합 발견";
           $("#ovUniverse").textContent = "발견";
           if (done) { done(); done = null; }
