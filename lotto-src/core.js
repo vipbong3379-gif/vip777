@@ -102,7 +102,7 @@ function toadMotion(t, opt) {
     scaleZ: 1 + belly * 0.04 + squat * 0.04
   };
 }
-var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회" };
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "🏆 오늘 총통계" };
 
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
 var BALL_COLORS = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
@@ -874,6 +874,315 @@ function modeEmptyState(mode) {
   };
 }
 
+/* ═══════════════ v8 메뉴별 누적 기록 · 오늘 총통계 ═══════════════
+   v7 이 '메뉴별 마지막 결과' 하나만 남겼다면, v8 은 메뉴마다 번호를 발급할 때마다
+   기록을 계속 쌓는다(최신 회차가 맨 위, 1회·2회·3회… 라벨).
+   그 메뉴에서 지금까지 뽑힌 모든 게임의 번호를 세어 중복 횟수 내림차순 → 번호 오름차순
+   순위를 만들고, 여섯 번째 메뉴 '🏆 오늘 총통계'는 오늘(로컬 YYYY-MM-DD) 다섯 메뉴 전체를
+   합산한다. 저장 키는 lotto_mode_history_v1 이다. */
+var MODE_HISTORY_KEY = "lotto_mode_history_v1";
+var MODE_HISTORY_MAX = 60;      /* 메뉴마다 최근 60회까지 보관 */
+var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "두꺼비", committee: "위원회", total: "총통계" };
+
+/* 여섯 번째 메뉴 — 추첨 엔진이 아니라 오늘의 집계 화면이라 MODES 와 분리한다.
+   MODES(추첨 엔진 5개)는 테스트·엔진 선택이 그대로 쓰고, 화면 탭은 TABS 를 쓴다. */
+var TOTAL_MODE = {
+  id: "total", emoji: "🏆", name: "오늘 총통계", tag: "5개 메뉴 오늘 전체 집계",
+  desc: "다중통계·주파수·이변번호·황금두꺼비·AI 위원회에서 오늘 뽑은 모든 번호를 한 번에"
+};
+var TABS = MODES.concat([TOTAL_MODE]);
+
+function modeShort(id) { return MODE_SHORT[String(id)] || MODE_LABEL[String(id)] || String(id); }
+
+/* 로컬 날짜 키 — UTC 가 아니라 기기 시간대의 연-월-일을 쓴다 */
+function localDateKey(ts) {
+  var d = (ts instanceof Date) ? ts : new Date(ts == null ? Date.now() : Number(ts));
+  if (!isFinite(d.getTime())) d = new Date();
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+}
+function localTimeKey(ts) {
+  var d = new Date(Number(ts));
+  if (!isFinite(d.getTime())) return "--:--";
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+
+/* 발급 결과 → 누적 기록에 넣을 게임 목록. 위원회는 위원 한 명이 한 게임이다. */
+function modeHistoryGames(mode, res) {
+  var out = [];
+  if (!res) return out;
+  var i, nums;
+  if (String(mode) === "committee") {
+    var members = res.members || [];
+    for (i = 0; i < members.length; i++) {
+      nums = cleanResultNumbers(members[i] && members[i].numbers);
+      if (nums.length !== LOTTO_PICK) continue;
+      out.push({ numbers: nums, by: String((members[i] && members[i].name) || "") });
+    }
+    return out;
+  }
+  var games = res.games || [];
+  for (i = 0; i < games.length; i++) {
+    var g = games[i] || {};
+    nums = cleanResultNumbers(g.numbers);
+    if (nums.length !== LOTTO_PICK) continue;
+    var row = { numbers: nums };
+    if (g.hz != null) row.hz = g.hz;
+    out.push(row);
+  }
+  return out;
+}
+
+/* 한 번의 발급을 한 회차 기록으로 — 날짜(로컬)와 시각을 함께 남긴다 */
+function modeHistoryEntry(mode, res, at) {
+  var m = String(mode == null ? "" : mode);
+  if (MODE_RESULT_MODES.indexOf(m) < 0) return null;
+  var games = modeHistoryGames(m, res);
+  if (!games.length) return null;
+  var when = Number(at != null ? at : (res && res.at != null ? res.at : Date.now()));
+  if (!isFinite(when) || when <= 0) when = Date.now();
+  return {
+    no: 0, mode: m, at: when, date: localDateKey(when),
+    games: games,
+    fixed: uniqSorted((res && res.fixed) || []),
+    excluded: uniqSorted((res && res.excluded) || [])
+  };
+}
+
+function normalizeModeHistoryEntry(mode, raw) {
+  if (!raw || typeof raw !== "object") return null;
+  var when = Number(raw.at);
+  var entry = modeHistoryEntry(mode, raw, (isFinite(when) && when > 0) ? when : undefined);
+  if (!entry) return null;
+  if (isFinite(when) && when > 0) entry.at = when;
+  entry.date = localDateKey(entry.at);
+  if (typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date)) entry.date = raw.date;
+  entry.no = Math.max(0, Math.floor(Number(raw.no) || 0));
+  return entry;
+}
+
+function emptyModeHistory() {
+  var out = {};
+  for (var i = 0; i < MODE_RESULT_MODES.length; i++) out[MODE_RESULT_MODES[i]] = [];
+  return out;
+}
+
+function loadModeHistory() {
+  var raw = storeGet(MODE_HISTORY_KEY, null);
+  var out = emptyModeHistory();
+  if (!raw || typeof raw !== "object") return out;
+  for (var i = 0; i < MODE_RESULT_MODES.length; i++) {
+    var mode = MODE_RESULT_MODES[i];
+    var src = raw[mode];
+    if (!Array.isArray(src)) continue;
+    var list = [];
+    for (var k = 0; k < src.length && list.length < MODE_HISTORY_MAX; k++) {
+      var e = normalizeModeHistoryEntry(mode, src[k]);
+      if (e) list.push(e);
+    }
+    out[mode] = list;
+  }
+  return out;
+}
+
+function saveModeHistory(map) { return storeSet(MODE_HISTORY_KEY, map || {}); }
+function modeHistoryList(map, mode) {
+  var list = map && map[String(mode)];
+  return Array.isArray(list) ? list : [];
+}
+
+/* 새 발급을 맨 위에 쌓는다 — 회차 라벨(no)은 그 메뉴에서 1, 2, 3… 으로 계속 올라간다 */
+function modeHistoryPut(map, mode, res, at) {
+  var next = {};
+  var src = map || {};
+  var i;
+  for (i = 0; i < MODE_RESULT_MODES.length; i++) {
+    var key = MODE_RESULT_MODES[i];
+    next[key] = Array.isArray(src[key]) ? src[key].slice() : [];
+  }
+  var m = String(mode == null ? "" : mode);
+  var entry = modeHistoryEntry(m, res, at);
+  if (!entry) return next;
+  var list = next[m];
+  var maxNo = 0;
+  for (i = 0; i < list.length; i++) maxNo = Math.max(maxNo, Math.floor(Number(list[i].no) || 0));
+  entry.no = maxNo + 1;
+  list.unshift(entry);
+  next[m] = list.slice(0, MODE_HISTORY_MAX);
+  return next;
+}
+
+function modeHistoryClearMode(map, mode) {
+  var next = {};
+  var src = map || {};
+  for (var i = 0; i < MODE_RESULT_MODES.length; i++) {
+    var key = MODE_RESULT_MODES[i];
+    next[key] = Array.isArray(src[key]) ? src[key].slice() : [];
+  }
+  next[String(mode)] = [];
+  return next;
+}
+
+/* '오늘 기록 초기화' — 그 날짜의 회차만 지우고 지난 날짜는 남긴다 */
+function modeHistoryClearDate(map, dateKey) {
+  var key = String(dateKey || localDateKey(Date.now()));
+  var next = {};
+  var src = map || {};
+  for (var i = 0; i < MODE_RESULT_MODES.length; i++) {
+    var mode = MODE_RESULT_MODES[i];
+    var list = Array.isArray(src[mode]) ? src[mode] : [];
+    next[mode] = list.filter(function (e) { return e && e.date !== key; });
+  }
+  return next;
+}
+
+function modeHistoryClear() {
+  storeRemove(MODE_HISTORY_KEY);
+  return emptyModeHistory();
+}
+
+/* 번호 집계 → 중복 횟수 내림차순 → 같으면 번호 오름차순 */
+function rankNumbers(counts) {
+  var out = [];
+  for (var n = LOTTO_MIN; n <= LOTTO_MAX; n++) {
+    if (counts[n] > 0) out.push({ n: n, count: counts[n] });
+  }
+  out.sort(function (a, b) { return b.count - a.count || a.n - b.n; });
+  return out;
+}
+
+/* 한 메뉴의 누적 기록 전체를 세어 순위를 만든다 (1회 이상 전부, 2회 이상은 dupes) */
+function modeDupStats(entries) {
+  var list = entries || [];
+  var counts = zeros(46);
+  var games = 0, entryCount = 0;
+  for (var i = 0; i < list.length; i++) {
+    var e = list[i] || {};
+    entryCount++;
+    var gs = e.games || [];
+    for (var g = 0; g < gs.length; g++) {
+      var nums = gs[g].numbers || [];
+      games++;
+      for (var k = 0; k < nums.length; k++) {
+        var n = Number(nums[k]);
+        if (n >= LOTTO_MIN && n <= LOTTO_MAX) counts[n]++;
+      }
+    }
+  }
+  var ranked = rankNumbers(counts);
+  return {
+    counts: counts, list: ranked, games: games, entries: entryCount,
+    maxCount: ranked.length ? ranked[0].count : 0,
+    dupes: ranked.filter(function (d) { return d.count >= 2; })
+  };
+}
+
+/* 오늘(로컬 날짜) 다섯 메뉴 전체 합산 — 총 게임 수·메뉴별 요약·번호별 출처 */
+function todayTotalStats(map, dateKey) {
+  var date = String(dateKey || localDateKey(Date.now()));
+  var counts = zeros(46);
+  var games = 0, entries = 0, active = 0;
+  var byNumber = {}, modes = {};
+  for (var i = 0; i < MODE_RESULT_MODES.length; i++) {
+    var mode = MODE_RESULT_MODES[i];
+    var list = modeHistoryList(map, mode);
+    var mCounts = zeros(46), mGames = 0, mEntries = 0;
+    for (var e = 0; e < list.length; e++) {
+      var entry = list[e];
+      if (!entry || entry.date !== date) continue;
+      mEntries++;
+      var gs = entry.games || [];
+      for (var g = 0; g < gs.length; g++) {
+        var nums = gs[g].numbers || [];
+        mGames++;
+        for (var k = 0; k < nums.length; k++) {
+          var n = Number(nums[k]);
+          if (n < LOTTO_MIN || n > LOTTO_MAX) continue;
+          counts[n]++; mCounts[n]++;
+          if (!byNumber[n]) byNumber[n] = [];
+          if (byNumber[n].indexOf(mode) < 0) byNumber[n].push(mode);
+        }
+      }
+    }
+    games += mGames;
+    entries += mEntries;
+    if (mEntries) {
+      active++;
+      modes[mode] = { mode: mode, entries: mEntries, games: mGames, counts: mCounts, list: rankNumbers(mCounts) };
+    }
+  }
+  var ranked = rankNumbers(counts);
+  return {
+    date: date, counts: counts, list: ranked, games: games, entries: entries, activeMenus: active,
+    maxCount: ranked.length ? ranked[0].count : 0, byNumber: byNumber, modes: modes
+  };
+}
+
+/* 순위 상위 N개 번호 (TOP 6 복사 · TOP 5 고정수) */
+function topRankedNumbers(stats, count) {
+  var list = (stats && stats.list) || [];
+  var out = [];
+  for (var i = 0; i < list.length && out.length < (count || LOTTO_PICK); i++) out.push(list[i].n);
+  return out;
+}
+function formatTopNumbers(stats, count) {
+  return topRankedNumbers(stats, count).map(pad2).join(", ");
+}
+
+/* ═══════════════ v8 메뉴별 AI 해설 보관 (lotto_mode_ai_v1) ═══════════════
+   v7 까지는 AI 해설이 발급 결과 스냅숏 안에만 붙어 있어 화면이 마지막 한 건을
+   다시 그리면 다른 메뉴의 해설이 남거나 사라졌다. v8 은 메뉴(다섯 + total)마다
+   해설을 따로 보관해, 탭을 오가도 그 메뉴에서 받은 해설만 보인다. */
+var MODE_AI_KEY = "lotto_mode_ai_v1";
+var MODE_AI_MODES = MODE_RESULT_MODES.concat(["total"]);
+var MODE_AI_MAX = 4000;
+
+function emptyModeAI() {
+  var out = {};
+  for (var i = 0; i < MODE_AI_MODES.length; i++) out[MODE_AI_MODES[i]] = null;
+  return out;
+}
+
+function loadModeAI() {
+  var raw = storeGet(MODE_AI_KEY, null);
+  var out = emptyModeAI();
+  if (!raw || typeof raw !== "object") return out;
+  for (var i = 0; i < MODE_AI_MODES.length; i++) {
+    var mode = MODE_AI_MODES[i];
+    var row = raw[mode];
+    if (!row || typeof row !== "object" || !row.text) continue;
+    out[mode] = {
+      text: String(row.text).slice(0, MODE_AI_MAX),
+      meta: String(row.meta || "").slice(0, 120),
+      at: Number(row.at) || 0
+    };
+  }
+  return out;
+}
+
+function saveModeAI(map) { return storeSet(MODE_AI_KEY, map || {}); }
+function modeAIGet(map, mode) {
+  var row = map && map[String(mode)];
+  return row && row.text ? row : null;
+}
+function modeAIPut(map, mode, text, meta, at) {
+  var next = {};
+  var src = map || {};
+  for (var i = 0; i < MODE_AI_MODES.length; i++) next[MODE_AI_MODES[i]] = src[MODE_AI_MODES[i]] || null;
+  var m = String(mode);
+  if (MODE_AI_MODES.indexOf(m) < 0) return next;
+  var t = String(text == null ? "" : text).slice(0, MODE_AI_MAX);
+  if (!t) { next[m] = null; return next; }
+  next[m] = { text: t, meta: String(meta || "").slice(0, 120), at: Number(at) || Date.now() };
+  return next;
+}
+function modeAIClear(map, mode) {
+  var next = {};
+  var src = map || {};
+  for (var i = 0; i < MODE_AI_MODES.length; i++) next[MODE_AI_MODES[i]] = src[MODE_AI_MODES[i]] || null;
+  next[String(mode)] = null;
+  return next;
+}
+
 /* ═══════════════ v6 주파수 소리 (Web Audio) ═══════════════
    369·639·963Hz 는 실제 그 주파수의 사인파(+은은한 하모닉).
    3·6·9Hz 와 슈만 공명 7.83Hz 는 사람 가청 한계(20Hz) 아래라 그대로 내면 들리지 않는다.
@@ -1420,7 +1729,7 @@ var PROVIDERS = {
   groq: {
     id: "groq", label: "Groq", short: "GQ", color: "#ffd166", free: true,
     model: "openai/gpt-oss-20b",
-    models: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"],
+    models: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
     signup: "https://console.groq.com/keys",
     endpoint: "https://api.groq.com/openai/v1/chat/completions",
     help: "Groq 콘솔에서 무료 발급 · 빠른 응답"
@@ -1428,7 +1737,7 @@ var PROVIDERS = {
   openrouter: {
     id: "openrouter", label: "OpenRouter", short: "OR", color: "#c4a7ff", free: true,
     model: "openrouter/auto",
-    models: ["openrouter/auto", "meta-llama/llama-3.3-70b-instruct:free", "openai/gpt-4o-mini"],
+    models: ["openrouter/auto", "meta-llama/llama-3.3-70b-instruct:free", "openrouter/free", "openai/gpt-4o-mini"],
     signup: "https://openrouter.ai/keys",
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
     help: "OpenRouter에서 무료 모델 키 발급"
@@ -1446,11 +1755,15 @@ function apiError(status, detail, provider) {
 
 /* 붙여넣은 키에 섞인 공백·줄바꿈·보이지 않는 글자·앞의 "Bearer "를 정리하고,
    쓸 수 없는 글자(한글 등)는 fetch 의 알 수 없는 오류 대신 분명한 오류로 알려 준다. */
-function cleanApiKey(key, label) {
-  var s = String(key == null ? "" : key);
+function cleanKeyText(v) {
+  var s = String(v == null ? "" : v);
   if (typeof s.normalize === "function") s = s.normalize("NFKC");
   s = s.replace(/[\u200b\u200c\u200d\ufeff]/g, "");
   s = s.trim().replace(/^Bearer\s+/i, "").trim();
+  return s;
+}
+function cleanApiKey(key, label) {
+  var s = cleanKeyText(key);
   if (!s) return "";
   if (/[^\x21-\x7e]/.test(s)) {
     throw apiError(0, (label || "AI") + " API 키에 쓸 수 없는 글자(한글·공백·줄바꿈 등)가 들어 있습니다. 키를 다시 복사해 붙여넣어 주세요.", label);
@@ -1466,6 +1779,7 @@ function modelFor(providerId, chosen) {
 }
 
 function aiPrompt(ctx) {
+  if (ctx && ctx.mode === "total") return totalAiPrompt(ctx);
   var mode = ctx.mode;
   var nums = (ctx.numbers || []).join(", ");
   var lines = [];
@@ -1481,15 +1795,50 @@ function aiPrompt(ctx) {
     lines.push("- 합계 " + s.sum + " / 홀짝 " + s.odd + ":" + s.even + " / 연속 " + s.consec + "쌍 / 역대 평균 합계 " + s.avgSum);
   }
   if (ctx.hz) lines.push("- 공명 주파수: " + ctx.hz + "Hz");
+  if (ctx.anomalyLines && ctx.anomalyLines.length) lines.push("- 이변번호 특징: " + ctx.anomalyLines.join(" / "));
+  if (ctx.dup && ctx.dup.length) {
+    lines.push("- 이 메뉴 누적 " + (ctx.dupEntries || 0) + "회 · " + (ctx.dupGames || 0) + "게임에서의 중복 순위: " +
+      ctx.dup.slice(0, 8).map(function (d) { return pad2(d.n) + "(" + d.count + "회)"; }).join(", "));
+  }
   if (ctx.statsLine) lines.push("- 데이터: " + ctx.statsLine);
   lines.push("");
+  lines.push("바로 이 메뉴에서 방금 뽑은 번호만 해설한다. 다른 메뉴의 번호는 언급하지 않는다.");
   lines.push("3~5문장으로 답한다. 1) 이 번호들의 성격 한 줄 2) 통계에서 눈에 띄는 점 3) 재미있는 비유 한 가지. 이모지는 문장마다 하나까지. 마지막에 '재미로만!' 같은 짧은 말로 끝낸다.");
+  return lines.join("\n");
+}
+
+/* 🏆 오늘 총통계 해설 — 다섯 메뉴 오늘 전체 순위·메뉴별 요약을 한 번에 본다 */
+function totalAiPrompt(ctx) {
+  var lines = [];
+  lines.push("너는 로또 6/45 번호 발급기의 해설가다. 한국어로 짧고 통통 튀게, 겁주지 말고 솔직하게 말한다.");
+  lines.push("아래는 오늘 하루 다섯 메뉴(다중통계·주파수·이변번호·황금두꺼비·AI 위원회)에서 뽑힌 번호를 모두 합산한 결과다. 실제 당첨을 보장하지 않는다.");
+  lines.push("");
+  lines.push("- 모드: 🏆 오늘 총통계 · " + (ctx.date || ""));
+  lines.push("- 오늘 발급 " + (ctx.entries || 0) + "회 · 총 " + (ctx.games || 0) + "게임");
+  var rank = ctx.rank || [];
+  if (rank.length) {
+    lines.push("- 오늘 전체 중복 순위: " + rank.slice(0, 10).map(function (d) {
+      return pad2(d.n) + "(" + d.count + "회" + (d.modes && d.modes.length ? " · " + d.modes.join("·") : "") + ")";
+    }).join(", "));
+  }
+  var menus = ctx.menus || [];
+  if (menus.length) {
+    lines.push("- 메뉴별: " + menus.map(function (m) {
+      return m.label + " " + m.entries + "회·" + m.games + "게임" + (m.top ? "(최다 " + pad2(m.top.n) + " " + m.top.count + "회)" : "");
+    }).join(" / "));
+  }
+  if (ctx.statsLine) lines.push("- 데이터: " + ctx.statsLine);
+  lines.push("");
+  lines.push("3~5문장으로 답한다. 1) 오늘 가장 많이 겹친 번호와 그 이유를 짧게 2) 메뉴별로 눈에 띄는 차이 3) 내일 참고할 만한 재미있는 한마디. 이모지는 문장마다 하나까지. 마지막에 '재미로만!' 같은 짧은 말로 끝낸다.");
   return lines.join("\n");
 }
 
 function providerRequest(providerId, model, key, prompt, maxTokens) {
   var p = PROVIDERS[providerId];
   var mt = maxTokens || 500;
+  /* Groq·OpenRouter 의 추론(reasoning) 모델은 max_tokens 를 추론에 다 써 버리고
+     message.content 를 빈 문자열로 돌려준다. 넉넉히 1000 이상을 준다. */
+  if (providerId === "groq" || providerId === "openrouter") mt = Math.max(mt, 1200);
   if (providerId === "gemini") {
     return {
       url: p.endpoint + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(key),
@@ -1552,10 +1901,22 @@ function extractAIText(providerId, data) {
     for (var i = 0; i < parts.length; i++) if (parts[i] && parts[i].type === "text") t += parts[i].text || "";
     return t.trim();
   }
+  /* OpenAI 호환(Groq·OpenRouter·ChatGPT): content 가 비면 reasoning 필드까지 본다.
+     추론 모델(gpt-oss·qwen 등)은 추론을 reasoning_content 에만 쓰고 content 를 비우기도 한다. */
   var ch = data.choices && data.choices[0];
   if (!ch) return "";
-  if (ch.message && typeof ch.message.content === "string") return ch.message.content.trim();
-  if (typeof ch.text === "string") return ch.text.trim();
+  var msg = ch.message || {};
+  var content = msg.content;
+  if (Array.isArray(content)) {
+    content = content.map(function (part) {
+      if (typeof part === "string") return part;
+      return (part && part.text) || "";
+    }).join("");
+  }
+  if (typeof content === "string" && content.trim()) return content.trim();
+  var reasoning = msg.reasoning_content || msg.reasoning || ch.reasoning_content || ch.reasoning;
+  if (typeof reasoning === "string" && reasoning.trim()) return reasoning.trim();
+  if (typeof ch.text === "string" && ch.text.trim()) return ch.text.trim();
   return "";
 }
 
@@ -1576,15 +1937,30 @@ function apiErrorMessage(status, raw) {
   return text.slice(0, 200) || ("HTTP " + status);
 }
 
-function callAI(providerId, key, model, prompt, opts) {
-  opts = opts || {};
+/* 빈 답변이 잦은 추론 모델의 비추론 빠른 대체 모델 — 자동으로 한 번 더 시도한다 */
+var AI_FALLBACK_MODELS = {
+  groq: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
+  openrouter: ["meta-llama/llama-3.3-70b-instruct:free", "openrouter/free", "openai/gpt-4o-mini"],
+  chatgpt: ["gpt-4o-mini"],
+  gemini: [],
+  claude: []
+};
+function aiFallbackModels(providerId, model) {
+  var list = AI_FALLBACK_MODELS[providerId] || [];
+  var out = [];
+  for (var i = 0; i < list.length; i++) if (list[i] !== model && out.indexOf(list[i]) < 0) out.push(list[i]);
+  return out;
+}
+/* 같은 모델을 다시 부르지 않고, 빈 답변·모델 미지원 오류일 때만 다음 모델로 넘어간다 */
+function aiShouldFallback(err) {
+  if (!err) return false;
+  if (err.empty) return true;
+  return err.status === 400 || err.status === 404 || err.status === 422;
+}
+
+function callAIOnce(providerId, model, clean, prompt, opts) {
   var p = PROVIDERS[providerId];
-  if (!p) return Promise.reject(apiError(0, "알 수 없는 AI 제공사입니다.", providerId));
-  var clean;
-  try { clean = cleanApiKey(key, p.label); } catch (e) { return Promise.reject(e); }
-  if (!clean) return Promise.reject(apiError(0, p.label + " API 키가 비어 있습니다.", p.label));
-  var m = modelFor(providerId, model);
-  var req = providerRequest(providerId, m, clean, prompt, opts.maxTokens);
+  var req = providerRequest(providerId, model, clean, prompt, opts.maxTokens);
   var ms = opts.timeout || 25000;
   var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   var timer = null;
@@ -1603,16 +1979,43 @@ function callAI(providerId, key, model, prompt, opts) {
       try { data = JSON.parse(raw); } catch (e) {}
       if (!res.ok) throw apiError(res.status, apiErrorMessage(res.status, raw), p.label);
       var text = extractAIText(providerId, data);
-      if (!text) throw apiError(0, "AI가 빈 답변을 보냈습니다. 모델을 바꿔 보세요.", p.label);
-      return { text: text, model: m, provider: providerId };
+      if (!text) {
+        var emptyErr = apiError(0, "AI가 빈 답변을 보냈습니다. 모델을 바꿔 보세요.", p.label);
+        emptyErr.empty = true;
+        throw emptyErr;
+      }
+      return { text: text, model: model, provider: providerId };
     });
   }).catch(function (err) {
     if (err && err.name === "AbortError") throw apiError(0, "AI 응답이 늦어 시간 초과했습니다. 다시 시도해 주세요.", p.label);
-    if (err && err.status) throw err;
+    if (err && err.status !== undefined) throw err;
     throw apiError(0, (p.label + " 연결 실패 — " + (err && err.message ? err.message : "네트워크/CORS 차단")), p.label);
   }).finally(function () {
     if (timer) clearTimeout(timer);
   });
+}
+
+function callAI(providerId, key, model, prompt, opts) {
+  opts = opts || {};
+  var p = PROVIDERS[providerId];
+  if (!p) return Promise.reject(apiError(0, "알 수 없는 AI 제공사입니다.", providerId));
+  var clean;
+  try { clean = cleanApiKey(key, p.label); } catch (e) { return Promise.reject(e); }
+  if (!clean) return Promise.reject(apiError(0, p.label + " API 키가 비어 있습니다.", p.label));
+  var m = modelFor(providerId, model);
+  var chain = [m].concat(aiFallbackModels(providerId, m));
+  var idx = 0;
+  var lastErr = null;
+  function attempt() {
+    if (idx >= chain.length) return Promise.reject(lastErr || apiError(0, p.label + " 응답이 비어 있습니다.", p.label));
+    var useModel = chain[idx++];
+    return callAIOnce(providerId, useModel, clean, prompt, opts).catch(function (err) {
+      lastErr = err;
+      if (idx < chain.length && aiShouldFallback(err)) return attempt();
+      throw err;
+    });
+  }
+  return attempt();
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1670,7 +2073,7 @@ function normalizeCommittee(saved) {
     if (PROVIDERS[s.provider]) slot.provider = s.provider;
     var m = String(s.model || "").trim();
     slot.model = m || PROVIDERS[slot.provider].model;
-    slot.key = String(s.key == null ? "" : s.key);
+    slot.key = cleanKeyText(s.key);
     if (PERSPECTIVE_BY_ID[s.perspective]) slot.perspective = s.perspective;
   }
   return out;
@@ -1705,10 +2108,36 @@ function makeCommitteeMember(index, cfg, demo, slotNo, source, perspId) {
     providerLabel: PROVIDERS[prov].label,
     providerColor: PROVIDERS[prov].color,
     model: modelFor(prov, cfg.model),
-    key: String(cfg.key == null ? "" : cfg.key),
+    /* 위원 키도 해설 키와 똑같이 다듬는다 — 붙여넣은 줄바꿈·공백·Bearer 가 남으면
+       Google 이 ‘API key not valid’ 로 거절한다. */
+    key: cleanKeyText(cfg.key),
     demo: !!demo,
     source: source || "slot"
   };
+}
+
+/* 키 모양 점검 — 다른 제공사 키를 잘못된 슬롯에 붙여넣은 경우를 콕 집어 알려 준다.
+   (예: Gemini 슬롯에 Groq 의 gsk_… 키, OpenRouter 슬롯에 AIza… 키) */
+var KEY_PREFIX = { gemini: "AIza", groq: "gsk_", openrouter: "sk-or-", chatgpt: "sk-", claude: "sk-ant-" };
+function keyShapeIssue(providerId, key) {
+  var k = cleanKeyText(key);
+  if (!k) return "";
+  var pid = String(providerId || "");
+  var own = KEY_PREFIX[pid] || "";
+  for (var id in KEY_PREFIX) {
+    if (!Object.prototype.hasOwnProperty.call(KEY_PREFIX, id) || id === pid) continue;
+    var pre = KEY_PREFIX[id];
+    if (own && own.indexOf(pre) === 0) continue;          /* sk-or- 는 sk- 보다 구체적 — 겹침 방지 */
+    if (k.indexOf(pre) === 0) {
+      return (PROVIDERS[pid] ? PROVIDERS[pid].label : pid) + " 슬롯에 " +
+        (PROVIDERS[id] ? PROVIDERS[id].label : id) + " 키가 들어 있습니다 — 이 슬롯에는 " +
+        (PROVIDERS[pid] ? PROVIDERS[pid].label : pid) + " 키를 넣어 주세요.";
+    }
+  }
+  if (/[\s]/.test(k)) return "키 안에 공백·줄바꿈이 섞여 있습니다 — 키를 다시 복사해 붙여넣어 주세요.";
+  if (/[•●*]{3,}/.test(k)) return "가려진(•••) 값이 키로 저장되었습니다 — 키를 다시 붙여넣어 주세요.";
+  if (/[^\x21-\x7e]/.test(k)) return "키에 쓸 수 없는 글자(한글 등)가 있습니다 — 키를 다시 복사해 붙여넣어 주세요.";
+  return "";
 }
 
 /* 키가 입력된 슬롯 수 = 위원 수, 1:1 원칙. 키 1개면 1인 위원, 0개면 데모. */
@@ -1977,8 +2406,7 @@ function committeeLocalReason(member, set, stats) {
   return "출현 상위 " + hottest + "번(" + stats.freq[hottest] + "회) 축에 최근 흐름을 더함";
 }
 
-function committeeMetaText(results) {
-  var list = results || [], ai = 0, demo = 0;
+function committeeMetaText(results) {  var list = results || [], ai = 0, demo = 0;
   for (var i = 0; i < list.length; i++) { if (list[i].ai) ai++; if (list[i].demo) demo++; }
   var t = list.length + "인 위원회";
   if (ai) t += " · AI " + ai + "명";
@@ -1988,6 +2416,14 @@ function committeeMetaText(results) {
 }
 
 /* 위원회 소집 — AI가 답하면 그 답을, 실패하면 같은 관점의 내장 엔진이 대신 뽑는다. */
+function friendlyAIError(member, msg) {
+  var s = String(msg || "");
+  if (/API key not valid|API_KEY_INVALID|invalid api key/i.test(s)) {
+    return (member.providerLabel || "AI") + " 키가 유효하지 않다고 합니다 — 설정 → 위원회 " +
+      (member.slot || "") + "번 슬롯의 키를 다시 복사해 붙여넣어 주세요. (" + s + ")";
+  }
+  return s;
+}
 function runCommittee(opts) {
   opts = opts || {};
   var sel = normalizeSelection(opts.fixed, opts.excluded);
@@ -2004,7 +2440,7 @@ function runCommittee(opts) {
     statsLine: committeeStatsLine(stats)
   };
   var callOne = opts.callAI || function (member, prompt) {
-    return callAI(member.provider, member.key, member.model, prompt, { timeout: opts.timeout || 26000, maxTokens: 420 });
+    return callAI(member.provider, member.key, member.model, prompt, { timeout: opts.timeout || 26000, maxTokens: 700 });
   };
   function localResult(member, why, prompt, t0) {
     var nums = committeeLocalPick(member, ctx);
@@ -2020,6 +2456,9 @@ function runCommittee(opts) {
     var t0 = Date.now();
     var prompt = committeePrompt(member, ctx);
     if (member.demo) return Promise.resolve(localResult(member, "체험 모드 · 내장 엔진", prompt, t0));
+    /* 엉뚱한 슬롯의 키(다른 제공사 키·공백 섞임)는 API 를 부르지 않고 바로 알려 준다 */
+    var shape = keyShapeIssue(member.provider, member.key);
+    if (shape) return Promise.resolve(localResult(member, shape, prompt, t0));
     return Promise.resolve().then(function () {
       return callOne(member, prompt);
     }).then(function (out) {
@@ -2035,8 +2474,8 @@ function runCommittee(opts) {
         prompt: prompt, ms: Date.now() - t0
       };
     }).catch(function (err) {
-      var msg = err && err.message ? String(err.message) : "AI 호출 실패";
-      return localResult(member, msg.slice(0, 120), prompt, t0);
+      var msg = err && err.message ? friendlyAIError(member, String(err.message)) : "AI 호출 실패";
+      return localResult(member, msg.slice(0, 160), prompt, t0);
     });
   });
   return Promise.all(jobs).then(function (results) {
@@ -2202,14 +2641,25 @@ function loadKeys() {
     var id = PROVIDER_ORDER[i];
     var src = (saved.providers && saved.providers[id]) || {};
     out.providers[id] = {
-      key: src.key || "",
+      key: cleanKeyText(src.key),
       model: src.model || PROVIDERS[id].model
     };
   }
   if (PROVIDER_ORDER.indexOf(out.selected) < 0) out.selected = "gemini";
   return out;
 }
-function saveKeys(keys) { storeSet(KEYS_KEY, keys); }
+function saveKeys(keys) {
+  var out = { selected: keys && keys.selected ? keys.selected : DEFAULT_KEYS.selected, providers: {} };
+  for (var i = 0; i < PROVIDER_ORDER.length; i++) {
+    var id = PROVIDER_ORDER[i];
+    var src = (keys && keys.providers && keys.providers[id]) || {};
+    out.providers[id] = {
+      key: cleanKeyText(src.key),
+      model: src.model || PROVIDERS[id].model
+    };
+  }
+  return storeSet(KEYS_KEY, out);
+}
 
 function activeProvider(keys) {
   var id = keys && keys.selected ? keys.selected : "gemini";
@@ -2415,9 +2865,10 @@ var LottoCore = {
   constellationPos: constellationPos, easeOutCubic: easeOutCubic,
   setFeatures: setFeatures, featureRarity: featureRarity, anomalyScore: anomalyScore,
   anomalyLines: anomalyLines, pctText: pctText,
-  cleanApiKey: cleanApiKey, modelFor: modelFor, aiPrompt: aiPrompt,
+  cleanApiKey: cleanApiKey, cleanKeyText: cleanKeyText, modelFor: modelFor, aiPrompt: aiPrompt,
   providerRequest: providerRequest, extractAIText: extractAIText, apiErrorMessage: apiErrorMessage,
-  callAI: callAI, apiError: apiError,
+  callAI: callAI, callAIOnce: callAIOnce, apiError: apiError,
+  AI_FALLBACK_MODELS: AI_FALLBACK_MODELS, aiFallbackModels: aiFallbackModels, aiShouldFallback: aiShouldFallback,
   storeGet: storeGet, storeSet: storeSet, storeRemove: storeRemove,
   historyList: historyList, historyAdd: historyAdd, historyRemove: historyRemove,
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
@@ -2434,6 +2885,19 @@ var LottoCore = {
   loadModeResults: loadModeResults, saveModeResults: saveModeResults,
   modeResultsPut: modeResultsPut, modeResultsGet: modeResultsGet, modeResultsClear: modeResultsClear,
   modeEmptyState: modeEmptyState,
+  TOTAL_MODE: TOTAL_MODE, TABS: TABS, MODE_SHORT: MODE_SHORT, modeShort: modeShort,
+  MODE_HISTORY_KEY: MODE_HISTORY_KEY, MODE_HISTORY_MAX: MODE_HISTORY_MAX,
+  localDateKey: localDateKey, localTimeKey: localTimeKey,
+  modeHistoryGames: modeHistoryGames, modeHistoryEntry: modeHistoryEntry,
+  normalizeModeHistoryEntry: normalizeModeHistoryEntry, emptyModeHistory: emptyModeHistory,
+  loadModeHistory: loadModeHistory, saveModeHistory: saveModeHistory, modeHistoryList: modeHistoryList,
+  modeHistoryPut: modeHistoryPut, modeHistoryClearMode: modeHistoryClearMode,
+  modeHistoryClearDate: modeHistoryClearDate, modeHistoryClear: modeHistoryClear,
+  rankNumbers: rankNumbers, modeDupStats: modeDupStats, todayTotalStats: todayTotalStats,
+  topRankedNumbers: topRankedNumbers, formatTopNumbers: formatTopNumbers,
+  MODE_AI_KEY: MODE_AI_KEY, MODE_AI_MODES: MODE_AI_MODES, emptyModeAI: emptyModeAI,
+  loadModeAI: loadModeAI, saveModeAI: saveModeAI, modeAIGet: modeAIGet,
+  modeAIPut: modeAIPut, modeAIClear: modeAIClear, totalAiPrompt: totalAiPrompt,
   AUDIO_PLANS: AUDIO_PLANS, audioPlan: audioPlan, CARRIER_LOW: CARRIER_LOW, CARRIER_MID: CARRIER_MID,
   INTERFERENCE: INTERFERENCE, interferenceWeights: interferenceWeights,
   backgroundWave: backgroundWave, cosmicHarmonic: cosmicHarmonic,
@@ -2443,7 +2907,9 @@ var LottoCore = {
   saveCommittee: saveCommittee, committeeKeyCount: committeeKeyCount, committeeMembers: committeeMembers,
   committeeStatus: committeeStatus, committeeStatsLine: committeeStatsLine, committeePrompt: committeePrompt,
   parseCommitteeReply: parseCommitteeReply, sanitizeCommitteeNumbers: sanitizeCommitteeNumbers,
+  keyShapeIssue: keyShapeIssue, KEY_PREFIX: KEY_PREFIX,
   committeeCommon: committeeCommon, committeeLocalPick: committeeLocalPick, committeeLocalReason: committeeLocalReason,
+  friendlyAIError: friendlyAIError,
   committeeMetaText: committeeMetaText, runCommittee: runCommittee, PERSPECTIVES: PERSPECTIVES,
   COMMITTEE_KEY: COMMITTEE_KEY, COMMITTEE_SLOTS: COMMITTEE_SLOTS, COMMITTEE_MIN: COMMITTEE_MIN, COMMITTEE_MAX: COMMITTEE_MAX,
   defaultDraws: defaultDraws, defaultStats: defaultStats, invalidateStats: invalidateStats,

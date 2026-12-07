@@ -595,7 +595,8 @@ test('v3 위원회 설정: 슬롯 5개 저장·불러오기 — 제공사·모�
   def.demoCount = 4;
   C.saveCommittee(def);
   const back = C.loadCommittee();
-  assert.equal(back.slots[1].key, ' sk-test ');
+  /* v8: 키 앞뒤 공백·줄바꿈은 저장·불러오기에서 자동 제거된다 */
+  assert.equal(back.slots[1].key, 'sk-test');
   assert.equal(back.slots[1].provider, 'groq');
   assert.equal(back.slots[1].model, 'openai/gpt-oss-120b');
   assert.equal(back.slots[1].perspective, 'balance');

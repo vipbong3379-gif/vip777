@@ -27,6 +27,8 @@
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
     modeResults: C.loadModeResults(),
+    modeHistory: C.loadModeHistory(),
+    modeAI: C.loadModeAI(),
     sound: false,
     demoCount: 3,
     picked: [],
@@ -97,8 +99,8 @@
   function buildModeTabs() {
     var nav = $("#modeTabs");
     nav.innerHTML = "";
-    C.MODES.forEach(function (m) {
-      var b = el("button", "mode-btn" + (S.mode === m.id ? " on" : ""));
+    C.TABS.forEach(function (m) {
+      var b = el("button", "mode-btn" + (S.mode === m.id ? " on" : "") + (m.id === "total" ? " total" : ""));
       b.type = "button";
       b.setAttribute("data-mode", m.id);
       b.innerHTML = '<span class="m-emoji">' + m.emoji + '</span><span class="m-name">' + m.name +
@@ -115,9 +117,26 @@
     if (id !== "freq") stopFreqSound();
     S.mode = id;
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
-    var m = C.MODES.filter(function (x) { return x.id === id; })[0];
+    var m = C.TABS.filter(function (x) { return x.id === id; })[0] || C.MODES[0];
+    var isTotal = id === "total";
     $("#stageTitle").textContent = m.emoji + " " + m.name;
     $("#stageSub").textContent = m.tag;
+    /* v8: 여섯 번째 🏆 오늘 총통계 탭은 무대·번호판·발급 바 없이 집계 화면만 보여 준다 */
+    $("#stageCard").hidden = isTotal;
+    $("#totalCard").hidden = !isTotal;
+    $("#padCard").hidden = isTotal;
+    $("#bottomBar").hidden = isTotal;
+    if (isTotal) {
+      $("#hzRow").hidden = true;
+      $("#freqBoard").hidden = true;
+      $("#committeeCard").hidden = true;
+      $("#resultCard").hidden = true;
+      $("#aiCard").hidden = true;
+      $("#accumCard").hidden = true;
+      if (S.universe) S.universe.pause();
+      renderTotal();
+      return;
+    }
     $("#hzRow").hidden = id !== "freq";
     $("#freqBoard").hidden = id !== "freq";
     if (id === "freq") renderFreqBoard();
@@ -136,6 +155,7 @@
       drawCommitteeIdle();
       resetStatus();
       restoreCommitteeCard();
+      renderAccum();
       return;
     }
     if (id === "toad") {
@@ -171,6 +191,8 @@
     /* v7: 이 메뉴에서 뽑았던 번호가 있으면 결과 카드에 그대로 되살린다.
        없으면 다른 메뉴의 번호를 보여 주지 않고 빈 상태 안내만 보여 준다. */
     restoreModeResult(id);
+    /* v8: 이 메뉴의 누적 중복 순위 · 누적 기록 리스트를 다시 그린다 */
+    renderAccum();
   }
 
   function hzLabel(hz) {
@@ -1085,6 +1107,22 @@
     return C.committeeMembers(S.committee, { demoCount: S.demoCount });
   }
 
+  /* 설정 시트의 키 입력값을 지금 읽어 S.committee 에 반영한다.
+     · 저장 버튼을 누르지 않고 소집해도 방금 붙여넣은 키를 쓴다
+     · 다른 선택(제공사·관점) 때문에 시트가 다시 그려져도 입력 중이던 키가 날아가지 않는다 */
+  function syncCommitteeKeysFromDom() {
+    var changed = false;
+    $$("[data-ckey]").forEach(function (inp) {
+      var i = Number(inp.getAttribute("data-ckey"));
+      if (!S.committee.slots[i]) return;
+      var v = readSecretInput(inp);
+      if (v === null) return;               /* ••• 로 가려진 값이면 저장된 키를 지키다 */
+      if (v !== S.committee.slots[i].key) { S.committee.slots[i].key = v; changed = true; }
+    });
+    if (changed) C.saveCommittee(S.committee);
+    return changed;
+  }
+
   function sameSet(a, b) {
     if (!a || !b || a.length !== b.length) return false;
     var x = a.slice().sort(function (p, q) { return p - q; });
@@ -1255,7 +1293,7 @@
 
   function committeeRowHtml(m, common) {
     var picked = S.pickedMember === m.index || (S.picked.length === 6 && sameSet(S.picked, m.numbers));
-    var ai = m.demo ? "체험 · 내장 엔진" : (m.ai ? m.providerLabel + " · " + m.model : m.providerLabel + " · 내장 대체");
+    var ai = m.demo ? "체험 · 내장 엔진" : (m.ai ? m.providerLabel + " · " + m.model : m.providerLabel + " " + m.model + " · 내장 대체");
     var nums = m.numbers.map(function (n) {
       var cnt = (common.counts && common.counts[n]) || 0;
       var on = S.picked.indexOf(n) >= 0;
@@ -1435,12 +1473,29 @@
   }
 
   function rememberModeAI(mode, text, meta) {
+    if (!text) return;
+    /* v8: 메뉴별 AI 해설은 전용 저장소(lotto_mode_ai_v1)에 따로 둔다 — 탭을 오가도 안 섞인다 */
+    S.modeAI = C.modeAIPut(S.modeAI, mode, text, meta);
+    C.saveModeAI(S.modeAI);
     var res = C.modeResultsGet(S.modeResults, mode);
-    if (!res || !text) return;
-    res.ai = String(text).slice(0, 4000);
-    res.aiMeta = meta || "";
-    S.modeResults = C.modeResultsPut(S.modeResults, mode, res);
-    C.saveModeResults(S.modeResults);
+    if (res) {
+      res.ai = String(text).slice(0, 4000);
+      res.aiMeta = meta || "";
+      S.modeResults = C.modeResultsPut(S.modeResults, mode, res);
+      C.saveModeResults(S.modeResults);
+    }
+  }
+
+  /* 지금 보고 있는 탭의 최신 발급 결과 — 전역 last 가 아니라 메뉴별 저장본을 쓴다 */
+  function currentModeResult(mode) {
+    return C.modeResultsGet(S.modeResults, mode);
+  }
+
+  /* 새 번호를 발급했으면 그 메뉴의 예전 해설은 지운다 — 어제 번호를 해설한 글이 남지 않게 */
+  function clearModeAI(mode) {
+    if (!C.modeAIGet(S.modeAI, mode)) return;
+    S.modeAI = C.modeAIClear(S.modeAI, mode);
+    C.saveModeAI(S.modeAI);
   }
 
   function fillToadTray(nums) {
@@ -1469,7 +1524,7 @@
     S.last = res;
     S.lastItemId = res.itemId || null;
     renderResult(res);
-    renderRestoredAI(id, res);
+    renderAIForMode(id);
     if (id === "toad" && res.games && res.games[0]) {
       fillToadTray(res.games[0].numbers);
       $("#stageCounter").innerHTML = "배출 <b>6</b> / 6";
@@ -1486,9 +1541,8 @@
       '<span class="re-title">' + escapeHtml(e.title) + "</span>" +
       '<span class="re-hint">' + escapeHtml(e.hint) + "</span></div>";
     $("#resultActions").hidden = true;
-    $("#aiActions").hidden = true;
-    $("#aiBody").innerHTML = noKeyAiHtml();
-    $("#aiProviderLabel").textContent = providerLabel();
+    /* 이 메뉴에서 뽑은 번호가 없으면 AI 해설도 그 메뉴 기준 안내만 보여 준다 */
+    renderAIForMode(id);
   }
 
   function noKeyAiHtml() {
@@ -1496,19 +1550,33 @@
       "지금은 내장 통계 엔진 결과만 보여 주는 중입니다.</div>";
   }
 
-  function renderRestoredAI(id, res) {
+  /* 이 메뉴에서 받은 AI 해설만 보여 준다 — 다른 메뉴의 해설은 절대 재사용하지 않는다 */
+  function renderAIForMode(id) {
+    if (id === "total") { renderTotalAI(); return; }
+    var res = currentModeResult(id);
+    var saved = C.modeAIGet(S.modeAI, id);
+    $("#aiProviderLabel").textContent = providerLabel();
+    if (!res) {
+      $("#aiActions").hidden = true;
+      $("#aiBody").innerHTML = '<div class="empty-state">이 메뉴에서 번호를 발급하면 여기에 AI 해설이 나옵니다. 다른 메뉴의 해설은 보여 주지 않아요.</div>';
+      return;
+    }
     $("#aiActions").hidden = false;
-    if (res.ai) {
-      $("#aiBody").innerHTML = '<div class="ai-text">' + escapeHtml(res.ai) +
-        '<span class="ai-model">' + escapeHtml(res.aiMeta || providerLabel()) + " · " +
+    if (saved) {
+      $("#aiBody").innerHTML = '<div class="ai-text">' + escapeHtml(saved.text) +
+        '<span class="ai-model">' + escapeHtml(saved.meta || providerLabel()) + " · " +
         C.LOTTO_DISCLAIMER + "</span></div>";
-      $("#aiProviderLabel").textContent = res.aiMeta ? res.aiMeta.split(" · ")[0] : providerLabel();
+      $("#aiProviderLabel").textContent = saved.meta ? saved.meta.split(" · ")[0] : providerLabel();
       return;
     }
     if (!C.anyKeyReady(S.keys)) { $("#aiBody").innerHTML = noKeyAiHtml(); return; }
     $("#aiBody").innerHTML = '<div class="empty-state">🤖 위의 <b>AI 해설 받기</b>를 누르면 ' +
-      escapeHtml(C.MODE_LABEL[id] || "이 메뉴") + " 번호를 AI가 해설합니다.</div>";
-    $("#aiProviderLabel").textContent = providerLabel();
+      escapeHtml(C.MODE_LABEL[id] || "이 메뉴") + " 에서 방금 뽑은 번호를 AI가 해설합니다.</div>";
+  }
+
+  function renderRestoredAI(id, res) {
+    void res;
+    renderAIForMode(id);
   }
 
   function showCommitteeEmpty() {
@@ -1552,6 +1620,8 @@
 
   function issueCommittee() {
     if (S.busy) return;
+    /* 설정에서 방금 붙여넣은 키가 저장 전이라도 그 키로 소집한다 */
+    syncCommitteeKeysFromDom();
     var sel = C.normalizeSelection(S.fixed, S.excluded);
     if (!sel.ok) { toast(sel.message); return; }
     S.fixed = sel.fixed; S.excluded = sel.excluded; renderPad();
@@ -1585,6 +1655,7 @@
       if (!res.ok) { fail(res.message); return; }
       renderCommittee(res);
       rememberModeResult(res);
+      rememberModeHistory(res);
       animateCommittee(res, function () {
         S.busy = false;
         btn.classList.remove("busy"); btn.disabled = false; btn.textContent = issueLabel();
@@ -1684,6 +1755,11 @@
     res.itemId = item.id;
     /* v7: 이 메뉴의 마지막 결과로 따로 기억해 둔다 (다른 메뉴 갔다 와도 남는다) */
     rememberModeResult(res);
+    /* v8: 새 번호면 그 메뉴의 예전 AI 해설은 지운다 */
+    clearModeAI(res.mode);
+    renderAIForMode(res.mode);
+    /* v8: 이 메뉴의 누적 기록에 한 회차로 쌓는다 — 황금두꺼비는 응가로 공개된 뒤에 */
+    if (res.mode !== "toad") rememberModeHistory(res);
 
     var first = res.games[0];
     /* 두꺼비는 응가(poop)로 공이 나온 뒤에만 번호를 공개한다. 느린 기기에서도
@@ -1697,6 +1773,7 @@
       if (revealed) return;
       revealed = true;
       renderResult(res);
+      rememberModeHistory(res);
       if (C.anyKeyReady(S.keys)) askAI(true);
     };
     var armSafety = function () {
@@ -1855,17 +1932,246 @@
       '<div class="fb-common-chips">' + chips + "</div>";
   }
 
-  function fixCommonNumber(n) {
+  function fixCommonNumber(n) { return pinNumber(n); }
+
+  /* ══════════ v8: 메뉴별 누적 중복 순위 · 🏆 오늘 총통계 ══════════ */
+  function rememberModeHistory(res) {
+    if (!res || !res.mode) return null;
+    S.modeHistory = C.modeHistoryPut(S.modeHistory, res.mode, res);
+    C.saveModeHistory(S.modeHistory);
+    /* 오늘 총평은 오늘 기록이 바뀌면 옛 기록을 설명한 글이 되므로 지운다 */
+    if (res.mode !== "total") clearModeAI("total");
+    if (S.mode === "total") renderTotal();
+    else renderAccum();
+    return S.modeHistory;
+  }
+
+  /* 번호를 🔒 고정수에 담는 공통 동작 — 누적 순위 칩·오늘 총통계 순위·주파수 공통 칩이 같이 쓴다 */
+  function pinNumber(n) {
+    n = Number(n);
+    if (!(n >= C.LOTTO_MIN && n <= C.LOTTO_MAX)) return false;
     if (S.fixed.indexOf(n) >= 0) { toast("🔒 " + n + "번은 이미 고정수입니다"); return false; }
     if (S.fixed.length >= C.MAX_FIXED) { toast("고정수는 최대 " + C.MAX_FIXED + "개입니다"); return false; }
     S.excluded = S.excluded.filter(function (x) { return x !== n; });
     S.fixed.push(n);
     S.fixed.sort(function (a, b) { return a - b; });
     renderPad();
-    drawIdle();
-    renderFreqBoard();
+    if (S.mode !== "total") drawIdle();
+    if (S.mode === "freq") renderFreqBoard();
+    renderAccum();
+    if (S.mode === "total") renderTotal();
     toast("🔒 " + C.pad2(n) + "번을 고정수에 담았습니다");
     return true;
+  }
+
+  function accTime(ts) {
+    var d = new Date(Number(ts));
+    if (!isFinite(d.getTime())) return "";
+    if (C.localDateKey(ts) === C.localDateKey(Date.now())) return C.localTimeKey(ts);
+    return C.pad2(d.getMonth() + 1) + "." + C.pad2(d.getDate());
+  }
+
+  function accumListHtml(entries) {
+    var html = '<div class="acc-list-head"><span>누적 기록</span><b>' + entries.length + "회</b><i>최신 회차가 맨 위</i></div>";
+    entries.forEach(function (e) {
+      html += '<div class="acc-row"><span class="acc-no">' + (e.no || 0) + "회</span><div class=\"acc-games\">";
+      (e.games || []).forEach(function (g, gi) {
+        var nums = (g.numbers || []).map(function (n) {
+          return '<span class="acc-ball" style="background:' + C.ballColor(n) + ";color:" + C.ballTextColor(n) + '">' + n + "</span>";
+        }).join("");
+        var tags = "";
+        if (g.hz != null) tags += '<span class="acc-tag">' + hzShort(g.hz) + "</span>";
+        if (g.by) tags += '<span class="acc-tag">' + escapeHtml(g.by) + "</span>";
+        if ((e.games || []).length > 1) tags += '<span class="acc-gi">' + (gi + 1) + "</span>";
+        html += '<div class="acc-game">' + tags + '<span class="acc-balls">' + nums + "</span></div>";
+      });
+      var f = (e.fixed && e.fixed.length) ? "🔒" + e.fixed.join("·") : "";
+      html += '</div><span class="acc-side">' + (f ? '<span class="acc-fix">' + f + "</span>" : "") +
+        '<span class="acc-time">' + accTime(e.at) + "</span></span></div>";
+    });
+    return html;
+  }
+
+  function renderAccum() {
+    var card = $("#accumCard");
+    if (!card) return;
+    var mode = S.mode;
+    if (mode === "total") { card.hidden = true; return; }
+    var entries = C.modeHistoryList(S.modeHistory, mode);
+    if (!entries.length) { card.hidden = true; return; }
+    card.hidden = false;
+    var stats = C.modeDupStats(entries);
+    var top = stats.maxCount;
+    var chips = stats.list.map(function (d) {
+      var fixed = S.fixed.indexOf(d.n) >= 0;
+      var cls = "fb-common-chip acc-chip" + (d.count >= 2 ? " dup" : " once") +
+        (d.count === top ? " top" : "") + (fixed ? " fixed" : "");
+      return '<button type="button" class="' + cls + '" data-acc-fix="' + d.n + '" aria-pressed="' + fixed +
+        '" title="탭하면 ' + C.pad2(d.n) + '번을 고정수에 담습니다"><b>' + C.pad2(d.n) +
+        "</b><i>" + d.count + "회</i></button>";
+    }).join("");
+    var chipsBox = $("#accChips");
+    if (chipsBox) {
+      chipsBox.innerHTML = '<div class="acc-note">지금까지 <b>' + stats.entries + "회</b> · <b>" + stats.games +
+        "게임</b>에서 나온 번호 <b>" + stats.list.length + "개</b> — 많이 나온 순서</div>" +
+        '<div class="acc-chip-row">' + chips + "</div>";
+    }
+    var listBox = $("#accList");
+    if (listBox) listBox.innerHTML = accumListHtml(entries);
+    $$("#accChips [data-acc-fix]").forEach(function (b) {
+      b.addEventListener("click", function () { pinNumber(Number(b.getAttribute("data-acc-fix"))); });
+    });
+  }
+
+  function resetModeAccum() {
+    var mode = S.mode;
+    if (mode === "total") return;
+    var entries = C.modeHistoryList(S.modeHistory, mode);
+    if (!entries.length) { toast("비울 기록이 없습니다"); return; }
+    var ok = true;
+    try { ok = window.confirm((C.MODE_LABEL[mode] || mode) + " 누적 기록 " + entries.length + "회를 비울까요?"); } catch (e) { ok = true; }
+    if (!ok) return;
+    S.modeHistory = C.modeHistoryClearMode(S.modeHistory, mode);
+    C.saveModeHistory(S.modeHistory);
+    renderAccum();
+    toast("📊 " + (C.MODE_LABEL[mode] || mode) + " 누적 기록을 비웠습니다");
+  }
+
+  /* ── 🏆 오늘의 총통계 ── */
+  function totalEmptyHtml() {
+    return '<div class="total-empty"><span class="te-ico">🏆</span>' +
+      "<b>오늘은 아직 뽑은 번호가 없어요</b>" +
+      "<span>다중통계·주파수·이변번호·황금두꺼비·AI 위원회에서 번호를 발급하면<br>오늘 날짜 기준으로 여기 한 번에 모아 순위를 매깁니다.</span></div>";
+  }
+
+  function totalRankHtml(st) {
+    var top = st.maxCount || 1;
+    var html = '<div class="total-rank-head"><h3>🏆 오늘 전체 최다 중복 순위</h3>' +
+      "<span>" + st.list.length + "개 번호 · " + st.games + "게임</span></div>";
+    html += '<div class="rank-rows">';
+    st.list.forEach(function (d, i) {
+      var fixed = S.fixed.indexOf(d.n) >= 0;
+      var srcs = (st.byNumber[d.n] || []).map(function (m) { return C.modeShort(m); }).join("·");
+      var w = Math.max(10, Math.round((d.count / top) * 100));
+      html += '<button type="button" class="rank-row' + (i === 0 ? " top" : "") +
+        (d.count >= 2 ? " dup" : " once") + (fixed ? " fixed" : "") +
+        '" data-total-fix="' + d.n + '" aria-pressed="' + fixed +
+        '" title="탭하면 ' + C.pad2(d.n) + '번을 고정수에 담습니다">' +
+        '<span class="rank-no">' + (i + 1) + "</span>" +
+        ballHtml(d.n) +
+        '<span class="rank-bar"><i style="width:' + w + '%"></i></span>' +
+        '<span class="rank-cnt">' + d.count + "회</span>" +
+        '<span class="rank-src">' + srcs + "</span>" +
+        "</button>";
+    });
+    html += "</div>";
+    return html;
+  }
+
+  function totalModesHtml(st) {
+    var html = '<div class="tm-head"><h3>📋 메뉴별 오늘 요약</h3><span>오늘 뽑은 횟수 · 최다 번호</span></div>';
+    C.MODE_RESULT_MODES.forEach(function (id) {
+      var m = st.modes[id];
+      var label = C.MODE_LABEL[id] || id;
+      if (!m) {
+        html += '<div class="tm-row empty"><span class="tm-name">' + label +
+          '</span><span class="tm-meta">오늘 기록 없음</span></div>';
+        return;
+      }
+      var tops = m.list.slice(0, 3).map(function (d) {
+        return '<span class="tm-num"><b>' + C.pad2(d.n) + "</b>" + d.count + "회</span>";
+      }).join("");
+      html += '<div class="tm-row"><span class="tm-name">' + label + "</span>" +
+        '<span class="tm-meta">' + m.entries + "회 · " + m.games + "게임</span>" +
+        '<span class="tm-nums">' + tops + "</span></div>";
+    });
+    return html;
+  }
+
+  function renderTotal() {
+    var card = $("#totalCard");
+    if (!card) return;
+    var today = C.localDateKey(Date.now());
+    var st = C.todayTotalStats(S.modeHistory, today);
+    var has = st.entries > 0;
+    var dateEl = $("#totalDate");
+    if (dateEl) dateEl.textContent = today.replace(/-/g, ".") + " · 오늘";
+    var top6 = C.topRankedNumbers(st, 6);
+    var best = st.list[0] || null;
+
+    var sum = $("#totalSummary");
+    if (sum) {
+      sum.innerHTML =
+        '<div class="ts-cell"><span>오늘 발급</span><b>' + st.entries + "</b><i>회</i></div>" +
+        '<div class="ts-cell"><span>총 게임</span><b>' + st.games + "</b><i>게임</i></div>" +
+        '<div class="ts-cell"><span>참여 메뉴</span><b>' + st.activeMenus + "</b><i>/5</i></div>" +
+        '<div class="ts-cell"><span>최다 출현</span><b>' + (best ? C.pad2(best.n) : "--") + "</b><i>" +
+        (best ? best.count + "회" : "기록 없음") + "</i></div>";
+    }
+
+    var topBox = $("#totalTopBalls");
+    if (topBox) {
+      topBox.innerHTML = has
+        ? '<span class="tt-label">🏅 최다 출현 TOP ' + top6.length + "</span><div class=\"balls\">" +
+          top6.map(function (n) { return ballHtml(n); }).join("") + "</div>"
+        : "";
+    }
+
+    var rank = $("#totalRank");
+    if (rank) rank.innerHTML = has ? totalRankHtml(st) : totalEmptyHtml();
+
+    var modesBox = $("#totalModes");
+    if (modesBox) modesBox.innerHTML = has ? totalModesHtml(st) : "";
+
+    ["#btnTotalCopyTop", "#btnTotalFixTop", "#btnTotalReset"].forEach(function (sel) {
+      var b = $(sel);
+      if (b) b.disabled = !has;
+    });
+
+    $$("#totalRank [data-total-fix]").forEach(function (b) {
+      b.addEventListener("click", function () { pinNumber(Number(b.getAttribute("data-total-fix"))); });
+    });
+    renderTotalAI();
+  }
+
+  function copyTotalTop() {
+    var st = C.todayTotalStats(S.modeHistory, C.localDateKey(Date.now()));
+    if (!st.list.length) { toast("오늘 뽑은 번호가 없습니다"); return; }
+    copyText(C.formatTopNumbers(st, 6));
+  }
+
+  function fixTotalTop() {
+    var st = C.todayTotalStats(S.modeHistory, C.localDateKey(Date.now()));
+    var top = C.topRankedNumbers(st, C.MAX_FIXED);
+    if (!top.length) { toast("오늘 뽑은 번호가 없습니다"); return; }
+    var added = 0;
+    top.forEach(function (n) {
+      if (S.fixed.length >= C.MAX_FIXED) return;
+      if (S.fixed.indexOf(n) >= 0) return;
+      S.excluded = S.excluded.filter(function (x) { return x !== n; });
+      S.fixed.push(n);
+      added++;
+    });
+    S.fixed.sort(function (a, b) { return a - b; });
+    renderPad();
+    renderTotal();
+    toast(added
+      ? "🔒 TOP " + added + "개를 고정수에 담았습니다 (" + S.fixed.join("·") + ")"
+      : "이미 고정수에 담겨 있습니다 (" + S.fixed.join("·") + ")");
+  }
+
+  function resetToday() {
+    var today = C.localDateKey(Date.now());
+    var st = C.todayTotalStats(S.modeHistory, today);
+    if (!st.entries) { toast("오늘 기록이 없습니다"); return; }
+    var ok = true;
+    try { ok = window.confirm("오늘(" + today + ") 다섯 메뉴에서 뽑은 기록 " + st.entries + "회를 지울까요? 지난 날짜 기록은 남습니다."); } catch (e) { ok = true; }
+    if (!ok) return;
+    S.modeHistory = C.modeHistoryClearDate(S.modeHistory, today);
+    C.saveModeHistory(S.modeHistory);
+    clearModeAI("total");
+    renderTotal();
+    toast("🗑️ 오늘 기록을 초기화했습니다");
   }
 
   function rememberFreqResult(result) {
@@ -2018,27 +2324,39 @@
 
   function askAI(auto) {
     if (S.aiBusy) return;
-    if (!S.last) { toast("먼저 번호를 발급해 주세요"); return; }
+    if (S.mode === "total") { askTotalAI(auto); return; }
+    var askedMode = S.mode;
+    /* v8: 전역 last 가 아니라 지금 탭의 최신 결과로 해설한다 */
+    var res = currentModeResult(askedMode);
+    if (!res || !res.games || !res.games.length) {
+      toast("이 메뉴에서 먼저 번호를 발급해 주세요");
+      renderAIForMode(askedMode);
+      return;
+    }
     var ap = C.activeProvider(S.keys);
     if (!ap.key) {
       openSettings();
       toast("API 키를 넣어 주세요 — 무료 발급 링크가 있습니다");
       return;
     }
-    if (S.aiBusy) return;
     S.aiBusy = true;
-    var askedMode = S.last.mode;
     $("#aiProviderLabel").textContent = ap.provider.label;
-    $("#aiBody").innerHTML = '<div class="ai-text">🤖 ' + ap.provider.label + ' 가 번호를 살펴보는 중<span class="ai-dots"></span></div>';
-    var first = S.last.games[0];
+    $("#aiBody").innerHTML = '<div class="ai-text">🤖 ' + ap.provider.label + ' 가 ' +
+      escapeHtml(C.MODE_LABEL[askedMode] || "이 메뉴") + ' 번호를 살펴보는 중<span class="ai-dots"></span></div>';
+    var first = res.games[0];
     var stats = C.defaultStats();
+    var dup = C.modeDupStats(C.modeHistoryList(S.modeHistory, askedMode));
     var ctx = {
-      mode: S.last.mode,
+      mode: askedMode,
       numbers: first.numbers,
-      fixed: S.last.fixed,
-      excluded: S.last.excluded,
-      hz: S.last.mode === "freq" ? first.hz : 0,
+      fixed: res.fixed || [],
+      excluded: res.excluded || [],
+      hz: askedMode === "freq" ? first.hz : 0,
       summary: first.summary || null,
+      anomalyLines: (askedMode === "anomaly" && first.lines) ? first.lines.map(function (l) { return l.icon + " " + l.title; }) : null,
+      dup: dup.list.slice(0, 8),
+      dupGames: dup.games,
+      dupEntries: dup.entries,
       statsLine: stats.N + "회 역대 데이터 · 최신 " + stats.latestNo + "회 · 평균 합계 " + Math.round(stats.sumAvg)
     };
     var prompt = C.aiPrompt(ctx);
@@ -2048,7 +2366,7 @@
       if (S.mode !== askedMode) return;
       $("#aiBody").innerHTML = '<div class="ai-text">' + escapeHtml(out.text) +
         '<span class="ai-model">' + ap.provider.label + " · " + out.model + " · " + C.LOTTO_DISCLAIMER + "</span></div>";
-      if (S.lastItemId) updateHistoryAI(S.lastItemId, out.text);
+      if (res.itemId) updateHistoryAI(res.itemId, out.text);
     }).catch(function (err) {
       S.aiBusy = false;
       if (S.mode !== askedMode) return;
@@ -2057,6 +2375,83 @@
         '<span class="ai-model">⚙️ 에서 다른 제공사 키나 모델로 바꿔 다시 시도해 보세요.</span></div>';
       if (!auto) toast("AI 호출 실패 — 키·모델을 확인해 주세요");
     });
+  }
+
+  /* 🏆 오늘 총통계 탭의 AI 총평 — 오늘 전체 순위·메뉴별 요약으로 물어본다 */
+  function askTotalAI(auto) {
+    if (S.aiBusy) return;
+    var st = C.todayTotalStats(S.modeHistory, C.localDateKey(Date.now()));
+    if (!st.list.length) {
+      toast("오늘 뽑은 번호가 없습니다 — 먼저 메뉴에서 번호를 발급해 주세요");
+      renderTotalAI();
+      return;
+    }
+    var ap = C.activeProvider(S.keys);
+    if (!ap.key) {
+      openSettings();
+      toast("API 키를 넣어 주세요 — 무료 발급 링크가 있습니다");
+      return;
+    }
+    S.aiBusy = true;
+    var btn = $("#btnTotalAI");
+    if (btn) btn.disabled = true;
+    var body = $("#totalAiBody");
+    if (body) body.innerHTML = '<div class="ai-text">🤖 ' + ap.provider.label + ' 가 오늘 기록을 살펴보는 중<span class="ai-dots"></span></div>';
+    var stats = C.defaultStats();
+    var rank = st.list.slice(0, 10).map(function (d) {
+      return { n: d.n, count: d.count, modes: (st.byNumber[d.n] || []).map(function (m) { return C.modeShort(m); }) };
+    });
+    var menus = [];
+    C.MODE_RESULT_MODES.forEach(function (id) {
+      var m = st.modes[id];
+      if (!m) return;
+      menus.push({ label: C.MODE_SHORT[id] || id, entries: m.entries, games: m.games, top: m.list[0] || null });
+    });
+    var ctx = {
+      mode: "total", date: st.date, entries: st.entries, games: st.games,
+      rank: rank, menus: menus,
+      statsLine: stats.N + "회 역대 데이터 · 최신 " + stats.latestNo + "회 · 평균 합계 " + Math.round(stats.sumAvg)
+    };
+    C.callAI(ap.id, ap.key, ap.model, C.aiPrompt(ctx), { timeout: 26000, maxTokens: 620 }).then(function (out) {
+      S.aiBusy = false;
+      if (btn) btn.disabled = false;
+      rememberModeAI("total", out.text, ap.provider.label + " · " + out.model);
+      if (S.mode !== "total") return;
+      renderTotalAI();
+    }).catch(function (err) {
+      S.aiBusy = false;
+      if (btn) btn.disabled = false;
+      if (S.mode !== "total") return;
+      var msg = err && err.message ? err.message : "AI 호출에 실패했습니다";
+      if (body) body.innerHTML = '<div class="ai-text" style="color:#ffb3b3">⚠️ ' + escapeHtml(msg) +
+        '<span class="ai-model">⚙️ 에서 다른 제공사 키나 모델로 바꿔 다시 시도해 보세요.</span></div>';
+      if (!auto) toast("AI 호출 실패 — 키·모델을 확인해 주세요");
+    });
+  }
+
+  function renderTotalAI() {
+    var body = $("#totalAiBody");
+    if (!body) return;
+    var saved = C.modeAIGet(S.modeAI, "total");
+    var st = C.todayTotalStats(S.modeHistory, C.localDateKey(Date.now()));
+    var btn = $("#btnTotalAI");
+    if (btn) btn.disabled = !st.list.length || !!S.aiBusy;
+    var label = $("#totalAiLabel");
+    if (label) label.textContent = saved && saved.meta ? saved.meta.split(" · ")[0] : providerLabel();
+    if (saved) {
+      body.innerHTML = '<div class="ai-text">' + escapeHtml(saved.text) +
+        '<span class="ai-model">' + escapeHtml(saved.meta || providerLabel()) + " · " + C.LOTTO_DISCLAIMER + "</span></div>";
+      return;
+    }
+    if (!st.list.length) {
+      body.innerHTML = '<div class="empty-state">오늘 번호를 발급하면 전체 순위를 AI가 한 번에 총평해 줍니다.</div>';
+      return;
+    }
+    if (!C.anyKeyReady(S.keys)) {
+      body.innerHTML = '<div class="empty-state">⚙️ 에 API 키를 넣으면 AI가 오늘 전체 기록을 총평합니다.</div>';
+      return;
+    }
+    body.innerHTML = '<div class="empty-state">🤖 아래 <b>AI 총평 받기</b>를 누르면 오늘 TOP 번호와 메뉴별 기록을 총평합니다.</div>';
   }
 
   function escapeHtml(s) {
@@ -2106,6 +2501,7 @@
       return '<option value="' + escapeHtml(m) + '"' + (slot.model === m ? " selected" : "") + ">" + escapeHtml(m) + "</option>";
     }).join("");
     var hasKey = !!String(slot.key || "").trim();
+    var keyHint = hasKey ? "저장됨 · 끝 " + escapeHtml(String(slot.key).slice(-4)) + " · " + String(slot.key).length + "자" : "키를 넣는 순간 위원이 됩니다";
     return '<div class="cslot' + (hasKey ? " on" : "") + '" data-cslot="' + i + '">' +
       '<div class="cslot-head"><span class="cslot-no">' + (i + 1) + '</span>' +
       '<select data-cpersp="' + i + '" aria-label="' + (i + 1) + '번 위원 관점">' + perspOptions + "</select>" +
@@ -2114,10 +2510,9 @@
       '<select data-cprov="' + i + '" aria-label="' + (i + 1) + '번 위원 제공사">' + provOptions + "</select>" +
       '<select data-cmodel="' + i + '" aria-label="' + (i + 1) + '번 위원 모델">' + modelOptions + "</select>" +
       "</div>" +
-      '<input type="password" data-ckey="' + i + '" placeholder="' + escapeHtml(p.label) + ' API 키 — 비우면 이 위원은 빠집니다" value="' +
-      escapeHtml(slot.key) + '" autocomplete="off" spellcheck="false">' +
+      secretInputHtml({ attr: "ckey", index: i, name: "committee-key-" + (i + 1), value: slot.key, placeholder: p.label + " API 키 — 비우면 이 위원은 빠집니다" }) +
       '<div class="cslot-foot"><a class="link-btn" href="' + p.signup + '" target="_blank" rel="noopener">🔑 ' + p.label + ' 키 발급</a>' +
-      "<span>" + (hasKey ? "이 키 1개 = 위원 1명" : "키를 넣는 순간 위원이 됩니다") + "</span></div></div>";
+      "<span>" + keyHint + "</span></div></div>";
   }
 
   function committeeSettingsHtml() {
@@ -2192,16 +2587,18 @@
     $$("[data-ckey]").forEach(function (inp) {
       inp.addEventListener("change", function () {
         var i = Number(inp.getAttribute("data-ckey"));
-        S.committee.slots[i].key = inp.value.trim();
+        var v = readSecretInput(inp);
+        if (v === null) return;
+        S.committee.slots[i].key = v;
         C.saveCommittee(S.committee);
         updateCommitteeSummaryDom();
         var node = $('[data-cslot="' + i + '"]');
         if (node) {
-          node.classList.toggle("on", !!inp.value.trim());
+          node.classList.toggle("on", !!v);
           var stEl = node.querySelector(".cslot-state");
-          if (stEl) stEl.textContent = inp.value.trim() ? "✓ 참여" : "빈 슬롯";
+          if (stEl) stEl.textContent = v ? "✓ 참여" : "빈 슬롯";
           var foot = node.querySelector(".cslot-foot span");
-          if (foot) foot.textContent = inp.value.trim() ? "이 키 1개 = 위원 1명" : "키를 넣는 순간 위원이 됩니다";
+          if (foot) foot.textContent = v ? "저장됨 · 끝 " + v.slice(-4) + " · " + v.length + "자" : "키를 넣는 순간 위원이 됩니다";
         }
       });
     });
@@ -2216,13 +2613,47 @@
     });
   }
 
+  /* ── API 키 입력칸 — 브라우저 비밀번호 관리자가 ‘비밀번호’로 오인하지 않게 한다 ──
+     크롬·삼성 인터넷은 type="password" 입력을 보고 ‘비밀번호를 업데이트하시겠습니까?’
+     팝업을 띄우고, 저장된 비밀번호로 입력값을 덮어쓰기도 한다. 그래서 키 칸은 type="text" +
+     -webkit-text-security 로 가리고, autocomplete="off"·비밀번호 관리자 무시 속성을 붙인다. */
+  function textSecuritySupported() {
+    try {
+      var s = document.createElement("input").style;
+      return !!s && ("webkitTextSecurity" in s || "textSecurity" in s);
+    } catch (e) { return false; }
+  }
+
+  function isMaskedValue(v) { return /^[•●*·\s]+$/.test(String(v || "")); }
+
+  /* 입력값을 읽는다. 가려진(•••) 값이면 null — 저장된 키를 훼손하지 않는다 */
+  function readSecretInput(inp) {
+    if (!inp) return null;
+    var raw = String(inp.value == null ? "" : inp.value);
+    if (isMaskedValue(raw)) return null;
+    return C.cleanKeyText(raw);
+  }
+
+  function secretInputHtml(opts) {
+    var secure = textSecuritySupported();
+    return '<input type="' + (secure ? "text" : "password") + '" class="secret-input"' +
+      ' autocomplete="' + (secure ? "off" : "new-password") + '"' +
+      ' autocapitalize="off" autocorrect="off" spellcheck="false"' +
+      ' data-lpignore="true" data-1p-ignore="true" data-form-type="other"' +
+      ' name="' + opts.name + '" data-' + opts.attr + '="' + opts.index + '"' +
+      ' placeholder="' + escapeHtml(opts.placeholder) + '"' +
+      ' value="' + escapeHtml(opts.value || "") + '">';
+  }
+
   function renderSettings() {
+    /* 시트를 다시 그리기 전에 입력 중인 위원 키를 먼저 거둔다 */
+    syncCommitteeKeysFromDom();
     var body = $("#sheetBody");
     var keys = S.keys;
     var html = "";
     html += committeeSettingsHtml();
     html += '<div class="sheet-section"><h4>AI 제공사 — 키를 넣으면 그 AI가 번호를 해설합니다</h4>';
-    html += '<p class="hint">키는 이 기기 브라우저(localStorage)에만 저장됩니다. 키가 없어도 통계 엔진은 그대로 동작합니다.</p>';
+    html += '<p class="hint">키는 이 기기 브라우저(localStorage)에만 저장됩니다. 키가 없어도 통계 엔진은 그대로 동작합니다. 키 칸은 비밀번호 관리자에 저장되지 않는 전용 칸입니다.</p>';
     C.PROVIDER_ORDER.forEach(function (id) {
       var p = C.PROVIDERS[id];
       var slot = keys.providers[id];
@@ -2233,7 +2664,7 @@
         '<span class="prov-help">' + (p.free ? "무료" : "유료") + "</span>" +
         '<button type="button" class="prov-pick" data-pick="' + id + '">' + (sel ? "사용 중" : "선택") + "</button></div>" +
         '<div class="prov-fields">' +
-        '<input type="password" data-key="' + id + '" placeholder="' + p.label + ' API 키 붙여넣기" value="' + escapeHtml(slot.key) + '" autocomplete="off" spellcheck="false">' +
+        secretInputHtml({ attr: "key", index: id, name: "apikey-" + id, value: slot.key, placeholder: p.label + " API 키 붙여넣기" }) +
         "</div>" +
         '<div class="prov-fields"><select data-model="' + id + '">' +
         p.models.map(function (m) { return '<option value="' + m + '"' + (slot.model === m ? " selected" : "") + ">" + m + "</option>"; }).join("") +
@@ -2262,7 +2693,9 @@
     $$("[data-key]").forEach(function (inp) {
       inp.addEventListener("change", function () {
         var id = inp.getAttribute("data-key");
-        keys.providers[id].key = inp.value.trim();
+        var v = readSecretInput(inp);
+        if (v === null) return;
+        keys.providers[id].key = v;
         C.saveKeys(keys);
         $("#aiBadge").textContent = C.anyKeyReady(keys) ? "AI 연결됨" : "체험 모드";
         $("#aiBadge").classList.toggle("on", C.anyKeyReady(keys));
@@ -2281,12 +2714,14 @@
     });
     $("#btnSaveKeys").addEventListener("click", function () {
       $$("[data-key]").forEach(function (inp) {
-        keys.providers[inp.getAttribute("data-key")].key = inp.value.trim();
+        var v = readSecretInput(inp);
+        if (v !== null) keys.providers[inp.getAttribute("data-key")].key = v;
       });
       C.saveKeys(keys);
       $$("[data-ckey]").forEach(function (inp) {
         var i = Number(inp.getAttribute("data-ckey"));
-        S.committee.slots[i].key = inp.value.trim();
+        var v = readSecretInput(inp);
+        if (v !== null) S.committee.slots[i].key = v;
       });
       C.saveCommittee(S.committee);
       refreshTopBadges();
@@ -2536,6 +2971,11 @@
     $("#speedToggle").addEventListener("click", toggleToadSpeed);
     $("#btnSound").addEventListener("click", toggleFreqSound);
     $("#btnFreqReset").addEventListener("click", resetFreqBoard);
+    if ($("#btnAccumReset")) $("#btnAccumReset").addEventListener("click", resetModeAccum);
+    if ($("#btnTotalCopyTop")) $("#btnTotalCopyTop").addEventListener("click", copyTotalTop);
+    if ($("#btnTotalFixTop")) $("#btnTotalFixTop").addEventListener("click", fixTotalTop);
+    if ($("#btnTotalReset")) $("#btnTotalReset").addEventListener("click", resetToday);
+    if ($("#btnTotalAI")) $("#btnTotalAI").addEventListener("click", function () { askTotalAI(false); });
     $$("[data-hz]").forEach(function (b) {
       b.addEventListener("click", function () {
         S.hz = hzKey(b);
@@ -2621,7 +3061,23 @@
     renderResult: renderResult,
     renderResultEmpty: renderResultEmpty,
     renderFreqBoard: renderFreqBoard,
-    fixCommonNumber: fixCommonNumber
+    fixCommonNumber: fixCommonNumber,
+    rememberModeHistory: rememberModeHistory,
+    renderAccum: renderAccum,
+    renderTotal: renderTotal,
+    pinNumber: pinNumber,
+    fixTotalTop: fixTotalTop,
+    copyTotalTop: copyTotalTop,
+    resetToday: resetToday,
+    resetModeAccum: resetModeAccum,
+    askTotalAI: askTotalAI,
+    renderTotalAI: renderTotalAI,
+    renderAIForMode: renderAIForMode,
+    clearModeAI: clearModeAI,
+    currentModeResult: currentModeResult,
+    syncCommitteeKeysFromDom: syncCommitteeKeysFromDom,
+    readSecretInput: readSecretInput,
+    isMaskedValue: isMaskedValue
   };
 })();
 /* @@LOTTO_APP_END@@ */
