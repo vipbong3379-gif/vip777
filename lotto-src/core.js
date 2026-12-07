@@ -33,17 +33,27 @@ var MODES = [
     desc: "키를 넣은 수만큼 2~5인 위원이 각자 6개를 뽑고, 겹친 번호를 모은다" }
 ];
 
-/* ═══════════════ 두꺼비 동작 타이머 (v2 슬로우) ═══════════════
+/* ═══════════════ 두꺼비 동작 타이머 (v2 슬로우 · v6 무떨림) ═══════════════
    v1은 한 공에 2.59초(0.45+0.32+0.38+0.26+0.30+0.36+0.52)였다.
-   v2는 5.34초로 약 2.06배 느리고 차분하다. 화면의 🐢/⚡ 토글이 배속을 바꾼다. */
+   v2는 5.34초로 약 2.06배 느리고 차분하다. 화면의 🐢/⚡ 토글이 배속을 바꾼다.
+   v6: 단계 문구는 여기 한 곳에서만 만든다. 응가(poop) 전에는 번호를 말하지 않는다. */
+var TOAD_PHASE_CAPTIONS = {
+  idle:    "🐸 천천히 두리번…",
+  look:    "🎯 공 하나를 노리는 중…",
+  tongue:  "👅 혀로 낚아챈다!",
+  retract: "🌀 공을 감아온다…",
+  swallow: "😮 꿀꺽! 과연 몇 번일까?",
+  strain:  "😤 으응… 힘주는 중!",
+  poop:    "💩 퐁!"
+};
 var TOAD_PHASES = [
-  { id: "idle",    dur: 0.92, msg: "🐸 천천히 두리번…" },
-  { id: "look",    dur: 0.74, msg: "🎯 공을 노려본다" },
-  { id: "tongue",  dur: 0.82, msg: "👅 혀가 천천히 뻗는다" },
-  { id: "retract", dur: 0.60, msg: "🌀 공을 감아온다" },
-  { id: "swallow", dur: 0.66, msg: "😋 꿀꺽" },
-  { id: "strain",  dur: 0.74, msg: "😤 힘주기…" },
-  { id: "poop",    dur: 0.86, msg: "💩 퐁!" }
+  { id: "idle",    dur: 0.92, msg: TOAD_PHASE_CAPTIONS.idle },
+  { id: "look",    dur: 0.74, msg: TOAD_PHASE_CAPTIONS.look },
+  { id: "tongue",  dur: 0.82, msg: TOAD_PHASE_CAPTIONS.tongue },
+  { id: "retract", dur: 0.60, msg: TOAD_PHASE_CAPTIONS.retract },
+  { id: "swallow", dur: 0.66, msg: TOAD_PHASE_CAPTIONS.swallow },
+  { id: "strain",  dur: 0.74, msg: TOAD_PHASE_CAPTIONS.strain },
+  { id: "poop",    dur: 0.86, msg: TOAD_PHASE_CAPTIONS.poop }
 ];
 var TOAD_V1_PER_BALL = 2.592;
 var TOAD_SPEEDS = { slow: { id: "slow", label: "🐢 차분", value: 1.0 }, fast: { id: "fast", label: "⚡ 빠르게", value: 1.7 } };
@@ -57,6 +67,41 @@ function toadBallSeconds(mode) {
   return toadPhaseTotal() / sp.value;
 }
 function toadSlowRatio() { return toadPhaseTotal() / TOAD_V1_PER_BALL; }
+
+/* ── v6 번호 스포일러 차단 ──
+   두꺼비가 공을 찾고·감고·삼키고·힘줄 때까지는 번호를 모른 채 흐르고,
+   응가(poop)로 공이 톡 튀어나오는 순간에만 번호를 공개한다. */
+function toadCaption(phase, num) {
+  if (phase === "poop") return "💩 퐁! " + num + "번 등장!";
+  return TOAD_PHASE_CAPTIONS[phase] || TOAD_PHASE_CAPTIONS.idle;
+}
+
+/* ── v6 떨림 제거 ──
+   예전에는 힘주기에서 프레임마다 난수를 더해 두꺼비가 달달달 떨었고,
+   그 떨림 값이 끝나도 0으로 돌아오지 않아 대기·이동·종료에서도 계속 떨렸다.
+   이제 두꺼비는 0.7Hz 의 묵직한 호흡만 하고, 힘주기는 배가 천천히 부푸는 곡선이다. */
+var TOAD_BREATH_HZ = 0.7;
+function toadBreath(t) { return Math.sin(2 * Math.PI * TOAD_BREATH_HZ * t); }
+function toadBreathOffset(t, amp) { return toadBreath(t) * (amp == null ? 0.016 : amp); }
+/* 힘주기 팽창 — 0→1 로 단조 증가하는 부드러운 곡선(떨림 없음) */
+function toadStrainSwell(p) { p = clamp(p, 0, 1); return p * p * (3 - 2 * p); }
+/* 두꺼비 몸짓 한 프레임 — 3D·2D·테스트가 같은 값을 쓴다. 난수·고주파 성분 없음. */
+function toadMotion(t, opt) {
+  opt = opt || {};
+  var breath = toadBreath(t);
+  var squat = opt.squat || 0, hop = opt.hop || 0, belly = opt.belly || 0, move = opt.move || 0;
+  return {
+    breath: breath,
+    x: -move * 0.12,
+    y: breath * 0.016 + hop - squat * 0.09,
+    z: move * 0.05,
+    rollZ: breath * 0.006 - squat * 0.03,
+    pitchX: hop * 0.12 - squat * 0.05,
+    scaleX: 1 + belly * 0.05 + squat * 0.04,
+    scaleY: 1 - squat * 0.08 + belly * 0.02,
+    scaleZ: 1 + belly * 0.04 + squat * 0.04
+  };
+}
 var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회" };
 
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
@@ -608,6 +653,107 @@ function harmonicFor(n, hz) {
   if (p.hz === 369 && r === 9) affinity += 0.04;
   return clamp(affinity, 0, 1);
 }
+
+/* ═══════════════ v6 주파수별 공명 결과표 ═══════════════
+   주파수를 바꿔 가며 뽑아도 표에는 주파수마다 한 줄씩 남는다.
+   같은 주파수를 다시 뽑으면 그 줄만 새 번호로 갱신되고,
+   2개 이상 주파수 줄에 겹친 번호는 '공통'으로 금색 강조된다. */
+var FREQ_BOARD_KEY = "lotto_freq_board_v1";
+function freqBoardKey(hz) {
+  var p = frequencyProfile(hz);
+  return p.cosmic ? COSMIC_HZ : String(p.hz);
+}
+function freqBoardOrder() {
+  var out = [];
+  for (var i = 0; i < FREQUENCIES.length; i++) out.push(String(FREQUENCIES[i].hz));
+  out.push(COSMIC_HZ);
+  return out;
+}
+function freqBoardPut(board, entry) {
+  var next = {};
+  var src = board || {};
+  for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) next[k] = src[k];
+  var key = freqBoardKey(entry.hz);
+  var prev = next[key] || null;
+  var nums = [];
+  var list = (entry && entry.numbers) || [];
+  for (var i = 0; i < list.length && nums.length < LOTTO_PICK; i++) {
+    var n = Number(list[i]);
+    if (n >= LOTTO_MIN && n <= LOTTO_MAX && nums.indexOf(n) < 0) nums.push(n);
+  }
+  nums.sort(function (a, b) { return a - b; });
+  next[key] = {
+    key: key,
+    hz: entry.hz,
+    label: entry.label || frequencyProfile(entry.hz).label,
+    numbers: nums,
+    at: entry.at || Date.now(),
+    count: (prev ? prev.count || 0 : 0) + 1
+  };
+  return next;
+}
+function freqBoardRows(board) {
+  var out = [];
+  var order = freqBoardOrder();
+  for (var i = 0; i < order.length; i++) {
+    var row = board && board[order[i]];
+    if (row && row.numbers && row.numbers.length) out.push(row);
+  }
+  return out;
+}
+/* 2개 이상 주파수 줄에 나온 번호 — 금색 강조 대상 */
+function freqBoardCommon(board) {
+  var counts = zeros(46);
+  var rows = freqBoardRows(board);
+  for (var i = 0; i < rows.length; i++) {
+    var seen = {};
+    for (var k = 0; k < rows[i].numbers.length; k++) {
+      var n = rows[i].numbers[k];
+      if (seen[n]) continue;
+      seen[n] = 1;
+      counts[n]++;
+    }
+  }
+  var out = [];
+  for (var v = LOTTO_MIN; v <= LOTTO_MAX; v++) if (counts[v] >= 2) out.push(v);
+  return out;
+}
+function loadFreqBoard() {
+  var raw = storeGet(FREQ_BOARD_KEY, null);
+  if (!raw || typeof raw !== "object") return {};
+  var out = {};
+  var order = freqBoardOrder();
+  for (var i = 0; i < order.length; i++) {
+    var row = raw[order[i]];
+    if (!row || !row.numbers || !row.numbers.length) continue;
+    out[order[i]] = {
+      key: order[i], hz: row.hz, label: row.label || frequencyProfile(row.hz).label,
+      numbers: row.numbers.slice(0, LOTTO_PICK), at: row.at || 0, count: row.count || 1
+    };
+  }
+  return out;
+}
+function saveFreqBoard(board) { return storeSet(FREQ_BOARD_KEY, board || {}); }
+function clearFreqBoard() { storeRemove(FREQ_BOARD_KEY); return {}; }
+
+/* ═══════════════ v6 주파수 소리 (Web Audio) ═══════════════
+   369·639·963Hz 는 실제 그 주파수의 사인파(+은은한 하모닉).
+   3·6·9Hz 와 슈만 공명 7.83Hz 는 사람 가청 한계(20Hz) 아래라 그대로 내면 들리지 않는다.
+   그래서 136.1Hz(낮은 도) · 174Hz 캐리어에 그 주기의 진폭 변조(LFO)를 걸어
+   '맥동'으로 주기를 귀로 느끼게 한다. 볼륨은 낮게(0.05~0.075) 유지한다. */
+var CARRIER_LOW = 136.1;
+var CARRIER_MID = 174.0;
+var AUDIO_PLANS = {
+  "3":      { key: "3",      hz: 3,    mode: "am",   carrier: CARRIER_LOW, lfo: 3,    partials: [{ mult: 2, gain: 0.10 }], level: 0.075 },
+  "6":      { key: "6",      hz: 6,    mode: "am",   carrier: CARRIER_LOW, lfo: 6,    partials: [{ mult: 2, gain: 0.10 }], level: 0.075 },
+  "9":      { key: "9",      hz: 9,    mode: "am",   carrier: CARRIER_MID, lfo: 9,    partials: [{ mult: 2, gain: 0.09 }], level: 0.075 },
+  "369":    { key: "369",    hz: 369,  mode: "tone", carrier: 369, lfo: 0, partials: [{ mult: 2, gain: 0.12 }, { mult: 3, gain: 0.05 }], level: 0.060 },
+  "639":    { key: "639",    hz: 639,  mode: "tone", carrier: 639, lfo: 0, partials: [{ mult: 2, gain: 0.10 }, { mult: 3, gain: 0.04 }], level: 0.050 },
+  "963":    { key: "963",    hz: 963,  mode: "tone", carrier: 963, lfo: 0, partials: [{ mult: 2, gain: 0.08 }], level: 0.045 },
+  "cosmic": { key: "cosmic", hz: EARTH_SCHUMANN_HZ, mode: "am", carrier: CARRIER_LOW, lfo: EARTH_SCHUMANN_HZ,
+              partials: [{ mult: 2, gain: 0.08 }, { mult: 3, gain: 0.04 }], level: 0.075 }
+};
+function audioPlan(hz) { return AUDIO_PLANS[freqBoardKey(hz)] || AUDIO_PLANS["3"]; }
 
 /* ═══════════════ 3D 우주 궤도 (주파수 모드 v2) ═══════════════
    번호 node 가 가만히 서 있지 않고 우주 궤도를 따라 계속 공전·유영한다.
@@ -2110,6 +2256,9 @@ var LottoCore = {
   MODES: MODES, MODE_LABEL: MODE_LABEL, PROVIDERS: PROVIDERS, PROVIDER_ORDER: PROVIDER_ORDER,
   TOAD_PHASES: TOAD_PHASES, TOAD_SPEEDS: TOAD_SPEEDS, TOAD_V1_PER_BALL: TOAD_V1_PER_BALL,
   toadPhaseTotal: toadPhaseTotal, toadBallSeconds: toadBallSeconds, toadSlowRatio: toadSlowRatio,
+  TOAD_PHASE_CAPTIONS: TOAD_PHASE_CAPTIONS, toadCaption: toadCaption,
+  TOAD_BREATH_HZ: TOAD_BREATH_HZ, toadBreath: toadBreath, toadBreathOffset: toadBreathOffset,
+  toadStrainSwell: toadStrainSwell, toadMotion: toadMotion,
   UNIVERSE_TIMING: UNIVERSE_TIMING, orbitParams: orbitParams, orbitPos: orbitPos,
   LOTTO_DISCLAIMER: LOTTO_DISCLAIMER,
   BALL_COLORS: BALL_COLORS, ballColor: ballColor, ballTextColor: ballTextColor,
@@ -2138,6 +2287,10 @@ var LottoCore = {
   FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
   GALAXY_MHZ: GALAXY_MHZ, EARTH_SCHUMANN_HZ: EARTH_SCHUMANN_HZ, COSMIC_HZ: COSMIC_HZ,
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
+  FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,
+  freqBoardPut: freqBoardPut, freqBoardRows: freqBoardRows, freqBoardCommon: freqBoardCommon,
+  loadFreqBoard: loadFreqBoard, saveFreqBoard: saveFreqBoard, clearFreqBoard: clearFreqBoard,
+  AUDIO_PLANS: AUDIO_PLANS, audioPlan: audioPlan, CARRIER_LOW: CARRIER_LOW, CARRIER_MID: CARRIER_MID,
   INTERFERENCE: INTERFERENCE, interferenceWeights: interferenceWeights,
   backgroundWave: backgroundWave, cosmicHarmonic: cosmicHarmonic,
   pad2: pad2, formatDate: formatDate,

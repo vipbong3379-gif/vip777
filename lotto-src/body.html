@@ -60,10 +60,20 @@
           <button type="button" data-hz="639" class="hz">639Hz</button>
           <button type="button" data-hz="963" class="hz">963Hz</button>
           <button type="button" data-hz="cosmic" class="hz cosmic">🌍🌌 은하×지구 <small>(7.83 × 1420.4)</small></button>
+          <button type="button" id="btnSound" class="hz sound" aria-pressed="false">🔊 소리 켜기</button>
           <span class="hz-note" id="hzNote">파동을 고르고 발급을 누르세요</span>
         </div>
         <div class="stage-caption" id="stageCaption">🌌 45개 후보가 단계별로 줄어들며 6자리가 남는 과정을 보여 줍니다.</div>
       </div>
+    </section>
+
+    <section class="freq-board" id="freqBoard" hidden>
+      <div class="fb-head">
+        <h3>📊 주파수별 공명 결과표</h3>
+        <button type="button" id="btnFreqReset" class="fb-reset">초기화</button>
+      </div>
+      <div class="fb-common" id="freqBoardCommon"></div>
+      <div class="fb-body" id="freqBoardBody"></div>
     </section>
 
     <section class="pad-card" id="padCard">
