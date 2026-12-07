@@ -9479,6 +9479,8 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
         }
       });
       S.councilMode = S.council.mode;
+      /* WebGL 이 막혀 2D 로 만든 원탁장은 화면에 쓰지 않는다 → 루프를 재워 둔다 */
+      if (S.councilMode !== "3d" && S.council.pause) S.council.pause();
       var b = $("#viewBadge3");
       if (b) {
         b.textContent = S.councilMode === "3d" ? "🧊 3D 우주 회의장" : "🖼 2D · 크롬에서 열면 3D";
