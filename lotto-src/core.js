@@ -23,13 +23,38 @@ var LOTTO_DISCLAIMER =
 var MODES = [
   { id: "multi",    emoji: "🌌", name: "다중통계",  tag: "다중우주 반복 소거",
     desc: "실제 당첨 통계 → 2차 재통계 → 다중우주 수렴" },
-  { id: "freq",     emoji: "〰️", name: "주파수",    tag: "3Hz · 6Hz · 9Hz 공명",
-    desc: "파동 간섭에서 가장 강하게 울리는 6개" },
+  { id: "freq",     emoji: "〰️", name: "주파수",    tag: "3·6·9·369·639·963Hz 우주 공명",
+    desc: "3/6/9/369/639/963Hz — 파동 간섭에서 가장 강하게 울리는 6개" },
   { id: "anomaly",  emoji: "🌪️", name: "이변번호",  tag: "최저 확률 역추적",
     desc: "통계상 가장 안 나올 것 같은 조합" },
-  { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 랜덤 추첨기",
+  { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 황금 연못 디오라마",
     desc: "황금 두꺼비가 삼키고 💩로 배출" }
 ];
+
+/* ═══════════════ 두꺼비 동작 타이머 (v2 슬로우) ═══════════════
+   v1은 한 공에 2.59초(0.45+0.32+0.38+0.26+0.30+0.36+0.52)였다.
+   v2는 5.34초로 약 2.06배 느리고 차분하다. 화면의 🐢/⚡ 토글이 배속을 바꾼다. */
+var TOAD_PHASES = [
+  { id: "idle",    dur: 0.92, msg: "🐸 천천히 두리번…" },
+  { id: "look",    dur: 0.74, msg: "🎯 공을 노려본다" },
+  { id: "tongue",  dur: 0.82, msg: "👅 혀가 천천히 뻗는다" },
+  { id: "retract", dur: 0.60, msg: "🌀 공을 감아온다" },
+  { id: "swallow", dur: 0.66, msg: "😋 꿀꺽" },
+  { id: "strain",  dur: 0.74, msg: "😤 힘주기…" },
+  { id: "poop",    dur: 0.86, msg: "💩 퐁!" }
+];
+var TOAD_V1_PER_BALL = 2.592;
+var TOAD_SPEEDS = { slow: { id: "slow", label: "🐢 차분", value: 1.0 }, fast: { id: "fast", label: "⚡ 빠르게", value: 1.7 } };
+function toadPhaseTotal() {
+  var s = 0;
+  for (var i = 0; i < TOAD_PHASES.length; i++) s += TOAD_PHASES[i].dur;
+  return s;
+}
+function toadBallSeconds(mode) {
+  var sp = TOAD_SPEEDS[mode] || TOAD_SPEEDS.slow;
+  return toadPhaseTotal() / sp.value;
+}
+function toadSlowRatio() { return toadPhaseTotal() / TOAD_V1_PER_BALL; }
 var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비" };
 
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
@@ -359,6 +384,9 @@ function universeRound(pool, scores, universes, rng, fixed) {
   return { scores: next, hits: hits, universes: universes };
 }
 
+/* 우주 공명 연출 타이밍 — 파동이 퍼지고 → 6개가 카메라 앞으로 정렬 */
+var UNIVERSE_TIMING = { wave: 1.7, align: 1.5, total: 3.6, waves: 3 };
+
 /* ═══════════════ ① 다중통계 (다중우주 반복 소거) ═══════════════ */
 
 function runMultiUniverse(opts) {
@@ -486,11 +514,83 @@ function naturalHarmonic(n) {
   return 3;
 }
 
+/* ═══════════════ 주파수 6종 ═══════════════
+   3 · 6 · 9Hz 는 가청 저음 대역, 369 · 639 · 963Hz 는 '솔페지오' 계열의
+   높은 공명 주파수다. 주파수마다 파동 주기(beat) · 하모닉 규칙 · 우주 색이 다르다.
+   369Hz = 테슬라 3-6-9, 639Hz = 관계·치유, 963Hz = 왕관(직관) */
+var FREQUENCIES = [
+  { hz: 3,   label: "3Hz",   beat: 1.00, color: "#7cc4ff", family: "물결",  digits: null },
+  { hz: 6,   label: "6Hz",   beat: 1.35, color: "#6ee7c8", family: "공명",  digits: [6, 3] },
+  { hz: 9,   label: "9Hz",   beat: 1.70, color: "#c4a7ff", family: "은하",  digits: [9] },
+  { hz: 369, label: "369Hz", beat: 2.20, color: "#ffd66b", family: "테슬라", digits: [3, 6, 9] },
+  { hz: 639, label: "639Hz", beat: 2.60, color: "#ff9ec4", family: "관계",  digits: [6, 3, 9] },
+  { hz: 963, label: "963Hz", beat: 3.00, color: "#9be8ff", family: "왕관",  digits: [9, 6, 3] }
+];
+var FREQ_BY_HZ = {};
+for (var _fi = 0; _fi < FREQUENCIES.length; _fi++) FREQ_BY_HZ[FREQUENCIES[_fi].hz] = FREQUENCIES[_fi];
+
+function frequencyProfile(hz) {
+  return FREQ_BY_HZ[Number(hz)] || FREQ_BY_HZ[3];
+}
+
+/* 번호의 끝수(digit root)가 주파수의 하모닉에 얼마나 잘 맞는지 0~1 */
+function harmonicFor(n, hz) {
+  var p = frequencyProfile(hz);
+  var r = n % 9;
+  if (r === 0) r = 9;
+  if (!p.digits) {
+    var base = naturalHarmonic(n);
+    return base === 3 ? 1 : (base === 6 ? 0.55 : 0.35);
+  }
+  var idx = p.digits.indexOf(r);
+  var affinity = idx === 0 ? 1 : (idx === 1 ? 0.72 : (idx === 2 ? 0.5 : 0.13));
+  /* 369Hz 는 3·6·9가 한 번 더 겹치는 번호(9·18·27…)에 조금 더 반응한다 */
+  if (p.hz === 369 && r === 9) affinity += 0.04;
+  return clamp(affinity, 0, 1);
+}
+
+/* ═══════════════ 3D 우주 궤도 (주파수 모드 v2) ═══════════════
+   번호 node 가 가만히 서 있지 않고 우주 궤도를 따라 계속 공전·유영한다.
+   위치는 '번호 + 시간'만으로 정해지는 결정적인 함수라 3D(three3d.js)와
+   2D 폴백이 같은 궤도를 쓰고, 테스트도 좌표 변화를 직접 확인할 수 있다. */
+function orbitParams(n, hz) {
+  var rng = makeRng(hashSeed("orbit|" + n + "|" + (hz || 3)));
+  var shell = n <= 15 ? 0 : (n <= 33 ? 1 : 2);
+  var baseR = [3.1, 5.2, 7.4][shell];
+  return {
+    n: n, shell: shell,
+    radius: baseR + (rng() - 0.5) * 1.3,
+    tilt: (rng() - 0.5) * 1.25 + shell * 0.18,
+    phase: rng() * Math.PI * 2,
+    speed: (0.10 + rng() * 0.17) * (shell === 1 ? -1 : 1),
+    bobAmp: 0.32 + rng() * 0.62,
+    bobSpeed: 0.45 + rng() * 0.85,
+    y0: (rng() - 0.5) * 1.7
+  };
+}
+
+function orbitPos(n, t, hz) {
+  var p = orbitParams(n, hz);
+  var a = p.phase + t * p.speed;
+  var x = Math.cos(a) * p.radius;
+  var z = Math.sin(a) * p.radius;
+  var y = p.y0 + Math.sin(t * p.bobSpeed + p.phase) * p.bobAmp;
+  var ct = Math.cos(p.tilt), st = Math.sin(p.tilt);
+  return {
+    x: x,
+    y: y * ct - z * st,
+    z: z * ct + y * st,
+    shell: p.shell,
+    radius: p.radius
+  };
+}
+
 function runFrequency(opts) {
   opts = opts || {};
   var sel = normalizeSelection(opts.fixed, opts.excluded);
   if (!sel.ok) return { ok: false, message: sel.message };
-  var hz = [3, 6, 9].indexOf(Number(opts.hz)) >= 0 ? Number(opts.hz) : 3;
+  var hz = frequencyProfile(Number(opts.hz) || 3).hz;
+  var prof = frequencyProfile(hz);
   var seed = hashSeed(opts.seed == null ? Math.random() + "" : opts.seed);
   var rng = makeRng(seed);
   var stats = opts.stats;
@@ -511,8 +611,8 @@ function runFrequency(opts) {
     for (var ei = 0; ei < emitters.length; ei++) {
       var em = emitters[ei];
       var er = 0.06 + 0.10 * ei;
-      em.x = 0.5 + Math.cos(em.phase + t * hz * 0.55 * (ei === 0 ? 0 : 1) + ei) * er;
-      em.y = 0.5 + Math.sin(em.phase + t * hz * 0.55 * (ei === 0 ? 0 : 1) + ei) * er;
+      em.x = 0.5 + Math.cos(em.phase + t * prof.beat * 0.55 * (ei === 0 ? 0 : 1) + ei) * er;
+      em.y = 0.5 + Math.sin(em.phase + t * prof.beat * 0.55 * (ei === 0 ? 0 : 1) + ei) * er;
     }
     for (var pi = 0; pi < pool.length; pi++) {
       var num = pool[pi];
@@ -521,12 +621,11 @@ function runFrequency(opts) {
       for (var e2 = 0; e2 < emitters.length; e2++) {
         var dx = p.x - emitters[e2].x, dy = p.y - emitters[e2].y;
         var dist = Math.sqrt(dx * dx + dy * dy);
-        var wave = Math.sin(2 * Math.PI * hz * t - dist * 22 + emitters[e2].phase);
+        var wave = Math.sin(2 * Math.PI * prof.beat * t - dist * 22 + emitters[e2].phase);
         amp += wave * Math.exp(-dist * 2.1) / (1 + dist * 2.2);
       }
-      var harmonic = naturalHarmonic(num);
-      var resonance = harmonic === hz ? 1 : (Math.abs(harmonic - hz) === 3 ? 0.42 : 0.14);
-      var flutter = 0.55 + 0.45 * Math.abs(Math.sin(2 * Math.PI * (hz / 3) * t + phases[num]));
+      var resonance = harmonicFor(num, hz);
+      var flutter = 0.55 + 0.45 * Math.abs(Math.sin(2 * Math.PI * (prof.beat / 3) * t + phases[num]));
       var e = Math.abs(amp) * resonance * flutter;
       /* 실제 통계도 아주 약하게 섞는다 — 뜨거운 번호가 조금 더 잘 울린다 */
       var statBoost = 1 + 0.10 * ((stats.freq[num] / stats.maxFreq) - 0.5);
@@ -554,11 +653,12 @@ function runFrequency(opts) {
   var best = ranked.slice(0, 6).sort(function (a, b) { return a - b; });
   return {
     ok: true, mode: "freq", numbers: out, hz: hz,
+    hzLabel: prof.label, hzColor: prof.color, hzFamily: prof.family, hzBeat: prof.beat,
     top: best, energy: norm, peak: peak, positions: pos,
     emitters: emitters.map(function (e) { return { x: e.x, y: e.y }; }),
-    stats: { resonant: out.map(function (x) { return naturalHarmonic(x); }) },
+    stats: { resonant: out.map(function (x) { return harmonicFor(x, hz); }) },
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
-    note: hz + "Hz 공명 — " + out.length + "개가 가장 크게 울렸습니다"
+    note: prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다"
   };
 }
 
@@ -1209,6 +1309,40 @@ function historyClear() {
   return [];
 }
 
+/* ═══════════════ 공통 출현 번호 집계 ═══════════════
+   지금까지 뽑은 모든 게임을 세어 '2회 이상' 나온 번호를 찾는다.
+   발급 내역 비교표와 고정수 추천에 같이 쓴다. */
+function commonNumbers(items) {
+  var counts = zeros(46);
+  var list = items || [];
+  var games = 0;
+  for (var i = 0; i < list.length; i++) {
+    var gs = (list[i] && list[i].games) || [];
+    for (var g = 0; g < gs.length; g++) {
+      var nums = gs[g].numbers || gs[g] || [];
+      games++;
+      for (var k = 0; k < nums.length; k++) {
+        var n = Number(nums[k]);
+        if (n >= 1 && n <= 45) counts[n]++;
+      }
+    }
+  }
+  var dupes = [];
+  for (var num = 1; num <= 45; num++) {
+    if (counts[num] >= 2) dupes.push({ n: num, count: counts[num] });
+  }
+  dupes.sort(function (a, b) { return b.count - a.count || a.n - b.n; });
+  return {
+    counts: counts, dupes: dupes, games: games,
+    totalPicks: games * LOTTO_PICK,
+    maxCount: dupes.length ? dupes[0].count : 0
+  };
+}
+
+function historyCommon() {
+  return commonNumbers(historyList());
+}
+
 function formatHistoryText(item) {
   var when = "";
   try {
@@ -1320,6 +1454,9 @@ var LottoCore = {
   LOTTO_MIN: LOTTO_MIN, LOTTO_MAX: LOTTO_MAX, LOTTO_PICK: LOTTO_PICK,
   MAX_FIXED: MAX_FIXED, MAX_EXCLUDE: MAX_EXCLUDE,
   MODES: MODES, MODE_LABEL: MODE_LABEL, PROVIDERS: PROVIDERS, PROVIDER_ORDER: PROVIDER_ORDER,
+  TOAD_PHASES: TOAD_PHASES, TOAD_SPEEDS: TOAD_SPEEDS, TOAD_V1_PER_BALL: TOAD_V1_PER_BALL,
+  toadPhaseTotal: toadPhaseTotal, toadBallSeconds: toadBallSeconds, toadSlowRatio: toadSlowRatio,
+  UNIVERSE_TIMING: UNIVERSE_TIMING, orbitParams: orbitParams, orbitPos: orbitPos,
   LOTTO_DISCLAIMER: LOTTO_DISCLAIMER,
   BALL_COLORS: BALL_COLORS, ballColor: ballColor, ballTextColor: ballTextColor,
   parseRawDraws: parseRawDraws, mergeDraws: mergeDraws, validateDrawInput: validateDrawInput,
@@ -1339,6 +1476,8 @@ var LottoCore = {
   storeGet: storeGet, storeSet: storeSet, storeRemove: storeRemove,
   historyList: historyList, historyAdd: historyAdd, historyRemove: historyRemove,
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
+  commonNumbers: commonNumbers, historyCommon: historyCommon,
+  FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
   pad2: pad2, formatDate: formatDate,
   loadKeys: loadKeys, saveKeys: saveKeys, activeProvider: activeProvider, anyKeyReady: anyKeyReady,
   defaultDraws: defaultDraws, defaultStats: defaultStats, invalidateStats: invalidateStats,

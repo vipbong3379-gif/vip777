@@ -1,26 +1,19 @@
 /* @@LOTTO_3D_START@@ */
 /* ═══════════════════════════════════════════════════════════════
-   🐸 황금 두꺼비 추첨기 — Three.js 3D 무대 + 2D Canvas 폴백
-   · 투명한 유리 통 안에 1~45번 공 45개가 굴러다닌다
-   · 황금 두꺼비가 두리번 → 혀 날름 → 꿀꺽 → 힘주기 → 💩 배출 × 6
-   · WebGL 이 막힌 브라우저(피클 인앱 브라우저 등)에서는 같은 이야기를
-     2D 캔버스로 그려 준다. 두 모드 모두 상태 머신은 하나다.
+   🐸 황금 두꺼비 · 〰️ 우주 공명 — Three.js 3D 무대 + 2D 폴백 (v2)
+   · 🐸 두꺼비: '꿈꾸는 섬' 토이 디오라마 같은 3D 연못 무대
+       — 황금 연못·연꽃잎·분홍 연꽃·황금 동전·바위·석등(PointLight)
+       — 따뜻한 3점 조명 + PCFSoftShadowMap + ACES 톤매핑
+       — 묵직하고 반들반들한 황금 피규어, v1보다 약 2배 느린 차분한 동작
+   · 〰️ 주파수: 드넓은 3D 우주 — 수천 개 별·회전하는 성운·은하수 고리,
+       45개 번호 행성이 궤도를 따라 계속 뒤섞이고, 3/6/9Hz 파동에
+       공명한 6개만 황금빛으로 카메라 앞에 정렬한다
+   · WebGL 이 막힌 브라우저(피클 인앱 등)에서는 같은 이야기를 화려한
+     2D Canvas 로 그려 준다. 두 모드 모두 상태 머신은 하나다.
    ═══════════════════════════════════════════════════════════════ */
 
-var ToadStage = (function () {
-  var BALL_N = 45;
-
-  var PHASES = [
-    { id: "idle",    dur: 0.45, msg: "🐸 두리번두리번…" },
-    { id: "look",    dur: 0.32, msg: "🎯 공을 노려본다" },
-    { id: "tongue",  dur: 0.38, msg: "👅 혀 날름!" },
-    { id: "retract", dur: 0.26, msg: "🌀 슬쩍 감아온다" },
-    { id: "swallow", dur: 0.30, msg: "😋 꿀꺽!" },
-    { id: "strain",  dur: 0.36, msg: "😤 힘주기…" },
-    { id: "poop",    dur: 0.52, msg: "💩 퐁!" }
-  ];
-  var PHASE_INDEX = {};
-  for (var pi = 0; pi < PHASES.length; pi++) PHASE_INDEX[PHASES[pi].id] = pi;
+var Lotto3DKit = (function () {
+  var CORE = (typeof window !== "undefined" && window.LottoCore) ? window.LottoCore : null;
 
   function detectWebGL(canvas) {
     try {
@@ -31,292 +24,895 @@ var ToadStage = (function () {
     } catch (e) { return false; }
   }
 
-  function makeBallTexture(num, color) {
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function ease(t) { t = clamp(t, 0, 1); return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function easeOut(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function canvas2d(w, h) {
     var c = document.createElement("canvas");
-    c.width = 128; c.height = 128;
+    c.width = w; c.height = h;
+    return c;
+  }
+
+  /* 공 텍스처 — 숫자 + 유리처럼 반짝이는 하이라이트 */
+  var ballCache = {};
+  function ballTexture(num, color) {
+    var key = num + "|" + color;
+    if (ballCache[key]) return ballCache[key];
+    var c = canvas2d(128, 128);
     var g = c.getContext("2d");
-    var grd = g.createRadialGradient(44, 38, 6, 64, 70, 78);
+    var grd = g.createRadialGradient(46, 38, 5, 64, 68, 76);
     grd.addColorStop(0, "#ffffff");
-    grd.addColorStop(0.18, color);
-    grd.addColorStop(0.82, color);
-    grd.addColorStop(1, "rgba(0,0,0,0.42)");
+    grd.addColorStop(0.16, color);
+    grd.addColorStop(0.72, color);
+    grd.addColorStop(1, "rgba(0,0,0,0.45)");
     g.fillStyle = grd;
     g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "rgba(255,255,255,0.5)"; g.lineWidth = 4;
-    g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = "rgba(255,255,255,0.55)"; g.lineWidth = 3.5;
+    g.beginPath(); g.arc(64, 64, 56, 0, Math.PI * 2); g.stroke();
+    /* 유리 반사 */
+    g.fillStyle = "rgba(255,255,255,0.42)";
+    g.beginPath(); g.ellipse(44, 30, 20, 10, -0.6, 0, Math.PI * 2); g.fill();
     g.fillStyle = num <= 10 || num >= 41 ? "#2a1f00" : "#ffffff";
-    g.font = "bold 62px -apple-system, 'Noto Sans KR', sans-serif";
+    g.font = "bold 60px -apple-system, 'Noto Sans KR', 'Malgun Gothic', sans-serif";
     g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(String(num), 64, 70);
     var t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 2;
+    ballCache[key] = t;
     return t;
   }
 
+  /* 부드러운 빛무리(스프라이트) 텍스처 */
+  var glowCache = {};
+  function glowTexture(key, inner, mid) {
+    if (glowCache[key]) return glowCache[key];
+    var c = canvas2d(128, 128);
+    var g = c.getContext("2d");
+    var grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, inner || "rgba(255,255,255,1)");
+    grd.addColorStop(0.32, mid || "rgba(255,220,150,0.55)");
+    grd.addColorStop(1, "rgba(255,200,120,0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    glowCache[key] = t;
+    return t;
+  }
+
+  /* 성운 텍스처 — 여러 겹의 부드러운 얼룩 */
+  function hexRgba(hex, a) {
+    var h = String(hex).replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var r = parseInt(h.slice(0, 2), 16) || 0;
+    var g = parseInt(h.slice(2, 4), 16) || 0;
+    var b = parseInt(h.slice(4, 6), 16) || 0;
+    return "rgba(" + r + "," + g + "," + b + "," + a + ")";
+  }
+  function nebulaTexture(seed, c1, c2) {
+    var c = canvas2d(256, 256);
+    var g = c.getContext("2d");
+    var s = seed || 1;
+    function rnd() { s = (s * 16807) % 2147483647; return s / 2147483647; }
+    for (var i = 0; i < 22; i++) {
+      var x = 40 + rnd() * 176, y = 40 + rnd() * 176;
+      var r = 22 + rnd() * 68;
+      var grd = g.createRadialGradient(x, y, 0, x, y, r);
+      var col = i % 3 === 0 ? c2 : c1;
+      grd.addColorStop(0, hexRgba(col, 0.30));
+      grd.addColorStop(0.5, hexRgba(col, 0.12));
+      grd.addColorStop(1, hexRgba(col, 0));
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 256, 256);
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  /* 우주 번호 행성 텍스처 — 행성 원반 + 테두리 빛 + 숫자 */
+  var nodeCache = {};
+  function nodeTexture(num, color, gold) {
+    var key = "n" + num + (gold ? "g" : "");
+    if (nodeCache[key]) return nodeCache[key];
+    var c = canvas2d(128, 128);
+    var g = c.getContext("2d");
+    var base = gold ? "#ffd66b" : color;
+    var halo = g.createRadialGradient(64, 64, 20, 64, 64, 64);
+    halo.addColorStop(0, gold ? "rgba(255,222,140,0.55)" : "rgba(160,220,255,0.28)");
+    halo.addColorStop(0.6, gold ? "rgba(255,190,80,0.18)" : "rgba(120,190,255,0.10)");
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = halo;
+    g.fillRect(0, 0, 128, 128);
+    var grd = g.createRadialGradient(50, 46, 6, 64, 70, 40);
+    grd.addColorStop(0, gold ? "#fff4cc" : "#ffffff");
+    grd.addColorStop(0.35, base);
+    grd.addColorStop(0.86, base);
+    grd.addColorStop(1, "rgba(4,10,26,0.9)");
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(64, 64, 38, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = gold ? "rgba(255,240,190,0.95)" : "rgba(190,235,255,0.8)";
+    g.lineWidth = 3;
+    g.beginPath(); g.arc(64, 64, 37, 0, Math.PI * 2); g.stroke();
+    var darkText = gold || num <= 10 || num >= 41;
+    if (!darkText) {
+      g.lineWidth = 5;
+      g.strokeStyle = "rgba(0,0,0,0.55)";
+      g.font = "800 40px -apple-system, 'Noto Sans KR', sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.strokeText(String(num), 64, 66);
+    }
+    g.fillStyle = darkText ? "#2a1f00" : "#ffffff";
+    g.font = "800 40px -apple-system, 'Noto Sans KR', sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(String(num), 64, 66);
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    nodeCache[key] = t;
+    return t;
+  }
+
+  /* 별밭 Points */
+  function starField(count, rMin, rMax, size, color, opacity) {
+    var pos = [], col = [], c = new THREE.Color();
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var u = Math.random() * 2 - 1;
+      var r = rMin + Math.random() * (rMax - rMin);
+      var sq = Math.sqrt(1 - u * u);
+      pos.push(Math.cos(a) * sq * r, u * r * 0.75 + 1.6, Math.sin(a) * sq * r);
+      var pick = Math.random();
+      c.set(pick < 0.12 ? 0xffe1a8 : (pick < 0.34 ? 0xa9d7ff : 0xffffff));
+      c.multiplyScalar(0.7 + Math.random() * 0.5);
+      col.push(c.r, c.g, c.b);
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    var mat = new THREE.PointsMaterial({
+      size: size, transparent: true, opacity: opacity == null ? 0.9 : opacity,
+      vertexColors: true, depthWrite: false, sizeAttenuation: true,
+      map: glowTexture("star", "rgba(255,255,255,0.95)", "rgba(255,255,255,0.55)"),
+      alphaTest: 0.01, blending: THREE.AdditiveBlending
+    });
+    return new THREE.Points(geo, mat);
+  }
+
+  /* InstancedMesh 로 정적 소품을 한 번에 */
+  function addInstanced(parent, geo, mat, items, opts) {
+    opts = opts || {};
+    var im = new THREE.InstancedMesh(geo, mat, items.length);
+    var d = new THREE.Object3D();
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      d.position.set(it.x, it.y, it.z);
+      d.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0);
+      var s = it.s == null ? 1 : it.s;
+      d.scale.set(it.sx == null ? s : it.sx, it.sy == null ? s : it.sy, it.sz == null ? s : it.sz);
+      d.updateMatrix();
+      im.setMatrixAt(i, d.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = !!opts.castShadow;
+    im.receiveShadow = opts.receiveShadow !== false;
+    parent.add(im);
+    return im;
+  }
+
+  /* 한 손가락 회전 · 두 손가락 핀치 줌 · 휠 줌 */
+  function attachOrbit(canvas, cam, updateCamera, opts) {
+    opts = opts || {};
+    var minD = opts.minDist || 4.6, maxD = opts.maxDist || 18;
+    var minPhi = opts.minPhi == null ? 0.03 : opts.minPhi;
+    var maxPhi = opts.maxPhi == null ? 1.15 : opts.maxPhi;
+    var pointers = {}, drag = null, pinch = 0;
+    canvas.style.touchAction = "none";
+    canvas.addEventListener("pointerdown", function (e) {
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (ids.length === 1) drag = { x: e.clientX, y: e.clientY, theta: cam.theta, phi: cam.phi };
+      if (ids.length === 2) pinch = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y);
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvas.addEventListener("pointermove", function (e) {
+      if (!pointers[e.pointerId]) return;
+      pointers[e.pointerId].x = e.clientX; pointers[e.pointerId].y = e.clientY;
+      var ids = Object.keys(pointers);
+      if (ids.length >= 2) {
+        var d = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y);
+        if (pinch > 0) cam.dist = clamp(cam.dist * (pinch / Math.max(d, 1)), minD, maxD);
+        pinch = d;
+        updateCamera();
+        return;
+      }
+      if (drag) {
+        cam.theta = drag.theta - (e.clientX - drag.x) * 0.0075;
+        cam.phi = clamp(drag.phi + (e.clientY - drag.y) * 0.0048, minPhi, maxPhi);
+        updateCamera();
+      }
+    });
+    function up(e) {
+      delete pointers[e.pointerId];
+      if (Object.keys(pointers).length === 0) { drag = null; pinch = 0; }
+    }
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      cam.dist = clamp(cam.dist + e.deltaY * 0.006, minD, maxD);
+      updateCamera();
+    }, { passive: false });
+    return {
+      isDragging: function () { return !!drag; },
+      reset: function () { pointers = {}; drag = null; pinch = 0; }
+    };
+  }
+
+  function toadPhases() {
+    if (CORE && CORE.TOAD_PHASES) return CORE.TOAD_PHASES;
+    return [
+      { id: "idle", dur: 0.92, msg: "🐸 천천히 두리번…" },
+      { id: "look", dur: 0.74, msg: "🎯 공을 노려본다" },
+      { id: "tongue", dur: 0.82, msg: "👅 혀가 천천히 뻗는다" },
+      { id: "retract", dur: 0.60, msg: "🌀 공을 감아온다" },
+      { id: "swallow", dur: 0.66, msg: "😋 꿀꺽" },
+      { id: "strain", dur: 0.74, msg: "😤 힘주기…" },
+      { id: "poop", dur: 0.86, msg: "💩 퐁!" }
+    ];
+  }
+
+  /* 금빛·도자기 재질이 반짝이도록 작은 환경맵을 한 번만 굽는다 */
+  function makeEnv(renderer) {
+    try {
+      var pmrem = new THREE.PMREMGenerator(renderer);
+      var envScene = new THREE.Scene();
+      var geo = new THREE.SphereGeometry(40, 24, 16);
+      var colors = [];
+      var pos = geo.attributes.position;
+      var c = new THREE.Color();
+      for (var i = 0; i < pos.count; i++) {
+        var y = pos.getY(i) / 40;
+        if (y > 0.15) c.setRGB(0.92, 0.78, 0.52).multiplyScalar(0.9 + y * 0.5);
+        else if (y > -0.2) c.setRGB(0.22, 0.38, 0.30);
+        else c.setRGB(0.06, 0.10, 0.09);
+        colors.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      envScene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+      var sun = new THREE.Mesh(new THREE.SphereGeometry(6, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff1c8 }));
+      sun.position.set(12, 18, 14);
+      envScene.add(sun);
+      var cool = new THREE.Mesh(new THREE.SphereGeometry(4, 12, 8), new THREE.MeshBasicMaterial({ color: 0x5fd3a0 }));
+      cool.position.set(-16, 6, -10);
+      envScene.add(cool);
+      var tex = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+      geo.dispose();
+      return tex;
+    } catch (e) { return null; }
+  }
+
+  function orbitPos(n, t, hz) {
+    if (CORE && CORE.orbitPos) return CORE.orbitPos(n, t, hz);
+    var a = n * 0.71 + t * (0.1 + (n % 7) * 0.02);
+    var r = 3.2 + (n % 15) * 0.3;
+    return { x: Math.cos(a) * r, y: Math.sin(t * 0.6 + n) * 0.6 + (n % 5) * 0.3 - 0.6, z: Math.sin(a) * r };
+  }
+
+  return {
+    detectWebGL: detectWebGL, rand: rand, clamp: clamp, ease: ease, easeOut: easeOut, lerp: lerp,
+    canvas2d: canvas2d, ballTexture: ballTexture, glowTexture: glowTexture, nebulaTexture: nebulaTexture,
+    nodeTexture: nodeTexture, starField: starField, addInstanced: addInstanced, attachOrbit: attachOrbit,
+    toadPhases: toadPhases, orbitPos: orbitPos, makeEnv: makeEnv,
+    ballColor: function (n) { return CORE ? CORE.ballColor(n) : "#ffd66b"; },
+    ballTextColor: function (n) { return CORE ? CORE.ballTextColor(n) : "#3a2a00"; }
+  };
+})();
+
+/* ═══════════════════════════════════════════════════════════════
+   🐸 1. 황금 두꺼비 — 황금 연못 토이 디오라마
+   ═══════════════════════════════════════════════════════════════ */
+var ToadStage = (function () {
+  var K = Lotto3DKit;
+  var rand = K.rand, clamp = K.clamp, lerp = K.lerp;
+  var BALL_N = 45;
+  var PHASES = K.toadPhases();
+  var PHASE_INDEX = {};
+  for (var _p = 0; _p < PHASES.length; _p++) PHASE_INDEX[PHASES[_p].id] = _p;
+
+  function speedValue(v) {
+    if (v === "fast") return 1.7;
+    if (v === "slow") return 1.0;
+    var n = Number(v);
+    return n > 0 ? n : 1.0;
+  }
+
+  /* ───────────── 3D ───────────── */
   function build3D(canvas, hook, state) {
     var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.16;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     var scene = new THREE.Scene();
     scene.background = null;
-    scene.fog = new THREE.FogExp2(0x04120b, 0.035);
+    scene.fog = new THREE.FogExp2(0x08160f, 0.019);
+    var envMap = K.makeEnv(renderer);
+    if (envMap) { scene.environment = envMap; }
 
-    var camera = new THREE.PerspectiveCamera(40, 1, 0.1, 120);
-    var cam = { theta: 0.28, phi: 0.26, dist: 8.5, target: new THREE.Vector3(0, 1.58, 0.25) };
+    var camera = new THREE.PerspectiveCamera(38, 1, 0.1, 220);
+    var cam = { theta: 0.12, phi: 0.34, dist: 12.6, target: new THREE.Vector3(0.35, 1.0, 0.2) };
 
-    /* ── 조명 ── */
-    scene.add(new THREE.HemisphereLight(0xbfe8ff, 0x1a2f14, 0.55));
-    var key = new THREE.DirectionalLight(0xfff0c0, 2.0);
-    key.position.set(3.6, 7.5, 5.2);
+    /* ── 따뜻한 3점 조명 ── */
+    scene.add(new THREE.HemisphereLight(0xcfe9ff, 0x2a2010, 0.62));
+    var key = new THREE.DirectionalLight(0xfff0c8, 2.35);
+    key.position.set(5.5, 9.5, 6.5);
     key.castShadow = true;
-    key.shadow.mapSize.set(512, 512);
-    key.shadow.camera.left = -6; key.shadow.camera.right = 6;
-    key.shadow.camera.top = 8; key.shadow.camera.bottom = -3;
-    key.shadow.bias = -0.0015;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -7; key.shadow.camera.right = 7;
+    key.shadow.camera.top = 8; key.shadow.camera.bottom = -4;
+    key.shadow.camera.near = 0.5; key.shadow.camera.far = 30;
+    key.shadow.bias = -0.0018;
+    key.shadow.radius = 3;
     scene.add(key);
-    var rim = new THREE.PointLight(0x6ee7a8, 14, 16);
-    rim.position.set(-4.2, 3.6, -3.2);
+    var rim = new THREE.PointLight(0x6ee7a8, 16, 22);
+    rim.position.set(-6.4, 4.6, -5.2);
     scene.add(rim);
-    var gold = new THREE.PointLight(0xffc247, 26, 16);
-    gold.position.set(-1.2, 3.4, 3.6);
-    scene.add(gold);
-    var fill = new THREE.PointLight(0xfff2d0, 12, 14);
-    fill.position.set(-2.6, 2.2, 5.4);
+    var goldLight = new THREE.PointLight(0xffc266, 34, 20);
+    goldLight.position.set(-2.8, 4.2, 5.2);
+    scene.add(goldLight);
+    var fill = new THREE.PointLight(0x9fd8ff, 13, 18);
+    fill.position.set(5.4, 2.8, 6.4);
     scene.add(fill);
-    var toadFill = new THREE.PointLight(0xffd27a, 9, 7);
-    toadFill.position.set(-1.1, 1.5, 3.9);
-    scene.add(toadFill);
-    var under = new THREE.PointLight(0x3fa7ff, 8, 12);
-    under.position.set(2.5, 0.6, -2.5);
+    var under = new THREE.PointLight(0x3fa7ff, 8, 14);
+    under.position.set(3.4, 0.5, -4.0);
     scene.add(under);
 
-    /* ── 별 · 바닥 ── */
-    var starGeo = new THREE.BufferGeometry();
-    var starPos = [];
-    for (var s = 0; s < 260; s++) {
-      var a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 26, y = Math.random() * 22 - 3;
-      starPos.push(Math.cos(a) * r, y, Math.sin(a) * r);
-    }
-    starGeo.setAttribute("position", new THREE.Float32BufferAttribute(starPos, 3));
-    var stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xa9f7cf, size: 0.14, transparent: true, opacity: 0.75, depthWrite: false }));
+    /* ── 별 · 먼 안개 ── */
+    var stars = K.starField(420, 18, 52, 0.24, 0xffffff, 0.75);
     scene.add(stars);
+    var skyGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: K.glowTexture("sky", "rgba(120,200,160,0.55)", "rgba(60,140,110,0.16)"),
+      color: 0x9be8c0, transparent: true, opacity: 0.5, depthWrite: false
+    }));
+    skyGlow.scale.set(30, 22, 1);
+    skyGlow.position.set(-4, 7, -16);
+    scene.add(skyGlow);
 
-    var floor = new THREE.Mesh(
-      new THREE.CircleGeometry(8.4, 48),
-      new THREE.MeshStandardMaterial({ color: 0x0a2418, roughness: 0.75, metalness: 0.15 })
+    /* ── 디오라마 받침 ───────────────────────────────── */
+    var diorama = new THREE.Group();
+    scene.add(diorama);
+    var stoneBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.15, 5.5, 0.95, 64, 1),
+      new THREE.MeshStandardMaterial({ color: 0x243329, roughness: 0.95, metalness: 0.04 })
     );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0;
-    floor.receiveShadow = true;
-    scene.add(floor);
-
-    var halo = new THREE.Mesh(
-      new THREE.RingGeometry(2.1, 2.5, 48),
-      new THREE.MeshBasicMaterial({ color: 0x6ee7a8, transparent: true, opacity: 0.18, side: THREE.DoubleSide })
+    stoneBase.position.y = -0.5;
+    stoneBase.receiveShadow = true;
+    diorama.add(stoneBase);
+    var goldRim = new THREE.Mesh(
+      new THREE.TorusGeometry(5.16, 0.055, 8, 72),
+      new THREE.MeshStandardMaterial({ color: 0xffcf5c, metalness: 0.95, roughness: 0.25, emissive: 0x2a1c00, emissiveIntensity: 0.5 })
     );
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = 0.012;
-    scene.add(halo);
+    goldRim.rotation.x = Math.PI / 2;
+    goldRim.position.y = -0.04;
+    diorama.add(goldRim);
+    var grass = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.02, 5.16, 0.24, 64, 1),
+      new THREE.MeshStandardMaterial({ color: 0x3d7444, roughness: 0.88, metalness: 0.02 })
+    );
+    grass.position.y = 0.02;
+    grass.receiveShadow = true;
+    diorama.add(grass);
 
-    /* ── 유리 통 ── */
-    var jarGroup = new THREE.Group();
-    jarGroup.position.set(0.45, 0, -0.55);
-    scene.add(jarGroup);
-    var glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xcdeeff, transparent: true, opacity: 0.16, roughness: 0.06,
-      metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.08,
-      side: THREE.DoubleSide, depthWrite: false, transmission: 0.0
-    });
-    var jar = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.25, 3.7, 44, 1, true), glassMat);
-    jar.position.y = 1.95;
-    jarGroup.add(jar);
-    var goldMat = new THREE.MeshStandardMaterial({ color: 0xffcf5c, roughness: 0.28, metalness: 0.9, emissive: 0x3a2400, emissiveIntensity: 0.4 });
-    var topRim = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.075, 10, 48), goldMat);
-    topRim.rotation.x = Math.PI / 2; topRim.position.y = 3.8; jarGroup.add(topRim);
-    var botRim = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.06, 10, 48), goldMat);
-    botRim.rotation.x = Math.PI / 2; botRim.position.y = 0.1; jarGroup.add(botRim);
-    var baseDisc = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.45, 0.14, 44), new THREE.MeshStandardMaterial({ color: 0x123024, roughness: 0.5, metalness: 0.4 }));
-    baseDisc.position.y = 0.06; jarGroup.add(baseDisc);
-    for (var gl = 0; gl < 3; gl++) {
-      var strip = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.26, 2.26, 3.5, 4, 1, true, gl * 2.1, 0.10),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false })
+    /* 연못 — 뒤쪽에 크게, 황금빛 물 */
+    var pondX = 1.72, pondZ = -2.12, pondR = 2.05;
+    var pondBed = new THREE.Mesh(
+      new THREE.CircleGeometry(pondR, 48),
+      new THREE.MeshStandardMaterial({ color: 0x123e38, roughness: 0.5, metalness: 0.3 })
+    );
+    pondBed.rotation.x = -Math.PI / 2;
+    pondBed.position.set(pondX, 0.10, pondZ);
+    pondBed.receiveShadow = true;
+    diorama.add(pondBed);
+    var water = new THREE.Mesh(
+      new THREE.CircleGeometry(pondR, 48),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x2f9c86, metalness: 0.35, roughness: 0.09, clearcoat: 1, clearcoatRoughness: 0.05,
+        transparent: true, opacity: 0.9, envMapIntensity: 0.6
+      })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(pondX, 0.145, pondZ);
+    diorama.add(water);
+    var pondRip = new THREE.Mesh(
+      new THREE.TorusGeometry(pondR + 0.01, 0.10, 8, 56),
+      new THREE.MeshStandardMaterial({ color: 0x8d9c7a, roughness: 0.8, metalness: 0.15 })
+    );
+    pondRip.rotation.x = Math.PI / 2;
+    pondRip.position.set(pondX, 0.16, pondZ);
+    diorama.add(pondRip);
+
+    /* 연못 물결 링 3개 */
+    var ripples = [];
+    for (var rp = 0; rp < 3; rp++) {
+      var rip = new THREE.Mesh(
+        new THREE.RingGeometry(0.86, 0.94, 40),
+        new THREE.MeshBasicMaterial({ color: 0xcff6e6, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
       );
-      strip.position.y = 1.95; jarGroup.add(strip);
+      rip.rotation.x = -Math.PI / 2;
+      rip.position.set(pondX, 0.152, pondZ);
+      rip.userData.ph = rp / 3;
+      diorama.add(rip);
+      ripples.push(rip);
     }
 
-    /* ── 공 45개 ── */
-    var ballGeo = new THREE.SphereGeometry(0.30, 14, 10);
+    /* 연꽃잎(초록) — InstancedMesh */
+    var leafGeo = new THREE.CircleGeometry(0.46, 20, 0.35, 5.5);
+    var leafMat = new THREE.MeshStandardMaterial({ color: 0x3f8c4c, roughness: 0.55, metalness: 0.06, side: THREE.DoubleSide });
+    var leaves = [];
+    for (var lf = 0; lf < 11; lf++) {
+      var la = (lf / 11) * Math.PI * 2 + rand(-0.2, 0.2);
+      var lr = pondR * (0.28 + Math.random() * 0.62);
+      leaves.push({
+        x: pondX + Math.cos(la) * lr, y: 0.165, z: pondZ + Math.sin(la) * lr,
+        rx: -Math.PI / 2 + rand(-0.06, 0.06), ry: 0, rz: la + Math.PI,
+        s: rand(0.7, 1.25)
+      });
+    }
+    K.addInstanced(diorama, leafGeo, leafMat, leaves, { receiveShadow: true });
+
+    /* 분홍 연꽃 — 꽃잎 InstancedMesh 2색 */
+    var petalGeo = new THREE.SphereGeometry(0.15, 8, 6);
+    var petalOuter = [], petalInner = [], lotusCorePos = [];
+    for (var lo = 0; lo < 5; lo++) {
+      var oa = (lo / 5) * Math.PI * 2 + 0.6;
+      var orr = pondR * (0.32 + (lo % 3) * 0.24);
+      var cx = pondX + Math.cos(oa) * orr, cz = pondZ + Math.sin(oa) * orr;
+      lotusCorePos.push({ x: cx, y: 0.30, z: cz });
+      for (var pe = 0; pe < 9; pe++) {
+        var pa = (pe / 9) * Math.PI * 2 + lo;
+        var inner = pe % 3 === 0;
+        (inner ? petalInner : petalOuter).push({
+          x: cx + Math.cos(pa) * (inner ? 0.07 : 0.17),
+          y: 0.28 + (inner ? 0.10 : 0.04),
+          z: cz + Math.sin(pa) * (inner ? 0.07 : 0.17),
+          rx: Math.cos(pa) * 0.5, ry: pa, rz: -0.7,
+          sx: 0.8, sy: 1.5, sz: 0.5
+        });
+      }
+    }
+    K.addInstanced(diorama, petalGeo, new THREE.MeshStandardMaterial({ color: 0xffb3cf, roughness: 0.42, metalness: 0.05 }), petalOuter);
+    K.addInstanced(diorama, petalGeo, new THREE.MeshStandardMaterial({ color: 0xff7fae, roughness: 0.38, metalness: 0.08 }), petalInner);
+    K.addInstanced(diorama, new THREE.SphereGeometry(0.07, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0xffd96b, metalness: 0.7, roughness: 0.3, emissive: 0x6b4300, emissiveIntensity: 0.5 }),
+      lotusCorePos);
+
+    /* 황금 동전 — InstancedMesh */
+    var coinGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.035, 14);
+    var coinMat = new THREE.MeshStandardMaterial({ color: 0xffd059, metalness: 0.95, roughness: 0.22, emissive: 0x3d2600, emissiveIntensity: 0.45 });
+    var coins = [];
+    for (var co = 0; co < 46; co++) {
+      var ca = Math.random() * Math.PI * 2;
+      var cr = rand(0.9, 4.4);
+      var cxp = Math.cos(ca) * cr, czp = Math.sin(ca) * cr;
+      /* 연못 안에는 얕게 가라앉힌다 */
+      var inPond = Math.hypot(cxp - pondX, czp - pondZ) < pondR - 0.2;
+      coins.push({
+        x: cxp, y: inPond ? 0.11 : 0.15 + Math.random() * 0.03, z: czp,
+        rx: rand(-0.1, 0.1), ry: Math.random() * Math.PI, rz: rand(-0.1, 0.1), s: rand(0.8, 1.2)
+      });
+    }
+    K.addInstanced(diorama, coinGeo, coinMat, coins, { castShadow: false });
+
+    /* 바위 — InstancedMesh */
+    var rockGeo = new THREE.DodecahedronGeometry(0.36, 0);
+    var rockMat = new THREE.MeshStandardMaterial({ color: 0x6c7268, roughness: 0.92, metalness: 0.08 });
+    var rocks = [];
+    for (var ro = 0; ro < 16; ro++) {
+      var ra = (ro / 16) * Math.PI * 2 + rand(-0.12, 0.12);
+      var rr2 = ro % 3 === 0 ? pondR + 0.16 : rand(3.6, 4.7);
+      rocks.push({
+        x: Math.cos(ra) * rr2, y: 0.18, z: Math.sin(ra) * rr2,
+        rx: rand(0, 1), ry: rand(0, 3), rz: rand(0, 1),
+        sx: rand(0.7, 1.5), sy: rand(0.5, 1.0), sz: rand(0.7, 1.5)
+      });
+    }
+    rocks.push({ x: pondX + 1.2, y: 0.16, z: pondZ + 1.1, sx: 1.2, sy: 0.6, sz: 1.0 });
+    K.addInstanced(diorama, rockGeo, rockMat, rocks, { castShadow: true });
+
+    /* 갈대·풀 — InstancedMesh */
+    var reedGeo = new THREE.ConeGeometry(0.045, 1.0, 4);
+    var reeds = [];
+    for (var rd = 0; rd < 140; rd++) {
+      var da = Math.random() * Math.PI * 2;
+      var dr = rand(2.35, 4.95);
+      reeds.push({
+        x: Math.cos(da) * dr, y: 0.55, z: Math.sin(da) * dr,
+        rx: rand(-0.16, 0.16), ry: Math.random() * 3, rz: rand(-0.2, 0.2),
+        sx: rand(0.7, 1.3), sy: rand(0.6, 1.4), sz: rand(0.7, 1.3)
+      });
+    }
+    K.addInstanced(diorama, reedGeo, new THREE.MeshStandardMaterial({ color: 0x4f9455, roughness: 0.8 }), reeds);
+
+    /* 작은 들꽃 — 노랑·분홍 점박이 */
+    var flowerGeo = new THREE.SphereGeometry(0.055, 6, 5);
+    var flowersY = [], flowersP = [];
+    for (var fw = 0; fw < 70; fw++) {
+      var fa = Math.random() * Math.PI * 2;
+      var fr = rand(1.15, 4.85);
+      var fx = Math.cos(fa) * fr, fz = Math.sin(fa) * fr;
+      if (Math.hypot(fx - pondX, fz - pondZ) < pondR + 0.08) continue;
+      (fw % 3 === 0 ? flowersP : flowersY).push({ x: fx, y: 0.20, z: fz, s: rand(0.7, 1.3) });
+    }
+    K.addInstanced(diorama, flowerGeo, new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0x3a2a00, emissiveIntensity: 0.4, roughness: 0.6 }), flowersY);
+    K.addInstanced(diorama, flowerGeo, new THREE.MeshStandardMaterial({ color: 0xffa8c8, emissive: 0x3a0018, emissiveIntensity: 0.4, roughness: 0.6 }), flowersP);
+
+    /* 돌길 — 두꺼비에서 배출 접시까지 */
+    var stepGeo = new THREE.CylinderGeometry(0.30, 0.34, 0.06, 7);
+    var stepMat = new THREE.MeshStandardMaterial({ color: 0x8b8b7a, roughness: 0.9 });
+    var pathSteps = [];
+    for (var ps = 0; ps < 5; ps++) {
+      pathSteps.push({ x: 1.15 + ps * 0.36, y: 0.20, z: 1.12 + ps * 0.18, ry: ps * 0.7, s: rand(0.8, 1.1) });
+    }
+    K.addInstanced(diorama, stepGeo, stepMat, pathSteps, { receiveShadow: true });
+
+    /* 석등(작은 등불) 3기 — 따뜻한 PointLight 2개 + 발광 코어 */
+    var lanternPositions = [
+      { x: -3.85, y: 0, z: 1.9, light: true },
+      { x: 3.55, y: 0, z: -1.5, light: false },
+      { x: 0.1, y: 0, z: -3.9, light: true }
+    ];
+    var lanternLights = [];
+    var lanternFlames = [];
+    for (var ln = 0; ln < lanternPositions.length; ln++) {
+      var lp = lanternPositions[ln];
+      var lg = new THREE.Group();
+      lg.position.set(lp.x, 0.16, lp.z);
+      var foot = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.36, 0.16, 8), rockMat);
+      foot.position.y = 0.08; foot.castShadow = true; lg.add(foot);
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.13, 0.72, 8), rockMat);
+      post.position.y = 0.5; lg.add(post);
+      var box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.42), new THREE.MeshStandardMaterial({
+        color: 0xffcf7a, emissive: 0xff9b32, emissiveIntensity: 1.5, roughness: 0.4, transparent: true, opacity: 0.96
+      }));
+      box.position.y = 0.98; lg.add(box);
+      lanternFlames.push(box);
+      var roof = new THREE.Mesh(new THREE.ConeGeometry(0.40, 0.28, 4), rockMat);
+      roof.position.y = 1.30; roof.rotation.y = Math.PI / 4; roof.castShadow = true; lg.add(roof);
+      var halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: K.glowTexture("lantern", "rgba(255,220,150,0.85)", "rgba(255,150,60,0.25)"),
+        color: 0xffc07a, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending
+      }));
+      halo.scale.set(1.5, 1.5, 1);
+      halo.position.y = 0.98;
+      lg.add(halo);
+      if (lp.light) {
+        var pl = new THREE.PointLight(0xffa94d, 9, 5.2);
+        pl.position.y = 1.0;
+        lg.add(pl);
+        lanternLights.push(pl);
+      }
+      diorama.add(lg);
+    }
+
+    /* 반딧불 */
+    var fireflies = K.starField(110, 3.2, 5.4, 0.13, 0xffe9a8, 0.9);
+    fireflies.material.blending = THREE.AdditiveBlending;
+    fireflies.position.y = 0.7;
+    diorama.add(fireflies);
+
+    /* ── 유리 항아리(공 45개) ── */
+    var jarGroup = new THREE.Group();
+    jarGroup.position.set(-2.28, 0.16, 0.98);
+    jarGroup.scale.setScalar(0.9);
+    diorama.add(jarGroup);
+    var glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd6f2ff, transparent: true, opacity: 0.17, roughness: 0.06, metalness: 0.0,
+      clearcoat: 1.0, clearcoatRoughness: 0.06, side: THREE.DoubleSide, depthWrite: false
+    });
+    var jarGlass = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.32, 2.95, 48, 1, true), glassMat);
+    jarGlass.position.y = 1.62;
+    jarGroup.add(jarGlass);
+    var jarGold = new THREE.MeshStandardMaterial({ color: 0xffcf5c, roughness: 0.26, metalness: 0.94, emissive: 0x3a2400, emissiveIntensity: 0.5 });
+    var jarTop = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.075, 10, 56), jarGold);
+    jarTop.rotation.x = Math.PI / 2; jarTop.position.y = 3.10; jarTop.castShadow = true; jarGroup.add(jarTop);
+    var jarBot = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.06, 10, 56), jarGold);
+    jarBot.rotation.x = Math.PI / 2; jarBot.position.y = 0.16; jarGroup.add(jarBot);
+    var jarBase = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.52, 0.18, 48), new THREE.MeshStandardMaterial({ color: 0x6a5a2c, roughness: 0.5, metalness: 0.5, emissive: 0x201400, emissiveIntensity: 0.3 }));
+    jarBase.position.y = 0.07; jarBase.receiveShadow = true; jarGroup.add(jarBase);
+    var jarGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: K.glowTexture("jarglow", "rgba(255,230,170,0.6)", "rgba(255,180,80,0.16)"),
+      color: 0xffd489, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    jarGlow.scale.set(4.4, 5.2, 1);
+    jarGlow.position.y = 1.7;
+    jarGroup.add(jarGlow);
+    /* 항아리 바닥을 밝게 — 검은 구멍처럼 보이지 않게 */
+    var jarFloor = new THREE.Mesh(new THREE.CircleGeometry(1.16, 40), new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 0.6, roughness: 0.4, emissive: 0x2a1c05, emissiveIntensity: 0.4 }));
+    jarFloor.rotation.x = -Math.PI / 2;
+    jarFloor.position.y = 0.21;
+    jarGroup.add(jarFloor);
+    for (var hl = 0; hl < 3; hl++) {
+      var strip = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.325, 1.325, 2.6, 4, 1, true, hl * 2.1, 0.10),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false })
+      );
+      strip.position.y = 1.62;
+      jarGroup.add(strip);
+    }
+
+    /* 공 45개 — 스프라이트라서 숫자가 늘 정면을 향한다 */
     var ballMeshes = [];
     var ballPhysics = [];
-    var jarCenter = new THREE.Vector3(0.45, 0, -0.55);
-    for (var b = 1; b <= BALL_N; b++) {
-      var col = (window.LottoCore ? window.LottoCore.ballColor(b) : "#ffd66b");
-      var mat = new THREE.MeshStandardMaterial({
-        map: makeBallTexture(b, col),
-        roughness: 0.32, metalness: 0.22,
-        emissive: new THREE.Color(col).multiplyScalar(0.10),
-        emissiveIntensity: 0.7
-      });
-      var mesh = new THREE.Mesh(ballGeo, mat);
-      mesh.castShadow = true;
+    function resetBall(mesh) {
+      /* 아래층부터 차곡차곡 — 항아리가 공으로 덮히게 */
+      var layer = Math.floor(Math.random() * 4);
+      var maxR = 0.80 * (1 - layer * 0.17);
       var ang = Math.random() * Math.PI * 2;
-      var rad = Math.random() * 1.75;
-      mesh.position.set(Math.cos(ang) * rad, 0.5 + Math.random() * 2.9, Math.sin(ang) * rad);
+      var rad = maxR * Math.sqrt(Math.random());
+      mesh.position.set(Math.cos(ang) * rad, 0.54 + layer * 0.58 + Math.random() * 0.16, Math.sin(ang) * rad);
+      mesh.scale.set(0.50, 0.50, 1);
+      mesh.visible = true;
+    }
+    function makeBallSprite(num) {
+      var col = K.ballColor(num);
+      var mat = new THREE.SpriteMaterial({
+        map: K.ballTexture(num, col), transparent: true, alphaTest: 0.35,
+        depthWrite: true, depthTest: true
+      });
+      var sp = new THREE.Sprite(mat);
+      sp.scale.set(0.50, 0.50, 1);
+      return sp;
+    }
+    for (var b = 1; b <= BALL_N; b++) {
+      var mesh = makeBallSprite(b);
+      resetBall(mesh);
       jarGroup.add(mesh);
       ballMeshes.push(mesh);
       ballPhysics.push({
-        v: new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.6),
-        spin: new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(2)
+        v: new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.4),
+        spin: new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(1.8)
       });
     }
 
-    /* ── 황금 두꺼비 ── */
+    /* ── 황금 두꺼비 피규어 ── */
+    var goldToy = () => new THREE.MeshPhysicalMaterial({
+      color: 0xffc63f, metalness: 0.76, roughness: 0.21, clearcoat: 0.9, clearcoatRoughness: 0.16,
+      emissive: 0x3a2400, emissiveIntensity: 0.30
+    });
+    var goldLight = () => new THREE.MeshPhysicalMaterial({
+      color: 0xfff0b8, metalness: 0.28, roughness: 0.32, clearcoat: 0.75, clearcoatRoughness: 0.2,
+      emissive: 0x2e2000, emissiveIntensity: 0.2
+    });
+    var goldDeep = () => new THREE.MeshStandardMaterial({ color: 0xc4881a, metalness: 0.9, roughness: 0.32 });
+
     var toad = new THREE.Group();
-    toad.position.set(-1.15, 0, 2.15);
-    toad.scale.setScalar(0.66);
-    toad.rotation.y = 0.22;
-    scene.add(toad);
+    toad.position.set(0.72, 0.16, 0.95);
+    toad.rotation.y = -0.34;
+    toad.scale.setScalar(0.90);
+    diorama.add(toad);
 
-    var toadGold = new THREE.MeshStandardMaterial({ color: 0xffcb3d, roughness: 0.34, metalness: 0.62, emissive: 0x7a4a00, emissiveIntensity: 0.55 });
-    var toadLight = new THREE.MeshStandardMaterial({ color: 0xffe9a8, roughness: 0.4, metalness: 0.45, emissive: 0x4a2c00, emissiveIntensity: 0.45 });
-    var darkGold = new THREE.MeshStandardMaterial({ color: 0xc98f1e, roughness: 0.4, metalness: 0.85 });
+    /* 앉은 자리 — 이끼 낀 바위 + 연꽃잎 */
+    var seat = new THREE.Mesh(new THREE.SphereGeometry(1.28, 26, 14), new THREE.MeshStandardMaterial({ color: 0x2f6b3c, roughness: 0.72, metalness: 0.05 }));
+    seat.scale.set(1.15, 0.24, 1.05);
+    seat.position.set(0.72, 0.10, 0.95);
+    seat.receiveShadow = true;
+    diorama.add(seat);
+    var seatLeaf = new THREE.Mesh(new THREE.CircleGeometry(1.32, 26, 0.2, 5.7), new THREE.MeshStandardMaterial({ color: 0x4fa05a, roughness: 0.5, side: THREE.DoubleSide }));
+    seatLeaf.rotation.x = -Math.PI / 2;
+    seatLeaf.position.set(0.72, 0.17, 0.95);
+    diorama.add(seatLeaf);
 
-    var pad = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.12, 24), new THREE.MeshStandardMaterial({ color: 0x1f6b3a, roughness: 0.7, metalness: 0.1 }));
-    pad.position.set(-1.15, 0.07, 2.15);
-    pad.receiveShadow = true;
-    scene.add(pad);
+    /* 두꺼비 발밑 접지 그림자 — 그림자맵이 약해도 묵직하게 보이게 */
+    var contact = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.1, 2.5),
+      new THREE.MeshBasicMaterial({
+        map: K.glowTexture("contact", "rgba(0,0,0,0.62)", "rgba(0,0,0,0.3)"),
+        transparent: true, opacity: 0.55, depthWrite: false
+      })
+    );
+    contact.rotation.x = -Math.PI / 2;
+    contact.position.set(0.72, 0.19, 0.95);
+    diorama.add(contact);
+    contact.scale.set(1.15, 1.15, 1);
 
-    var body = new THREE.Mesh(new THREE.SphereGeometry(1.0, 32, 24), toadGold);
-    body.scale.set(1.16, 0.82, 1.0);
-    body.position.y = 0.86;
-    body.castShadow = true;
-    toad.add(body);
-
-    var belly = new THREE.Mesh(new THREE.SphereGeometry(0.78, 28, 20), toadLight);
-    belly.scale.set(1.0, 0.72, 0.7);
+    var matGold = goldToy(), matCream = goldLight(), matDeep = goldDeep();
+    var torso = new THREE.Mesh(new THREE.SphereGeometry(1.0, 34, 24), matGold);
+    torso.scale.set(1.18, 0.86, 1.02);
+    torso.position.y = 0.95;
+    torso.castShadow = true;
+    toad.add(torso);
+    var belly = new THREE.Mesh(new THREE.SphereGeometry(0.78, 28, 20), matCream);
+    belly.scale.set(1.02, 0.74, 0.66);
     belly.position.set(0, 0.72, 0.5);
     toad.add(belly);
+    var chest = new THREE.Mesh(new THREE.SphereGeometry(0.44, 20, 14), matCream);
+    chest.scale.set(1.1, 0.8, 0.55);
+    chest.position.set(0, 1.18, 0.55);
+    toad.add(chest);
 
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.66, 30, 22), toadGold);
-    head.scale.set(1.12, 0.9, 0.95);
-    head.position.set(0, 1.44, 0.42);
+    var headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.58, 0.30);
+    toad.add(headGroup);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.68, 32, 22), matGold);
+    head.scale.set(1.16, 0.94, 1.0);
     head.castShadow = true;
-    toad.add(head);
+    headGroup.add(head);
+    var browL = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), matGold);
+    browL.scale.set(1.05, 0.38, 0.72); browL.position.set(-0.35, 0.60, 0.06); headGroup.add(browL);
+    var browR = browL.clone(); browR.position.x = 0.35; headGroup.add(browR);
 
-    var eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.27, 20, 16), new THREE.MeshStandardMaterial({ color: 0xfffbe8, roughness: 0.25, metalness: 0.1 }));
-    eyeL.position.set(-0.34, 1.90, 0.30); toad.add(eyeL);
-    var eyeR = eyeL.clone(); eyeR.position.x = 0.34; toad.add(eyeR);
-    var pupL = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 12), new THREE.MeshStandardMaterial({ color: 0x1a1200, roughness: 0.2 }));
-    pupL.position.set(-0.34, 1.93, 0.47); toad.add(pupL);
-    var pupR = pupL.clone(); pupR.position.x = 0.34; toad.add(pupR);
-    var glintL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    glintL.position.set(-0.30, 1.98, 0.56); toad.add(glintL);
-    var glintR = glintL.clone(); glintR.position.x = 0.38; toad.add(glintR);
+    /* 눈 — 흰자·홍채·동공·반짝임 */
+    var eyes = [];
+    for (var es = -1; es <= 1; es += 2) {
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.295, 22, 16), new THREE.MeshPhysicalMaterial({
+        color: 0xfffdf0, roughness: 0.16, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06
+      }));
+      eye.position.set(es * 0.35, 0.46, 0.12);
+      headGroup.add(eye);
+      var iris = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), new THREE.MeshStandardMaterial({
+        color: 0xffb02e, roughness: 0.22, metalness: 0.35, emissive: 0x4a2600, emissiveIntensity: 0.6
+      }));
+      iris.position.set(es * 0.35, 0.47, 0.25);
+      headGroup.add(iris);
+      var pupil = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 10), new THREE.MeshStandardMaterial({ color: 0x120c00, roughness: 0.2 }));
+      pupil.position.set(es * 0.35, 0.47, 0.345);
+      headGroup.add(pupil);
+      var glint = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      glint.position.set(es * 0.35 - 0.05, 0.535, 0.375);
+      headGroup.add(glint);
+      eyes.push({ side: es, eye: eye, iris: iris, pupil: pupil, glint: glint, x: es * 0.35 });
+    }
 
-    /* 입 (웃는 곡선) */
-    var mouth = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.036, 8, 24, Math.PI), new THREE.MeshStandardMaterial({ color: 0x6b3d00, roughness: 0.5, metalness: 0.3 }));
-    mouth.position.set(0, 1.30, 0.99);
-    mouth.rotation.set(Math.PI * 0.5, 0, 0);
-    toad.add(mouth);
-
-    /* 콧구멍 */
-    var nostrilGeo = new THREE.SphereGeometry(0.035, 8, 8);
+    /* 입 — 미소 곡선 + 목구멍 */
+    var mouth = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.034, 8, 26, Math.PI), new THREE.MeshStandardMaterial({ color: 0x5c3300, roughness: 0.5, metalness: 0.3 }));
+    mouth.position.set(0, -0.30, 0.63);
+    mouth.rotation.set(0, 0, Math.PI);
+    headGroup.add(mouth);
+    var throat = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), new THREE.MeshStandardMaterial({ color: 0x6d1414, roughness: 0.65 }));
+    throat.position.set(0, -0.34, 0.64);
+    throat.scale.set(0.85, 0.12, 0.3);
+    throat.visible = false;
+    headGroup.add(throat);
+    var cheekL = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffa9a0, roughness: 0.5, metalness: 0.05 }));
+    cheekL.scale.set(0.9, 0.7, 0.5); cheekL.position.set(-0.52, -0.10, 0.44); headGroup.add(cheekL);
+    var cheekR = cheekL.clone(); cheekR.position.x = 0.52; headGroup.add(cheekR);
+    var nostrilGeo = new THREE.SphereGeometry(0.032, 8, 8);
     var nostrilMat = new THREE.MeshStandardMaterial({ color: 0x5a3800 });
-    var n1 = new THREE.Mesh(nostrilGeo, nostrilMat); n1.position.set(-0.12, 1.50, 1.02); toad.add(n1);
-    var n2 = n1.clone(); n2.position.x = 0.12; toad.add(n2);
+    var n1 = new THREE.Mesh(nostrilGeo, nostrilMat); n1.position.set(-0.11, -0.06, 0.66); headGroup.add(n1);
+    var n2 = n1.clone(); n2.position.x = 0.11; headGroup.add(n2);
 
-    /* 앞다리 · 뒷다리 */
-    function makeLeg(x, z, s) {
+    /* 다리 — 앞다리 2 · 뒷다리 2 (발가락 3개) */
+    function makeLeg(x, z, scale, front) {
       var g = new THREE.Group();
-      var thigh = new THREE.Mesh(new THREE.SphereGeometry(0.30, 16, 12), toadGold);
-      thigh.scale.set(1.0, 0.72, 1.35);
-      thigh.position.set(0, 0.34, 0);
+      var thigh = new THREE.Mesh(new THREE.SphereGeometry(front ? 0.26 : 0.34, 18, 14), matGold);
+      thigh.scale.set(1.0, 0.72, front ? 1.15 : 1.4);
+      thigh.position.set(0, front ? 0.28 : 0.40, 0);
+      thigh.castShadow = true;
       g.add(thigh);
-      var foot = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), toadLight);
-      foot.scale.set(1.2, 0.45, 1.5);
-      foot.position.set(0, 0.14, 0.32);
-      g.add(foot);
-      g.position.set(x, 0.12, z);
-      g.scale.setScalar(s);
+      var shin = new THREE.Mesh(new THREE.SphereGeometry(front ? 0.16 : 0.20, 14, 10), matCream);
+      shin.scale.set(1.0, 0.9, 1.2);
+      shin.position.set(0, front ? 0.10 : 0.16, 0.28);
+      g.add(shin);
+      for (var t = -1; t <= 1; t++) {
+        var toe = new THREE.Mesh(new THREE.SphereGeometry(front ? 0.075 : 0.09, 10, 8), matCream);
+        toe.scale.set(1.0, 0.5, 1.7);
+        toe.position.set(t * 0.11, 0.05, 0.36);
+        g.add(toe);
+      }
+      g.position.set(x, 0.02, z);
+      g.scale.setScalar(scale);
       return g;
     }
-    var legFL = makeLeg(-0.70, 0.66, 1.0); toad.add(legFL);
-    var legFR = makeLeg(0.70, 0.66, 1.0); toad.add(legFR);
-    var legBL = makeLeg(-0.94, -0.22, 1.15); toad.add(legBL);
-    var legBR = makeLeg(0.94, -0.22, 1.15); toad.add(legBR);
+    var legFL = makeLeg(-0.62, 0.72, 0.95, true); toad.add(legFL);
+    var legFR = makeLeg(0.62, 0.72, 0.95, true); toad.add(legFR);
+    var legBL = makeLeg(-1.0, -0.20, 1.18, false); toad.add(legBL);
+    var legBR = makeLeg(1.0, -0.20, 1.18, false); toad.add(legBR);
 
-    /* 등 혹 */
-    var wartMat = new THREE.MeshStandardMaterial({ color: 0xe0a92a, roughness: 0.45, metalness: 0.8 });
+    /* 등 혹 — 황금 구슬 */
     var wartGeo = new THREE.SphereGeometry(0.105, 10, 8);
-    var wartPos = [[-0.5, 1.5, -0.28], [0.42, 1.46, -0.34], [0, 1.62, -0.16], [-0.72, 1.18, -0.30], [0.66, 1.16, -0.26], [0.12, 1.72, -0.05]];
+    var wartMat = new THREE.MeshStandardMaterial({ color: 0xe6ac2c, roughness: 0.35, metalness: 0.85 });
+    var wartPos = [[-0.52, 1.52, -0.30], [0.44, 1.48, -0.36], [0, 1.64, -0.18], [-0.74, 1.18, -0.32], [0.68, 1.16, -0.28], [0.12, 1.74, -0.06]];
     for (var w = 0; w < wartPos.length; w++) {
       var wart = new THREE.Mesh(wartGeo, wartMat);
       wart.position.set(wartPos[w][0], wartPos[w][1], wartPos[w][2]);
       toad.add(wart);
     }
 
-    /* 왕관 같은 황금 장식 */
-    var crown = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.045, 8, 24), goldMat);
-    crown.rotation.x = Math.PI / 2;
-    crown.position.set(0, 2.04, 0.16);
-    toad.add(crown);
+    /* 왕관 — 황금 테 + 보석 3개 */
+    var crown = new THREE.Group();
+    var crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.045, 8, 26), jarGold);
+    crownRing.rotation.x = Math.PI / 2;
+    crown.add(crownRing);
+    for (var cp = 0; cp < 3; cp++) {
+      var spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.20, 6), jarGold);
+      var sa = (cp / 3) * Math.PI * 2;
+      spike.position.set(Math.cos(sa) * 0.28, 0.12, Math.sin(sa) * 0.28);
+      crown.add(spike);
+      var gem = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), new THREE.MeshStandardMaterial({
+        color: [0xff5b7a, 0x5bd8ff, 0x9bff9b][cp], emissive: [0x5c0016, 0x003a52, 0x004010][cp], emissiveIntensity: 0.9, roughness: 0.25
+      }));
+      gem.position.set(Math.cos(sa) * 0.30, 0.05, Math.sin(sa) * 0.30);
+      crown.add(gem);
+    }
+    crown.position.set(0, 0.72, 0.16);
+    crown.rotation.set(-0.16, 0.4, 0);
+    headGroup.add(crown);
 
     /* 혀 */
     var tongueGroup = new THREE.Group();
     scene.add(tongueGroup);
-    var tongueMat = new THREE.MeshStandardMaterial({ color: 0xff6f96, roughness: 0.42, metalness: 0.1, emissive: 0x5c0018, emissiveIntensity: 0.4 });
-    var tongue = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.13, 1, 10, 1, true), tongueMat);
+    var tongueMat = new THREE.MeshStandardMaterial({ color: 0xff6f96, roughness: 0.38, metalness: 0.1, emissive: 0x5c0018, emissiveIntensity: 0.45 });
+    var tongue = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.16, 1, 12, 1, true), tongueMat);
     tongueGroup.add(tongue);
-    var tip = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), tongueMat);
+    var tip = new THREE.Mesh(new THREE.SphereGeometry(0.155, 14, 10), tongueMat);
+    tip.scale.set(1, 0.85, 1.15);
     tongueGroup.add(tip);
     tongueGroup.visible = false;
 
-    /* 💩 파티클 */
+    /* 파티클: 💩 · 냄새 · 별가루 */
     var poopMat = new THREE.MeshStandardMaterial({ color: 0x6a4a22, roughness: 0.85 });
     var poopGroup = new THREE.Group();
     scene.add(poopGroup);
     var poopBits = [];
-    for (var pb = 0; pb < 10; pb++) {
-      var bit = new THREE.Mesh(new THREE.SphereGeometry(0.09 + Math.random() * 0.05, 8, 6), poopMat);
+    var poopGeo = new THREE.SphereGeometry(1, 8, 6);
+    for (var pb = 0; pb < 12; pb++) {
+      var bit = new THREE.Mesh(poopGeo, poopMat);
+      bit.scale.setScalar(0.08 + Math.random() * 0.05);
       bit.visible = false;
       poopGroup.add(bit);
       poopBits.push({ mesh: bit, v: new THREE.Vector3(), life: 0 });
     }
-    var stinkMat = new THREE.MeshBasicMaterial({ color: 0x9bff9b, transparent: true, opacity: 0.35 });
     var stink = new THREE.Group();
     scene.add(stink);
     var stinkBits = [];
-    for (var sb = 0; sb < 5; sb++) {
-      var ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.02, 6, 16), stinkMat.clone());
+    for (var sb = 0; sb < 6; sb++) {
+      var ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.12, 0.018, 6, 16),
+        new THREE.MeshBasicMaterial({ color: 0x9bff9b, transparent: true, opacity: 0.3, depthWrite: false })
+      );
       ring.visible = false;
       stink.add(ring);
       stinkBits.push({ mesh: ring, life: 0, dir: sb });
     }
 
-    /* 반짝이 */
-    var sparkMat = new THREE.PointsMaterial({ color: 0xffe08a, size: 0.12, transparent: true, opacity: 0.9, depthWrite: false });
+    /* 배출 착지 접시 */
+    var trayPlate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.82, 0.88, 0.08, 32),
+      new THREE.MeshStandardMaterial({ color: 0x5a4318, roughness: 0.35, metalness: 0.8, emissive: 0x2a1c00, emissiveIntensity: 0.4 })
+    );
+    trayPlate.position.set(2.72, 0.14, 1.95);
+    trayPlate.scale.set(1.0, 1, 0.72);
+    trayPlate.receiveShadow = true;
+    diorama.add(trayPlate);
+    var trayRing = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.035, 8, 32), jarGold);
+    trayRing.rotation.x = Math.PI / 2;
+    trayRing.position.set(2.72, 0.19, 1.95);
+    trayRing.scale.set(1.0, 0.72, 1);
+    diorama.add(trayRing);
+
+    /* 공 반짝임 */
+    var sparkMat = new THREE.PointsMaterial({
+      map: K.glowTexture("spark", "rgba(255,255,255,1)", "rgba(255,220,140,0.5)"),
+      color: 0xffe6a0, size: 0.22, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending
+    });
     var sparkGeo = new THREE.BufferGeometry();
     var sparkArr = [];
-    for (var sp = 0; sp < 60; sp++) sparkArr.push((Math.random() - 0.5) * 4, Math.random() * 3.6, (Math.random() - 0.5) * 4);
+    for (var sp = 0; sp < 70; sp++) sparkArr.push((Math.random() - 0.5) * 4.4, Math.random() * 3.8, (Math.random() - 0.5) * 4.4);
     sparkGeo.setAttribute("position", new THREE.Float32BufferAttribute(sparkArr, 3));
     var sparks = new THREE.Points(sparkGeo, sparkMat);
-    sparks.position.set(-0.4, 0.5, 1.4);
-    scene.add(sparks);
+    sparks.position.set(-0.4, 0.6, 1.0);
+    diorama.add(sparks);
 
-    /* 황금 받침대 (배출된 공 자리) */
-    var trayPlate = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.95, 0.09, 32), new THREE.MeshStandardMaterial({ color: 0x2a1c06, roughness: 0.4, metalness: 0.7 }));
-    trayPlate.position.set(0.78, 0.05, 2.35);
-    trayPlate.scale.set(1.05, 1, 0.7);
-    scene.add(trayPlate);
-
-    var ejectedMeshes = [];
+    var shots = [];
+    var captured = null;
 
     /* ── 카메라 · 입력 ── */
     function updateCamera() {
@@ -327,102 +923,92 @@ var ToadStage = (function () {
       camera.lookAt(cam.target);
     }
     updateCamera();
+    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 5.2, maxDist: 15, minPhi: 0.05, maxPhi: 1.05 });
 
-    var pointers = {};
-    var drag = null;
-    var pinchStart = 0;
-    canvas.style.touchAction = "none";
-
-    canvas.addEventListener("pointerdown", function (e) {
-      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-      if (Object.keys(pointers).length === 1) drag = { x: e.clientX, y: e.clientY, theta: cam.theta, phi: cam.phi };
-      if (Object.keys(pointers).length === 2) {
-        var ids = Object.keys(pointers);
-        pinchStart = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y);
-      }
-      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    canvas.addEventListener("pointermove", function (e) {
-      if (!pointers[e.pointerId]) return;
-      pointers[e.pointerId].x = e.clientX; pointers[e.pointerId].y = e.clientY;
-      var ids = Object.keys(pointers);
-      if (ids.length >= 2) {
-        var d = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y);
-        if (pinchStart > 0) cam.dist = Math.max(4.6, Math.min(14, cam.dist * (pinchStart / Math.max(d, 1))));
-        pinchStart = d;
-        updateCamera();
-        return;
-      }
-      if (drag) {
-        cam.theta = drag.theta - (e.clientX - drag.x) * 0.008;
-        cam.phi = Math.max(0.04, Math.min(1.15, drag.phi + (e.clientY - drag.y) * 0.005));
-        updateCamera();
-      }
-    });
-    function releasePointer(e) {
-      delete pointers[e.pointerId];
-      if (Object.keys(pointers).length === 0) { drag = null; pinchStart = 0; }
-    }
-    canvas.addEventListener("pointerup", releasePointer);
-    canvas.addEventListener("pointercancel", releasePointer);
-    canvas.addEventListener("wheel", function (e) {
-      e.preventDefault();
-      cam.dist = Math.max(4.6, Math.min(14, cam.dist + e.deltaY * 0.006));
-      updateCamera();
-    }, { passive: false });
-
-    /* ── 상태 (create() 와 공유) ── */
     state.headYaw = 0; state.headYawTarget = 0; state.blink = 0;
     var raf = null;
 
-    function ballIndexFor(num) { return num - 1; }
-
-    function pickTarget(number) {
-      state.targetBall = ballMeshes[ballIndexFor(number)];
-      state.headYawTarget = Math.atan2(
-        state.targetBall.position.x - toad.position.x,
-        state.targetBall.position.z - toad.position.z + 3
-      );
+    function ballWorld(mesh, out) {
+      return mesh.getWorldPosition(out || new THREE.Vector3());
     }
 
-    function spawnPoop() {
+    function pickTarget(number) {
+      var mesh = ballMeshes[number - 1];
+      state.targetBall = mesh;
+      if (!mesh) return;
+      var world = ballWorld(mesh);
+      var dx = world.x - toad.position.x;
+      var dz = world.z - toad.position.z;
+      var ang = Math.atan2(dx, dz) - toad.rotation.y;
+      ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+      state.headYawTarget = K.clamp(ang, -0.5, 0.5);
+    }
+
+    function mouthWorld() {
+      return headGroup.localToWorld(new THREE.Vector3(0, -0.22, 0.62));
+    }
+
+    function spawnPoop(at) {
       for (var i = 0; i < poopBits.length; i++) {
         var p = poopBits[i];
         p.mesh.visible = true;
-        p.mesh.position.set(toad.position.x + (Math.random() - 0.5) * 0.5, 0.65, toad.position.z - 0.8);
-        p.v.set((Math.random() - 0.5) * 1.6, 1.6 + Math.random() * 1.6, -0.9 - Math.random() * 1.2);
+        p.mesh.position.set(at.x + rand(-0.22, 0.22), at.y + rand(-0.1, 0.2), at.z + rand(-0.2, 0.2));
+        p.v.set(rand(-1.4, 1.4), rand(1.2, 2.6), rand(-1.2, 0.8));
         p.life = 1.0;
       }
       for (var k = 0; k < stinkBits.length; k++) {
-        var s2 = stinkBits[k];
-        s2.mesh.visible = true;
-        s2.life = 1.0;
-        s2.mesh.position.set(toad.position.x + (Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.6, toad.position.z - 0.7);
+        var s = stinkBits[k];
+        s.mesh.visible = true;
+        s.life = 1.0;
+        s.mesh.position.set(at.x + rand(-0.3, 0.3), at.y + rand(0.1, 0.5), at.z + rand(-0.3, 0.3));
       }
     }
 
-    function ejectBall(number, idx) {
-      var col = window.LottoCore ? window.LottoCore.ballColor(number) : "#ffd66b";
-      var m = new THREE.Mesh(ballGeo, new THREE.MeshStandardMaterial({
-        map: makeBallTexture(number, col), roughness: 0.3, metalness: 0.2,
-        emissive: new THREE.Color(col).multiplyScalar(0.35), emissiveIntensity: 1.0
-      }));
-      m.scale.setScalar(0.96);
-      m.position.set(toad.position.x, 0.8, toad.position.z - 0.9);
-      scene.add(m);
-      ejectedMeshes.push({ mesh: m, t: 0, from: m.position.clone(), to: new THREE.Vector3(-0.05 + idx * 0.34, 0.28, 2.35) });
-      spawnPoop();
+    function ejectBall(number, idx, mesh) {
+      var m = mesh;
+      if (!m) m = makeBallSprite(number);
+      if (m.parent !== scene) scene.attach(m);
+      m.visible = true;
+      m.scale.set(0.56, 0.56, 1);
+      var rear = toad.localToWorld(new THREE.Vector3(0.0, 0.55, -0.9));
+      m.position.copy(rear);
+      shots.push({
+        mesh: m, t: 0,
+        from: rear.clone(),
+        to: new THREE.Vector3(2.72 + (idx - 2.5) * 0.12, 0.42, 1.95),
+        number: number
+      });
+      spawnPoop(rear);
     }
 
+    function resetEjected() {
+      for (var i = 0; i < shots.length; i++) {
+        var s = shots[i];
+        if (s.mesh.parent === scene) jarGroup.attach(s.mesh);
+        s.mesh.visible = false;
+      }
+      shots.length = 0;
+      for (var j = 0; j < poopBits.length; j++) { poopBits[j].life = 0; poopBits[j].mesh.visible = false; }
+      for (var k = 0; k < stinkBits.length; k++) { stinkBits[k].life = 0; stinkBits[k].mesh.visible = false; }
+      if (captured && captured.mesh.parent === scene) jarGroup.attach(captured.mesh);
+      captured = null;
+      for (var b = 0; b < ballMeshes.length; b++) {
+        if (ballMeshes[b].parent !== jarGroup) jarGroup.attach(ballMeshes[b]);
+        resetBall(ballMeshes[b]);
+      }
+    }
+
+    /* ── 공 물리(항아리 안) ── */
     function updatePhysics(dt, excite) {
-      var R = 1.92;
+      var R = 1.02;
       for (var i = 0; i < ballMeshes.length; i++) {
         var m = ballMeshes[i], ph = ballPhysics[i];
-        ph.v.y -= 2.4 * dt;
+        if (m.parent !== jarGroup || !m.visible) continue;
+        ph.v.y -= 1.9 * dt;
         if (excite) {
-          ph.v.x += (Math.random() - 0.5) * 2.2 * dt;
-          ph.v.z += (Math.random() - 0.5) * 2.2 * dt;
-          ph.v.y += Math.random() * 1.6 * dt;
+          ph.v.x += (Math.random() - 0.5) * 1.1 * dt;
+          ph.v.z += (Math.random() - 0.5) * 1.1 * dt;
+          ph.v.y += Math.random() * 0.7 * dt;
         }
         m.position.x += ph.v.x * dt;
         m.position.z += ph.v.z * dt;
@@ -433,151 +1019,257 @@ var ToadStage = (function () {
           m.position.x = nx * R; m.position.z = nz * R;
           var dot = ph.v.x * nx + ph.v.z * nz;
           ph.v.x -= 2 * dot * nx; ph.v.z -= 2 * dot * nz;
-          ph.v.x *= -0.55; ph.v.z *= -0.55;
+          ph.v.x *= -0.5; ph.v.z *= -0.5;
         }
-        if (m.position.y < 0.36) { m.position.y = 0.36; ph.v.y = Math.abs(ph.v.y) * 0.52 + 0.3; }
-        if (m.position.y > 3.42) { m.position.y = 3.42; ph.v.y = -Math.abs(ph.v.y) * 0.55; }
-        ph.v.multiplyScalar(1 - 0.6 * dt);
-        m.rotation.x += ph.spin.x * dt; m.rotation.y += ph.spin.y * dt; m.rotation.z += ph.spin.z * dt;
+        if (m.position.y < 0.44) { m.position.y = 0.44; ph.v.y = Math.abs(ph.v.y) * 0.45 + 0.16; }
+        if (m.position.y > 2.86) { m.position.y = 2.86; ph.v.y = -Math.abs(ph.v.y) * 0.45; }
+        ph.v.multiplyScalar(1 - 0.55 * dt);
       }
     }
 
+    /* ── 두꺼비 몸짓 ── */
     function updateToad(dt, time) {
-      var bob = Math.sin(time * 2.1) * 0.035;
-      toad.position.y = bob + (state.hop || 0) - state.squat * 0.16;
-      toad.scale.set(0.66 * (1 + state.belly * 0.06), 0.66 * (1 + state.belly * 0.04 - state.squat * 0.05), 0.66);
-      state.headYaw += (state.headYawTarget - state.headYaw) * Math.min(1, dt * 5);
-      head.rotation.y = state.headYaw * 0.7;
-      eyeL.position.x = -0.34 + state.headYaw * 0.10;
-      eyeR.position.x = 0.34 + state.headYaw * 0.10;
-      pupL.position.x = -0.34 + state.headYaw * 0.16;
-      pupR.position.x = 0.34 + state.headYaw * 0.16;
-      glintL.position.x = -0.30 + state.headYaw * 0.16;
-      glintR.position.x = 0.38 + state.headYaw * 0.16;
-      mouth.rotation.z = 0;
-      mouth.scale.setScalar(1 + state.mouth * 0.5);
-      belly.scale.set(1.0 + state.belly * 0.10, 0.72 + state.belly * 0.09, 0.7 + state.belly * 0.12);
-      if (state.blink > 0) {
-        eyeL.scale.y = Math.max(0.12, state.blink);
-        eyeR.scale.y = Math.max(0.12, state.blink);
-      } else {
-        eyeL.scale.y = 1; eyeR.scale.y = 1;
+      var breathe = Math.sin(time * 1.5) * 0.012;
+      var squat = state.squat || 0;
+      var hop = state.hop || 0;
+      var jitter = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 0.05 : 0;
+      var step = state.move || 0;
+      toad.position.y = 0.16 + breathe + hop - squat * 0.09;
+      toad.position.x = 0.72 + jitter - step * 0.12;
+      toad.position.z = 0.95 + step * 0.05;
+      contact.position.x = toad.position.x;
+      contact.position.z = toad.position.z;
+      contact.material.opacity = 0.55 - hop * 1.2;
+      contact.scale.setScalar(1 + hop * 0.15);
+      var bellyAmt = state.belly || 0;
+      toad.scale.set(
+        0.90 * (1 + bellyAmt * 0.05 + squat * 0.04),
+        0.90 * (1 - squat * 0.08 + bellyAmt * 0.02),
+        0.90 * (1 + bellyAmt * 0.04 + squat * 0.04)
+      );
+      toad.rotation.z = Math.sin(time * 1.1) * 0.012 - squat * 0.03;
+      toad.rotation.x = hop * 0.12 - squat * 0.05;
+
+      state.headYaw += (state.headYawTarget - state.headYaw) * Math.min(1, dt * 2.6);
+      headGroup.rotation.y = state.headYaw;
+      headGroup.rotation.x = -0.04 + (state.mouth || 0) * 0.06 + (state.lookUp || 0) * 0.2;
+      headGroup.position.y = 1.58 + breathe * 0.6 + squat * 0.04;
+
+      /* 눈: 시선 추적 + 깜빡임 */
+      var look = state.headYaw * 0.55;
+      for (var i = 0; i < eyes.length; i++) {
+        var e = eyes[i];
+        var squeeze = state.squint ? 1 - state.squint * 0.55 : 1;
+        var blink = state.blink > 0 ? Math.max(0.1, state.blink) : 1;
+        e.eye.scale.y = blink * squeeze;
+        e.iris.scale.y = blink * squeeze;
+        e.pupil.scale.y = blink * squeeze;
+        e.glint.scale.y = blink * squeeze;
+        e.eye.position.x = e.x + look * 0.10;
+        e.iris.position.x = e.x + look * 0.15;
+        e.pupil.position.x = e.x + look * 0.16;
+        e.glint.position.x = e.x + look * 0.16 - 0.045;
       }
-      var jitter = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 0.06 : 0;
-      toad.position.x = -1.15 + jitter;
+
+      /* 입·볼·목 */
+      var mouthOpen = state.mouth || 0;
+      throat.visible = mouthOpen > 0.12;
+      throat.scale.set(0.85, 0.12 + mouthOpen * 0.9, 0.3);
+      throat.position.set(0, -0.34 - mouthOpen * 0.02, 0.64);
+      mouth.scale.setScalar(1 + mouthOpen * 0.35);
+      mouth.position.y = -0.26 - mouthOpen * 0.06;
+      cheekL.scale.set(0.9 + mouthOpen * 0.22, 0.7 + mouthOpen * 0.16, 0.5 + mouthOpen * 0.2);
+      cheekR.scale.copy(cheekL.scale);
+
+      /* 배 */
+      belly.scale.set(1.02 + bellyAmt * 0.09, 0.74 + bellyAmt * 0.10, 0.66 + bellyAmt * 0.12);
+      chest.scale.set(1.1 + bellyAmt * 0.05, 0.8 + bellyAmt * 0.04, 0.55 + bellyAmt * 0.05);
+
+      /* 다리 — 깡충·쪼그림에 반응 */
+      var legLift = hop > 0 ? hop * 0.6 : 0;
+      legBL.rotation.x = -legLift * 1.2 + squat * 0.2;
+      legBR.rotation.x = -legLift * 1.2 + squat * 0.2;
+      legFL.rotation.x = legLift * 0.7;
+      legFR.rotation.x = legLift * 0.7;
+
+      /* 왕관 반짝 */
+      crown.rotation.y = 0.4 + Math.sin(time * 0.7) * 0.06;
+      crown.position.y = 0.72 + breathe * 0.4;
+
+      /* 혀 */
+      if (state.phase === "tongue") {
+        var pT = K.clamp(state.t / (PHASES[PHASE_INDEX.tongue].dur / state.speed), 0, 1);
+        updateTongue(K.easeOut(pT) * 0.92 + 0.08);
+      } else if (state.phase === "retract") {
+        var pR = K.clamp(state.t / (PHASES[PHASE_INDEX.retract].dur / state.speed), 0, 1);
+        updateTongue(1 - K.ease(pR));
+      } else if (state.phase !== "swallow") {
+        tongueGroup.visible = false;
+      }
     }
 
-    function updateTongue(progress, retract) {
+    function updateTongue(reach) {
       if (!state.targetBall) { tongueGroup.visible = false; return; }
-      var from = new THREE.Vector3(toad.position.x, 1.16 + toad.position.y, toad.position.z + 0.72);
-      var to = state.targetBall.position.clone().add(jarGroup.position);
+      var from = mouthWorld();
+      var to = ballWorld(state.targetBall);
       var dist = from.distanceTo(to);
-      var len = retract ? 0 : dist * progress;
-      if (len < 0.05) { tongueGroup.visible = false; return; }
+      var len = Math.max(0, Math.min(1.02, reach)) * dist;
+      if (len < 0.06) { tongueGroup.visible = false; return; }
       tongueGroup.visible = true;
       var dir = new THREE.Vector3().subVectors(to, from).normalize();
       var end = from.clone().add(dir.clone().multiplyScalar(len));
       var mid = from.clone().add(end).multiplyScalar(0.5);
+      mid.y += Math.sin(reach * Math.PI) * 0.18;
       tongue.position.copy(mid);
       tongue.scale.set(1, len, 1);
       tongue.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       tip.position.copy(end);
+      /* 공을 잡으면 혀 끝에 붙인다 */
+      if (state.phase === "retract" && captured) {
+        var m = captured.mesh;
+        if (m.parent !== scene) scene.attach(m);
+        m.position.copy(end);
+        m.scale.set(0.5, 0.5, 1);
+      }
     }
 
-    function render(time) {
-      dt = Math.min(0.05, dt);
-      updateToad(dt, time);
-      updatePhysics(dt, state.running && state.phase !== "idle");
-      /* 배출된 공 이동 */
-      for (var i = 0; i < ejectedMeshes.length; i++) {
-        var e = ejectedMeshes[i];
-        e.t = Math.min(1, e.t + dt * 1.6);
-        var p = e.t;
-        e.mesh.position.x = e.from.x + (e.to.x - e.from.x) * p;
-        e.mesh.position.z = e.from.z + (e.to.z - e.from.z) * p;
-        e.mesh.position.y = e.from.y + (e.to.y - e.from.y) * p + Math.sin(p * Math.PI) * 1.3;
-        if (e.t < 1) { e.mesh.rotation.x += dt * 6; e.mesh.rotation.z += dt * 4; }
-        else {
-          /* 배출된 공은 트레이(HTML 점수판)로 사라진다 — 화면에 쌓이지 않는다 */
-          e.mesh.visible = false;
-          e.mesh.scale.setScalar(0.01);
+    function updateShots(dt) {
+      for (var i = 0; i < shots.length; i++) {
+        var s = shots[i];
+        s.t = Math.min(1, s.t + dt * 0.85);
+        var p = s.t;
+        s.mesh.position.x = K.lerp(s.from.x, s.to.x, p);
+        s.mesh.position.z = K.lerp(s.from.z, s.to.z, p);
+        s.mesh.position.y = K.lerp(s.from.y, s.to.y, p) + Math.sin(p * Math.PI) * 1.5;
+        if (p < 1) {
+          s.mesh.rotation.z += dt * 3;
+          s.mesh.scale.set(0.56 + Math.sin(p * Math.PI) * 0.1, 0.56 + Math.sin(p * Math.PI) * 0.1, 1);
+        } else {
+          s.mesh.visible = false;
         }
       }
-      /* 💩 파티클 */
+    }
+
+    function render(dt, time) {
+      updateToad(dt, time);
+      updatePhysics(dt, state.running && state.phase !== "idle");
+      updateShots(dt);
+
+      /* 💩 · 냄새 */
       for (var j = 0; j < poopBits.length; j++) {
         var b2 = poopBits[j];
         if (b2.life <= 0) continue;
-        b2.life -= dt * 0.9;
-        b2.v.y -= 7 * dt;
+        b2.life -= dt * 0.75;
+        b2.v.y -= 5.5 * dt;
         b2.mesh.position.addScaledVector(b2.v, dt);
         b2.mesh.visible = b2.life > 0;
-        b2.mesh.scale.setScalar(0.4 + b2.life * 0.8);
+        var s2 = 0.05 + b2.life * 0.07;
+        b2.mesh.scale.setScalar(s2);
       }
       for (var k = 0; k < stinkBits.length; k++) {
         var st = stinkBits[k];
         if (st.life <= 0) continue;
-        st.life -= dt * 1.1;
+        st.life -= dt * 0.8;
         st.mesh.visible = st.life > 0;
-        st.mesh.position.y += dt * 1.4;
-        st.mesh.scale.setScalar(1 + (1 - st.life) * 2.2);
-        st.mesh.rotation.z += dt * 2;
-        st.mesh.material.opacity = Math.max(0, st.life * 0.4);
+        st.mesh.position.y += dt * 1.1;
+        st.mesh.scale.setScalar(1 + (1 - st.life) * 2.0);
+        st.mesh.rotation.z += dt * 1.5;
+        st.mesh.material.opacity = Math.max(0, st.life * 0.35);
       }
-      sparks.rotation.y = time * 0.25;
-      halo.material.opacity = 0.12 + Math.sin(time * 1.7) * 0.05;
-      if (state.phase === "tongue") updateTongue(state.t / PHASES[PHASE_INDEX.tongue].dur, false);
-      else if (state.phase === "retract") updateTongue(1, true);
-      else if (state.phase !== "swallow") tongueGroup.visible = false;
 
+      /* 물결 · 반딧불 · 반짝임 · 석등 */
+      for (var r = 0; r < ripples.length; r++) {
+        var rip = ripples[r];
+        var ph = ((time * 0.22 + rip.userData.ph) % 1 + 1) % 1;
+        var rs = 0.25 + ph * 1.85;
+        rip.scale.setScalar(rs);
+        rip.material.opacity = 0.28 * (1 - ph);
+      }
+      fireflies.rotation.y = time * 0.05;
+      fireflies.position.y = 0.7 + Math.sin(time * 0.4) * 0.15;
+      sparks.rotation.y = time * 0.18;
+      for (var fl = 0; fl < lanternFlames.length; fl++) {
+        lanternFlames[fl].material.emissiveIntensity = 1.3 + Math.sin(time * 2.3 + fl) * 0.25;
+      }
+      for (var ll = 0; ll < lanternLights.length; ll++) {
+        lanternLights[ll].intensity = 8.5 + Math.sin(time * 2.1 + ll * 2) * 1.2;
+      }
+      stars.rotation.y = time * 0.006;
+      jarGlow.material.opacity = 0.42 + Math.sin(time * 1.2) * 0.07;
+
+      /* 살짝 숨 쉬는 카메라 (사용자가 만지지 않을 때만) */
+      if (!orbit.isDragging()) {
+        var drift = Math.sin(time * 0.16) * 0.02;
+        camera.position.x += drift * 0.4;
+        camera.lookAt(cam.target);
+      }
       renderer.render(scene, camera);
     }
 
     var dt = 0.016;
+    var last = 0;
 
     function resize() {
       var w = canvas.clientWidth || 360;
       var h = canvas.clientHeight || 240;
+      if (w < 2 || h < 2) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     }
-    if (typeof ResizeObserver !== "undefined") {
-      var ro = new ResizeObserver(resize);
-      ro.observe(canvas);
-    }
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
     resize();
 
-    var last = 0;
     function loop(now) {
       raf = requestAnimationFrame(loop);
       if (!last) last = now;
-      dt = Math.min(0.05, (now - last) / 1000);
+      var t = now / 1000;
+      dt = Math.min(0.06, t - last / 1000);
+      dt = Math.max(0.001, Math.min(0.06, dt));
       last = now;
       hook.tick(dt);
-      render(now / 1000);
+      render(dt, t);
     }
     raf = requestAnimationFrame(loop);
 
     return {
       mode: "3d",
-      scene: scene, camera: camera,
+      scene: scene, camera: camera, renderer: renderer,
       updateCamera: updateCamera,
       setCamera: function (theta, phi, dist) { cam.theta = theta; cam.phi = phi; cam.dist = dist; updateCamera(); },
       pickTarget: pickTarget,
       ejectBall: ejectBall,
-      resetEjected: function () {
-        for (var i = 0; i < ejectedMeshes.length; i++) scene.remove(ejectedMeshes[i].mesh);
-        ejectedMeshes.length = 0;
+      resetEjected: resetEjected,
+      captureBall: function (number) {
+        var m = ballMeshes[number - 1];
+        if (!m) return null;
+        if (m.parent !== scene) scene.attach(m);
+        captured = { mesh: m, number: number };
+        return captured;
       },
+      swallowBall: function (dtRatio) {
+        if (!captured) return;
+        var m = captured.mesh;
+        var mouth = mouthWorld();
+        m.position.lerp(mouth, Math.min(0.35, dtRatio * 0.5));
+        m.scale.set(Math.max(0.05, 0.5 - dtRatio * 0.4), Math.max(0.05, 0.5 - dtRatio * 0.4), 1);
+      },
+      takeCaptured: function () {
+        var c = captured;
+        captured = null;
+        return c;
+      },
+      hasCaptured: function () { return !!captured; },
       resize: resize,
       dispose: function () {
         if (raf) cancelAnimationFrame(raf);
+        orbit.reset();
         renderer.dispose();
       }
     };
   }
 
-  /* ═══════════════ 2D 폴백 ═══════════════ */
+  /* ───────────── 2D 폴백: 연못 디오라마 ───────────── */
   function build2D(canvas, hook, state) {
     var ctx = canvas.getContext("2d");
     var W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -591,7 +1283,7 @@ var ToadStage = (function () {
     resize();
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
 
-    var jar = { cx: W * 0.64, cy: H * 0.44, r: Math.min(W * 0.235, H * 0.44), h: Math.min(H * 0.64, 172) };
+    var jar = { cx: W * 0.66, cy: H * 0.46, r: Math.min(W * 0.21, H * 0.40), h: Math.min(H * 0.60, 160) };
     var balls = [];
     var colors = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
     function colorFor(n) { return colors[n <= 10 ? 0 : n <= 20 ? 1 : n <= 30 ? 2 : n <= 40 ? 3 : 4]; }
@@ -599,57 +1291,110 @@ var ToadStage = (function () {
       balls.push({
         n: i, x: (Math.random() - 0.5) * 1.4, y: (Math.random() - 0.5) * 1.4,
         vx: (Math.random() - 0.5) * 1.4, vy: (Math.random() - 0.5) * 1.4,
-        r: 7.2 + Math.random() * 0.5
+        r: 6.6 + Math.random() * 0.5
       });
     }
     state.headTurn = state.headTurn || 0;
-    state.hop = state.hop || 0;
     var ejected = [];
     var poopDots = [];
+    var toad = { x: 0, y: 0 };
 
-    function draw(time) {
-      ctx.clearRect(0, 0, W, H);
+    function drawSky(time) {
+      var g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, "#061a2a");
+      g.addColorStop(0.45, "#0b2a2a");
+      g.addColorStop(1, "#07170f");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
       /* 별 */
-      for (var s = 0; s < 26; s++) {
+      for (var s = 0; s < 40; s++) {
         var sx = ((s * 71) % 100) / 100 * W;
-        var sy = ((s * 37) % 100) / 100 * H * 0.9;
-        ctx.globalAlpha = 0.15 + 0.25 * Math.abs(Math.sin(time * 0.8 + s));
-        ctx.fillStyle = "#a9f7cf";
-        ctx.fillRect(sx, sy, 1.6, 1.6);
+        var sy = ((s * 37) % 100) / 100 * H * 0.62;
+        var a = 0.14 + 0.3 * Math.abs(Math.sin(time * 0.8 + s));
+        ctx.globalAlpha = a;
+        ctx.fillStyle = s % 6 === 0 ? "#ffe3a4" : "#cfeaff";
+        ctx.beginPath(); ctx.arc(sx, sy, s % 4 === 0 ? 1.5 : 0.9, 0, Math.PI * 2); ctx.fill();
       }
       ctx.globalAlpha = 1;
-      /* 받침 */
-      ctx.fillStyle = "rgba(30,90,55,0.20)";
-      ctx.beginPath(); ctx.ellipse(jar.cx, jar.cy + jar.h * 0.52, jar.r * 1.18, 9, 0, 0, Math.PI * 2); ctx.fill();
-      /* 유리 통 */
+      /* 달 */
+      var mx = W * 0.18, my = H * 0.20;
+      var mg = ctx.createRadialGradient(mx, my, 2, mx, my, 28);
+      mg.addColorStop(0, "rgba(255,246,210,0.95)");
+      mg.addColorStop(0.35, "rgba(255,232,170,0.35)");
+      mg.addColorStop(1, "rgba(255,220,150,0)");
+      ctx.fillStyle = mg;
+      ctx.beginPath(); ctx.arc(mx, my, 28, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff6d2";
+      ctx.beginPath(); ctx.arc(mx, my, 8, 0, Math.PI * 2); ctx.fill();
+      /* 연못 */
+      var py = H * 0.68, px = W * 0.56, prx = W * 0.46, pry = H * 0.13;
+      var pg = ctx.createRadialGradient(px, py, 4, px, py, prx);
+      pg.addColorStop(0, "rgba(70,190,160,0.55)");
+      pg.addColorStop(0.7, "rgba(28,110,100,0.45)");
+      pg.addColorStop(1, "rgba(10,50,45,0.15)");
+      ctx.fillStyle = pg;
+      ctx.beginPath(); ctx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2); ctx.fill();
+      /* 물결 */
+      for (var r = 0; r < 3; r++) {
+        var ph = ((time * 0.22 + r / 3) % 1);
+        ctx.strokeStyle = "rgba(190,245,225," + (0.22 * (1 - ph)) + ")";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.ellipse(px, py, prx * (0.15 + ph * 0.8), pry * (0.15 + ph * 0.8), 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      /* 연꽃잎 */
+      for (var l = 0; l < 6; l++) {
+        var la = (l / 6) * Math.PI * 2 + 0.5;
+        var lx = px + Math.cos(la) * prx * 0.62;
+        var ly = py + Math.sin(la) * pry * 0.62;
+        ctx.fillStyle = "rgba(70,160,85,0.85)";
+        ctx.beginPath(); ctx.ellipse(lx, ly, 13, 6, la, 0, Math.PI * 2); ctx.fill();
+        if (l % 2 === 0) {
+          ctx.fillStyle = "rgba(255,150,190,0.9)";
+          ctx.beginPath(); ctx.ellipse(lx, ly - 4, 4, 3.2, la, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      /* 동전 반짝 */
+      for (var c = 0; c < 9; c++) {
+        var ca = c * 0.8 + 0.3;
+        var cx = px + Math.cos(ca) * prx * (0.3 + (c % 3) * 0.2);
+        var cy = py + Math.sin(ca) * pry * (0.3 + (c % 3) * 0.2);
+        ctx.fillStyle = "rgba(255,208,80," + (0.5 + 0.3 * Math.sin(time * 2 + c)) + ")";
+        ctx.beginPath(); ctx.ellipse(cx, cy, 3.4, 2, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      /* 바위 */
+      ctx.fillStyle = "rgba(90,98,88,0.9)";
+      ctx.beginPath(); ctx.ellipse(W * 0.9, H * 0.75, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(W * 0.12, H * 0.78, 13, 7, 0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    function drawJarAndBalls(time) {
       var top = jar.cy - jar.h / 2, bottom = jar.cy + jar.h / 2;
+      /* 받침 그림자 */
+      ctx.fillStyle = "rgba(0,0,0,0.30)";
+      ctx.beginPath(); ctx.ellipse(jar.cx, bottom + 6, jar.r * 1.2, 8, 0, 0, Math.PI * 2); ctx.fill();
+      /* 유리 */
       var g = ctx.createLinearGradient(jar.cx - jar.r, top, jar.cx + jar.r, bottom);
-      g.addColorStop(0, "rgba(160,230,255,0.12)");
-      g.addColorStop(0.45, "rgba(200,245,255,0.04)");
-      g.addColorStop(1, "rgba(120,200,255,0.14)");
+      g.addColorStop(0, "rgba(190,240,255,0.16)");
+      g.addColorStop(0.45, "rgba(220,250,255,0.05)");
+      g.addColorStop(1, "rgba(140,210,255,0.16)");
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.moveTo(jar.cx - jar.r, top);
       ctx.lineTo(jar.cx - jar.r, bottom);
       ctx.quadraticCurveTo(jar.cx, bottom + 10, jar.cx + jar.r, bottom);
       ctx.lineTo(jar.cx + jar.r, top);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = "rgba(180,240,255,0.36)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(190,240,255,0.38)"; ctx.lineWidth = 1.6; ctx.stroke();
       /* 황금 테두리 */
-      ctx.strokeStyle = "rgba(255,207,92,0.85)";
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(jar.cx, top, jar.r, 7, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = "rgba(255,207,92,0.55)";
-      ctx.beginPath(); ctx.ellipse(jar.cx, bottom, jar.r, 7, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,207,92,0.9)"; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.ellipse(jar.cx, top, jar.r, 6, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,207,92,0.6)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(jar.cx, bottom, jar.r, 6, 0, 0, Math.PI * 2); ctx.stroke();
 
-      /* 공 */
       for (var i = 0; i < balls.length; i++) {
         var b = balls[i];
-        b.vx += (Math.random() - 0.5) * (state.running ? 1.6 : 0.35) * 0.16;
-        b.vy += (Math.random() - 0.5) * (state.running ? 1.6 : 0.35) * 0.16 + 0.010;
+        b.vx += (Math.random() - 0.5) * (state.running ? 0.9 : 0.25) * 0.16;
+        b.vy += (Math.random() - 0.5) * (state.running ? 0.9 : 0.25) * 0.16 + 0.008;
         b.x += b.vx * 0.008; b.y += b.vy * 0.008;
         var lim = 1 - b.r / (jar.r * 1.1);
         if (b.x < -lim) { b.x = -lim; b.vx = Math.abs(b.vx) * 0.7; }
@@ -657,8 +1402,8 @@ var ToadStage = (function () {
         if (b.y < -0.95) { b.y = -0.95; b.vy = Math.abs(b.vy) * 0.86 + 0.05; }
         if (b.y > 0.95) { b.y = 0.95; b.vy = -Math.abs(b.vy) * 0.86 - 0.02; }
         b.vx *= 0.995; b.vy *= 0.997;
-        var bx = jar.cx + b.x * jar.r * 1.05;
-        var by = jar.cy + b.y * (jar.h * 0.45);
+        var bx = jar.cx + b.x * jar.r * 1.02;
+        var by = jar.cy + b.y * (jar.h * 0.44);
         var rg = ctx.createRadialGradient(bx - b.r * 0.35, by - b.r * 0.4, b.r * 0.15, bx, by, b.r);
         rg.addColorStop(0, "#ffffff");
         rg.addColorStop(0.28, colorFor(b.n));
@@ -666,30 +1411,79 @@ var ToadStage = (function () {
         ctx.fillStyle = rg;
         ctx.beginPath(); ctx.arc(bx, by, b.r, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = b.n <= 10 || b.n >= 41 ? "#2a1f00" : "#ffffff";
-        ctx.font = "bold 9px sans-serif";
+        ctx.font = "bold 8px sans-serif";
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(String(b.n), bx, by + 0.5);
         if (state.phase === "look" && b.n === state.current) {
-          ctx.strokeStyle = "rgba(255,230,140," + (0.4 + 0.4 * Math.sin(time * 12)) + ")";
-          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = "rgba(255,230,140," + (0.4 + 0.4 * Math.sin(time * 9)) + ")";
+          ctx.lineWidth = 2;
           ctx.beginPath(); ctx.arc(bx, by, b.r + 4, 0, Math.PI * 2); ctx.stroke();
         }
-        if (state.phase === "tongue" && b.n === state.current) {
-          ctx.strokeStyle = "#ff7a9c";
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          var tx = toad.x + 6, ty = toad.y - 26;
-          ctx.moveTo(tx, ty);
-          ctx.quadraticCurveTo((tx + bx) / 2, (ty + by) / 2 - 26 * Math.sin(state.t * 9), bx, by);
-          ctx.stroke();
-        }
       }
+    }
 
-      /* 💩 (두꺼비 뒤에서 떨어진다) */
+    function drawToad(time) {
+      toad.x = W * 0.26;
+      toad.y = H * 0.63 + Math.sin(time * 1.5) * 2.2 + (state.squat || 0) * 6;
+      var x = toad.x, y = toad.y - (state.hop || 0) * 42;
+      var belly = 1 + (state.belly || 0) * 0.08;
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath(); ctx.ellipse(x, y + 42, 36, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#d9a52c";
+      ctx.beginPath(); ctx.ellipse(x - 27, y + 31, 16, 10, -0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + 27, y + 31, 16, 10, 0.3, 0, Math.PI * 2); ctx.fill();
+      var bodyG = ctx.createRadialGradient(x - 11, y - 16, 4, x, y, 42);
+      bodyG.addColorStop(0, "#fff0b8");
+      bodyG.addColorStop(0.42, "#ffcf4d");
+      bodyG.addColorStop(1, "#b87d12");
+      ctx.fillStyle = bodyG;
+      ctx.beginPath(); ctx.ellipse(x, y + 8, 33 * belly, 27 * belly, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,244,205,0.8)";
+      ctx.beginPath(); ctx.ellipse(x, y + 17, 22 * belly, 15 * belly, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = bodyG;
+      ctx.beginPath(); ctx.ellipse(x + state.headTurn * 4, y - 19, 28, 22, 0, 0, Math.PI * 2); ctx.fill();
+      var eyeY = y - 31;
+      var blink = state.blink > 0 ? Math.max(0.12, state.blink) : 1;
+      for (var s = -1; s <= 1; s += 2) {
+        ctx.fillStyle = "#fffbe8";
+        ctx.beginPath(); ctx.ellipse(x + s * 13, eyeY, 8.4, 8.4 * blink, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ffb02e";
+        ctx.beginPath(); ctx.arc(x + s * 13 + state.headTurn * 3, eyeY, 5.2 * blink, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#1a1200";
+        ctx.beginPath(); ctx.arc(x + s * 13 + state.headTurn * 3, eyeY, 2.8 * blink, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath(); ctx.arc(x + s * 13 - 1.4 + state.headTurn * 3, eyeY - 1.8, 1.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = "#6b3d00"; ctx.lineWidth = 2.3;
+      var open = (state.mouth || 0) * 6;
+      ctx.beginPath(); ctx.arc(x + state.headTurn * 4, y - 13, 9, 0.15, Math.PI - 0.15); ctx.stroke();
+      if (open > 0.4) {
+        ctx.fillStyle = "#5a1010";
+        ctx.beginPath(); ctx.ellipse(x + state.headTurn * 4, y - 10, 7, open * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      if (state.phase === "tongue" && state.target) {
+        var tx = jar.cx + state.target.x * jar.r * 1.02;
+        var ty = jar.cy + state.target.y * (jar.h * 0.44);
+        var mx = (x + tx) / 2, my = (y - 15 + ty) / 2;
+        ctx.strokeStyle = "#ff7a9c"; ctx.lineWidth = 4.2; ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(x + state.headTurn * 4, y - 13);
+        ctx.quadraticCurveTo(mx + 8, my - 20, tx, ty);
+        ctx.stroke();
+        ctx.lineCap = "butt";
+      }
+      ctx.strokeStyle = "#ffdf7a"; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.ellipse(x + state.headTurn * 4, y - 40, 10, 3.5, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    function draw(time) {
+      ctx.clearRect(0, 0, W, H);
+      drawSky(time);
+      /* 배출된 공 · 💩 */
       for (var p = poopDots.length - 1; p >= 0; p--) {
         var pd = poopDots[p];
-        pd.life -= 0.012;
-        pd.vy += 0.30;
+        pd.life -= 0.010;
+        pd.vy += 0.26;
         pd.x += pd.vx; pd.y += pd.vy;
         ctx.globalAlpha = Math.max(0, Math.min(0.9, pd.life));
         ctx.fillStyle = "#6a4a22";
@@ -697,12 +1491,11 @@ var ToadStage = (function () {
         ctx.globalAlpha = 1;
         if (pd.life <= 0) poopDots.splice(p, 1);
       }
-      /* 두꺼비 */
+      drawJarAndBalls(time);
       drawToad(time);
-      /* 배출된 공 */
       for (var e = 0; e < ejected.length; e++) {
         var eb = ejected[e];
-        eb.t = Math.min(1, eb.t + 0.035);
+        eb.t = Math.min(1, eb.t + 0.028);
         var ex = eb.x0 + (eb.x1 - eb.x0) * eb.t;
         var ey = eb.y0 + (eb.y1 - eb.y0) * eb.t - Math.sin(eb.t * Math.PI) * 34;
         ctx.fillStyle = colorFor(eb.n);
@@ -710,71 +1503,8 @@ var ToadStage = (function () {
         ctx.fillStyle = eb.n <= 10 || eb.n >= 41 ? "#2a1f00" : "#fff";
         ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(String(eb.n), ex, ey + 0.5);
+        if (eb.t >= 1) { ejected.splice(e, 1); e--; }
       }
-    }
-
-    var toad = { x: 0, y: 0 };
-    function drawToad(time) {
-      toad.x = W * 0.24;
-      toad.y = H * 0.66 + Math.sin(time * 2.1) * 2.4 + state.squat * 7;
-      var x = toad.x, y = toad.y - (state.hop || 0) * 46;
-      var belly = 1 + state.belly * 0.08;
-      /* 그림자 */
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
-      ctx.beginPath(); ctx.ellipse(x, y + 40, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
-      /* 뒷다리 */
-      ctx.fillStyle = "#d9a52c";
-      ctx.beginPath(); ctx.ellipse(x - 26, y + 30, 15, 9, -0.3, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(x + 26, y + 30, 15, 9, 0.3, 0, Math.PI * 2); ctx.fill();
-      /* 몸통 */
-      var bodyG = ctx.createRadialGradient(x - 10, y - 14, 4, x, y, 40);
-      bodyG.addColorStop(0, "#ffe89a");
-      bodyG.addColorStop(0.45, "#ffcf4d");
-      bodyG.addColorStop(1, "#b87d12");
-      ctx.fillStyle = bodyG;
-      ctx.beginPath(); ctx.ellipse(x, y + 8, 32 * belly, 26 * belly, 0, 0, Math.PI * 2); ctx.fill();
-      /* 배 */
-      ctx.fillStyle = "rgba(255,240,190,0.75)";
-      ctx.beginPath(); ctx.ellipse(x, y + 16, 21, 15, 0, 0, Math.PI * 2); ctx.fill();
-      /* 머리 */
-      ctx.fillStyle = bodyG;
-      ctx.beginPath(); ctx.ellipse(x + state.headTurn * 4, y - 18, 27, 21, 0, 0, Math.PI * 2); ctx.fill();
-      /* 눈 */
-      var eyeY = y - 30;
-      var blink = state.blink > 0 ? Math.max(0.12, state.blink) : 1;
-      for (var s = -1; s <= 1; s += 2) {
-        ctx.fillStyle = "#fffbe8";
-        ctx.beginPath(); ctx.ellipse(x + s * 13, eyeY, 8, 8 * blink, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#1a1200";
-        ctx.beginPath(); ctx.arc(x + s * 13 + state.headTurn * 3, eyeY, 3.6 * blink, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#fff";
-        ctx.beginPath(); ctx.arc(x + s * 13 - 1 + state.headTurn * 3, eyeY - 1.4, 1.2, 0, Math.PI * 2); ctx.fill();
-      }
-      /* 입 */
-      ctx.strokeStyle = "#6b3d00"; ctx.lineWidth = 2.3;
-      var open = state.mouth * 6;
-      ctx.beginPath();
-      ctx.arc(x + state.headTurn * 4, y - 12, 9, 0.15, Math.PI - 0.15);
-      ctx.stroke();
-      if (open > 0.4) {
-        ctx.fillStyle = "#5a1010";
-        ctx.beginPath(); ctx.ellipse(x + state.headTurn * 4, y - 9, 7, open * 0.7, 0, 0, Math.PI * 2); ctx.fill();
-      }
-      /* 혀 */
-      if (state.phase === "tongue" && state.target) {
-        var tx = jar.cx + state.target.x * jar.r * 1.05;
-        var ty = jar.cy + state.target.y * (jar.h * 0.45);
-        var mx = (x + tx) / 2, my = (y - 14 + ty) / 2;
-        ctx.strokeStyle = "#ff7a9c"; ctx.lineWidth = 4.2; ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(x + state.headTurn * 4, y - 12);
-        ctx.quadraticCurveTo(mx + 8, my - 20, tx, ty);
-        ctx.stroke();
-        ctx.lineCap = "butt";
-      }
-      /* 왕관 */
-      ctx.strokeStyle = "#ffdf7a"; ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.ellipse(x + state.headTurn * 4, y - 38, 10, 3.5, 0, 0, Math.PI * 2); ctx.stroke();
     }
 
     var lastT = 0;
@@ -782,7 +1512,7 @@ var ToadStage = (function () {
     function loop(now) {
       raf = requestAnimationFrame(loop);
       var t = now / 1000;
-      var dt = lastT ? Math.min(0.05, t - lastT) : 0.016;
+      var dt = lastT ? Math.min(0.06, t - lastT) : 0.016;
       lastT = t;
       hook.tick(dt);
       draw(t);
@@ -791,24 +1521,25 @@ var ToadStage = (function () {
 
     return {
       mode: "2d",
-      pickTarget: function (number) {
-        state.target = balls[number - 1];
-        state.numbers = state.numbers;
-      },
+      pickTarget: function (number) { state.target = balls[number - 1]; },
       ejectBall: function (number, idx) {
         ejected.push({
           n: number, t: 0,
           x0: toad.x, y0: toad.y - 8,
-          x1: W * 0.5 + (idx - 2.5) * 26, y1: H - 26
+          x1: W * 0.5 + (idx - 2.5) * 26, y1: H - 24
         });
         for (var i = 0; i < 8; i++) {
           poopDots.push({
             x: toad.x + (Math.random() - 0.5) * 14, y: toad.y + 34,
-            vx: (Math.random() - 0.5) * 2.2, vy: 0.4 + Math.random() * 1.4,
+            vx: (Math.random() - 0.5) * 2.0, vy: 0.4 + Math.random() * 1.2,
             r: 1.6 + Math.random() * 2.2, life: 0.85
           });
         }
       },
+      captureBall: function () { return null; },
+      swallowBall: function () {},
+      takeCaptured: function () { return null; },
+      hasCaptured: function () { return false; },
       resetEjected: function () { ejected.length = 0; poopDots.length = 0; },
       setCamera: function () {},
       resize: resize,
@@ -816,73 +1547,96 @@ var ToadStage = (function () {
     };
   }
 
-  /* ═══════════════ 공통 상태 머신 ═══════════════ */
+  /* ───────────── 공통 상태 머신 ───────────── */
   function create(canvas, opts) {
     opts = opts || {};
     var listeners = opts.onEvent || function () {};
     var renderer = null;
     var mode = "3d";
-    var mode = "3d";
     var state = {
       phase: "idle", t: 0, step: -1, numbers: [], running: false,
       belly: 0, squat: 0, mouth: 0, blink: 0, headTurn: 0, shake: 0,
-      done: false, speed: 1, current: 0, targetBall: null, target: null, hop: 0
+      done: false, speed: 1, current: 0, targetBall: null, target: null, hop: 0,
+      squint: 0, lookUp: 0, move: 0
     };
     var currentIndex = 0;
     var ejectIndex = 0;
+    var capturedInfo = null;
 
     var hook = {
       tick: function (dt) {
         if (!state.running) {
-          state.blink = Math.max(0, Math.sin(Date.now() / 2600) > 0.985 ? 0.2 : 0);
+          /* 가만히 있을 때도 아주 느리게 숨 쉬고 깜빡인다 */
+          state.blink = Math.sin(Date.now() / 2600) > 0.985 ? 0.18 : 0;
+          state.belly = Math.max(0, state.belly - dt * 0.6);
+          state.hop = 0;
           return;
         }
         var ph = PHASES[PHASE_INDEX[state.phase]];
         var dur = ph.dur / state.speed;
         state.t += dt;
         var p = Math.min(1, state.t / dur);
-        /* 상태별 몸짓 */
         if (state.phase === "idle") {
-          state.headTurn = Math.sin(state.t * 5) * 0.8;
-          state.mouth = 0; state.squat = 0;
+          state.headTurn = Math.sin(state.t * 1.5) * 0.75;
+          state.mouth = 0; state.squat = 0; state.hop = 0; state.squint = 0; state.move = 0;
         } else if (state.phase === "look") {
-          state.headTurn = Math.sin(state.t * 9) * 0.25;
-          state.mouth = 0.1;
-          state.hop = Math.sin(p * Math.PI) * 0.26;   /* 깡충! */
+          state.headTurn = Math.sin(state.t * 2.2) * 0.10;
+          state.mouth = 0.08;
+          state.squint = 0.55;
+          state.hop = Math.sin(p * Math.PI) * 0.20;
+          state.move = Math.sin(p * Math.PI) * 0.55;
         } else if (state.phase === "tongue") {
-          state.mouth = 1; state.headTurn = 0.5; state.hop = 0;
+          state.mouth = 1; state.headTurn = 0.55; state.hop = 0; state.squint = 0.25;
+          state.move = 0.55;
         } else if (state.phase === "retract") {
-          state.mouth = 0.4;
+          state.mouth = 0.45; state.squint = 0.1;
+          if (!capturedInfo && renderer.captureBall) capturedInfo = renderer.captureBall(state.current);
         } else if (state.phase === "swallow") {
           state.mouth = 1 - p;
-          state.belly = Math.min(1, 0.35 + p * 0.65);
+          state.belly = Math.min(1, 0.34 + p * 0.66);
+          state.squint = 0.9;
+          if (renderer.swallowBall) renderer.swallowBall(p);
         } else if (state.phase === "strain") {
           state.squat = Math.sin(p * Math.PI) * 0.9;
           state.mouth = 0.6;
           state.shake = p;
+          state.squint = 1;
+          state.move = 0.35;
         } else if (state.phase === "poop") {
           state.squat = 0.5;
           state.mouth = 0;
           state.belly = Math.max(0, 1 - p * 1.2);
+          state.squint = 0.4;
+          state.move = 0.2;
         }
-        state.blink = state.phase === "swallow" ? 0.15 : (Math.sin(state.t * 2.6) > 0.97 ? 0.2 : 0);
-
+        state.blink = state.phase === "swallow" ? 0.12 : (Math.sin(state.t * 2.1) > 0.965 ? 0.16 : 0);
         if (state.t >= dur) advance();
       }
     };
 
-    var use3d = detectWebGL(canvas) && typeof THREE !== "undefined";
+    var use3d = K.detectWebGL(canvas) && typeof THREE !== "undefined";
+    var lastError = null;
     if (use3d) {
       try { renderer = build3D(canvas, hook, state); }
-      catch (e) { renderer = null; use3d = false; }
+      catch (e) {
+        lastError = e;
+        renderer = null; use3d = false;
+        try { console.warn("로또 3D 무대를 만들지 못해 2D로 그립니다:", e && e.message); } catch (err) {}
+      }
     }
     if (!renderer) {
       mode = "2d";
+      /* WebGL 컨텍스트가 이미 잡힌 캔버스에서는 2D 를 다시 얻을 수 없다 → 새 캔버스로 교체 */
+      if (canvas && canvas.getContext) {
+        var fresh = canvas.cloneNode(false);
+        if (canvas.parentNode) canvas.parentNode.replaceChild(fresh, canvas);
+        canvas = fresh;
+      }
       renderer = build2D(canvas, hook, state);
     }
 
     function emit(type, data) {
-      try { listeners(Object.assign({ type: type }, data || {})); } catch (e) {}
+      try { listeners(Object.assign({ type: type, mode: mode }, data || {})); } catch (e) {}
     }
 
     function enterPhase(phaseId) {
@@ -895,23 +1649,28 @@ var ToadStage = (function () {
         emit("msg", { text: ph.msg, step: currentIndex });
       } else if (phaseId === "look") {
         if (renderer.pickTarget) renderer.pickTarget(num);
-        emit("msg", { text: "🎯 " + num + "번 공, 저거다!", step: currentIndex });
+        state.squint = 0.5;
+        emit("msg", { text: "🎯 " + num + "번 공… 저거다", step: currentIndex });
       } else if (phaseId === "tongue") {
-        emit("msg", { text: "👅 혀 날름! " + num + "번", step: currentIndex });
+        /* jump() 로 바로 혀 단계에 와도 목표 공이 있게 */
+        if (!state.targetBall && renderer.pickTarget) renderer.pickTarget(num);
+        emit("msg", { text: "👅 혀가 천천히 " + num + "번으로", step: currentIndex });
       } else if (phaseId === "retract") {
+        capturedInfo = null;
         emit("msg", { text: "🌀 " + num + "번을 감아온다", step: currentIndex });
       } else if (phaseId === "swallow") {
-        emit("msg", { text: "😋 꿀꺽! " + num + "번 삼킴", step: currentIndex });
+        emit("msg", { text: "😋 꿀꺽… " + num + "번 삼킴", step: currentIndex });
         emit("swallow", { number: num, step: currentIndex });
       } else if (phaseId === "strain") {
         emit("msg", { text: "😤 힘주기…", step: currentIndex });
       } else if (phaseId === "poop") {
-        if (renderer.ejectBall) renderer.ejectBall(num, ejectIndex);
+        var cap = renderer.takeCaptured ? renderer.takeCaptured() : null;
+        capturedInfo = null;
+        if (renderer.ejectBall) renderer.ejectBall(num, ejectIndex, cap ? cap.mesh : null);
         ejectIndex++;
         emit("msg", { text: "💩 퐁! " + num + "번 배출!", step: currentIndex });
         emit("poop", { number: num, index: currentIndex });
       }
-      hook.phaseEntered = true;
     }
 
     function advance() {
@@ -933,14 +1692,15 @@ var ToadStage = (function () {
       enterPhase("idle");
     }
 
-    /* 자동 시작(첫 진입) */
     function run(numbers, doneCb) {
       state.numbers = (numbers || []).slice(0, 6);
       state.running = true;
       state.done = false;
+      state.belly = 0;
+      state.headYawTarget = 0;
       currentIndex = 0;
       ejectIndex = 0;
-      state.belly = 0;
+      capturedInfo = null;
       if (renderer.resetEjected) renderer.resetEjected();
       enterPhase("idle");
       if (doneCb) listeners = (function (old) {
@@ -954,7 +1714,7 @@ var ToadStage = (function () {
       run: run,
       stop: function () { state.running = false; },
       state: state,
-      setSpeed: function (v) { state.speed = v || 1; },
+      setSpeed: function (v) { state.speed = speedValue(v); },
       jump: function (step, phaseId) {
         state.running = true;
         currentIndex = step;
@@ -965,8 +1725,609 @@ var ToadStage = (function () {
     };
   }
 
-  return { create: create, detectWebGL: detectWebGL, PHASES: PHASES };
+  return { create: create, detectWebGL: K.detectWebGL, PHASES: PHASES, phases: PHASES };
 })();
 
 if (typeof window !== "undefined") window.LottoToad = ToadStage;
+
+/* ═══════════════════════════════════════════════════════════════
+   〰️ 2. 주파수 공명 — 드넓은 3D 우주
+   45개 번호 행성이 궤도를 따라 계속 뒤섞이다가, 3/6/9/369/639/963Hz
+   파동에 공명한 6개만 황금빛으로 카메라 앞에 정렬한다.
+   ═══════════════════════════════════════════════════════════════ */
+var LottoUniverse = (function () {
+  var K = Lotto3DKit;
+  var CORE = (typeof window !== "undefined" && window.LottoCore) ? window.LottoCore : null;
+  var TIMING = (CORE && CORE.UNIVERSE_TIMING) || { wave: 1.7, align: 1.5, total: 3.6, waves: 3 };
+  var GALAXY_ROT = 0.55;
+
+  /* 주파수별 우주 색·속도 */
+  var STYLES = {
+    3: { css: "#7cc4ff", hex: 0x7cc4ff, speed: 0.9, ring: 1 },
+    6: { css: "#6ee7c8", hex: 0x6ee7c8, speed: 1.15, ring: 1.15 },
+    9: { css: "#c4a7ff", hex: 0xc4a7ff, speed: 1.4, ring: 1.3 },
+    369: { css: "#ffd66b", hex: 0xffd66b, speed: 1.7, ring: 1.5 },
+    639: { css: "#ff9ec4", hex: 0xff9ec4, speed: 2.0, ring: 1.7 },
+    963: { css: "#9be8ff", hex: 0x9be8ff, speed: 2.3, ring: 1.9 }
+  };
+  function styleFor(hz) { return STYLES[hz] || STYLES[3]; }
+
+  function build3D(canvas, opts) {
+    var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+
+    var scene = new THREE.Scene();
+    scene.background = null;
+    scene.fog = new THREE.FogExp2(0x03040d, 0.012);
+    var camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+    var cam = { theta: 0.0, phi: 0.17, dist: 14.6, target: new THREE.Vector3(0, 0.05, 0) };
+    scene.add(new THREE.AmbientLight(0x8fa8ff, 0.9));
+    var glowLight = new THREE.PointLight(0x9fc4ff, 60, 60);
+    glowLight.position.set(0, 6, 8);
+    scene.add(glowLight);
+
+    /* ── 별 3겹 ── */
+    var starsFar = K.starField(1600, 45, 95, 0.55, 0xffffff, 0.9);
+    var starsMid = K.starField(1000, 24, 46, 0.38, 0xffffff, 0.95);
+    var starsNear = K.starField(520, 10, 23, 0.26, 0xffffff, 1);
+    var starLayers = [starsFar, starsMid, starsNear];
+    for (var sl = 0; sl < starLayers.length; sl++) scene.add(starLayers[sl]);
+
+    /* ── 나선 은하수 ── */
+    var galGeo = new THREE.BufferGeometry();
+    var galPos = [], galCol = [];
+    var gc = new THREE.Color();
+    for (var gi = 0; gi < 2600; gi++) {
+      var arm = gi % 3;
+      var gr = 1.4 + Math.pow(gi / 2600, 0.75) * 17;
+      var ga = arm * (Math.PI * 2 / 3) + gr * 0.52 + (Math.random() - 0.5) * 0.5;
+      galPos.push(Math.cos(ga) * gr, (Math.random() - 0.5) * 0.9 - 3.4, Math.sin(ga) * gr);
+      var pick = Math.random();
+      gc.set(pick < 0.25 ? 0xffd9a0 : (pick < 0.62 ? 0x9fc4ff : 0xd9c4ff));
+      gc.multiplyScalar(0.45 + Math.random() * 0.55);
+      galCol.push(gc.r, gc.g, gc.b);
+    }
+    galGeo.setAttribute("position", new THREE.Float32BufferAttribute(galPos, 3));
+    galGeo.setAttribute("color", new THREE.Float32BufferAttribute(galCol, 3));
+    var galaxy = new THREE.Points(galGeo, new THREE.PointsMaterial({
+      size: 0.08, vertexColors: true, transparent: true, opacity: 0.9,
+      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+      map: K.glowTexture("star", "rgba(255,255,255,0.95)", "rgba(255,255,255,0.55)"), alphaTest: 0.01
+    }));
+    galaxy.rotation.x = -1.15;
+    galaxy.position.y = 1.4;
+    scene.add(galaxy);
+
+    /* ── 성운 ── */
+    var nebulas = [];
+    var nebSpec = [
+      { c: "#5b2d9e", s: 34, x: -18, y: 6, z: -22 },
+      { c: "#124a7a", s: 30, x: 20, y: -4, z: -18 },
+      { c: "#7a2a55", s: 26, x: 6, y: 10, z: -30 },
+      { c: "#0f5a4a", s: 24, x: -22, y: -8, z: -8 },
+      { c: "#3a2a7a", s: 40, x: 2, y: 2, z: -40 }
+    ];
+    for (var nb = 0; nb < nebSpec.length; nb++) {
+      var ns = nebSpec[nb];
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: K.nebulaTexture(nb + 7, ns.c + "", ns.c + ""),
+        transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending
+      }));
+      sp.scale.set(ns.s, ns.s, 1);
+      sp.position.set(ns.x, ns.y, ns.z);
+      sp.userData.rot = Math.random() * Math.PI * 2;
+      scene.add(sp);
+      nebulas.push(sp);
+    }
+
+    /* ── 중심핵 ── */
+    var core = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 14), new THREE.MeshBasicMaterial({ color: 0xfff2cc }));
+    scene.add(core);
+    var coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: K.glowTexture("core", "rgba(255,245,215,0.9)", "rgba(150,200,255,0.3)"),
+      transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    coreGlow.scale.set(3.4, 3.4, 1);
+    scene.add(coreGlow);
+
+    /* ── 궤도 고리 ── */
+    var ringMats = [];
+    var orbitRings = [];
+    var ringR = [3.4, 5.5, 7.8];
+    for (var ori = 0; ori < ringR.length; ori++) {
+      var rm = new THREE.MeshBasicMaterial({
+        color: 0x9fc4ff, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      var rg = new THREE.Mesh(new THREE.TorusGeometry(ringR[ori], 0.012 + ori * 0.004, 6, 96), rm);
+      rg.rotation.x = Math.PI / 2 + (ori - 1) * 0.16;
+      rg.rotation.z = ori * 0.4;
+      scene.add(rg);
+      ringMats.push(rm);
+      orbitRings.push(rg);
+    }
+
+    /* ── 번호 행성 45개 (Sprite — 숫자가 늘 읽힌다) ── */
+    var nodes = [];
+    var nodeGroup = new THREE.Group();
+    scene.add(nodeGroup);
+    for (var n = 1; n <= 45; n++) {
+      var css = (CORE ? CORE.ballColor(n) : "#ffd66b");
+      var tex = K.nodeTexture(n, css, false);
+      var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.96, depthWrite: false });
+      var sp = new THREE.Sprite(mat);
+      sp.scale.set(1.05, 1.05, 1);
+      sp.position.set(0, 0, 0);
+      nodeGroup.add(sp);
+      nodes.push({ n: n, sprite: sp, mat: mat, css: css, tex: tex, texGold: K.nodeTexture(n, css, true), energy: 0, yawOff: Math.random() * 6.28 });
+    }
+
+    /* ── 파동 링 풀 ── */
+    var wavePool = [];
+    var waveGeo = new THREE.RingGeometry(0.97, 1.0, 72);
+    for (var wp = 0; wp < 12; wp++) {
+      var wm = new THREE.MeshBasicMaterial({
+        color: 0x7cc4ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+        depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      var wmesh = new THREE.Mesh(waveGeo, wm);
+      wmesh.rotation.x = -Math.PI / 2 + 0.18;
+      wmesh.visible = false;
+      wmesh.userData.alive = false;
+      scene.add(wmesh);
+      wavePool.push({ mesh: wmesh, mat: wm, t: 0, alive: false });
+    }
+
+    /* ── 카메라 ── */
+    function updateCamera() {
+      var x = cam.target.x + cam.dist * Math.sin(cam.theta) * Math.cos(cam.phi);
+      var y = cam.target.y + cam.dist * Math.sin(cam.phi);
+      var z = cam.target.z + cam.dist * Math.cos(cam.theta) * Math.cos(cam.phi);
+      camera.position.set(x, y, z);
+      camera.lookAt(cam.target);
+    }
+    updateCamera();
+    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 6.5, maxDist: 26, minPhi: -0.45, maxPhi: 1.1 });
+
+    /* ── 상태 ── */
+    var state = {
+      hz: 3, playing: false, t: 0, aligned: false, done: false,
+      selected: [], energy: {}, formation: [], active: true
+    };
+    var startPos = {};
+    var raf = null;
+    var last = 0;
+
+    function burst(color, strength) {
+      var used = 0;
+      for (var i = 0; i < TIMING.waves && used < 3; i++) {
+        for (var w = 0; w < wavePool.length; w++) {
+          if (!wavePool[w].alive) {
+            var ww = wavePool[w];
+            ww.alive = true; ww.t = -i * 0.16;
+            ww.mesh.visible = true;
+            ww.mat.color.setHEX ? ww.mat.color.setHex(color) : ww.mat.color.set(color);
+            ww.mat.opacity = 0.5 * (strength || 1);
+            ww.mesh.position.set(0, 0.1, 0);
+            ww.mesh.scale.setScalar(0.4);
+            used++;
+            break;
+          }
+        }
+      }
+    }
+
+    function computeFormation() {
+      camera.updateMatrixWorld();
+      var right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+      var up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+      var fwd = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 2).negate().normalize();
+      var base = cam.target.clone().addScaledVector(fwd, -6.2);
+      var out = [];
+      for (var i = 0; i < 6; i++) {
+        var arc = (i - 2.5) / 2.5;
+        out.push(base.clone()
+          .addScaledVector(right, (i - 2.5) * 1.32)
+          .addScaledVector(up, 0.5 * Math.cos(arc * 1.15) - 0.5)
+          .addScaledVector(fwd, Math.abs(arc) * -0.45));
+      }
+      return out;
+    }
+
+    function play(result, doneCb) {
+      state.hz = result.hz;
+      state.selected = result.numbers.slice();
+      state.energy = result.energy || {};
+      state.playing = true;
+      state.aligned = false;
+      state.done = false;
+      state.t = 0;
+      state.formation = computeFormation();
+      startPos = {};
+      var st = styleFor(state.hz);
+      for (var i = 0; i < state.selected.length; i++) {
+        var nd = nodes[state.selected[i] - 1];
+        startPos[state.selected[i]] = nd.sprite.position.clone();
+        nd.mat.map = nd.texGold;
+        nd.mat.needsUpdate = true;
+        nd.sprite.scale.setScalar(1.35);
+      }
+      burst(st.hex, 1.25);
+      if (doneCb) state.onDone = doneCb;
+      cam.dist = Math.max(11.2, cam.dist);
+      updateCamera();
+    }
+
+    function idle() {
+      state.playing = false;
+      state.aligned = false;
+      state.done = false;
+      state.selected = [];
+      state.energy = {};
+      for (var i = 0; i < nodes.length; i++) {
+        nodes[i].mat.map = nodes[i].tex;
+        nodes[i].mat.opacity = 0.96;
+        nodes[i].mat.needsUpdate = true;
+      }
+    }
+
+    function setHz(hz) {
+      state.hz = STYLES[hz] ? hz : 3;
+      var st = styleFor(state.hz);
+      for (var i = 0; i < ringMats.length; i++) ringMats[i].color.setHex(st.hex);
+      coreGlow.material.color.setHex(st.hex);
+    }
+
+    function tick(dt, time) {
+      var st = styleFor(state.hz);
+      if (state.playing) state.t += dt;
+      var t = state.t;
+      var alignStart = TIMING.wave * 0.75;
+      var alignP = K.clamp((t - alignStart) / TIMING.align, 0, 1);
+
+      for (var i = 0; i < nodes.length; i++) {
+        var nd = nodes[i];
+        var selected = state.playing && state.selected.indexOf(nd.n) >= 0;
+        var e = state.energy[nd.n] || 0;
+        if (selected) {
+          var idx = state.selected.indexOf(nd.n);
+          var from = startPos[nd.n] || nd.sprite.position;
+          var p = K.easeOut(alignP);
+          var target = state.formation[idx] || from;
+          nd.sprite.position.set(
+            K.lerp(from.x, target.x, p),
+            K.lerp(from.y, target.y, p) + Math.sin(p * Math.PI) * 1.1,
+            K.lerp(from.z, target.z, p)
+          );
+          if (p >= 0.98) {
+            nd.sprite.position.y += Math.sin(time * 1.6 + idx) * 0.06;
+            nd.sprite.position.x += Math.sin(time * 0.9 + idx * 2) * 0.03;
+          }
+          var pulse = 1 + Math.sin(time * 4 + idx) * 0.05;
+          nd.sprite.scale.setScalar((1.02 + 0.22 * p) * pulse);
+          nd.mat.opacity = 1;
+        } else {
+          var pos = K.orbitPos(nd.n, time * st.speed * 0.9 + nd.yawOff * 0.15, state.hz);
+          nd.sprite.position.set(pos.x, pos.y, pos.z);
+          var dim = state.playing && alignP > 0.2 ? 0.22 : 0.96;
+          nd.mat.opacity = dim;
+          nd.sprite.scale.setScalar(0.88 + e * 0.55 + (state.playing ? 0 : Math.sin(time * 1.4 + nd.n) * 0.04));
+        }
+      }
+
+      /* 파동 링 */
+      for (var w = 0; w < wavePool.length; w++) {
+        var ww = wavePool[w];
+        if (!ww.alive) continue;
+        ww.t += dt;
+        if (ww.t < 0) continue;
+        var life = ww.t / 1.15;
+        if (life >= 1) {
+          ww.alive = false; ww.mesh.visible = false; ww.mat.opacity = 0;
+          continue;
+        }
+        var sc = 0.6 + life * 14 * st.ring;
+        ww.mesh.scale.setScalar(sc);
+        ww.mat.opacity = (1 - life) * 0.5;
+      }
+
+      /* 은하·성운 회전 */
+      galaxy.rotation.y = time * 0.035 * st.speed;
+      galaxy.rotation.x = -1.15 + Math.sin(time * 0.07) * 0.03;
+      core.scale.setScalar(1 + Math.sin(time * 1.8) * 0.05);
+      coreGlow.scale.setScalar(3.4 + Math.sin(time * 1.2) * 0.3);
+      for (var nb = 0; nb < nebulas.length; nb++) {
+        nebulas[nb].material.rotation = nebulas[nb].userData.rot + time * 0.01 * (nb % 2 ? -1 : 1);
+        nebulas[nb].material.opacity = 0.36 + Math.sin(time * 0.3 + nb) * 0.06;
+      }
+      for (var r = 0; r < orbitRings.length; r++) {
+        orbitRings[r].rotation.z += dt * 0.02 * (r + 1) * st.speed;
+      }
+
+      /* 진행 이벤트 */
+      if (state.playing) {
+        if (!state.aligned && t >= alignStart) {
+          state.aligned = true;
+          if (opts.onEvent) opts.onEvent({ type: "resonate", hz: state.hz, numbers: state.selected.slice() });
+        }
+        if (!state.done && t >= TIMING.total) {
+          state.done = true;
+          if (opts.onEvent) opts.onEvent({ type: "done", hz: state.hz, numbers: state.selected.slice() });
+          if (state.onDone) { var cb = state.onDone; state.onDone = null; cb(); }
+        }
+      }
+    }
+
+    var dtf = 0.016;
+    function render(time) {
+      tick(dtf, time);
+      if (!orbit.isDragging()) {
+        camera.position.x += Math.sin(time * 0.12) * 0.002;
+        camera.lookAt(cam.target);
+      }
+      for (var s = 0; s < starLayers.length; s++) starLayers[s].rotation.y = time * (0.004 + s * 0.006);
+      renderer.render(scene, camera);
+    }
+
+    function resize() {
+      var w = canvas.clientWidth || 360;
+      var h = canvas.clientHeight || 240;
+      if (w < 2 || h < 2) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
+    resize();
+
+    function loop(now) {
+      raf = requestAnimationFrame(loop);
+      if (!state.active) return;
+      var t = now / 1000;
+      dtf = last ? Math.min(0.06, t - last) : 0.016;
+      last = t;
+      render(t);
+    }
+    raf = requestAnimationFrame(loop);
+
+    return {
+      mode: "3d", scene: scene, camera: camera, renderer: renderer, state: state,
+      play: play, idle: idle, setHz: setHz, burst: burst,
+      pause: function () { state.active = false; last = 0; },
+      resume: function () { state.active = true; last = 0; },
+      setCamera: function (theta, phi, dist) { cam.theta = theta; cam.phi = phi; cam.dist = dist; updateCamera(); },
+      resize: resize,
+      dispose: function () { if (raf) cancelAnimationFrame(raf); renderer.dispose(); }
+    };
+  }
+
+  /* ── 2D 폴백: 화려한 우주 캔버스 ── */
+  function build2D(canvas, opts) {
+    var ctx = canvas.getContext("2d");
+    var W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    function resize() {
+      W = canvas.clientWidth || 360; H = canvas.clientHeight || 240;
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
+
+    var state = { hz: 3, playing: false, t: 0, aligned: false, done: false, selected: [], energy: {}, active: true };
+    var stars = [];
+    for (var s = 0; s < 190; s++) stars.push({ x: Math.random(), y: Math.random(), r: 0.6 + Math.random() * 1.6, ph: Math.random() * 6.28, layer: s % 3 });
+    var startPos = {};
+    var formation = [];
+    var waves = [];
+
+    function project(n, time, hz, scale, cx, cy) {
+      var p = K.orbitPos(n, time, hz);
+      var persp = 1 / (1 + p.z * 0.028);
+      return {
+        x: cx + p.x * scale * persp,
+        y: cy - (p.y * 0.55 + p.z * 0.22) * scale * persp,
+        r: 7.5 * persp,
+        z: p.z,
+        p: p
+      };
+    }
+
+    function play(result, doneCb) {
+      state.hz = result.hz;
+      state.selected = result.numbers.slice();
+      state.energy = result.energy || {};
+      state.playing = true; state.t = 0; state.aligned = false; state.done = false;
+      state.onDone = doneCb || null;
+      var cx = W / 2, cy = H / 2, scale = Math.min(W, H) / 12.5;
+      formation = [];
+      for (var i = 0; i < 6; i++) {
+        formation.push({ x: cx + (i - 2.5) * W * 0.115, y: cy + 4 - Math.cos(((i - 2.5) / 2.5) * 1.2) * 10 });
+      }
+      startPos = {};
+      for (var j = 0; j < state.selected.length; j++) {
+        var n = state.selected[j];
+        startPos[n] = project(n, performance.now() / 1000, state.hz, scale, cx, cy);
+      }
+      waves.length = 0;
+      for (var w = 0; w < 3; w++) waves.push({ t: -w * 0.18, color: styleFor(state.hz).css });
+    }
+
+    function idle() { state.playing = false; state.selected = []; state.energy = {}; state.aligned = false; state.done = false; }
+    function setHz(hz) { state.hz = STYLES[hz] ? hz : 3; }
+
+    function draw(time) {
+      var W2 = W, H2 = H, cx = W / 2, cy = H / 2;
+      var st = styleFor(state.hz);
+      ctx.clearRect(0, 0, W2, H2);
+      /* 배경 성운 */
+      var bg = ctx.createRadialGradient(cx, cy * 0.9, 10, cx, cy, Math.max(W2, H2) * 0.75);
+      bg.addColorStop(0, "rgba(30,40,90,0.55)");
+      bg.addColorStop(0.45, "rgba(12,16,42,0.9)");
+      bg.addColorStop(1, "rgba(3,4,12,1)");
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W2, H2);
+      var blobs = [[0.22, 0.3, "rgba(110,70,190,0.18)"], [0.78, 0.26, "rgba(40,110,190,0.16)"], [0.55, 0.75, "rgba(150,60,140,0.13)"]];
+      for (var b = 0; b < blobs.length; b++) {
+        var bx = blobs[b][0] * W2, by = blobs[b][1] * H2;
+        var rg = ctx.createRadialGradient(bx, by, 2, bx, by, W2 * 0.42);
+        rg.addColorStop(0, blobs[b][2]); rg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.arc(bx, by, W2 * 0.42, 0, Math.PI * 2); ctx.fill();
+      }
+      /* 별 */
+      for (var s = 0; s < stars.length; s++) {
+        var sp = stars[s];
+        var xx = ((sp.x + time * 0.004 * (1 + sp.layer)) % 1) * W2;
+        var yy = sp.y * H2;
+        ctx.globalAlpha = 0.25 + 0.55 * Math.abs(Math.sin(time * 0.9 + sp.ph));
+        ctx.fillStyle = sp.layer === 2 ? "#ffe2a8" : (sp.layer === 1 ? "#bcd8ff" : "#ffffff");
+        ctx.beginPath(); ctx.arc(xx, yy, sp.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      /* 은하수 소용돌이 */
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(time * 0.03 * st.speed);
+      for (var arm = 0; arm < 3; arm++) {
+        ctx.beginPath();
+        for (var k = 0; k < 60; k++) {
+          var rr = 12 + k * 2.6;
+          var aa = arm * 2.1 + k * 0.09;
+          var px = Math.cos(aa) * rr, py = Math.sin(aa) * rr * 0.42;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = "rgba(160,190,255,0.10)";
+        ctx.lineWidth = 8; ctx.stroke();
+      }
+      ctx.restore();
+      /* 중심핵 */
+      var cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 42);
+      cg.addColorStop(0, "rgba(255,248,220,0.9)");
+      cg.addColorStop(0.3, "rgba(190,220,255,0.35)");
+      cg.addColorStop(1, "rgba(120,160,255,0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath(); ctx.arc(cx, cy, 42, 0, Math.PI * 2); ctx.fill();
+
+      /* 파동 */
+      for (var w = waves.length - 1; w >= 0; w--) {
+        var ww = waves[w];
+        ww.t += 1 / 60;
+        if (ww.t < 0) continue;
+        var life = ww.t / 1.1;
+        if (life >= 1) { waves.splice(w, 1); continue; }
+        ctx.strokeStyle = ww.color;
+        ctx.globalAlpha = (1 - life) * 0.5;
+        ctx.lineWidth = 2;
+        var rad = 16 + life * Math.min(W2, H2) * 0.9;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rad, rad * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      /* 번호 행성 */
+      var scale = Math.min(W2, H2) / 12.5;
+      var alignP = state.playing ? Math.max(0, Math.min(1, (state.t - TIMING.wave * 0.75) / TIMING.align)) : 0;
+      for (var n = 1; n <= 45; n++) {
+        var sel = state.playing && state.selected.indexOf(n) >= 0;
+        var pos = project(n, time, state.hz, scale, cx, cy);
+        var e = state.energy[n] || 0;
+        var x = pos.x, y = pos.y, r = pos.r + e * 3.2;
+        if (sel) {
+          var idx = state.selected.indexOf(n);
+          var f = formation[idx] || { x: cx, y: cy };
+          var pp = alignP * alignP * (3 - 2 * alignP);
+          x = pos.x + (f.x - pos.x) * pp;
+          y = pos.y + (f.y - pos.y) * pp - Math.sin(pp * Math.PI) * 24;
+          r = 8 + pp * 6 + Math.sin(time * 4 + idx) * 0.8;
+        }
+        var alpha = sel ? 1 : (alignP > 0.2 ? 0.25 : 0.95);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        if (sel || e > 0.4) {
+          ctx.shadowColor = sel ? "rgba(255,214,107,0.95)" : "rgba(140,200,255,0.7)";
+          ctx.shadowBlur = sel ? 18 : 8;
+        }
+        var g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 1, x, y, r);
+        g.addColorStop(0, "#ffffff");
+        g.addColorStop(0.4, sel ? "#ffd66b" : (CORE ? CORE.ballColor(n) : "#8fd0ff"));
+        g.addColorStop(1, "rgba(6,12,30,0.9)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = sel ? "#3a2600" : (n <= 10 || n >= 41 ? "#2a1f00" : "#ffffff");
+        ctx.font = "800 " + Math.max(6, Math.round(r * 1.05)) + "px -apple-system, sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(String(n), x, y + 0.5);
+        ctx.restore();
+      }
+      /* 공명 그물 */
+      if (state.playing && alignP > 0.75 && state.selected.length === 6) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,214,107,0.5)";
+        ctx.lineWidth = 1;
+        for (var i = 0; i < 6; i++) {
+          var pi = formation[i];
+          for (var j = i + 1; j < 6; j++) {
+            var pj = formation[j];
+            ctx.beginPath(); ctx.moveTo(pi.x, pi.y); ctx.lineTo(pj.x, pj.y); ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    var lastT = 0;
+    var raf = null;
+    function loop(now) {
+      raf = requestAnimationFrame(loop);
+      if (!state.active) return;
+      var t = now / 1000;
+      var dt = lastT ? Math.min(0.06, t - lastT) : 0.016;
+      lastT = t;
+      if (state.playing) {
+        state.t += dt;
+        if (!state.aligned && state.t >= TIMING.wave * 0.75) {
+          state.aligned = true;
+          if (opts.onEvent) opts.onEvent({ type: "resonate", hz: state.hz, numbers: state.selected.slice() });
+        }
+        if (!state.done && state.t >= TIMING.total) {
+          state.done = true;
+          if (opts.onEvent) opts.onEvent({ type: "done", hz: state.hz, numbers: state.selected.slice() });
+          if (state.onDone) { var cb = state.onDone; state.onDone = null; cb(); }
+        }
+      }
+      draw(t);
+    }
+    raf = requestAnimationFrame(loop);
+
+    return {
+      mode: "2d", state: state, play: play, idle: idle, setHz: setHz,
+      pause: function () { state.active = false; lastT = 0; },
+      resume: function () { state.active = true; lastT = 0; },
+      setCamera: function () {}, resize: resize,
+      dispose: function () { if (raf) cancelAnimationFrame(raf); }
+    };
+  }
+
+  function create(canvas, opts) {
+    opts = opts || {};
+    var lastError = null;
+    if (K.detectWebGL(canvas) && typeof THREE !== "undefined") {
+      try { return build3D(canvas, opts); }
+      catch (e) {
+        lastError = e;
+        try { console.warn("우주 3D 무대를 만들지 못해 2D로 그립니다:", e && e.message); } catch (err) {}
+      }
+    }
+    var fresh = canvas.cloneNode(false);
+    if (canvas.parentNode) canvas.parentNode.replaceChild(fresh, canvas);
+    var r = build2D(fresh, opts);
+    r.error = lastError;
+    return r;
+  }
+
+  return { create: create, STYLES: STYLES, styleFor: styleFor, TIMING: TIMING };
+})();
+
+if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
 /* @@LOTTO_3D_END@@ */

@@ -20,6 +20,9 @@
     lastItemId: null,
     toad: null,
     toadMode: "3d",
+    toadSpeed: "slow",
+    universe: null,
+    universeMode: "3d",
     keys: C.loadKeys(),
     anim: null,
     aiBusy: false
@@ -65,8 +68,11 @@
   }
 
   /* ── 공 그리기 ── */
-  function ballHtml(n, size) {
-    return '<span class="ball ' + (size || "") + '" style="background:' + C.ballColor(n) + ";color:" +
+  function ballHtml(n, size, opts) {
+    var cls = "ball " + (size || "");
+    var extra = "";
+    if (opts && opts.count > 1) { cls += " common"; extra = ' data-c="' + opts.count + '"'; }
+    return '<span class="' + cls + '"' + extra + ' style="background:' + C.ballColor(n) + ";color:" +
       C.ballTextColor(n) + '">' + n + "</span>";
   }
   function ballsHtml(nums, size) {
@@ -94,6 +100,7 @@
   function switchMode(id) {
     if (S.busy) { toast("발급 중입니다. 잠시만요!"); return; }
     stopAnim();
+    if (S.toad && id !== "toad") S.toad.stop();
     S.mode = id;
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
     var m = C.MODES.filter(function (x) { return x.id === id; })[0];
@@ -101,31 +108,59 @@
     $("#stageSub").textContent = m.tag;
     $("#hzRow").hidden = id !== "freq";
     $("#toadWrap").hidden = id !== "toad";
-    $("#stageCanvas").style.display = id === "toad" ? "none" : "block";
+    $("#universeWrap").hidden = id !== "freq";
+    $("#stageCanvas").style.display = (id === "toad" || id === "freq") ? "none" : "block";
     if (id === "toad") {
       ensureToad();
-      $("#stageSub").textContent = S.toadMode === "2d" ? "2D 폴백 무대" : "3D 랜덤 추첨기";
-      setCaption("🐸 두꺼비가 유리 통을 노려보고 있습니다. 번호 발급을 누르면 6개를 골라 배출합니다.");
+      $("#stageSub").textContent = S.toadMode === "2d" ? "2D 폴백 무대" : "3D 황금 연못 디오라마";
+      setCaption("🐸 황금 연못 디오라마 — 두꺼비가 유리 통을 노려보고 있습니다. 번호 발급을 누르면 6개를 천천히 골라 배출합니다.");
       $("#stageCounter").innerHTML = "배출 <b>0</b> / 6";
+    } else if (id === "freq") {
+      var u = ensureUniverse();
+      if (u) {
+        u.resume();
+        u.idle();
+        u.setHz(S.hz);
+        u.resize();
+        $("#viewBadge2").textContent = S.universeMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
+      }
+      $("#stageSub").textContent = S.universeMode === "3d" ? "3D 우주 공명" : "2D 우주 폴백";
+      setCaption(defaultCaption("freq"));
+      var fc0 = $("#freqCaption");
+      if (fc0) fc0.textContent = "🌌 45개 번호 행성이 궤도를 따라 뒤섞이는 중입니다";
+      $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> 공명 대기";
     } else {
       setCaption(defaultCaption(id));
       $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
       drawIdle();
     }
+    if (S.universe) {
+      if (id === "freq") S.universe.resume();
+      else S.universe.pause();
+    }
     if (id !== "freq") resetCounterForMode();
     resetStatus();
   }
 
+  function hzLabel(hz) {
+    var p = C.frequencyProfile(hz);
+    return p ? p.label : (hz + "Hz");
+  }
+  function hzFamily(hz) {
+    var p = C.frequencyProfile(hz);
+    return p ? p.family : "공명";
+  }
+
   function defaultCaption(id) {
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
-    if (id === "freq") return "〰️ 3Hz · 6Hz · 9Hz 중 하나를 고르면 파동이 번호 노드를 흔듭니다. 가장 크게 울린 6개가 뽑힙니다.";
+    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 파동이 우주로 퍼지고, 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
     return "🐸 황금 두꺼비가 공을 삼키고 💩와 함께 하나씩 배출합니다.";
   }
   function resetCounterForMode() {
     if (S.mode === "multi") $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
     if (S.mode === "anomaly") $("#stageCounter").innerHTML = "역대 <b>" + C.defaultStats().N.toLocaleString() + "</b>회 역추적";
-    if (S.mode === "freq") $("#stageCounter").innerHTML = "<b>" + S.hz + "Hz</b> 공명 대기";
+    if (S.mode === "freq") $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> " + hzFamily(S.hz) + " 공명 대기";
   }
   function setCaption(text) { $("#stageCaption").textContent = text; }
 
@@ -245,6 +280,33 @@
     ctx.restore();
   }
 
+  /* 평행우주 차원 포탈 — 다중통계 무대의 배경 성운과 회전 고리 */
+  function drawPortal(ctx, W, H, time, strength) {
+    var cx = W / 2, cy = H / 2;
+    ctx.save();
+    var blobs = [[0.3, 0.3, "rgba(110,231,168,0.10)"], [0.72, 0.24, "rgba(255,214,107,0.08)"], [0.55, 0.78, "rgba(80,140,255,0.09)"]];
+    for (var b = 0; b < blobs.length; b++) {
+      var bx = blobs[b][0] * W, by = blobs[b][1] * H;
+      var rg = ctx.createRadialGradient(bx, by, 2, bx, by, W * 0.45);
+      rg.addColorStop(0, blobs[b][2]);
+      rg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(bx, by, W * 0.45, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.translate(cx, cy);
+    ctx.rotate(time * 0.08);
+    for (var r = 0; r < 3; r++) {
+      ctx.strokeStyle = "rgba(255,214,107," + (0.05 + r * 0.02 + (strength || 0) * 0.05) + ")";
+      ctx.lineWidth = 1;
+      ctx.setLineDash(r === 1 ? [6, 8] : [2, 6]);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, W * (0.30 + r * 0.13), H * (0.26 + r * 0.12), r * 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   function drawBallDot(ctx, x, y, r, n, opts) {
     opts = opts || {};
     var alpha = opts.alpha == null ? 1 : opts.alpha;
@@ -282,7 +344,7 @@
 
   /* ── 대기 화면 ── */
   function drawIdle() {
-    if (S.mode === "toad") return;
+    if (S.mode === "toad" || S.mode === "freq") return;
     if (S.anim) { cancelAnimationFrame(S.anim); S.anim = null; }
     var canvas = $("#stageCanvas");
     var env = canvasEnv(canvas);
@@ -337,13 +399,13 @@
     var st = $("#ovStage"), un = $("#ovUniverse");
     $("#ovBars").hidden = true;
     if (S.mode === "multi") { st.textContent = "대기 · 45개 후보"; un.textContent = ""; }
-    else if (S.mode === "freq") { st.textContent = S.hz + "Hz 대기"; un.textContent = ""; }
+    else if (S.mode === "freq") { st.textContent = hzLabel(S.hz) + " 대기"; un.textContent = ""; }
     else if (S.mode === "anomaly") { st.textContent = "탐색 대기"; un.textContent = ""; }
     else { st.textContent = "3D 추첨"; un.textContent = ""; }
   }
 
   /* S.modeLabelHz 는 freq 전용 짧은 라벨 */
-  S.modeLabelHz = function () { return S.hz + "Hz 공명"; };
+  S.modeLabelHz = function () { return hzLabel(S.hz) + " " + hzFamily(S.hz); };
 
   /* ── ① 다중통계 애니메이션 ── */
   function animateMulti(result, done) {
@@ -390,6 +452,7 @@
       var t = Math.max(0, (now - start) / 1000);
       ctx.clearRect(0, 0, W, H);
       drawStars(ctx, W, H, t);
+      drawPortal(ctx, W, H, t, phase === "final" ? 1 : 0);
 
       /* 단계 진행 */
       if (phase === "intro") {
@@ -438,128 +501,55 @@
         setCaption("🌌 다중우주가 수렴했습니다 — " + result.numbers.join(", "));
         if (done) { done(); done = null; }
       }
-      S.anim = requestAnimationFrame(frame);
-    }
-    S.anim = requestAnimationFrame(frame);
-  }
 
-  /* ── ② 주파수 애니메이션 ── */
-  function animateFrequency(result, done) {
-    stopAnim();
-    var canvas = $("#stageCanvas"), env = canvasEnv(canvas), ctx = env.ctx, W = env.W, H = env.H;
-    overlayHtml("freq");
-    var pos = result.positions;
-    var energy = result.energy;
-    var emitters = result.emitters;
-    var selected = {};
-    result.numbers.forEach(function (n) { selected[n] = 1; });
-    var start = performance.now();
-    var phase = "wave";
-    var waveT = 0;
-    var REVEAL = 2.1;
-    var last = start;
-    var revealed = false;
-
-    function frame(now) {
-      var dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      var t = Math.max(0, (now - start) / 1000);
-      waveT += dt;
-      ctx.clearRect(0, 0, W, H);
-      drawStars(ctx, W, H, t);
-      var cx = W / 2, cy = H / 2;
-      var scale = Math.min(W, H);
-
-      /* 세 겹 고리 */
-      ctx.save();
-      for (var ring = 1; ring <= 3; ring++) {
-        ctx.strokeStyle = "rgba(124,196,255," + (0.07 + 0.03 * ring) + ")";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(cx, cy, scale * (0.19 + ring * 0.135), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      /* 파동 발생원 리플 */
-      for (var e = 0; e < emitters.length; e++) {
-        var em = emitters[e];
-        var ex = em.x * W, ey = em.y * H;
-        for (var w = 0; w < 3; w++) {
-          var ph = ((t * (result.hz / 3) + w * 0.33 + e * 0.21) % 1 + 1) % 1;
-          var rr = Math.max(0, ph * scale * 0.62);
-          ctx.strokeStyle = "rgba(124,196,255," + (0.22 * (1 - ph)) + ")";
-          ctx.lineWidth = 1.3;
-          ctx.beginPath(); ctx.arc(ex, ey, rr, 0, Math.PI * 2); ctx.stroke();
-        }
+      /* 최종 6개 별자리 선 — 평행우주가 하나로 이어진다 */
+      if (phase === "final") {
         ctx.save();
-        ctx.shadowColor = "rgba(140,220,255,0.9)"; ctx.shadowBlur = 12;
-        ctx.fillStyle = "#bfe2ff";
-        ctx.beginPath(); ctx.arc(ex, ey, 3.1, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-
-      /* 노드 */
-      var anyRevealed = t > REVEAL;
-      for (var n = 1; n <= 45; n++) {
-        var p = pos[n];
-        var x = p.x * W, y = p.y * H;
-        var en = energy[n] || 0;
-        var wobble = Math.sin(t * result.hz + n) * en * 3.2;
-        var r = 4.4 + en * 7.5 + (selected[n] && anyRevealed ? 3.4 : 0);
-        var sel = selected[n] && anyRevealed;
-        ctx.save();
-        if (sel) { ctx.shadowColor = "rgba(255,214,107,0.95)"; ctx.shadowBlur = 16 + 6 * Math.sin(t * 5); }
-        else if (en > 0.45) { ctx.shadowColor = "rgba(124,196,255,0.6)"; ctx.shadowBlur = 8; }
-        var g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
-        g.addColorStop(0, sel ? "#fff6d0" : "#eaffff");
-        g.addColorStop(0.45, sel ? "#ffd66b" : C.ballColor(n));
-        g.addColorStop(1, "rgba(6,20,14,0.85)");
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(x + wobble * 0.3, y + wobble, r, 0, Math.PI * 2); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = sel ? "#3a2600" : (n <= 10 || n >= 41 ? "#2a1f00" : "#ffffff");
-        ctx.font = "800 " + Math.max(7, Math.round(r * 0.95)) + "px -apple-system, sans-serif";
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.globalAlpha = sel ? 1 : 0.55 + en * 0.45;
-        ctx.fillText(String(n), x + wobble * 0.3, y + wobble + 0.4);
-        ctx.restore();
-      }
-
-      /* 선택된 6개의 공명 그물 */
-      if (anyRevealed) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(255,214,107,0.42)";
-        ctx.lineWidth = 1;
-        var sorted = result.numbers.slice().sort(function (a, b) { return a - b; });
-        for (var i = 0; i < sorted.length; i++) {
-          for (var j = i + 1; j < sorted.length; j++) {
-            var p1 = pos[sorted[i]], p2 = pos[sorted[j]];
+        ctx.strokeStyle = "rgba(255,214,107," + (0.28 + 0.18 * Math.sin(t * 4)) + ")";
+        ctx.lineWidth = 1.2;
+        ctx.shadowColor = "rgba(255,214,107,0.7)";
+        ctx.shadowBlur = 8;
+        var fpts = result.numbers.map(function (n) { return gridPos(n - 1, W, H); });
+        for (var fi = 0; fi < fpts.length; fi++) {
+          for (var fj = fi + 1; fj < fpts.length; fj++) {
             ctx.beginPath();
-            ctx.moveTo(p1.x * W, p1.y * H);
-            ctx.lineTo(p2.x * W, p2.y * H);
+            ctx.moveTo(fpts[fi].x, fpts[fi].y);
+            ctx.lineTo(fpts[fj].x, fpts[fj].y);
             ctx.stroke();
           }
         }
         ctx.restore();
       }
-
-      if (anyRevealed) {
-        $("#stageCounter").innerHTML = "<b>" + result.hz + "Hz</b> → " + result.numbers.join(" · ");
-        $("#ovStage").textContent = result.hz + "Hz 공명 완료";
-        $("#ovUniverse").textContent = "공명 완료";
-        $("#hzNote").textContent = result.hz + "Hz 공명 완료";
-        if (!revealed) {
-          revealed = true;
-          setCaption("〰️ " + result.hz + "Hz 공명 결과 — " + result.numbers.join(", "));
-          if (done) { done(); done = null; }
-        }
-      } else {
-        $("#ovStage").textContent = result.hz + "Hz 파동 주입 중";
-      }
       S.anim = requestAnimationFrame(frame);
     }
     S.anim = requestAnimationFrame(frame);
+  }
+
+  /* ── ② 주파수 애니메이션 — 3D 우주 무대 ── */
+  function animateFrequency(result, done) {
+    stopAnim();
+    var u = ensureUniverse();
+    if (!u) { if (done) done(); return; }
+    overlayHtml("freq");
+    $$("[data-hz]").forEach(function (b) {
+      b.classList.toggle("on", Number(b.getAttribute("data-hz")) === result.hz);
+    });
+    $("#stageCounter").innerHTML = "<b>" + result.hzLabel + "</b> 파동 주입";
+    $("#ovStage").textContent = result.hzLabel + " " + result.hzFamily + " 파동";
+    $("#ovUniverse").textContent = "공명 측정";
+    $("#hzNote").textContent = result.hzLabel + " 파동 발사";
+    setCaption("🌌 " + result.hzLabel + " 파동이 우주로 퍼지고 있습니다…");
+    u.setHz(result.hz);
+    u.play(result, function () {
+      setCaption("〰️ " + result.hzLabel + " " + result.hzFamily + " 공명 — " + result.numbers.join(", "));
+      $("#stageCounter").innerHTML = "<b>" + result.hzLabel + "</b> → " + result.numbers.join(" · ");
+      $("#ovStage").textContent = result.hzLabel + " 공명 완료";
+      $("#ovUniverse").textContent = "공명 완료";
+      $("#hzNote").textContent = result.hzLabel + " 공명 완료";
+      var fc2 = $("#freqCaption");
+      if (fc2) fc2.textContent = "〰️ " + result.hzLabel + " " + result.hzFamily + " — " + result.numbers.join(" · ");
+      if (done) done();
+    });
   }
 
   /* ── ③ 이변번호 애니메이션 ── */
@@ -664,6 +654,36 @@
     S.anim = requestAnimationFrame(frame);
   }
 
+  /* ── 우주 주파수 무대 ── */
+  function ensureUniverse() {
+    if (S.universe) return S.universe;
+    if (!window.LottoUniverse) return null;
+    var canvas = $("#freqCanvas");
+    try {
+      S.universe = window.LottoUniverse.create(canvas, {
+        onEvent: function (ev) {
+          if (ev.type === "resonate") {
+            var p = C.frequencyProfile(ev.hz);
+            $("#ovStage").textContent = p.label + " 공명 감지";
+            $("#ovUniverse").textContent = "6개 정렬";
+            setCaption("✨ " + p.label + "에 공명한 6개가 카메라 앞으로 웅장하게 정렬합니다…");
+            var fc = $("#freqCaption"); if (fc) fc.textContent = "✨ " + p.label + " — 공명한 6개가 정렬합니다";
+          }
+        }
+      });
+      S.universeMode = S.universe.mode;
+      var b = $("#viewBadge2");
+      b.textContent = S.universeMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
+      b.classList.toggle("fallback", S.universeMode !== "3d");
+      b.title = S.universeMode === "3d" ? "3D 우주 무대 · 손가락으로 돌리고 두 손가락으로 줌"
+        : "2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.";
+    } catch (e) {
+      S.universe = null;
+      $("#freqCaption").textContent = "무대를 만들지 못했습니다: " + (e && e.message ? e.message : e);
+    }
+    return S.universe;
+  }
+
   /* ── 결과 카드 ── */
   function renderResult(res) {
     var body = $("#resultBody");
@@ -697,8 +717,9 @@
       body.appendChild(note);
     }
     if (res.mode === "freq") {
+      var fp = C.frequencyProfile(res.games[0].hz);
       var note2 = el("div", "anomaly-line");
-      note2.innerHTML = '<span class="ico">🎚️</span><span>' + res.games[0].hz + "Hz에 공명한 번호 — " +
+      note2.innerHTML = '<span class="ico">🎚️</span><span>' + fp.label + " " + fp.family + "에 공명한 번호 — " +
         res.games[0].numbers.join(", ") + "</span>";
       body.appendChild(note2);
     }
@@ -745,7 +766,8 @@
     S.lastItemId = item.id;
 
     var first = res.games[0];
-    var safety = setTimeout(function () { if (S.busy) done(); }, 24000);
+    var guardMs = res.mode === "toad" ? Math.max(30000, C.toadBallSeconds(S.toadSpeed) * 6 + 15000) : 24000;
+    var safety = setTimeout(function () { if (S.busy) done(); }, guardMs);
     var done = function () {
       if (safety) { clearTimeout(safety); safety = null; }
       S.busy = false;
@@ -786,9 +808,13 @@
         }
       });
       S.toadMode = S.toad.mode;
-      $("#viewBadge").textContent = S.toadMode === "3d" ? "🧊 3D" : "🖼 2D";
-      $("#stageSub").textContent = S.toadMode === "3d" ? "3D 랜덤 추첨기" : "2D 폴백 무대";
-      $("#viewBadge").title = S.toadMode === "3d" ? "3D 무대" : "2D 폴백 — WebGL 이 막힌 브라우저";
+      $("#viewBadge").textContent = S.toadMode === "3d" ? "🧊 3D" : "🖼 2D · 크롬에서 열면 3D";
+      $("#viewBadge").classList.toggle("fallback", S.toadMode !== "3d");
+      $("#stageSub").textContent = S.toadMode === "3d" ? "3D 황금 연못 디오라마" : "2D 폴백 무대";
+      $("#viewBadge").title = S.toadMode === "3d" ? "3D 무대 · 손가락으로 돌리고 두 손가락으로 줌"
+        : "2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.";
+      $("#speedToggle").hidden = false;
+      applyToadSpeed();
     } catch (e) {
       $("#toadCaption").textContent = "무대를 만들지 못했습니다: " + e.message;
     }
@@ -809,7 +835,7 @@
       s.style.background = "rgba(255,255,255,0.08)";
       tray.appendChild(s);
     }
-    toad.setSpeed(2.0);
+    toad.setSpeed(S.toadSpeed);
     setTimeout(function () {
       toad.resize();
       toad.run(result.numbers, function () {
@@ -820,6 +846,19 @@
     }, 120);
   }
 
+  function applyToadSpeed() {
+    var sp = C.TOAD_SPEEDS[S.toadSpeed] || C.TOAD_SPEEDS.slow;
+    $("#speedToggle").textContent = sp.label;
+    if (S.toad) S.toad.setSpeed(S.toadSpeed);
+  }
+
+  function toggleToadSpeed() {
+    S.toadSpeed = S.toadSpeed === "slow" ? "fast" : "slow";
+    applyToadSpeed();
+    var sp = C.TOAD_SPEEDS[S.toadSpeed];
+    toast(sp.label + " 모드 · 한 공에 약 " + C.toadBallSeconds(S.toadSpeed).toFixed(1) + "초");
+  }
+
   function resetToadView() {
     if (S.toad && S.toad.renderer && S.toad.renderer.setCamera) S.toad.renderer.setCamera(0, 0.30, 9.0);
   }
@@ -827,7 +866,7 @@
   /* ── 복사 · 다시 ── */
   function copyLast() {
     if (!S.last) { toast("아직 발급한 번호가 없습니다"); return; }
-    var lines = [C.MODE_LABEL[S.last.mode] + (S.last.mode === "freq" ? " " + S.last.games[0].hz + "Hz" : "")];
+    var lines = [C.MODE_LABEL[S.last.mode] + (S.last.mode === "freq" ? " " + C.frequencyProfile(S.last.games[0].hz).label : "")];
     S.last.games.forEach(function (g, i) { lines.push((i + 1) + "게임  " + g.numbers.map(C.pad2).join("  ")); });
     if (S.last.fixed.length) lines.push("고정수 " + S.last.fixed.join(", "));
     if (S.last.excluded.length) lines.push("제외수 " + S.last.excluded.join(", "));
@@ -1063,6 +1102,29 @@
     });
   }
 
+  function whenText(it) {
+    try {
+      var d = new Date(it.at);
+      return (d.getMonth() + 1) + "/" + d.getDate() + " " + C.pad2(d.getHours()) + ":" + C.pad2(d.getMinutes());
+    } catch (e) { return ""; }
+  }
+
+  function toggleFixed(n) {
+    var i = S.fixed.indexOf(n);
+    if (i >= 0) {
+      S.fixed.splice(i, 1);
+      toast("🔓 " + n + "번 고정수 해제");
+    } else {
+      if (S.fixed.length >= C.MAX_FIXED) { toast("고정수는 최대 " + C.MAX_FIXED + "개입니다"); return; }
+      S.excluded = S.excluded.filter(function (x) { return x !== n; });
+      S.fixed.push(n);
+      S.fixed.sort(function (a, b) { return a - b; });
+      toast("🔒 " + n + "번을 고정수로 넣었습니다");
+    }
+    renderPad();
+    renderHistory();
+  }
+
   function renderHistory() {
     var list = C.historyList();
     var body = $("#sheetBody");
@@ -1070,27 +1132,58 @@
       body.innerHTML = '<div class="empty-state" style="padding:24px 0;text-align:center">아직 발급 내역이 없습니다.<br>번호를 발급하면 자동으로 여기에 쌓입니다.</div>';
       return;
     }
-    var html = '<p class="hint">최근 ' + list.length + "건 · 이 기기에만 저장됩니다.</p>";
-    list.forEach(function (it) {
-      var when = "";
-      try {
-        var d = new Date(it.at);
-        when = d.getMonth() + 1 + "/" + d.getDate() + " " + C.pad2(d.getHours()) + ":" + C.pad2(d.getMinutes());
-      } catch (e) {}
-      html += '<div class="history-item" data-id="' + it.id + '">' +
-        '<div class="history-top"><b>' + (it.modeLabel || it.mode) + (it.hz ? " · " + it.hz + "Hz" : "") + "</b><span>" + when + "</span></div>";
-      it.games.forEach(function (g, i) {
-        html += '<div class="game-row"><span class="game-no">' + (i + 1) + "게임</span>" + ballsHtml(g.numbers, "sm") + "</div>";
+    var common = C.commonNumbers(list);
+    var html = "";
+
+    /* ① 공통 출현 숫자 요약 */
+    html += '<div class="common-summary">';
+    html += '<h5>🔗 공통 출현 숫자 — ' + common.games + "게임 중 2회 이상</h5>";
+    if (common.dupes.length) {
+      html += '<div class="common-chips">';
+      common.dupes.forEach(function (d) {
+        var fixed = S.fixed.indexOf(d.n) >= 0;
+        html += '<span class="common-chip' + (fixed ? " fixed" : "") + '">' +
+          "<b>" + d.n + '</b><span class="cnt">×' + d.count + "</span>" +
+          '<button type="button" class="lock" data-lock="' + d.n + '" aria-label="' +
+          (fixed ? "고정수에서 빼기" : "고정수로 넣기") + '">' + (fixed ? "🔓" : "🔒") + "</button></span>";
       });
-      if (it.fixed && it.fixed.length) html += '<div style="margin-top:5px"><span class="tag-fixed">🔒 ' + it.fixed.join(", ") + "</span></div>";
-      if (it.excluded && it.excluded.length) html += '<div><span class="tag-ex">🚫 ' + it.excluded.join(", ") + "</span></div>";
-      if (it.ai) html += '<div class="ai-text" style="font-size:10.5px;margin-top:6px;max-height:64px;overflow:hidden">' + escapeHtml(it.ai.slice(0, 180)) + "…</div>";
-      html += '<div class="history-actions"><button type="button" data-copy="' + it.id + '">📋 복사</button>' +
-        '<button type="button" data-del="' + it.id + '">🗑 삭제</button></div></div>';
+      html += "</div>";
+      html += '<p class="hint" style="margin-top:6px">🔒 를 누르면 그 번호가 바로 고정수로 들어갑니다(최대 ' + C.MAX_FIXED + "개). 아래 표에서 금색 테두리와 ×배지로도 구분됩니다.</p>";
+    } else {
+      html += '<p class="hint">아직 두 번 이상 나온 번호가 없습니다. 게임을 더 뽑으면 자동으로 모입니다.</p>';
+    }
+    html += "</div>";
+
+    /* ② 비교표 — 모드 · 시간 · 6개 번호 */
+    html += '<table class="cmp-table"><thead><tr><th>모드 · 시간</th><th>번호 6개</th><th></th></tr></thead><tbody>';
+    list.forEach(function (it) {
+      var games = it.games || [];
+      if (!games.length) return;
+      var meta = (it.modeLabel || it.mode) + (it.hz ? " · " + it.hz + "Hz" : "");
+      games.forEach(function (g, gi) {
+        html += "<tr>";
+        if (gi === 0) {
+          html += '<td class="mode" rowspan="' + games.length + '">' + meta +
+            '<span class="t">' + whenText(it) + "</span></td>";
+        }
+        html += '<td class="nums"><div class="balls">' + (g.numbers || []).map(function (n) {
+          return ballHtml(n, "", { count: common.counts[n] });
+        }).join("") + "</div></td>";
+        if (gi === 0) {
+          html += '<td class="act" rowspan="' + games.length + '">' +
+            '<button type="button" data-copy="' + it.id + '" aria-label="복사">📋</button>' +
+            '<button type="button" data-del="' + it.id + '" aria-label="삭제">🗑</button></td>';
+        }
+        html += "</tr>";
+      });
     });
+    html += "</tbody></table>";
     html += '<div class="sheet-actions"><button type="button" id="btnClearHistory">🧹 내역 전체 지우기</button></div>';
     body.innerHTML = html;
 
+    $$("[data-lock]").forEach(function (b) {
+      b.addEventListener("click", function () { toggleFixed(Number(b.getAttribute("data-lock"))); });
+    });
     $$("[data-copy]").forEach(function (b) {
       b.addEventListener("click", function () {
         var id = b.getAttribute("data-copy");
@@ -1158,12 +1251,21 @@
         resetToadView();
       }
     });
+    $("#viewBadge2").addEventListener("click", function () {
+      if (S.universeMode === "3d") {
+        toast("🧊 3D 우주 · 손가락으로 돌리고 두 손가락으로 줌");
+      } else {
+        toast("🖼 2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D 우주로 보입니다.");
+      }
+    });
+    $("#speedToggle").addEventListener("click", toggleToadSpeed);
     $$("[data-hz]").forEach(function (b) {
       b.addEventListener("click", function () {
         S.hz = Number(b.getAttribute("data-hz"));
         $$("[data-hz]").forEach(function (x) { x.classList.toggle("on", x === b); });
-        $("#hzNote").textContent = S.hz + "Hz 파동 준비";
-        if (S.mode === "freq" && !S.busy) { resetCounterForMode(); drawIdle(); }
+        $("#hzNote").textContent = hzLabel(S.hz) + " " + hzFamily(S.hz) + " 파동 준비";
+        if (S.universe) S.universe.setHz(S.hz);
+        if (S.mode === "freq" && !S.busy) { resetCounterForMode(); setCaption(defaultCaption("freq")); }
       });
     });
     document.addEventListener("keydown", function (e) {
@@ -1173,8 +1275,9 @@
     window.addEventListener("resize", function () {
       if (resizeT) clearTimeout(resizeT);
       resizeT = setTimeout(function () {
-        if (S.mode !== "toad") drawIdle();
+        if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
         if (S.toad) S.toad.resize();
+        if (S.universe) S.universe.resize();
       }, 180);
     });
   }
