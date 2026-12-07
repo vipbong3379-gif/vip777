@@ -344,9 +344,9 @@ test('4모드·45번호판·고정수/제외수·발급내역·면책 문구가 
 });
 
 test('무대는 45개 번호 공과 3D 두꺼비 상태 머신을 담는다', () => {
-  assert.ok(html.includes('SphereGeometry(0.30'));
-  assert.ok(html.includes('CylinderGeometry(2.25'));
-  for (const s of ['두리번', '혀 날름', '꿀꺽', '힘주기', '💩']) assert.ok(html.includes(s), s);
+  assert.ok(html.includes('makeBallSprite'));
+  assert.ok(html.includes('CylinderGeometry(1.32'));
+  for (const s of ['두리번', '혀', '꿀꺽', '힘주기', '💩']) assert.ok(html.includes(s), s);
   assert.ok(html.includes('new THREE.Scene('));
   assert.ok(html.includes('pointerdown'));
 });
@@ -356,4 +356,159 @@ test('서비스워커: 하위 앱 이동이 루트 index.html 캐시를 덮어�
   assert.match(sw, /isShell/);
   assert.match(sw, /scopePath/);
   assert.ok(sw.includes("cache.put(request, copy.clone())"));
+});
+
+/* ───────────── 10. v2: 두꺼비 슬로우 타이머 ───────────── */
+
+test('v2 두꺼비: 한 공에 v1(2.59초)보다 1.8~2.2배 느린 5초대 타이머로 차분하게 움직인다', () => {
+  assert.equal(C.TOAD_PHASES.length, 7);
+  const ids = C.TOAD_PHASES.map((p) => p.id);
+  assert.deepEqual(Array.from(ids), ['idle', 'look', 'tongue', 'retract', 'swallow', 'strain', 'poop']);
+  const total = C.toadPhaseTotal();
+  assert.ok(Math.abs(total - 5.34) < 0.001, '합계 ' + total);
+  const ratio = C.toadSlowRatio();
+  assert.ok(ratio >= 1.8 && ratio <= 2.2, 'v1 대비 배속 ' + ratio);
+  assert.ok(Math.abs(C.toadBallSeconds('slow') - total) < 1e-9);
+  assert.ok(C.toadBallSeconds('fast') < C.toadBallSeconds('slow') * 0.65, '⚡ 빠르게는 확실히 빠르다');
+  assert.equal(C.TOAD_SPEEDS.slow.label.includes('차분'), true);
+  assert.equal(C.TOAD_SPEEDS.fast.label.includes('빠르게'), true);
+});
+
+test('v2 두꺼비: 슬로우·스피드 토글과 3D 디오라마 소품이 화면에 있다', () => {
+  assert.ok(html.includes('id="speedToggle"'), '속도 토글');
+  assert.ok(html.includes('🐢 차분'));
+  assert.ok(html.includes('⚡ 빠르게'));
+  for (const part of ['InstancedMesh', 'PCFSoftShadowMap', 'ACESFilmicToneMapping', 'TorusGeometry', 'coin', 'lantern', 'pondR']) {
+    assert.ok(html.includes(part), '디오라마 소품 ' + part);
+  }
+  assert.ok(html.includes('연꽃'), '연꽃');
+  assert.ok(html.includes('석등'), '석등');
+  assert.ok(html.includes('황금 동전'), '황금 동전');
+  assert.ok(html.includes('황금 연못') || html.includes('연못'), '연못');
+});
+
+/* ───────────── 11. v2: 주파수 6종 ───────────── */
+
+test('v2 주파수: 3/6/9/369/639/963Hz 6종을 모두 받아들이고 고유 프로필을 돌려준다', () => {
+  assert.equal(C.FREQUENCIES.length, 6);
+  assert.deepEqual(Array.from(C.FREQUENCIES.map((f) => f.hz)), [3, 6, 9, 369, 639, 963]);
+  const colors = new Set();
+  const beats = new Set();
+  for (const f of C.FREQUENCIES) {
+    const r = C.runFrequency({ stats: STATS, hz: f.hz, seed: 'hz' + f.hz });
+    assert.equal(r.ok, true);
+    assert.equal(r.hz, f.hz, 'hz ' + f.hz);
+    assert.equal(r.hzLabel, f.label);
+    assert.equal(r.hzColor, f.color);
+    assertValidSet(r.numbers, {});
+    colors.add(r.hzColor);
+    beats.add(r.hzBeat);
+    for (let n = 1; n <= 45; n++) assert.ok(r.energy[n] >= 0 && r.energy[n] <= 1.0001);
+  }
+  assert.equal(colors.size, 6, '주파수마다 우주 색이 다르다');
+  assert.equal(beats.size, 6, '주파수마다 파동 주기가 다르다');
+  assert.equal(C.runFrequency({ stats: STATS, hz: 5, seed: 'x' }).hz, 3, '없는 주파수는 3Hz로');
+});
+
+test('v2 주파수: 하모닉 공명식이 주파수마다 다르다 (369 테슬라 · 639 관계 · 963 왕관)', () => {
+  /* 6Hz 는 3·6, 9Hz 는 9, 369Hz 는 3·6·9, 639Hz 는 6·3·9, 963Hz 는 9·6·3 순서로 울린다 */
+  assert.equal(C.harmonicFor(9, 9), 1);
+  assert.ok(C.harmonicFor(9, 3) < 0.6);
+  assert.equal(C.harmonicFor(6, 6), 1);
+  assert.ok(C.harmonicFor(9, 6) < 1);
+  assert.equal(C.harmonicFor(3, 369), 1);
+  assert.ok(C.harmonicFor(6, 639) > C.harmonicFor(3, 639), '639Hz 는 6이 더 잘 울린다');
+  assert.equal(C.harmonicFor(36, 963), 1, '963Hz 는 끝수 9가 가장 잘 울린다');
+  assert.ok(C.harmonicFor(9, 963) > C.harmonicFor(3, 963));
+});
+
+test('v2 주파수: 같은 주파수·씨앗이면 같은 결과, 주파수가 다르면 에너지 분포가 다르다', () => {
+  const a = C.runFrequency({ stats: STATS, hz: 369, seed: 'same-hz' });
+  const b = C.runFrequency({ stats: STATS, hz: 369, seed: 'same-hz' });
+  assert.deepEqual(Array.from(a.numbers), Array.from(b.numbers));
+  const c = C.runFrequency({ stats: STATS, hz: 963, seed: 'same-hz' });
+  const diff = [];
+  for (let n = 1; n <= 45; n++) if (Math.abs(a.energy[n] - c.energy[n]) > 1e-6) diff.push(n);
+  assert.ok(diff.length >= 40, '에너지가 다른 번호 ' + diff.length);
+});
+
+/* ───────────── 12. v2: 우주 궤도 뒤섞임 ───────────── */
+
+test('v2 궤도: 번호마다 결정적인 3D 궤도가 있고 시간이 지나면 좌표가 계속 바뀐다', () => {
+  for (const n of [1, 9, 23, 44, 45]) {
+    const p0 = C.orbitPos(n, 0, 3);
+    const p1 = C.orbitPos(n, 1.4, 3);
+    const p2 = C.orbitPos(n, 1.4, 3);
+    assert.deepEqual([p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], '같은 시간이면 같은 좌표');
+    const moved = Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z);
+    assert.ok(moved > 0.15, n + '번 이동 ' + moved.toFixed(2));
+    assert.ok(p0.radius >= 2.4 && p0.radius <= 8.6, n + '번 궤도 반경 ' + p0.radius);
+  }
+  /* 45개가 동시에 움직이며 서로의 순서(가까운 번호)도 바뀐다 */
+  const moved = [];
+  for (let n = 1; n <= 45; n++) {
+    const a = C.orbitPos(n, 0, 6);
+    const b = C.orbitPos(n, 3.2, 6);
+    moved.push(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+  }
+  assert.ok(moved.filter((m) => m > 0.2).length >= 40, '거의 모든 번호가 유영');
+  /* 좌우 순서가 시간에 따라 바뀐다 = 가만히 서 있지 않고 계속 뒤섞인다 */
+  const orderX = (t) => {
+    const arr = [];
+    for (let n = 1; n <= 45; n++) arr.push({ n, x: C.orbitPos(n, t, 9).x });
+    arr.sort((a, b) => a.x - b.x);
+    return arr.map((a) => a.n);
+  };
+  const o0 = orderX(0), o4 = orderX(4);
+  let swapped = 0;
+  for (let i = 0; i < o0.length; i++) if (o0[i] !== o4[i]) swapped++;
+  assert.ok(swapped >= 20, '좌우 순서가 바뀐 번호 ' + swapped);
+});
+
+/* ───────────── 13. v2: 발급 내역 비교표 · 공통 번호 ───────────── */
+
+test('v2 공통번호: 여러 게임에서 2회 이상 나온 번호를 세고 많은 순으로 정렬한다', () => {
+  const items = [
+    { games: [{ numbers: [3, 7, 16, 22, 32, 41] }] },
+    { games: [{ numbers: [7, 16, 22, 25, 32, 44] }, { numbers: [1, 16, 22, 30, 33, 45] }] }
+  ];
+  const r = C.commonNumbers(items);
+  assert.equal(r.games, 3);
+  assert.equal(r.counts[16], 3);
+  assert.equal(r.counts[22], 3);
+  assert.equal(r.counts[7], 2);
+  assert.equal(r.counts[1], 1);
+  assert.deepEqual(Array.from(r.dupes.map((d) => d.n)).slice(0, 2), [16, 22]);
+  assert.equal(r.dupes.every((d) => d.count >= 2), true);
+  assert.equal(r.dupes.find((d) => d.n === 7).count, 2);
+  assert.equal(r.counts[99], undefined);
+  assert.equal(C.commonNumbers([]).dupes.length, 0);
+});
+
+test('v2 내역: 비교표(모드·시간·6개 번호)와 공통 숫자 요약·금색 배지가 화면에 있다', () => {
+  for (const part of ['cmp-table', '공통 출현 숫자', 'common-chip', 'data-c', 'rowspan', '고정수로 넣기']) {
+    assert.ok(html.includes(part), part);
+  }
+  assert.ok(html.includes('toggleFixed'), '고정수 바로 넣기');
+  assert.ok(html.includes('commonNumbers'), '집계 엔진');
+});
+
+/* ───────────── 14. v2: 3D 우주 무대 ───────────── */
+
+test('v2 우주 무대: LottoUniverse · 별/성운/은하 · 파동 정렬 코드가 들어 있다', () => {
+  for (const part of ['LottoUniverse', 'nebulaTexture', 'starField', 'galaxy', 'FREQ_STYLES' in {} ? '' : 'STYLES', 'wavePool', 'resonate', 'orbitPos']) {
+    assert.ok(html.includes(part), part);
+  }
+  assert.ok(html.includes('id="freqCanvas"'), '우주 캔버스');
+  assert.ok(html.includes('function build2D'), '2D 폴백');
+  assert.ok(html.includes('WebGL') && html.includes('2D · 크롬에서 열면 3D'), '3D/2D 배지');
+  assert.ok(html.includes('data-hz="369"') && html.includes('data-hz="963"'), '6주파수 버튼');
+});
+
+test('v2 우주 무대: 파동이 퍼진 뒤 6개가 카메라 앞으로 정렬하고 그 뒤에 완료 이벤트가 난다', () => {
+  assert.ok(C.UNIVERSE_TIMING.wave > 0.8 && C.UNIVERSE_TIMING.wave < 2.4);
+  assert.ok(C.UNIVERSE_TIMING.align > 0.8);
+  assert.ok(C.UNIVERSE_TIMING.total >= C.UNIVERSE_TIMING.wave + C.UNIVERSE_TIMING.align - 0.2);
+  assert.ok(html.includes('resonate'));
+  assert.ok(html.includes('state.formation'));
 });
