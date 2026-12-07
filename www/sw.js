@@ -4,6 +4,13 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v22: '🍀 AI 로또 발급기'가 메뉴마다 마지막 발급 번호를 따로 기억합니다. 다중통계에서 봒고
+ *     이변번호로 갔다가 다시 돌아와도 그 메뉴에서 봒었던 번호가 결과 카드에 그대로 남고,
+ *     한 번도 안 봒은 메뉴는 "아직 이 메뉴에서 발급한 번호가 없어요" 안내만 보입니다.
+ *     AI 위원회는 결과표·공통 번호 체크사항까지, 황금두꺼비는 마스킹 없이 완료된 번호를
+ *     복원합니다. 그 결과는 localStorage(lotto_mode_results_v1)에 저장되어 앱을 새로
+ *     열어도 남습니다. (cache v22)
+ *
  * v21: '🍀 AI 로또 발급기'가 스마트폰 홈 화면에 자기 아이콘(🍀🐸 황금 로또)으로 설치되도록
  *     lotto/manifest.json 과 lotto/icon-*.png 를 앱 셸에 넣어 미리 캐시합니다. 로또 화면도
  *     /vip777/sw.js 를 등록해 오프라인에서 마지막 화면을 열 수 있습니다. 다중통계·이변번호
@@ -112,7 +119,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v21';
+const CACHE_NAME = 'ai-meeting-room-shell-v22';
 const SHELL_FILES = [
   './',
   './index.html',

@@ -736,6 +736,134 @@ function loadFreqBoard() {
 function saveFreqBoard(board) { return storeSet(FREQ_BOARD_KEY, board || {}); }
 function clearFreqBoard() { storeRemove(FREQ_BOARD_KEY); return {}; }
 
+/* ═══════════════ v7 메뉴별 마지막 발급 결과 ═══════════════
+   메뉴(다중통계·주파수·이변번호·황금두꺼비·AI 위원회)마다 마지막 발급 결과를 따로
+   보관한다. 다른 메뉴를 갔다가 돌아오거나 앱을 새로 열어도 그 메뉴에서 뽑았던 번호가
+   그대로 다시 보이고, 한 번도 뽑지 않은 메뉴는 빈 상태로 시작한다.
+   저장 모양(스냅숏)은 화면이 다시 그리는 데 필요한 값만 담는다:
+     · 게임형: { mode, at, games:[{numbers, hz, summary, lines}], fixed, excluded, ai, aiMeta }
+     · 위원회: { mode:"committee", at, note, demo, size, members:[…], common, fixed, excluded } */
+var MODE_RESULTS_KEY = "lotto_mode_results_v1";
+var MODE_RESULT_MODES = ["multi", "freq", "anomaly", "toad", "committee"];
+
+function cleanResultNumbers(list) {
+  var out = [];
+  var src = list || [];
+  for (var i = 0; i < src.length && out.length < LOTTO_PICK; i++) {
+    var n = Number(src[i]);
+    if (n >= LOTTO_MIN && n <= LOTTO_MAX && out.indexOf(n) < 0) out.push(n);
+  }
+  out.sort(function (a, b) { return a - b; });
+  return out;
+}
+
+function modeResultSnapshot(mode, res) {
+  if (!res || mode == null) return null;
+  var m = String(mode);
+  if (m === "committee") {
+    var members = [];
+    var srcMembers = res.members || [];
+    for (var i = 0; i < srcMembers.length; i++) {
+      var mem = srcMembers[i] || {};
+      var nums = cleanResultNumbers(mem.numbers);
+      if (nums.length !== LOTTO_PICK) continue;
+      members.push({
+        index: Number(mem.index) || members.length + 1,
+        name: String(mem.name || ("위원 " + (members.length + 1))),
+        emoji: String(mem.emoji || "🗳️"),
+        providerLabel: String(mem.providerLabel || ""),
+        providerColor: String(mem.providerColor || "#6ee7a8"),
+        model: String(mem.model || ""),
+        demo: !!mem.demo, ai: !!mem.ai,
+        reason: String(mem.reason || ""), note: String(mem.note || ""),
+        numbers: nums
+      });
+    }
+    if (!members.length) return null;
+    return {
+      mode: "committee", at: Number(res.at) || Date.now(),
+      note: String(res.note || committeeMetaText(members)),
+      demo: !!res.demo, size: members.length,
+      members: members, common: committeeCommon(members),
+      fixed: (res.fixed || []).slice(), excluded: (res.excluded || []).slice()
+    };
+  }
+  var games = [];
+  var srcGames = res.games || [];
+  for (var g = 0; g < srcGames.length; g++) {
+    var game = srcGames[g] || {};
+    var gn = cleanResultNumbers(game.numbers);
+    if (gn.length !== LOTTO_PICK) continue;
+    var row = { numbers: gn };
+    if (game.hz != null) row.hz = game.hz;
+    if (game.summary) {
+      row.summary = {
+        sum: game.summary.sum, odd: game.summary.odd, even: game.summary.even,
+        consec: game.summary.consec, avgSum: game.summary.avgSum
+      };
+    }
+    if (game.lines && game.lines.length) {
+      row.lines = game.lines.slice(0, 6).map(function (ln) {
+        return { icon: String(ln.icon || ""), title: String(ln.title || ""), detail: String(ln.detail || "") };
+      });
+    }
+    games.push(row);
+  }
+  if (!games.length) return null;
+  return {
+    mode: m, at: Number(res.at) || Date.now(), games: games,
+    fixed: (res.fixed || []).slice(), excluded: (res.excluded || []).slice(),
+    itemId: res.itemId || null,
+    ai: res.ai ? String(res.ai).slice(0, 4000) : "",
+    aiMeta: res.aiMeta ? String(res.aiMeta).slice(0, 120) : ""
+  };
+}
+
+function normalizeModeResult(mode, raw) {
+  if (!raw || typeof raw !== "object") return null;
+  var snap = modeResultSnapshot(mode, raw);
+  if (!snap) return null;
+  snap.at = Number(raw.at) || snap.at;
+  return snap;
+}
+
+function loadModeResults() {
+  var raw = storeGet(MODE_RESULTS_KEY, null);
+  var out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (var i = 0; i < MODE_RESULT_MODES.length; i++) {
+    var mode = MODE_RESULT_MODES[i];
+    var res = normalizeModeResult(mode, raw[mode]);
+    if (res) out[mode] = res;
+  }
+  return out;
+}
+
+function saveModeResults(map) { return storeSet(MODE_RESULTS_KEY, map || {}); }
+function modeResultsPut(map, mode, res) {
+  var next = {};
+  var src = map || {};
+  for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) next[k] = src[k];
+  var snap = modeResultSnapshot(mode, res);
+  if (snap) next[String(mode)] = snap;
+  else delete next[String(mode)];
+  return next;
+}
+function modeResultsGet(map, mode) { return (map && map[mode]) ? map[mode] : null; }
+function modeResultsClear() { storeRemove(MODE_RESULTS_KEY); return {}; }
+
+/* 메뉴에 결과가 없을 때 보여 줄 안내 — 다른 메뉴의 번호를 절대 빌려 오지 않는다 */
+function modeEmptyState(mode) {
+  var committee = mode === "committee";
+  return {
+    emoji: committee ? "🏛️" : "🎟️",
+    title: "아직 이 메뉴에서 발급한 번호가 없어요",
+    hint: committee
+      ? "아래 '🗳️ 위원회 소집'을 눌러 위원들을 불러 보세요."
+      : "아래 '🎰 번호 발급'을 눌러 보세요."
+  };
+}
+
 /* ═══════════════ v6 주파수 소리 (Web Audio) ═══════════════
    369·639·963Hz 는 실제 그 주파수의 사인파(+은은한 하모닉).
    3·6·9Hz 와 슈만 공명 7.83Hz 는 사람 가청 한계(20Hz) 아래라 그대로 내면 들리지 않는다.
@@ -2290,6 +2418,11 @@ var LottoCore = {
   FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,
   freqBoardPut: freqBoardPut, freqBoardRows: freqBoardRows, freqBoardCommon: freqBoardCommon,
   loadFreqBoard: loadFreqBoard, saveFreqBoard: saveFreqBoard, clearFreqBoard: clearFreqBoard,
+  MODE_RESULTS_KEY: MODE_RESULTS_KEY, MODE_RESULT_MODES: MODE_RESULT_MODES,
+  modeResultSnapshot: modeResultSnapshot, normalizeModeResult: normalizeModeResult,
+  loadModeResults: loadModeResults, saveModeResults: saveModeResults,
+  modeResultsPut: modeResultsPut, modeResultsGet: modeResultsGet, modeResultsClear: modeResultsClear,
+  modeEmptyState: modeEmptyState,
   AUDIO_PLANS: AUDIO_PLANS, audioPlan: audioPlan, CARRIER_LOW: CARRIER_LOW, CARRIER_MID: CARRIER_MID,
   INTERFERENCE: INTERFERENCE, interferenceWeights: interferenceWeights,
   backgroundWave: backgroundWave, cosmicHarmonic: cosmicHarmonic,
