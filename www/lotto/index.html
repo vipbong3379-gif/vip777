@@ -8544,6 +8544,8 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
       if (id === "freq") S.universe.resume();
       else S.universe.pause();
     }
+    /* v12: 원탁장도 다른 탭으로 가면 쉰다 — 두 개의 3D 루프가 같이 돌지 않게 */
+    if (S.council) S.council.pause();
     if (id !== "freq") resetCounterForMode();
     resetStatus();
     /* v7: 이 메뉴에서 뽑았던 번호가 있으면 결과 카드에 그대로 되살린다.
