@@ -22,7 +22,29 @@
   <nav class="modes" id="modeTabs" aria-label="추첨 모드"></nav>
 
   <main>
-    <section class="stage-card">
+    <section class="total-card" id="totalCard" hidden>
+      <div class="total-head">
+        <h2>🏆 오늘의 총통계</h2>
+        <span id="totalDate">오늘</span>
+      </div>
+      <div class="total-summary" id="totalSummary"></div>
+      <div class="total-top" id="totalTopBalls"></div>
+      <div class="total-actions" id="totalActions">
+        <button type="button" id="btnTotalCopyTop" class="ghost-btn">📋 TOP 6 복사</button>
+        <button type="button" id="btnTotalFixTop" class="ghost-btn">🔒 TOP 5 고정수 넣기</button>
+        <button type="button" id="btnTotalReset" class="ghost-btn danger">🗑️ 오늘 기록 초기화</button>
+      </div>
+      <div class="total-rank" id="totalRank"></div>
+      <div class="total-modes" id="totalModes"></div>
+      <div class="total-ai">
+        <div class="total-ai-head"><h3>🤖 오늘 총평</h3><span id="totalAiLabel">Gemini</span></div>
+        <div class="total-ai-body" id="totalAiBody"></div>
+        <button type="button" id="btnTotalAI" class="ghost-btn">🤖 AI 총평 받기</button>
+      </div>
+      <p class="total-note">🔒 번호를 탭하면 고정수로 담깁니다 · 다른 메뉴에서 뽑은 번호도 자동으로 여기에 집계됩니다.</p>
+    </section>
+
+    <section class="stage-card" id="stageCard">
       <div class="stage-head">
         <h2 id="stageTitle">다중통계</h2>
         <span id="stageSub">다중우주 반복 소거</span>
@@ -121,6 +143,15 @@
         <button type="button" id="btnAgain" class="ghost-btn">🔄 한 번 더</button>
         <button type="button" id="btnSave" class="ghost-btn">💾 내역 저장</button>
       </div>
+    </section>
+
+    <section class="accum-card" id="accumCard" hidden>
+      <div class="acc-head">
+        <h3>📊 이 메뉴 누적 중복 순위</h3>
+        <button type="button" id="btnAccumReset" class="fb-reset">초기화</button>
+      </div>
+      <div class="acc-chips" id="accChips"></div>
+      <div class="acc-list" id="accList"></div>
     </section>
 
     <section class="ai-card" id="aiCard">
