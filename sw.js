@@ -4,6 +4,14 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v25: '🍀 AI 로또 발급기'가 주파수 메뉴의 '🌟 공통 번호'를 마지막 한 바퀴(결과표의 7줄)가
+ *     아니라 이 메뉴의 전체 누적 기록(lotto_mode_history_v1.freq)으로 합산합니다. 10회를
+ *     돌렸으면 10회 전부 — 번호마다 몇 게임에서 나왔는지(N회)를 세어 많이 겹친 순서로
+ *     보여 주고, 머리말에 '전체 누적 기준 · 많이 겹친 순서'와 몇 회·몇 게임을 합산했는지
+ *     적습니다. 발급 결과와 주파수 결과표 바로 아래(번호판 위)에는 「📊 이 메뉴 누적 중복
+ *     순위」 카드가 올라와 번호를 뽑마자 스크롤 없이 누적 순위와 회차 목록이 보입니다.
+ *     주파수 표의 「초기화」는 표와 주파수 누적 기록을 함께 비웁니다. (cache v25)
+ *
  * v24: '🍀 AI 로또 발급기'가 Gemini 무료 한도(quota) 초과를 만나도 멈추지 않습니다.
  *     Gemini 가 429(You exceeded your current quota)·RESOURCE_EXHAUSTED·혼잡(503)·
  *     모델 없음(404)을 돌려주면 곧바로 다음 무료 모델(gemini-3.5-flash-lite →
@@ -140,7 +148,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v24';
+const CACHE_NAME = 'ai-meeting-room-shell-v25';
 const SHELL_FILES = [
   './',
   './index.html',
