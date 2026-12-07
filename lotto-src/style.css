@@ -82,7 +82,7 @@ b { font-weight: 800; }
 
 /* ── 모드 탭 ──────────────────────────── */
 .modes {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px;
   padding: 8px 0 10px;
 }
 .mode-btn {
@@ -415,6 +415,140 @@ b { font-weight: 800; }
   border-radius: 999px; background: #3a2600; color: #ffe7ab;
   border: 1px solid rgba(255, 214, 107, 0.8);
 }
+
+/* ══════════ 🏛️ AI 위원회 (v3) ══════════ */
+.committee-card {
+  border-radius: var(--radius); border: 1px solid rgba(255, 214, 107, 0.24);
+  background: linear-gradient(170deg, rgba(24, 42, 30, 0.95), rgba(8, 21, 15, 0.95));
+  padding: 12px; margin-bottom: 12px; box-shadow: var(--shadow);
+}
+.committee-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.committee-head h3 { font-size: 14px; }
+.committee-head span { font-size: 9.5px; color: #ffd98a; text-align: right; }
+.committee-table { margin-top: 9px; }
+.cm-empty { font-size: 11.5px; color: #8aa898; line-height: 1.65; padding: 14px 4px; text-align: center; }
+.cm-wait { font-size: 11.5px; color: #cfe9d8; line-height: 1.6; padding: 18px 4px; text-align: center; }
+.cm-row { border-top: 1px dashed rgba(140, 220, 170, 0.14); padding: 9px 2px 8px; }
+.cm-row:first-child { border-top: 0; }
+.cm-row.chosen { background: linear-gradient(90deg, rgba(255, 214, 107, 0.09), transparent 78%); border-radius: 10px; padding-left: 5px; padding-right: 5px; }
+.cm-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.cm-no {
+  width: 17px; height: 17px; flex: 0 0 auto; border-radius: 6px; display: grid; place-items: center;
+  font-size: 9.5px; font-weight: 800; background: rgba(255, 214, 107, 0.2); color: #ffe7ab;
+}
+.cm-persp { font-size: 11.5px; font-weight: 800; color: #eaf6ee; }
+.cm-ai { display: inline-flex; align-items: center; gap: 3px; font-size: 8.5px; color: #9fbcab; }
+.cm-ai i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.cm-check {
+  margin-left: auto; font-size: 9.5px; padding: 4px 8px; border-radius: 999px; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); color: #cfe9d8;
+}
+.cm-check.on { background: rgba(255, 214, 107, 0.22); border-color: rgba(255, 214, 107, 0.65); color: #ffe7ab; font-weight: 800; }
+.cm-balls { display: flex; gap: 4px; margin-top: 6px; flex-wrap: nowrap; }
+.cm-ball {
+  position: relative; width: 26px; height: 26px; flex: 0 0 auto; border-radius: 50%;
+  font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums;
+  display: grid; place-items: center;
+  box-shadow: inset -2px -3px 5px rgba(0, 0, 0, 0.3), 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: transform .12s, box-shadow .15s;
+}
+.cm-ball.common { outline: 2px solid rgba(255, 214, 107, 0.95); outline-offset: 1px; box-shadow: 0 0 10px rgba(255, 214, 107, 0.5), inset -2px -3px 5px rgba(0, 0, 0, 0.3); }
+.cm-ball.common i {
+  position: absolute; top: -5px; right: -5px; font-style: normal;
+  font-size: 7.5px; font-weight: 800; line-height: 1; padding: 1px 3px; border-radius: 999px;
+  background: #3a2600; color: #ffe7ab; border: 1px solid rgba(255, 214, 107, 0.8);
+}
+.cm-ball.picked { transform: translateY(-2px); box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(255, 214, 107, 0.85); }
+.cm-reason { font-size: 10px; color: #b9d8c6; margin-top: 5px; line-height: 1.45; }
+.cm-note { font-size: 8.5px; color: #ffb3b3; margin-left: 4px; }
+
+.committee-picked {
+  margin-top: 9px; border: 1px solid rgba(110, 231, 168, 0.32); border-radius: 13px;
+  background: rgba(110, 231, 168, 0.06); padding: 9px 10px;
+}
+.cm-pick-head { display: flex; align-items: center; gap: 7px; font-size: 11px; }
+.cm-pick-head b { color: #d6ffe6; }
+.cm-pick-head > span { font-size: 10px; color: #9fbcab; }
+.cm-pick-head .cm-ready {
+  margin-left: auto; color: #062514; background: linear-gradient(180deg, #9df7c6, #58d99a);
+  padding: 2px 7px; border-radius: 999px; font-weight: 800; font-size: 9px;
+}
+.cm-pick-balls { display: flex; gap: 5px; margin-top: 7px; }
+.cm-pick-ball {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11.5px; font-weight: 800; box-shadow: inset -2px -3px 5px rgba(0, 0, 0, 0.3);
+}
+.cm-pick-ball.empty { background: rgba(255, 255, 255, 0.06); color: #56705f; border: 1px dashed rgba(140, 220, 170, 0.25); box-shadow: none; }
+.cm-pick-actions { display: flex; gap: 5px; margin-top: 8px; }
+.cm-pick-actions button {
+  flex: 1; height: 32px; border-radius: 9px; font-size: 10.5px; font-weight: 700;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); color: #d9ece1;
+}
+.cm-pick-actions button:disabled { opacity: 0.38; }
+
+.committee-common {
+  margin-top: 11px; border: 1px solid rgba(255, 214, 107, 0.4); border-radius: 13px;
+  padding: 9px 10px;
+  background: linear-gradient(160deg, rgba(90, 66, 10, 0.34), rgba(18, 30, 20, 0.5));
+}
+.cm-common-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.cm-common-head h4 { font-size: 11.5px; color: #ffe7ab; }
+.cm-common-head span { font-size: 8.5px; color: #d9b96a; }
+.cm-common-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.cm-common-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px;
+  background: rgba(255, 214, 107, 0.12); border: 1px solid rgba(255, 214, 107, 0.45); color: #fff3cc;
+}
+.cm-common-chip b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.cm-common-chip i { font-style: normal; font-size: 9px; color: #ffcf6b; font-weight: 800; }
+.cm-common-chip.picked { background: rgba(255, 214, 107, 0.35); border-color: #ffe08a; box-shadow: 0 0 10px rgba(255, 214, 107, 0.35); }
+.cm-common-actions { display: flex; gap: 6px; margin-top: 8px; }
+.cm-common-actions button {
+  flex: 1; font-size: 10px; padding: 8px 6px; border-radius: 9px; font-weight: 700;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); color: #ffe7ab;
+}
+.cm-common-none { font-size: 10.5px; color: #e0c9a0; margin: 6px 0; line-height: 1.5; }
+
+/* 위원회 슬롯 — 설정 시트 */
+.committee-setup { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.cslot {
+  border: 1px solid var(--line); border-radius: 12px; padding: 8px 9px; margin-bottom: 7px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.cslot.on { border-color: rgba(255, 214, 107, 0.45); background: rgba(255, 214, 107, 0.05); }
+.cslot-head { display: flex; align-items: center; gap: 6px; }
+.cslot-no {
+  width: 19px; height: 19px; flex: 0 0 auto; border-radius: 6px; display: grid; place-items: center;
+  font-size: 10px; font-weight: 800; background: rgba(255, 214, 107, 0.18); color: #ffe7ab;
+}
+.cslot-head select {
+  flex: 1; min-width: 0; height: 30px; border-radius: 8px; padding: 0 6px;
+  background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line); color: #e6f4eb; font-size: 10.5px;
+}
+.cslot-state { font-size: 8.5px; color: #86a695; white-space: nowrap; }
+.cslot.on .cslot-state { color: #8df0bb; font-weight: 800; }
+.cslot input {
+  width: 100%; height: 32px; margin-top: 6px; border-radius: 8px; padding: 0 9px;
+  background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); color: #e8f6ee;
+  font-size: 10.5px; font-family: ui-monospace, monospace;
+}
+.cslot-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 5px; }
+.cslot-foot span { font-size: 8.5px; color: #7f9f8d; }
+.committee-summary {
+  display: flex; flex-direction: column; gap: 2px; border: 1px solid rgba(110, 231, 168, 0.3);
+  border-radius: 10px; background: rgba(110, 231, 168, 0.06); padding: 7px 9px;
+}
+.committee-summary b { font-size: 11px; color: #c9f7dc; }
+.committee-summary span { font-size: 9px; color: #86a695; line-height: 1.4; }
+.demo-row { display: flex; align-items: center; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+.demo-row > span:first-child { font-size: 10px; color: #9fbcab; }
+.demo-count { display: flex; gap: 4px; }
+.demo-count button {
+  font-size: 10px; padding: 4px 8px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); color: #b8d5c4;
+}
+.demo-count button.on { background: rgba(255, 214, 107, 0.22); border-color: rgba(255, 214, 107, 0.6); color: #ffe7ab; font-weight: 800; }
+.bottom-bar.committee .games-box { display: none; }
 
 /* ── 토스트 · 애니메이션 ───────────────── */
 .toast {

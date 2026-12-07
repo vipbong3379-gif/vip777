@@ -327,9 +327,10 @@ test('단일 HTML: three.js 인라인 · 외부 스크립트 없음 · 2D 폴백
   assert.ok(html.includes('🖼 2D') || html.includes('2D 폴백'), '2D 배지');
 });
 
-test('4모드·45번호판·고정수/제외수·발급내역·면책 문구가 화면에 있다', () => {
-  assert.equal(C.MODES.length, 4);
-  for (const t of ['다중통계', '주파수', '이변번호', '황금두꺼비']) {
+test('5모드(기존 4 + AI 위원회)·45번호판·고정수/제외수·발급내역·면책 문구가 화면에 있다', () => {
+  assert.equal(C.MODES.length, 5);
+  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'freq', 'anomaly', 'toad', 'committee']);
+  for (const t of ['다중통계', '주파수', '이변번호', '황금두꺼비', 'AI 위원회']) {
     assert.ok(html.includes(t), '모드 ' + t);
   }
   assert.ok(html.includes('data-mode="multi"') === false);
@@ -511,4 +512,273 @@ test('v2 우주 무대: 파동이 퍼진 뒤 6개가 카메라 앞으로 정렬�
   assert.ok(C.UNIVERSE_TIMING.total >= C.UNIVERSE_TIMING.wave + C.UNIVERSE_TIMING.align - 0.2);
   assert.ok(html.includes('resonate'));
   assert.ok(html.includes('state.formation'));
+});
+
+/* ───────────── 15. v3: 가변 N인 AI 위원회 ───────────── */
+
+function committeeWithKeys(keys) {
+  const c = C.defaultCommittee();
+  keys.forEach((k, i) => { if (k != null) c.slots[i].key = k; });
+  return c;
+}
+
+test('v3 위원회: 키 1개 = 위원 1명 — 임의로 3역할로 쪼개지 않는다 (1:1 원칙)', () => {
+  assert.equal(C.COMMITTEE_SLOTS, 5);
+  assert.equal(C.COMMITTEE_MIN, 2);
+  assert.equal(C.COMMITTEE_MAX, 5);
+
+  const one = C.committeeMembers(committeeWithKeys(['k-gemini']));
+  assert.equal(one.length, 1, '키 1개면 1인 위원');
+  assert.equal(one[0].demo, false);
+  assert.equal(one[0].provider, 'gemini');
+  assert.equal(one[0].slot, 1);
+  assert.equal(one[0].perspective, 'stat', '1번 슬롯은 정통 통계파');
+
+  const two = C.committeeMembers(committeeWithKeys(['k1', null, 'k2']));
+  assert.equal(two.length, 2, '키 2개면 2인 위원회');
+  assert.deepEqual(Array.from(two.map((m) => m.slot)), [1, 3]);
+  assert.equal(two[1].provider, 'claude', '3번 슬롯 제공사');
+
+  const three = C.committeeMembers(committeeWithKeys(['a', 'b', 'c']));
+  assert.equal(three.length, 3);
+  const four = C.committeeMembers(committeeWithKeys(['a', 'b', 'c', 'd']));
+  assert.equal(four.length, 4);
+  const five = C.committeeMembers(committeeWithKeys(['a', 'b', 'c', 'd', 'e']));
+  assert.equal(five.length, 5);
+  assert.deepEqual(Array.from(five.map((m) => m.perspective)),
+    ['stat', 'contrarian', 'flow', 'balance', 'multiverse'], '위원마다 고유 관점');
+
+  /* 같은 키를 두 슬롯에 넣어도 위원은 슬롯 수만큼 (키를 재사용해도 2명) */
+  const dup = C.committeeMembers(committeeWithKeys(['same-key', 'same-key']));
+  assert.equal(dup.length, 2);
+  assert.equal(dup[0].key, dup[1].key);
+
+  /* 스위치·3역할 흔적은 어디에도 남지 않는다 */
+  assert.equal(html.includes('3역할'), false);
+  assert.equal(html.includes('oneKeyThreeRoles'), false);
+  for (const m of C.committeeMembers(C.defaultCommittee())) assert.equal(m.demo, true, '키 0개는 데모');
+});
+
+test('v3 위원회: 키가 없으면 데모 위원회 — 인원을 골라도 명확히 데모로 표시된다', () => {
+  const c = C.defaultCommittee();
+  assert.equal(c.demoCount, 3);
+  assert.equal(C.committeeMembers(c, { demoCount: 2 }).length, 2);
+  assert.equal(C.committeeMembers(c, { demoCount: 5 }).length, 5);
+  const st = C.committeeStatus(c);
+  assert.equal(st.demo, true);
+  assert.match(st.text, /체험 모드/);
+  assert.match(st.text, /내장 엔진/);
+  assert.equal(C.committeeMembers(c, { demo: false }).length, 0);
+});
+
+test('v3 위원회: 1인·3인·5인 상태 문구가 정직하다', () => {
+  const one = C.committeeStatus(committeeWithKeys(['k']));
+  assert.equal(one.count, 1);
+  assert.equal(one.keys, 1);
+  assert.match(one.text, /1인 위원 \(단독\)/);
+  const three = C.committeeStatus(committeeWithKeys(['a', null, 'c', null, 'e']));
+  assert.equal(three.count, 3);
+  assert.match(three.text, /3인 위원회/);
+  assert.match(three.text, /1·3·5번 위원/);
+});
+
+test('v3 위원회 설정: 슬롯 5개 저장·불러오기 — 제공사·모델·키·관점', () => {
+  C.storeRemove(C.COMMITTEE_KEY);
+  const def = C.loadCommittee();
+  assert.equal(def.slots.length, 5);
+  assert.deepEqual(Array.from(def.slots.map((s) => s.provider)),
+    ['gemini', 'chatgpt', 'claude', 'groq', 'openrouter']);
+  def.slots[1].key = ' sk-test ';
+  def.slots[1].provider = 'groq';
+  def.slots[1].model = 'openai/gpt-oss-120b';
+  def.slots[1].perspective = 'balance';
+  def.demoCount = 4;
+  C.saveCommittee(def);
+  const back = C.loadCommittee();
+  assert.equal(back.slots[1].key, ' sk-test ');
+  assert.equal(back.slots[1].provider, 'groq');
+  assert.equal(back.slots[1].model, 'openai/gpt-oss-120b');
+  assert.equal(back.slots[1].perspective, 'balance');
+  assert.equal(back.demoCount, 4);
+
+  const bad = C.normalizeCommittee({ slots: [{ provider: 'nope', perspective: 'nope' }], demoCount: 99 });
+  assert.equal(bad.slots[0].provider, 'gemini');
+  assert.equal(bad.slots[0].perspective, 'stat');
+  assert.equal(bad.demoCount, 5);
+  C.storeRemove(C.COMMITTEE_KEY);
+});
+
+test('v3 위원회 프롬프트: 관점·1,253회 통계·고정수·제외수·JSON 출력을 담는다', () => {
+  const c = committeeWithKeys(['a', 'b', 'c']);
+  const members = C.committeeMembers(c);
+  const prompt = C.committeePrompt(members[1], {
+    stats: STATS, fixed: [7, 23], excluded: [1, 2, 3], statsLine: C.committeeStatsLine(STATS)
+  });
+  assert.match(prompt, /2번 위원/);
+  assert.match(prompt, /이변·역발상파/);
+  assert.match(prompt, /1,253회/);
+  assert.match(prompt, /고정수: 7, 23/);
+  assert.match(prompt, /제외수: 1, 2, 3/);
+  assert.match(prompt, /JSON/);
+  assert.match(prompt, /numbers/);
+  assert.match(prompt, /reason/);
+  assert.match(prompt, /보장하지 않는다/);
+});
+
+test('v3 위원회 응답 파싱: JSON·코드펜스·평문 모두 6개로, 고정수 포함·제외수 배제', () => {
+  const a = C.parseCommitteeReply('{"numbers":[3,7,16,22,32,41],"reason":"출현 상위 중심"}');
+  assert.equal(a.ok, true);
+  assert.deepEqual(Array.from(a.numbers), [3, 7, 16, 22, 32, 41]);
+  assert.equal(a.reason, '출현 상위 중심');
+  assert.equal(a.source, 'json');
+  assert.equal(a.repaired, false);
+
+  const fenced = C.parseCommitteeReply('```json\n{"numbers":[1,2,3,4,5,6],"reason":"연속"}\n```');
+  assert.deepEqual(Array.from(fenced.numbers), [1, 2, 3, 4, 5, 6]);
+
+  const plain = C.parseCommitteeReply('제 선택은 번호: 5, 11, 18, 26, 33, 44 입니다. 이유는 흐름입니다.');
+  assert.equal(plain.ok, true);
+  assert.deepEqual(Array.from(plain.numbers), [5, 11, 18, 26, 33, 44]);
+  assert.equal(plain.source, 'text');
+
+  /* 고정수는 반드시 들어가고 제외수는 빠진다 + 항상 6개 */
+  const fixed = C.parseCommitteeReply('{"numbers":[1,2,3,4,5,6],"reason":"x"}', { fixed: [9, 23], excluded: [1, 2] });
+  assert.equal(fixed.ok, true);
+  assert.equal(fixed.numbers.length, 6);
+  assert.ok(fixed.numbers.includes(9) && fixed.numbers.includes(23));
+  assert.ok(!fixed.numbers.includes(1) && !fixed.numbers.includes(2));
+  assert.equal(fixed.repaired, true);
+
+  /* 중복·범위 밖·1,253회 같은 숫자를 잘못 줍지 않는다 */
+  const dup = C.parseCommitteeReply('{"numbers":[7,7,7,8,9,10],"reason":"중복"}');
+  assert.equal(dup.numbers.length, 6);
+  assert.equal(new Set(dup.numbers).size, 6);
+  const noise = C.parseCommitteeReply('역대 1,253회 통계에서 1, 3, 7을 골랐습니다. 5, 11, 20, 33, 41도.');
+  assert.equal(noise.numbers.length, 6);
+
+  /* 쓸 수 없는 답이어도 정해진 제외수 안에서 6개를 채운다 */
+  const empty = C.parseCommitteeReply('번호를 고르지 못했습니다', { excluded: [1, 2, 3, 4, 5] });
+  assert.equal(empty.ok, true);
+  assert.equal(empty.numbers.length, 6);
+  assert.ok(![1, 2, 3, 4, 5].some((n) => empty.numbers.includes(n)));
+});
+
+test('v3 위원회 공통 번호: 2명 이상 겹친 번호를 횟수와 함께 많은 순으로 모은다', () => {
+  const members = [
+    { index: 1, emoji: '📊', numbers: [3, 7, 16, 22, 32, 41] },
+    { index: 2, emoji: '🌪️', numbers: [7, 16, 22, 25, 33, 44] },
+    { index: 3, emoji: '⚡', numbers: [7, 11, 16, 22, 30, 38] }
+  ];
+  const r = C.committeeCommon(members);
+  assert.equal(r.members, 3);
+  assert.equal(r.counts[7], 3);
+  assert.equal(r.counts[16], 3);
+  assert.equal(r.counts[22], 3);
+  assert.equal(r.counts[3], 1);
+  assert.equal(r.maxCount, 3);
+  assert.deepEqual(Array.from(r.dupes.map((d) => d.n)), [7, 16, 22]);
+  assert.equal(r.dupes.every((d) => d.count >= 2), true);
+  assert.equal(r.shared[7], 3);
+  assert.equal(r.shared[3], undefined);
+  assert.equal(C.committeeCommon([{ numbers: [1, 2, 3, 4, 5, 6] }]).dupes.length, 0);
+});
+
+test('v3 위원회 내장 엔진: 관점마다 다른 6개와 한 줄 이유 — 고정수·제외수 준수', () => {
+  const stats = STATS;
+  const ctx = { stats, fixed: [7], excluded: [1, 2, 3], seed: 'unit-committee' };
+  const seen = new Set();
+  for (const p of C.PERSPECTIVES) {
+    const member = { index: 1, perspective: p.id, name: p.name, emoji: p.emoji };
+    const nums = C.committeeLocalPick(member, ctx);
+    assert.equal(nums.length, 6);
+    assert.ok(nums.includes(7), '고정수 포함');
+    assert.ok(![1, 2, 3].some((n) => nums.includes(n)), '제외수 배제');
+    assert.equal(new Set(nums).size, 6);
+    const reason = C.committeeLocalReason(member, nums, stats);
+    assert.ok(reason && reason.length >= 8, p.id + ' 이유');
+    seen.add(nums.join(','));
+  }
+  assert.ok(seen.size >= 2, '관점마다 다른 답');
+});
+
+test('v3 위원회 소집: 3인 키 → 3명이 각자 6개·이유, 공통 번호 집계 (모의 API)', async () => {
+  const c = committeeWithKeys(['k1', 'k2', 'k3']);
+  const replies = [
+    '{"numbers":[3,7,16,22,32,41],"reason":"출현 상위 중심"}',
+    '{"numbers":[7,16,22,25,33,44],"reason":"차가운 번호 승부"}',
+    '{"numbers":[7,11,16,22,30,38],"reason":"최근 흐름 추종"}'
+  ];
+  let calls = 0;
+  const res = await C.runCommittee({
+    stats: STATS, committee: c, seed: 'unit-run', fixed: [7], excluded: [1, 2],
+    callAI: (member, prompt) => {
+      assert.match(prompt, new RegExp(member.index + '번 위원'));
+      calls++;
+      return Promise.resolve({ text: replies[(member.index - 1) % replies.length], model: member.model });
+    }
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.mode, 'committee');
+  assert.equal(res.size, 3);
+  assert.equal(calls, 3);
+  for (const m of res.members) {
+    assert.equal(m.ai, true);
+    assert.equal(m.numbers.length, 6);
+    assert.ok(m.numbers.includes(7), '고정수 포함');
+    assert.ok(!m.numbers.includes(1) && !m.numbers.includes(2));
+    assert.ok(m.reason);
+  }
+  assert.equal(res.common.counts[7], 3);
+  assert.equal(res.common.counts[16], 3);
+  assert.deepEqual(Array.from(res.common.dupes.map((d) => d.n)).slice(0, 2), [7, 16]);
+  assert.equal(res.demo, false);
+  assert.match(res.note, /3인 위원회/);
+});
+
+test('v3 위원회 소집: AI가 실패한 위원은 같은 관점의 내장 엔진이 대신하고 전체는 계속된다', async () => {
+  const c = committeeWithKeys(['ok', 'bad']);
+  const res = await C.runCommittee({
+    stats: STATS, committee: c, seed: 'unit-fail', fixed: [23], excluded: [1],
+    callAI: (member) => member.slot === 2
+      ? Promise.reject(new Error('API 키가 거부되었습니다'))
+      : Promise.resolve({ text: '{"numbers":[5,9,23,28,31,40],"reason":"통계 상위"}' })
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.size, 2);
+  assert.equal(res.members[0].ai, true);
+  assert.equal(res.members[1].ai, false);
+  assert.match(res.members[1].note, /API 키/);
+  for (const m of res.members) {
+    assert.equal(m.numbers.length, 6);
+    assert.ok(m.numbers.includes(23));
+    assert.ok(!m.numbers.includes(1));
+  }
+});
+
+test('v3 위원회 소집: 키가 없으면 데모 3인이 내장 엔진으로 돌고 AI를 부르지 않는다', async () => {
+  const c = C.defaultCommittee();
+  let called = 0;
+  const res = await C.runCommittee({
+    stats: STATS, committee: c, seed: 'unit-demo',
+    callAI: () => { called++; return Promise.resolve({ text: '{}' }); }
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.size, 3);
+  assert.equal(called, 0);
+  assert.equal(res.demo, true);
+  assert.match(res.note, /체험 3명/);
+  res.members.forEach((m) => assert.equal(m.demo, true));
+});
+
+test('v3 위원회 화면: 슬롯 설정·결과표·내 6개·공통 번호 체크사항이 들어 있다', () => {
+  for (const part of [
+    'id="committeeCard"', 'id="committeeTable"', 'id="committeePicked"', 'id="committeeCommon"',
+    '위원회 공통 번호 체크사항', 'cm-common-chip', 'cm-ball', 'data-pickmember', 'data-common',
+    'data-cslot', 'data-ckey', '키 1개 = 위원 1명', '이 조합 체크', '내 6개',
+    '공통 번호 고정수에 담기', '체험 인원'
+  ]) assert.ok(html.includes(part), part);
+  assert.ok(html.includes('runCommittee'), '소집 엔진');
+  assert.ok(html.includes('parseCommitteeReply'), '응답 파서');
+  assert.ok(html.includes('v === "3"'), '?v=3 딥링크');
+  assert.ok(html.includes('lotto_committee_v1'), '위원회 설정 저장');
 });

@@ -30,7 +30,7 @@ export function buildLottoHtml(root = REPO_ROOT) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#06120c">
-<meta name="description" content="AI 로또복권 번호 발급기 — 역대 동행복권 로또 6/45 실제 ${draws.length}회 통계로 다중통계·3/6/9/369/639/963Hz 주파수 우주 공명·이변번호·3D 황금 연못 두꺼비 추첨 (WebGL 불가 시 2D 폴백). 재미와 참고용입니다.">
+<meta name="description" content="AI 로또복권 번호 발급기 — 역대 동행복권 로또 6/45 실제 ${draws.length}회 통계로 다중통계·3/6/9/369/639/963Hz 주파수 우주 공명·이변번호·3D 황금 연못 두꺼비 추첨에 2~5인 AI 위원회(공통 번호 체크)까지 (WebGL 불가 시 2D 폴백). 재미와 참고용입니다.">
 <title>🍀 AI 로또복권 번호 발급기</title>
 <style>
 ${css}
