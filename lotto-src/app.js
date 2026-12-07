@@ -651,6 +651,7 @@
           doneCalled = true;
           setCaption("🌪️ 이변 조합 — " + nums.join(", "));
           $("#stageCounter").innerHTML = "가중 확률 <b>" + pr + "</b>";
+          $("#ovStage").textContent = "이변 조합 발견";
           $("#ovUniverse").textContent = "발견";
           if (done) { done(); done = null; }
         }
