@@ -38,7 +38,8 @@ function load() {
     spawnAnimal, animalAt, animalById, stepAnimals, nearestAnimal, huntAnimal, weaponPower,
     addGear, equipGear, hasGear, craftGear, gearDef, wornDef, tryBarter,
     startCoop, resolveCoop, buildHouse, buildMonument, buildStructureNote: null,
-    placeStructure, structureAt, exportState, importState, stepIsland, addLog, logKinds
+    placeStructure, structureAt, exportState, importState, stepIsland, addLog, logKinds,
+    buildChatPrompt, parseChatResponse, applyChatResponse, buildBrainPrompt, sayTo
   })`, ctx);
 }
 const I = load();
@@ -367,4 +368,38 @@ test('남는 옷·무기도 다른 시민과 물물교환으로 건넬 수 있�
   assert.ok(b.gear.some((g) => g.id === 'spear'));
   assert.equal(a.wear.weapon, 'bow', '받은 무기를 바로 든다');
   assert.ok(c.log.some((l) => l.text.includes('옷·무기 교환') || l.text.includes('장비 교환')));
+});
+
+
+test('API 두뇌 시민은 실제 LLM 대화 JSON을 주고받아 말풍선·일지에 반영한다', () => {
+  const c = I.createIsland({ seed: 117, citizens: 2 });
+  const [a, b] = c.citizens;
+  const prompt = I.buildChatPrompt(a, b, c);
+  assert.ok(prompt.system.includes(a.name));
+  assert.ok(prompt.user.includes(b.name));
+  const res = I.parseChatResponse('```json\n{"say":"같이 밭 보러 갈래?","reply":"좋아, 가자!","topic":"coop"}\n```');
+  assert.equal(res.ok, true);
+  assert.equal(res.topic, 'coop');
+  const applied = I.applyChatResponse(c, a, b, res);
+  assert.ok(applied);
+  assert.equal(a.say, '같이 밭 보러 갈래?');
+  assert.equal(b.say, '좋아, 가자!');
+  assert.ok(I.relationOf(c, a, b).bond > 0);
+  assert.ok(c.chats.some((ch) => ch.llm));
+  assert.ok(c.log.some((l) => l.text.includes('같이 밭 보러 갈래?')));
+  const bad = I.parseChatResponse('그냥 잡담');
+  assert.equal(bad.ok, false);
+});
+
+test('LLM 행동 프롬프트는 24×24 좌표와 새 행동(농사·사냥·교환·협동·집·조형물)을 안내한다', () => {
+  const c = I.createIsland({ seed: 118, citizens: 2 });
+  const p = c.citizens[0];
+  const prompt = I.buildBrainPrompt(p, c);
+  assert.ok(prompt.system.includes('24×24'));
+  for (const a of ['farm', 'harvest', 'hunt', 'trade', 'coop', 'buildhouse', 'monument']) {
+    assert.ok(prompt.system.includes(a), a);
+  }
+  assert.ok(prompt.system.includes('0-23'));
+  assert.ok(prompt.user.includes('감정'));
+  assert.ok(prompt.user.includes('호감도'));
 });
