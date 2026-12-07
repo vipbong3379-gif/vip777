@@ -163,6 +163,50 @@ b { font-weight: 800; }
   box-shadow: 0 0 14px rgba(120, 200, 230, 0.18);
 }
 .hz-note { font-size: 9.5px; color: #7f9f8d; margin-left: auto; text-align: right; }
+/* 🔊 주파수 소리 토글 */
+.hz.sound {
+  background: rgba(255, 255, 255, 0.06); border-color: rgba(140, 220, 170, 0.3); color: #cfe9d8;
+}
+.hz.sound.on {
+  background: linear-gradient(180deg, rgba(110, 231, 168, 0.4), rgba(110, 231, 168, 0.14));
+  border-color: rgba(110, 231, 168, 0.6); color: #f0fff6;
+  box-shadow: 0 0 16px rgba(110, 231, 168, 0.28);
+}
+.hz.sound.no-audio { opacity: .6; }
+
+/* 📊 주파수별 공명 결과표 */
+.freq-board {
+  border-radius: var(--radius); border: 1px solid rgba(140, 200, 255, 0.18);
+  background: linear-gradient(170deg, rgba(14, 32, 46, 0.92), rgba(8, 18, 26, 0.94));
+  padding: 11px 11px 12px; margin-bottom: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.fb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fb-head h3 { font-size: 13px; margin: 0; color: #dff1ff; }
+.fb-reset {
+  font-size: 10px; font-weight: 800; padding: 4px 9px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(140, 200, 255, 0.25); color: #bcd8ea;
+}
+.fb-reset:active { background: rgba(255, 255, 255, 0.14); }
+.fb-common { font-size: 10px; color: #8fb3c4; margin: 6px 0 7px; line-height: 1.45; min-height: 14px; }
+.fb-common b { color: var(--gold); }
+.fb-body { display: flex; flex-direction: column; gap: 5px; }
+.fb-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 5px 7px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+}
+.fb-row.on { border-color: rgba(124, 196, 255, 0.32); background: rgba(124, 196, 255, 0.07); }
+.fb-row .fb-label { font-size: 10px; font-weight: 800; color: #cfe6f5; min-width: 54px; }
+.fb-row .fb-count { font-size: 9px; color: #7f9f8d; margin-left: auto; }
+.fb-row .balls { gap: 4px; }
+.fb-row .ball { width: 23px; height: 23px; font-size: 10.5px; animation: none; position: relative; }
+.fb-row .ball.common { outline: 2px solid rgba(255, 214, 107, 0.95); outline-offset: 1px; }
+.fb-row .ball.common::after {
+  content: "★"; position: absolute; top: -9px; right: -6px; font-size: 9px; padding: 0;
+  background: transparent; border: 0; color: #ffe08a; text-shadow: 0 0 6px rgba(255, 214, 107, 0.9);
+}
+.fb-empty { font-size: 10px; color: #7f9f8d; line-height: 1.5; padding: 3px 1px 2px; }
 
 /* 황금 두꺼비 무대 */
 .toad-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
@@ -270,6 +314,7 @@ b { font-weight: 800; }
   animation: pop .38s cubic-bezier(.2,1.5,.4,1) both;
 }
 .ball.lg { width: 34px; height: 34px; font-size: 14px; }
+.ball.mask { background: rgba(255, 255, 255, 0.08) !important; color: #7f9f8d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
 .ball.sm { width: 21px; height: 21px; font-size: 10px; border-radius: 50%; }
 .mini-ball {
   width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center;

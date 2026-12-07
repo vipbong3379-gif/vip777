@@ -25,6 +25,8 @@
     universeMode: "3d",
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
+    freqBoard: C.loadFreqBoard(),
+    sound: false,
     demoCount: 3,
     picked: [],
     pickedMember: 0,
@@ -107,12 +109,15 @@
     if (S.busy) { toast("발급 중입니다. 잠시만요!"); return; }
     stopAnim();
     if (S.toad && id !== "toad") S.toad.stop();
+    if (id !== "freq") stopFreqSound();
     S.mode = id;
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
     var m = C.MODES.filter(function (x) { return x.id === id; })[0];
     $("#stageTitle").textContent = m.emoji + " " + m.name;
     $("#stageSub").textContent = m.tag;
     $("#hzRow").hidden = id !== "freq";
+    $("#freqBoard").hidden = id !== "freq";
+    if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";
     $("#universeWrap").hidden = id !== "freq";
     $("#stageCanvas").style.display = (id === "toad" || id === "freq") ? "none" : "block";
@@ -862,6 +867,7 @@
       ? "🌍🌌 은하 1,420.4MHz 과 지구 7.83Hz 가 정면으로 마주쳐 보강 간섭이 커지는 지점을 찾는 중…"
       : "🌌 " + result.hzLabel + " 파동이 은하·지구 바탕 위로 퍼지고 있습니다…");
     u.setHz(result.hz);
+    if (AUD.on) playFreqSound(result.hz);
     u.play(result, function () {
       setCaption(result.cosmic
         ? "🌍🌌 은하×지구 순수 공명 — " + result.numbers.join(", ")
@@ -872,6 +878,8 @@
       $("#hzNote").textContent = result.hzLabel + " 공명 완료";
       var fc2 = $("#freqCaption");
       if (fc2) fc2.textContent = "〰️ " + result.hzLabel + " " + result.hzFamily + " — " + result.numbers.join(" · ");
+      rememberFreqResult(result);
+      if (AUD.on) AUD.tail = setTimeout(stopFreqSound, 2200);
       if (done) done();
     });
   }
@@ -1466,17 +1474,22 @@
   }
 
   /* ── 결과 카드 ── */
-  function renderResult(res) {
+  function renderResult(res, opts) {
+    opts = opts || {};
+    var mask = !!opts.mask;
     var body = $("#resultBody");
     body.innerHTML = "";
     res.games.forEach(function (g, i) {
       var row = el("div", "game-row");
-      row.innerHTML = '<span class="game-no">' + (i + 1) + "게임</span>" + ballsHtml(g.numbers);
+      var balls = mask
+        ? g.numbers.map(function () { return '<span class="ball mask">?</span>'; }).join("")
+        : g.numbers.map(function (n) { return ballHtml(n); }).join("");
+      row.innerHTML = '<span class="game-no">' + (i + 1) + "게임</span>" + '<div class="balls">' + balls + "</div>";
       body.appendChild(row);
     });
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
     if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
-    $("#resultMeta").textContent = meta + " · " + res.games.length + "게임";
+    $("#resultMeta").textContent = mask ? "🐸 응가로 공개 중…" : (meta + " · " + res.games.length + "게임");
     $("#resultActions").hidden = false;
     $("#aiActions").hidden = false;
     $("#aiProviderLabel").textContent = providerLabel();
@@ -1540,7 +1553,8 @@
 
   function finishIssue(res) {
     S.last = res;
-    renderResult(res);
+    /* v6: 두꺼비 모드는 응가로 번호가 나오기 전까지 결과 카드를 "?"로 가린다 */
+    renderResult(res, { mask: res.mode === "toad" });
     var item = C.historyAdd({
       mode: res.mode,
       games: res.games.map(function (g) { return { numbers: g.numbers }; }),
@@ -1550,25 +1564,49 @@
     S.lastItemId = item.id;
 
     var first = res.games[0];
-    var guardMs = res.mode === "toad" ? Math.max(30000, C.toadBallSeconds(S.toadSpeed) * 6 + 15000) : 24000;
-    var safety = setTimeout(function () { if (S.busy) done(); }, guardMs);
+    /* 두꺼비는 응가(poop)로 공이 나온 뒤에만 번호를 공개한다. 느린 기기에서도
+       애니메이션이 도는 중에 안전장치가 먼저 터져 번호를 미리 흘리지 않도록,
+       단계가 진행되는 동안에는 안전시간을 다시 채운다. */
+    var guardMs = res.mode === "toad" ? Math.max(28000, C.toadBallSeconds(S.toadSpeed) * 6 * 1.25 + 8000) : 24000;
+    var revealed = res.mode !== "toad";
+    var lastPhase = null;
+    var safety = null;
+    var revealToad = function () {
+      if (revealed) return;
+      revealed = true;
+      renderResult(res);
+      if (C.anyKeyReady(S.keys)) askAI(true);
+    };
+    var armSafety = function () {
+      if (safety) clearTimeout(safety);
+      safety = setTimeout(function () {
+        safety = null;
+        var st = S.toad && S.toad.state;
+        if (st && st.running && st.phase !== lastPhase) { lastPhase = st.phase; armSafety(); return; }
+        revealToad();
+        done();
+      }, guardMs);
+    };
     var done = function () {
+      revealToad();
       if (safety) { clearTimeout(safety); safety = null; }
       S.busy = false;
       $("#btnIssue").classList.remove("busy");
       $("#btnIssue").disabled = false;
       $("#btnIssue").textContent = issueLabel();
     };
+    armSafety();
     if (res.mode === "multi") animateMulti(first, done);
     else if (res.mode === "freq") animateFrequency(first, done);
     else if (res.mode === "anomaly") animateAnomaly(first, done);
     else runToad(first, done);
 
-    /* AI 키가 있으면 자동으로 해설 요청 */
-    if (C.anyKeyReady(S.keys)) askAI(true);
-    else {
+    /* AI 키가 있으면 자동으로 해설 요청 — 두꺼비는 번호가 공개된 뒤에 */
+    if (!C.anyKeyReady(S.keys)) {
       $("#aiBody").innerHTML = '<div class="empty-state">⚙️ 에 API 키를 넣으면 AI가 이 번호를 직접 해설합니다. ' +
         "지금은 내장 통계 엔진 결과만 보여 주는 중입니다.</div>";
+    } else if (res.mode !== "toad") {
+      askAI(true);
     }
   }
 
@@ -1645,6 +1683,168 @@
 
   function resetToadView() {
     if (S.toad && S.toad.renderer && S.toad.renderer.setCamera) S.toad.renderer.setCamera(0, 0.30, 9.0);
+  }
+
+  /* ══════════ 📊 주파수별 공명 결과표 (v6) ══════════ */
+  function renderFreqBoard() {
+    var body = $("#freqBoardBody");
+    if (!body) return;
+    var rows = C.freqBoardRows(S.freqBoard);
+    var common = C.freqBoardCommon(S.freqBoard);
+    var commonBox = $("#freqBoardCommon");
+    if (!rows.length) {
+      body.innerHTML = '<div class="fb-empty">아직 뽑은 주파수가 없습니다. 주파수를 고르고 <b>🎰 번호 발급</b>을 누르면 주파수마다 한 줄씩 쌓입니다.</div>';
+      if (commonBox) commonBox.innerHTML = "같은 번호가 <b>2개 이상</b> 주파수에서 겹치면 금색으로 빛납니다.";
+      return;
+    }
+    var html = "";
+    rows.forEach(function (row) {
+      var cur = C.freqBoardKey(S.hz) === row.key;
+      html += '<div class="fb-row' + (cur ? " on" : "") + '">' +
+        '<span class="fb-label">' + row.label + "</span>" +
+        '<div class="balls">' + row.numbers.map(function (n) {
+          return ballHtml(n, "", common.indexOf(n) >= 0 ? { count: 2 } : null);
+        }).join("") + "</div>" +
+        '<span class="fb-count">' + (row.count > 1 ? row.count + "회" : "1회") + "</span>" +
+        "</div>";
+    });
+    body.innerHTML = html;
+    if (commonBox) {
+      commonBox.innerHTML = common.length
+        ? "🌟 공통 번호 <b>" + common.map(C.pad2).join(" · ") + "</b> — 2개 이상 주파수에서 겹쳐 금색으로 표시했습니다"
+        : "지금은 겹친 번호가 없습니다. 다른 주파수도 뽑아 보세요.";
+    }
+  }
+
+  function rememberFreqResult(result) {
+    var hz = result.hz;
+    S.freqBoard = C.freqBoardPut(S.freqBoard, {
+      hz: hz,
+      label: C.frequencyProfile(hz).label,
+      numbers: result.numbers,
+      at: Date.now()
+    });
+    C.saveFreqBoard(S.freqBoard);
+    renderFreqBoard();
+  }
+
+  function resetFreqBoard() {
+    if (!C.freqBoardRows(S.freqBoard).length) { toast("비울 결과표가 없습니다"); return; }
+    S.freqBoard = C.clearFreqBoard();
+    renderFreqBoard();
+    toast("📊 주파수별 결과표를 비웠습니다");
+  }
+
+  /* ══════════ 🔊 주파수 소리 (Web Audio · v6) ══════════
+     iPhone 구형·Web Audio 없는 환경에서는 AudioContext 가 없을 수 있으므로
+     생성자를 먼저 확인하고, 없으면 조용히 넘어간다(소리 버튼도 비활성). */
+  var AUD = { ctx: null, master: null, voice: null, on: false, hz: null, tail: 0 };
+
+  function audioCtor() {
+    if (typeof window === "undefined") return null;
+    return window.AudioContext || window.webkitAudioContext || null;
+  }
+
+  function ensureAudio() {
+    var AC = audioCtor();
+    if (!AC) return null;
+    if (!AUD.ctx) {
+      try { AUD.ctx = new AC(); } catch (e) { return null; }
+      try {
+        AUD.master = AUD.ctx.createGain();
+        AUD.master.gain.value = 0.9;
+        AUD.master.connect(AUD.ctx.destination);
+      } catch (e) { AUD.ctx = null; return null; }
+    }
+    try { if (AUD.ctx.state === "suspended" && AUD.ctx.resume) AUD.ctx.resume(); } catch (e) {}
+    return AUD.ctx;
+  }
+
+  function dropVoice(fade) {
+    var v = AUD.voice;
+    AUD.voice = null;
+    if (!v) return;
+    try {
+      var t = AUD.ctx.currentTime;
+      var f = fade == null ? 0.35 : fade;
+      v.out.gain.cancelScheduledValues(t);
+      v.out.gain.setValueAtTime(v.out.gain.value, t);
+      v.out.gain.linearRampToValueAtTime(0, t + f);
+      v.oscs.forEach(function (o) { try { o.stop(t + f + 0.05); } catch (e) {} });
+    } catch (e) {}
+  }
+
+  function playFreqSound(hz) {
+    if (!AUD.on) return;
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    var plan = C.audioPlan(hz);
+    dropVoice(0.3);
+    if (AUD.tail) { clearTimeout(AUD.tail); AUD.tail = 0; }
+    var t = ctx.currentTime;
+    var out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(AUD.master);
+    var amGain = ctx.createGain();
+    amGain.gain.value = plan.mode === "am" ? 0.5 : 1;
+    amGain.connect(out);
+    var oscs = [];
+    function tone(freq, gain) {
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.value = freq;
+      g.gain.value = gain;
+      o.connect(g); g.connect(amGain);
+      o.start(t);
+      oscs.push(o);
+    }
+    tone(plan.carrier, plan.mode === "am" ? 0.55 : 0.5);
+    (plan.partials || []).forEach(function (pt) { tone(plan.carrier * pt.mult, pt.gain); });
+    if (plan.mode === "am") {
+      var lfo = ctx.createOscillator();
+      var depth = ctx.createGain();
+      lfo.type = "sine";
+      lfo.frequency.value = plan.lfo;
+      depth.gain.value = 0.45;
+      lfo.connect(depth);
+      depth.connect(amGain.gain);
+      lfo.start(t);
+      oscs.push(lfo);
+    }
+    var peak = Math.max(0.03, Math.min(0.12, plan.level * 1.2));
+    out.gain.linearRampToValueAtTime(peak, t + 0.7);
+    AUD.voice = { out: out, oscs: oscs, amGain: amGain };
+    AUD.hz = hz;
+  }
+
+  function stopFreqSound() {
+    if (AUD.tail) { clearTimeout(AUD.tail); AUD.tail = 0; }
+    dropVoice(0.35);
+  }
+
+  function paintSoundButton() {
+    var b = $("#btnSound");
+    if (!b) return;
+    var ok = !!audioCtor();
+    b.classList.toggle("on", AUD.on);
+    b.classList.toggle("no-audio", !ok);
+    b.setAttribute("aria-pressed", AUD.on ? "true" : "false");
+    b.textContent = !ok ? "🔇 소리 없음" : (AUD.on ? "🔇 소리 끄기" : "🔊 소리 켜기");
+    b.title = ok ? "주파수 파동음을 켜고 끕니다" : "이 브라우저는 Web Audio 를 지원하지 않습니다";
+  }
+
+  function toggleFreqSound() {
+    if (!audioCtor()) { toast("이 브라우저는 소리를 지원하지 않습니다"); return; }
+    AUD.on = !AUD.on;
+    if (!AUD.on) { stopFreqSound(); toast("🔇 주파수 소리를 껐습니다"); }
+    else {
+      ensureAudio();
+      playFreqSound(S.hz);
+      var plan = C.audioPlan(S.hz);
+      toast("🔊 " + (plan.mode === "am" ? plan.lfo + "Hz 맥동 · " + Math.round(plan.carrier) + "Hz 바탕" : plan.hz + "Hz 파동음"));
+    }
+    paintSoundButton();
   }
 
   /* ── 복사 · 다시 ── */
@@ -2178,12 +2378,16 @@
       }
     });
     $("#speedToggle").addEventListener("click", toggleToadSpeed);
+    $("#btnSound").addEventListener("click", toggleFreqSound);
+    $("#btnFreqReset").addEventListener("click", resetFreqBoard);
     $$("[data-hz]").forEach(function (b) {
       b.addEventListener("click", function () {
         S.hz = hzKey(b);
         $$("[data-hz]").forEach(function (x) { x.classList.toggle("on", x === b); });
         $("#hzNote").textContent = hzLabel(S.hz) + " " + hzFamily(S.hz) + " 파동 준비";
         if (S.universe) S.universe.setHz(S.hz);
+        if (AUD.on) playFreqSound(S.hz);
+        renderFreqBoard();
         if (S.mode === "freq" && !S.busy) {
           resetCounterForMode();
           setCaption(S.hz === C.COSMIC_HZ
@@ -2223,11 +2427,14 @@
     try { v = new URLSearchParams(window.location.search).get("v") || ""; } catch (e) { v = ""; }
     if (v === "3") S.mode = "committee";
     if (v === "4") S.mode = "freq";
+    if (v === "6") S.mode = "toad";
     buildModeTabs();
     buildPad();
     buildGames();
     bind();
     refreshTopBadges();
+    paintSoundButton();
+    renderFreqBoard();
     switchMode(S.mode);
     registerServiceWorker();
     /* 모바일 주소창 높이 변화 대응 */
