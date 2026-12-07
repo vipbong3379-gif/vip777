@@ -821,6 +821,140 @@ b { font-weight: 800; }
 @keyframes sheetUp { from { transform: translateY(30px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
 @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
 
+/* ══════════ v11: ⭐ 관심 담기 · ⭐ 내 관심번호표 ══════════ */
+.mode-btn .m-count {
+  display: none; font-size: 9px; font-weight: 800; color: #3a2a00;
+  background: linear-gradient(180deg, #ffe9a8, #ffd66b); border-radius: 999px;
+  padding: 0 4px; line-height: 14px;
+}
+.mode-btn .m-count.on { display: inline-block; }
+.mode-btn.total.has-fav { border-color: rgba(255, 214, 107, 0.8); }
+
+.fav-btn-sm {
+  border: 1px solid rgba(255, 214, 107, 0.32); background: rgba(255, 214, 107, 0.08);
+  color: #ffe7ab; border-radius: 999px; font-weight: 800; font-size: 10px;
+  padding: 4px 8px; line-height: 1.15; white-space: nowrap;
+  transition: transform .12s, background .2s, border-color .2s, opacity .2s;
+}
+.fav-btn-sm:active { transform: scale(0.94); }
+.fav-btn-sm.on {
+  background: linear-gradient(180deg, rgba(255, 214, 107, 0.92), rgba(245, 166, 35, 0.78));
+  color: #33240a; border-color: #ffd66b;
+}
+.fav-btn-sm.fav-icon { font-size: 14px; padding: 1px 3px; background: none; border-color: transparent; color: #9fbcab; opacity: .75; }
+.fav-btn-sm.fav-icon.on { background: none; color: #ffd66b; opacity: 1; text-shadow: 0 0 10px rgba(255, 214, 107, 0.7); }
+.fav-btn-sm.fav-wide { font-size: 10.5px; padding: 5px 10px; }
+.fav-btn-sm.fav-check { font-size: 16px; padding: 0 2px; background: none; border-color: transparent; opacity: .5; }
+.fav-btn-sm.fav-check.on { background: none; opacity: 1; }
+.game-row .game-fav { margin-left: auto; }
+.acc-game .acc-fav { margin-left: auto; }
+.cm-top .cm-fav { flex: 0 0 auto; }
+.fb-row .fb-fav { flex: 0 0 auto; margin-left: 2px; }
+.fb-common-fav { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+.fb-common-fav span { font-size: 9px; color: #7f9f8d; }
+.cm-pick-actions .pick-fav { color: #ffe7ab; border-color: rgba(255, 214, 107, 0.4); background: rgba(255, 214, 107, 0.12); }
+.cm-pick-actions .pick-fav.on { background: linear-gradient(180deg, rgba(255, 214, 107, 0.92), rgba(245, 166, 35, 0.78)); color: #33240a; border-color: #ffd66b; }
+
+.fav-hero-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fav-hero-head h2 {
+  font-size: 20px; letter-spacing: -0.5px;
+  background: linear-gradient(92deg, #fff3cf, #ffd66b 55%, #ffbf45);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.fav-hero-head span { font-size: 10px; color: #c9b98a; }
+.fav-hero-sub { font-size: 10px; color: #9fbcab; line-height: 1.45; margin: 4px 0 10px; }
+.fav-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 9px; }
+.fav-quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.fav-quick-btn {
+  font-size: 11px; font-weight: 800; padding: 9px 11px; border-radius: 10px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: #d9ece1;
+}
+.fav-quick-btn.gold {
+  background: linear-gradient(180deg, rgba(255, 214, 107, 0.94), rgba(245, 166, 35, 0.8));
+  color: #33240a; border-color: #ffd66b;
+}
+.fav-quick-btn.danger { color: #ffb3b3; border-color: rgba(255, 110, 110, 0.3); background: rgba(255, 90, 90, 0.07); }
+.fav-quick-btn:disabled { opacity: .38; }
+
+.fav-menus { margin-top: 12px; display: flex; flex-direction: column; gap: 9px; }
+.fav-sec {
+  border: 1px solid var(--line); border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035); padding: 8px 9px 9px;
+}
+.fav-sec-head { display: flex; align-items: baseline; gap: 7px; margin-bottom: 4px; }
+.fav-sec-head b { font-size: 13px; color: #ffe7ab; }
+.fav-sec-head i { font-style: normal; font-size: 9px; color: #9fbcab; }
+.fav-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-top: 1px dashed rgba(140, 220, 170, 0.12); }
+.fav-row:first-of-type { border-top: 0; }
+.fav-balls { display: flex; gap: 5px; }
+.ball.xl { width: 40px; height: 40px; font-size: 16px; animation: none; }
+.fav-del {
+  flex: 0 0 auto; margin-left: auto; width: 24px; height: 24px; border-radius: 50%;
+  background: rgba(255, 90, 90, 0.1); border: 1px solid rgba(255, 110, 110, 0.3);
+  color: #ffb3b3; font-size: 11px; line-height: 1;
+}
+.fav-hz { flex: 0 0 58px; font-size: 10.5px; font-weight: 800; color: #cfe9d8; }
+.fav-empty-line { font-size: 9.5px; color: #8aa898; line-height: 1.5; margin-top: 2px; }
+.fav-empty { text-align: center; padding: 16px 8px 8px; }
+.fav-empty .fe-ico { display: block; font-size: 26px; margin-bottom: 8px; }
+.fav-empty b { display: block; font-size: 13px; color: #ffe7ab; margin-bottom: 5px; }
+.fav-empty span { font-size: 10.5px; color: #8aa898; line-height: 1.55; }
+.fav-hint { font-size: 9.5px; color: #93b3a1; line-height: 1.5; margin-top: 6px; }
+
+.fav-freq { margin-top: 11px; }
+.fav-freq .fav-sec.freq { border-color: rgba(140, 200, 255, 0.22); }
+.fav-rank {
+  margin-top: 10px; border: 1px solid rgba(255, 214, 107, 0.45); border-radius: 14px;
+  padding: 10px; background: linear-gradient(170deg, rgba(48, 42, 16, 0.92), rgba(10, 22, 15, 0.96));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 214, 107, 0.14);
+}
+.fav-rank-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.fav-rank-head b { font-size: 13.5px; color: #ffe7ab; }
+.fav-rank-head span { font-size: 9px; color: #c9b98a; }
+.fav-top6 {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  margin: 9px 0 9px; padding: 9px 8px 13px;
+  border-radius: 14px; border: 2px solid rgba(255, 214, 107, 0.78);
+  background: radial-gradient(circle at 50% 0%, rgba(255, 214, 107, 0.18), rgba(0, 0, 0, 0.16));
+  box-shadow: 0 0 20px rgba(255, 214, 107, 0.2);
+}
+.fav-top6-label { font-size: 10px; font-weight: 800; color: #ffe7ab; letter-spacing: 0.2px; }
+.fav-top6-balls { display: flex; gap: 5px; flex-wrap: nowrap; width: 100%; justify-content: space-between; }
+.fav-pick-ball {
+  position: relative; width: 43px; height: 43px; border-radius: 50%; display: inline-grid; place-items: center;
+  font-size: 16.5px; font-weight: 900; font-variant-numeric: tabular-nums; flex: 0 0 auto;
+  box-shadow: inset -2px -3px 7px rgba(0, 0, 0, 0.3), 0 3px 9px rgba(0, 0, 0, 0.4);
+}
+.fav-pick-ball.top {
+  box-shadow: inset -2px -3px 7px rgba(0, 0, 0, 0.3), 0 0 0 3px rgba(255, 214, 107, 0.9), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.fav-pick-ball i {
+  position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%);
+  font-style: normal; font-size: 8px; font-weight: 800; color: #ffe7ab;
+  background: #0b1b12; border: 1px solid rgba(255, 214, 107, 0.45); border-radius: 999px;
+  padding: 0 4px; line-height: 11px; white-space: nowrap;
+}
+.fav-rank-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.fav-chip {
+  display: inline-flex; align-items: baseline; gap: 2px; padding: 3px 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 9.5px; color: #cfe9d8;
+}
+.fav-chip b { font-size: 11.5px; color: #eaf6ee; font-variant-numeric: tabular-nums; }
+.fav-chip i { font-style: normal; font-size: 8px; color: #93b3a1; }
+.fav-chip.top { background: rgba(255, 214, 107, 0.18); border-color: rgba(255, 214, 107, 0.6); }
+.fav-chip.top b { color: #ffe7ab; }
+.fav-chip.once { opacity: .62; }
+.fav-total { margin-top: 13px; border-top: 1px solid rgba(140, 220, 170, 0.14); padding-top: 8px; }
+.fav-total > summary {
+  font-size: 11.5px; font-weight: 800; color: #dff1ff; cursor: pointer;
+  padding: 6px 0; list-style: none;
+}
+.fav-total > summary::-webkit-details-marker { display: none; }
+.fav-total > summary::before { content: "▸ "; color: #9fbcab; }
+.fav-total[open] > summary::before { content: "▾ "; }
+.fav-total .total-head { margin-top: 6px; }
+
 @media (max-width: 360px) {
   .pad button { height: 31px; font-size: 11px; }
   .mode-btn { padding: 8px 3px; gap: 3px; }
@@ -828,6 +962,8 @@ b { font-weight: 800; }
   .ball { width: 24px; height: 24px; font-size: 11px; }
   .tm-name { flex-basis: 74px; font-size: 10px; }
   .rank-src { max-width: 60px; }
+  .fav-balls .ball.xl { width: 34px; height: 34px; font-size: 14px; }
+  .fav-top6-balls .fav-pick-ball { width: 40px; height: 40px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
@@ -861,25 +997,46 @@ b { font-weight: 800; }
 
   <main>
     <section class="total-card" id="totalCard" hidden>
-      <div class="total-head">
-        <h2>🏆 오늘의 총통계</h2>
-        <span id="totalDate">오늘</span>
+      <div class="fav-hero">
+        <div class="fav-hero-head">
+          <h2>⭐ 내 관심번호표</h2>
+          <span id="favDate">오늘</span>
+        </div>
+        <p class="fav-hero-sub">복권방에서 이 화면만 보고 마킹하세요 · 메뉴별로 담은 조합과 주파수 체크에서 가장 많이 나온 번호</p>
+        <div class="fav-summary" id="favSummary"></div>
+        <div class="fav-quick" id="favQuick">
+          <button type="button" id="btnFavCopyAll" class="fav-quick-btn">📋 전체 복사</button>
+          <button type="button" id="btnFavCopyTop" class="fav-quick-btn gold">📋 최다 6개 복사</button>
+          <button type="button" id="btnFavClear" class="fav-quick-btn danger">🗑️ 전체 비우기</button>
+        </div>
       </div>
-      <div class="total-summary" id="totalSummary"></div>
-      <div class="total-top" id="totalTopBalls"></div>
-      <div class="total-actions" id="totalActions">
-        <button type="button" id="btnTotalCopyTop" class="ghost-btn">📋 TOP 6 복사</button>
-        <button type="button" id="btnTotalFixTop" class="ghost-btn">🔒 TOP 5 고정수 넣기</button>
-        <button type="button" id="btnTotalReset" class="ghost-btn danger">🗑️ 오늘 기록 초기화</button>
-      </div>
-      <div class="total-rank" id="totalRank"></div>
-      <div class="total-modes" id="totalModes"></div>
-      <div class="total-ai">
-        <div class="total-ai-head"><h3>🤖 오늘 총평</h3><span id="totalAiLabel">Gemini</span></div>
-        <div class="total-ai-body" id="totalAiBody"></div>
-        <button type="button" id="btnTotalAI" class="ghost-btn">🤖 AI 총평 받기</button>
-      </div>
-      <p class="total-note">🔒 번호를 탭하면 고정수로 담깁니다 · 다른 메뉴에서 뽑은 번호도 자동으로 여기에 집계됩니다.</p>
+
+      <div class="fav-menus" id="favMenus"></div>
+      <div class="fav-freq" id="favFreq"></div>
+
+      <details class="fav-total" id="favTotal">
+        <summary>📊 오늘 전체 자동 집계 (총통계) · 🤖 오늘 총평</summary>
+        <div class="total-head">
+          <h2>🏆 오늘의 총통계</h2>
+          <span id="totalDate">오늘</span>
+        </div>
+        <div class="total-summary" id="totalSummary"></div>
+        <div class="total-top" id="totalTopBalls"></div>
+        <div class="total-actions" id="totalActions">
+          <button type="button" id="btnTotalCopyTop" class="ghost-btn">📋 TOP 6 복사</button>
+          <button type="button" id="btnTotalFixTop" class="ghost-btn">🔒 TOP 5 고정수 넣기</button>
+          <button type="button" id="btnTotalReset" class="ghost-btn danger">🗑️ 오늘 기록 초기화</button>
+        </div>
+        <div class="total-rank" id="totalRank"></div>
+        <div class="total-modes" id="totalModes"></div>
+        <div class="total-ai">
+          <div class="total-ai-head"><h3>🤖 오늘 총평</h3><span id="totalAiLabel">Gemini</span></div>
+          <div class="total-ai-body" id="totalAiBody"></div>
+          <button type="button" id="btnTotalAI" class="ghost-btn">🤖 AI 총평 받기</button>
+        </div>
+      </details>
+
+      <p class="total-note">⭐ 각 메뉴 결과·누적 기록·주파수 줄의 ⭐(☐)를 누르면 여기에 모입니다 · 번호를 탭하면 고정수로 담깁니다.</p>
     </section>
 
     <section class="stage-card" id="stageCard">
@@ -1151,7 +1308,7 @@ function toadMotion(t, opt) {
     scaleZ: 1 + belly * 0.04 + squat * 0.04
   };
 }
-var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "🏆 오늘 총통계" };
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "⭐ 내 관심표" };
 
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
 var BALL_COLORS = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
@@ -1810,6 +1967,173 @@ function loadFreqBoard() {
 function saveFreqBoard(board) { return storeSet(FREQ_BOARD_KEY, board || {}); }
 function clearFreqBoard() { storeRemove(FREQ_BOARD_KEY); return {}; }
 
+/* ═══════════════ v11 ⭐ 내 관심번호표 (lotto_favorites_v1) ═══════════════
+   복권방에 들고 가서 한눈에 보려고, 각 메뉴에서 뽑은 6자리와 주파수 결과표의 줄을
+   ⭐(관심)로 담아 두는 목록이다. 메뉴 + 같은 6개 번호는 같은 항목으로 보고, 한 번 더
+   누르면 목록에서 뺀다(토글). 주파수는 줄(3Hz·6Hz·…)마다 따로 담기므로 식별 키에
+   주파수를 넣는다 — 같은 6개가 다른 주파수 줄에 나와도 각각 담긴다.
+   저장 모양: [ { key, mode, label, numbers:[6], hz, at } ] — 담은 순서를 그대로 지킨다. */
+var FAVORITES_KEY = "lotto_favorites_v1";
+var FAVORITE_MODES = ["multi", "anomaly", "toad", "committee", "freq"];
+var FAVORITE_MAX = 60;
+var FAVORITE_MODE_LABEL = {
+  multi: "🌌 다중통계", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비",
+  committee: "🏛️ AI 위원회", freq: "〰️ 주파수"
+};
+
+function favoriteKey(mode, numbers, hz) {
+  var m = String(mode == null ? "" : mode);
+  var head = m === "freq" ? "freq:" + (hz == null || hz === "" ? "-" : String(hz)) : m;
+  return head + "|" + cleanResultNumbers(numbers).join(",");
+}
+
+/* 담을 항목 하나로 정리한다 — 6개가 아니면 null(담을 수 없다) */
+function favoriteEntry(mode, numbers, opts) {
+  opts = opts || {};
+  var m = String(mode == null ? "" : mode);
+  if (FAVORITE_MODES.indexOf(m) < 0) return null;
+  var nums = cleanResultNumbers(numbers);
+  if (nums.length !== LOTTO_PICK) return null;
+  var hz = m === "freq" ? (opts.hz == null || opts.hz === "" ? null : opts.hz) : null;
+  var label = String(opts.label || "");
+  if (!label && m === "freq" && hz != null) label = frequencyProfile(hz).label;
+  if (!label) label = FAVORITE_MODE_LABEL[m];
+  return {
+    key: favoriteKey(m, nums, hz), mode: m, label: label, numbers: nums,
+    hz: hz, at: Number(opts.at) || Date.now()
+  };
+}
+
+function favoriteIndexOf(list, item) {
+  var arr = Array.isArray(list) ? list : [];
+  var key = (typeof item === "string") ? item : (item && item.key);
+  if (!key) return -1;
+  for (var i = 0; i < arr.length; i++) {
+    if (arr[i] && arr[i].key === key) return i;
+  }
+  return -1;
+}
+
+function favoriteHas(list, item) { return favoriteIndexOf(list, item) >= 0; }
+
+/* 담기/빼기 토글 — 새 목록을 돌려준다(원본은 건드리지 않는다) */
+function favoriteToggle(list, item) {
+  var next = (Array.isArray(list) ? list : []).slice();
+  var i = favoriteIndexOf(next, item);
+  if (i >= 0) {
+    next.splice(i, 1);
+    return { list: next, added: false };
+  }
+  if (!item || !item.key) return { list: next, added: false };
+  next.push(item);
+  if (next.length > FAVORITE_MAX) next = next.slice(next.length - FAVORITE_MAX);
+  return { list: next, added: true };
+}
+
+function favoriteRemove(list, keyOrItem) {
+  var next = (Array.isArray(list) ? list : []).slice();
+  var i = favoriteIndexOf(next, keyOrItem);
+  if (i >= 0) next.splice(i, 1);
+  return next;
+}
+
+function favoritesByMode(list, mode) {
+  var arr = Array.isArray(list) ? list : [];
+  var m = String(mode == null ? "" : mode);
+  return arr.filter(function (it) { return it && it.mode === m; });
+}
+
+/* 담은 항목들만 합산해 번호별 출현 횟수 순위를 만든다 — 주파수 체크 줄들로 최다 순위를 낼 때 쓴다 */
+function favoriteStats(entries) {
+  var list = entries || [];
+  var counts = zeros(46);
+  var games = 0, entryCount = 0;
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i] || {};
+    var nums = cleanResultNumbers(it.numbers);
+    if (nums.length !== LOTTO_PICK) continue;
+    entryCount++;
+    games++;
+    for (var k = 0; k < nums.length; k++) counts[nums[k]]++;
+  }
+  var ranked = rankNumbers(counts);
+  return {
+    counts: counts, list: ranked, games: games, entries: entryCount,
+    maxCount: ranked.length ? ranked[0].count : 0,
+    top: ranked.slice(0, LOTTO_PICK)
+  };
+}
+
+function favoriteTopNumbers(entries, count) {
+  var st = favoriteStats(entries);
+  return st.list.slice(0, count || LOTTO_PICK).map(function (d) { return d.n; });
+}
+
+/* 복권방에서 그대로 마킹할 수 있는 표기 — 두 자리, 한 칸 띄어쓰기 */
+function formatFavNumbers(numbers) {
+  return cleanResultNumbers(numbers).map(pad2).join(" ");
+}
+
+function favoriteMenuLabel(mode) {
+  var m = String(mode == null ? "" : mode);
+  for (var i = 0; i < MODES.length; i++) if (MODES[i].id === m) return MODES[i].emoji + " " + MODES[i].name;
+  return FAVORITE_MODE_LABEL[m] || m;
+}
+
+/* 카톡·메모장에 붙여넣기 좋은 전체 관심번호표 */
+function favoritesCopyText(list, opts) {
+  opts = opts || {};
+  var arr = Array.isArray(list) ? list : [];
+  if (!arr.length) return "";
+  var lines = ["⭐ 내 관심번호표" + (opts.date ? " · " + opts.date : "")];
+  FAVORITE_MODES.forEach(function (mode) {
+    var items = favoritesByMode(arr, mode);
+    if (!items.length) return;
+    lines.push("");
+    lines.push("[" + favoriteMenuLabel(mode).replace(/^\S+\s/, "") + "]");
+    items.forEach(function (it) {
+      var tag = (mode === "freq" && it.label) ? it.label + "  " : "";
+      lines.push("  " + tag + formatFavNumbers(it.numbers));
+    });
+  });
+  var top = favoriteTopNumbers(favoritesByMode(arr, "freq"), LOTTO_PICK);
+  if (top.length) {
+    lines.push("");
+    lines.push("🏆 주파수 최다 " + top.length + "개  " + top.map(pad2).join(" "));
+  }
+  return lines.join("\n");
+}
+
+/* 주파수 체크 줄들만의 최다 6개 한 줄 복사 — 많이 나온 순서 그대로 적는다 */
+function favoriteTopCopyText(entries, count) {
+  var st = favoriteStats(entries);
+  var top = st.list.slice(0, count || LOTTO_PICK);
+  if (!top.length) return "";
+  return "🏆 주파수 최다 " + top.length + "개 (" + st.entries + "줄 · " + st.games + "게임 합산)\n" +
+    top.map(function (d) { return pad2(d.n); }).join(" ");
+}
+
+function loadFavorites() {
+  var raw = storeGet(FAVORITES_KEY, null);
+  var out = [];
+  if (!Array.isArray(raw)) return out;
+  for (var i = 0; i < raw.length && out.length < FAVORITE_MAX; i++) {
+    var row = raw[i];
+    if (!row || typeof row !== "object") continue;
+    var it = favoriteEntry(row.mode, row.numbers, { hz: row.hz, label: row.label, at: row.at });
+    if (!it) continue;
+    if (favoriteHas(out, it)) continue;
+    out.push(it);
+  }
+  return out;
+}
+
+function saveFavorites(list) {
+  var arr = Array.isArray(list) ? list : [];
+  return storeSet(FAVORITES_KEY, arr.slice(-FAVORITE_MAX));
+}
+function favoritesClear() { storeRemove(FAVORITES_KEY); return []; }
+
 /* ═══════════════ v7 메뉴별 마지막 발급 결과 ═══════════════
    메뉴(다중통계·주파수·이변번호·황금두꺼비·AI 위원회)마다 마지막 발급 결과를 따로
    보관한다. 다른 메뉴를 갔다가 돌아오거나 앱을 새로 열어도 그 메뉴에서 뽑았던 번호가
@@ -1953,8 +2277,8 @@ var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "�
 /* 여섯 번째 메뉴 — 추첨 엔진이 아니라 오늘의 집계 화면이라 MODES 와 분리한다.
    MODES(추첨 엔진 5개)는 테스트·엔진 선택이 그대로 쓰고, 화면 탭은 TABS 를 쓴다. */
 var TOTAL_MODE = {
-  id: "total", emoji: "🏆", name: "오늘 총통계", tag: "5개 메뉴 오늘 전체 집계",
-  desc: "다중통계·주파수·이변번호·황금두꺼비·AI 위원회에서 오늘 뽑은 모든 번호를 한 번에"
+  id: "total", emoji: "⭐", name: "내 관심표", tag: "복권방용 · 담은 번호 한눈에",
+  desc: "메뉴별로 ⭐ 담은 조합과 주파수 체크 줄에서 가장 많이 나온 번호를 복권방에서 한눈에"
 };
 var TABS = MODES.concat([TOTAL_MODE]);
 
@@ -4046,6 +4370,14 @@ var LottoCore = {
   freqBoardPut: freqBoardPut, freqBoardRows: freqBoardRows, freqBoardCommon: freqBoardCommon,
   freqBoardCommonStats: freqBoardCommonStats, freqHistoryCommonStats: freqHistoryCommonStats,
   loadFreqBoard: loadFreqBoard, saveFreqBoard: saveFreqBoard, clearFreqBoard: clearFreqBoard,
+  FAVORITES_KEY: FAVORITES_KEY, FAVORITE_MODES: FAVORITE_MODES, FAVORITE_MAX: FAVORITE_MAX,
+  FAVORITE_MODE_LABEL: FAVORITE_MODE_LABEL, favoriteKey: favoriteKey, favoriteEntry: favoriteEntry,
+  favoriteIndexOf: favoriteIndexOf, favoriteHas: favoriteHas, favoriteToggle: favoriteToggle,
+  favoriteRemove: favoriteRemove, favoritesByMode: favoritesByMode, favoriteStats: favoriteStats,
+  favoriteTopNumbers: favoriteTopNumbers, formatFavNumbers: formatFavNumbers,
+  favoriteMenuLabel: favoriteMenuLabel, favoritesCopyText: favoritesCopyText,
+  favoriteTopCopyText: favoriteTopCopyText, loadFavorites: loadFavorites,
+  saveFavorites: saveFavorites, favoritesClear: favoritesClear,
   MODE_RESULTS_KEY: MODE_RESULTS_KEY, MODE_RESULT_MODES: MODE_RESULT_MODES,
   modeResultSnapshot: modeResultSnapshot, normalizeModeResult: normalizeModeResult,
   loadModeResults: loadModeResults, saveModeResults: saveModeResults,
@@ -6837,6 +7169,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
+    favorites: C.loadFavorites(),
     modeResults: C.loadModeResults(),
     modeHistory: C.loadModeHistory(),
     modeAI: C.loadModeAI(),
@@ -6906,6 +7239,150 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     return '<span class="mini-ball" style="background:' + C.ballColor(n) + ";color:" + C.ballTextColor(n) + '">' + n + "</span>";
   }
 
+  /* ══════════ v11: ⭐ 관심 담기 (내 관심번호표 · lotto_favorites_v1) ══════════
+     각 메뉴의 발급 결과·누적 기록·주파수 줄·위원회 표에서 ⭐를 누르면 담기고,
+     같은 메뉴의 같은 번호를 다시 누르면 빠진다. 담긴 목록은 여섯 번째 탭
+     「⭐ 내 관심표」에서 메뉴별로 모아 복권방에서 한눈에 보게 한다. */
+  function favCount() { return S.favorites.length; }
+
+  function favDateText() {
+    var d = new Date();
+    var days = ["일", "월", "화", "수", "목", "금", "토"];
+    return C.localDateKey(Date.now()).replace(/-/g, ".") + " (" + days[d.getDay()] + ")";
+  }
+
+  /* 담기 버튼 한 개 — kind: text(⭐ 담기/⭐ 담김) · icon(⭐) · check(☐/☑️) */
+  function favBtnHtml(mode, numbers, opts) {
+    opts = opts || {};
+    var it = C.favoriteEntry(mode, numbers, opts);
+    if (!it) return "";
+    var on = C.favoriteHas(S.favorites, it);
+    var kind = opts.kind || "text";
+    var cls = "fav-btn-sm " + (kind === "check" ? "fav-check" : kind === "icon" ? "fav-icon" : kind === "wide" ? "fav-wide" : "fav-text") +
+      (on ? " on" : "") + (opts.cls ? " " + opts.cls : "");
+    var txt = kind === "check" ? (on ? "☑️" : "☐")
+      : kind === "icon" ? (on ? "⭐" : "☆")
+      : kind === "wide" ? (on ? "⭐ 담김" : "⭐ 최다 6개 담기")
+      : (on ? "⭐ 담김" : "⭐ 담기");
+    return '<button type="button" class="' + cls + '" data-fav="' + escapeHtml(it.key) + '" data-fav-kind="' + kind +
+      '" data-fav-mode="' + it.mode + '" data-fav-nums="' + it.numbers.join(",") + '"' +
+      (it.hz != null ? ' data-fav-hz="' + escapeHtml(String(it.hz)) + '"' : "") +
+      (opts.label ? ' data-fav-label="' + escapeHtml(opts.label) + '"' : "") +
+      ' aria-pressed="' + (on ? "true" : "false") + '" title="' + (on ? "관심표에서 빼기" : "관심표에 담기") + '">' + txt + "</button>";
+  }
+
+  function readFavHref(raw) {
+    if (raw == null || raw === "") return null;
+    if (raw === C.COSMIC_HZ) return C.COSMIC_HZ;
+    var n = Number(raw);
+    return isFinite(n) ? n : null;
+  }
+
+  function toggleFavorite(mode, numbers, opts) {
+    var it = C.favoriteEntry(mode, numbers, opts);
+    if (!it) { toast("6개 번호만 관심표에 담을 수 있습니다"); return false; }
+    var res = C.favoriteToggle(S.favorites, it);
+    S.favorites = res.list;
+    C.saveFavorites(S.favorites);
+    refreshFavUI();
+    if (res.added) {
+      toast("⭐ 관심표에 담았습니다 · " + it.numbers.map(C.pad2).join(" ") + " (" + favCount() + "개)");
+    } else {
+      toast("⭐ 관심표에서 뺐습니다 (" + favCount() + "개)");
+    }
+    return res.added;
+  }
+
+  function removeFavorite(key) {
+    var before = S.favorites.length;
+    S.favorites = C.favoriteRemove(S.favorites, key);
+    if (S.favorites.length === before) { toast("이미 빠져 있습니다"); return false; }
+    C.saveFavorites(S.favorites);
+    refreshFavUI();
+    toast("⭐ 관심표에서 뺐습니다 (" + favCount() + "개)");
+    return true;
+  }
+
+  function clearFavorites() {
+    if (!S.favorites.length) { toast("비울 관심 번호가 없습니다"); return; }
+    var ok = true;
+    try { ok = window.confirm("⭐ 내 관심표의 " + S.favorites.length + "개 조합을 모두 비울까요?\n복권방에 들고 갈 목록이 사라집니다."); } catch (e) { ok = true; }
+    if (!ok) return;
+    S.favorites = C.favoritesClear();
+    refreshFavUI();
+    toast("🗑️ 관심표를 비웠습니다");
+  }
+
+  /* 탭 배지(⭐ 관심표 4) · 각 화면의 ⭐ 버튼 상태를 현재 목록에 맞춘다 */
+  function refreshFavBadge() {
+    var badge = $("#favTabBadge");
+    if (!badge) return;
+    var n = favCount();
+    badge.textContent = n ? "(" + n + ")" : "";
+    badge.classList.toggle("on", n > 0);
+    var tab = $('.mode-btn[data-mode="total"]');
+    if (tab) tab.classList.toggle("has-fav", n > 0);
+  }
+
+  function paintFavButtons() {
+    $$("[data-fav-mode]").forEach(function (b) {
+      var on = C.favoriteHas(S.favorites, b.getAttribute("data-fav"));
+      var kind = b.getAttribute("data-fav-kind") || "text";
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.setAttribute("title", on ? "관심표에서 빼기" : "관심표에 담기");
+      b.textContent = kind === "check" ? (on ? "☑️" : "☐")
+        : kind === "icon" ? (on ? "⭐" : "☆")
+        : kind === "wide" ? (on ? "⭐ 담김" : "⭐ 최다 6개 담기")
+        : (on ? "⭐ 담김" : "⭐ 담기");
+    });
+  }
+
+  function refreshFavUI() {
+    refreshFavBadge();
+    paintFavButtons();
+    if (S.mode === "total") { renderFavorites(); return; }
+    if (S.mode === "committee" && S.committeeResult) renderPicked();
+  }
+
+  /* 담기 버튼 클릭은 화면마다 다시 그려지므로 문서 하나에 위임해 둔다 */
+  function findFavTrigger(ev, attr) {
+    var t = ev && ev.target;
+    while (t && t.getAttribute) {
+      if (t.getAttribute(attr) != null) return t;
+      t = t.parentNode;
+    }
+    return null;
+  }
+
+  function onFavDelegatedClick(ev) {
+    var del = findFavTrigger(ev, "data-fav-del");
+    if (del) {
+      if (ev.preventDefault) ev.preventDefault();
+      removeFavorite(del.getAttribute("data-fav-del"));
+      return;
+    }
+    var b = findFavTrigger(ev, "data-fav-mode");
+    if (!b) return;
+    if (ev.preventDefault) ev.preventDefault();
+    var nums = String(b.getAttribute("data-fav-nums") || "").split(",").map(Number);
+    toggleFavorite(b.getAttribute("data-fav-mode"), nums, {
+      hz: readFavHref(b.getAttribute("data-fav-hz")),
+      label: b.getAttribute("data-fav-label") || ""
+    });
+  }
+
+  function copyFavorites() {
+    if (!S.favorites.length) { toast("담은 관심 번호가 없습니다 — 각 메뉴에서 ⭐를 눌러 주세요"); return; }
+    copyText(C.favoritesCopyText(S.favorites, { date: favDateText() }));
+  }
+
+  function copyFavTop() {
+    var freqItems = C.favoritesByMode(S.favorites, "freq");
+    if (!freqItems.length) { toast("주파수 메뉴에서 체크(☐)한 줄이 없습니다"); return; }
+    copyText(C.favoriteTopCopyText(freqItems, C.LOTTO_PICK));
+  }
+
   /* ── 상단 · 모드 탭 ── */
   function buildModeTabs() {
     var nav = $("#modeTabs");
@@ -6915,10 +7392,12 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       b.type = "button";
       b.setAttribute("data-mode", m.id);
       b.innerHTML = '<span class="m-emoji">' + m.emoji + '</span><span class="m-name">' + m.name +
-        '</span><span class="m-tag">' + m.tag + "</span>";
+        '</span><span class="m-tag">' + m.tag + "</span>" +
+        (m.id === "total" ? '<span class="m-count" id="favTabBadge"></span>' : "");
       b.addEventListener("click", function () { switchMode(m.id); });
       nav.appendChild(b);
     });
+    refreshFavBadge();
   }
 
   function switchMode(id) {
@@ -6932,7 +7411,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     var isTotal = id === "total";
     $("#stageTitle").textContent = m.emoji + " " + m.name;
     $("#stageSub").textContent = m.tag;
-    /* v8: 여섯 번째 🏆 오늘 총통계 탭은 무대·번호판·발급 바 없이 집계 화면만 보여 준다 */
+    /* v11: 여섯 번째 ⭐ 내 관심표 탭은 무대·번호판·발급 바 없이 담은 번호만 보여 준다 */
     $("#stageCard").hidden = isTotal;
     $("#totalCard").hidden = !isTotal;
     $("#padCard").hidden = isTotal;
@@ -6945,7 +7424,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       $("#aiCard").hidden = true;
       $("#accumCard").hidden = true;
       if (S.universe) S.universe.pause();
-      renderTotal();
+      renderFavorites();
       return;
     }
     $("#hzRow").hidden = id !== "freq";
@@ -8119,7 +8598,8 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       '<span class="cm-persp">' + m.emoji + " " + escapeHtml(m.name) + "</span>" +
       '<span class="cm-ai"><i style="background:' + m.providerColor + '"></i>' + escapeHtml(ai) + "</span>" +
       '<button type="button" class="cm-check' + (picked ? " on" : "") + '" data-pickmember="' + m.index + '">' +
-      (picked ? "✓ 골랐음" : "이 조합 체크") + "</button></div>" +
+      (picked ? "✓ 골랐음" : "이 조합 체크") + "</button>" +
+      favBtnHtml("committee", m.numbers, { label: m.index + "번 " + m.name, kind: "icon", cls: "cm-fav" }) + "</div>" +
       '<div class="cm-balls">' + nums + "</div>" +
       '<div class="cm-reason">' + (m.reason ? "“" + escapeHtml(m.reason) + "”" : "") +
       (m.note ? '<span class="cm-note">' + escapeHtml(m.note) + "</span>" : "") + "</div></div>";
@@ -8185,17 +8665,24 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
         : '<span class="cm-pick-ball empty">?</span>';
     }
     var ready = S.picked.length === 6;
+    var favOn = ready && C.favoriteHas(S.favorites, C.favoriteEntry("committee", S.picked, { label: "내 6개" }));
     box.innerHTML = '<div class="cm-pick-head"><b>🙋 내 6개</b><span>' + S.picked.length +
       '/6</span>' + (ready ? '<span class="cm-ready">완성!</span>' : '') + "</div>" +
       '<div class="cm-pick-balls">' + slots + "</div>" +
       '<div class="cm-pick-actions">' +
       '<button type="button" id="btnPickCopy"' + (S.picked.length ? "" : " disabled") + ">📋 복사</button>" +
       '<button type="button" id="btnPickSave"' + (ready ? "" : " disabled") + ">💾 내역 저장</button>" +
+      '<button type="button" id="btnPickFav" class="pick-fav' + (favOn ? " on" : "") + (ready ? "" : " disabled") + '"' + (ready ? "" : " disabled") + ">" +
+      (favOn ? "⭐ 담김" : "⭐ 내 6개 담기") + "</button>" +
       '<button type="button" id="btnPickClear"' + (S.picked.length ? "" : " disabled") + ">지우기</button>" +
       "</div>" +
       '<p class="hint">번호 공을 탭하면 하나씩, 「이 조합 체크」를 누르면 6개를 한 번에 담습니다.</p>';
     $("#btnPickCopy").addEventListener("click", copyPicked);
     $("#btnPickSave").addEventListener("click", savePicked);
+    $("#btnPickFav").addEventListener("click", function () {
+      if (S.picked.length !== 6) { toast("6개를 다 고른 뒤 담아 주세요"); return; }
+      toggleFavorite("committee", S.picked, { label: "내 6개" });
+    });
     $("#btnPickClear").addEventListener("click", function () {
       S.picked = []; S.pickedMember = 0; rerenderCommitteeSelection();
     });
@@ -8485,7 +8972,12 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
       var balls = mask
         ? g.numbers.map(function () { return '<span class="ball mask">?</span>'; }).join("")
         : g.numbers.map(function (n) { return ballHtml(n); }).join("");
-      row.innerHTML = '<span class="game-no">' + (i + 1) + "게임</span>" + '<div class="balls">' + balls + "</div>";
+      /* v11: 이 게임 줄을 ⭐ 내 관심표에 담는 버튼 (응가로 공개되기 전에는 숨김) */
+      var fav = mask ? "" : favBtnHtml(res.mode, g.numbers, {
+        hz: res.mode === "freq" ? (g.hz != null ? g.hz : res.games[0].hz) : null,
+        kind: "text", cls: "game-fav"
+      });
+      row.innerHTML = '<span class="game-no">' + (i + 1) + "게임</span>" + '<div class="balls">' + balls + "</div>" + fav;
       body.appendChild(row);
     });
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
@@ -8726,12 +9218,15 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     var html = "";
     rows.forEach(function (row) {
       var cur = C.freqBoardKey(S.hz) === row.key;
+      /* v11: 이 줄을 ⭐ 내 관심표에 체크 — 10회 배지 옆에 ☐/☑️ */
+      var fav = favBtnHtml("freq", row.numbers, { hz: row.hz, label: row.label, kind: "check", cls: "fb-fav" });
       html += '<div class="fb-row' + (cur ? " on" : "") + '">' +
         '<span class="fb-label">' + row.label + "</span>" +
         '<div class="balls">' + row.numbers.map(function (n) {
           return ballHtml(n, "", common.indexOf(n) >= 0 ? { count: 2 } : null);
         }).join("") + "</div>" +
         '<span class="fb-count">' + (row.count > 1 ? row.count + "회" : "1회") + "</span>" +
+        fav +
         "</div>";
     });
     body.innerHTML = html;
@@ -8767,7 +9262,15 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
         '" title=" 탭하면 ' + C.pad2(d.n) + '번을 고정수에 담습니다"><b>' + C.pad2(d.n) +
         "</b><i>" + d.count + "회</i></button>";
     }).join("");
-    return head + '<div class="fb-common-chips">' + chips + "</div>";
+    /* v11: 공통 번호에서 가장 많이 겹친 6개를 한 번에 관심표로 */
+    var favAll = "";
+    if (stats.length >= LOTTO_PICK) {
+      var top6 = stats.slice(0, LOTTO_PICK).map(function (d) { return d.n; });
+      favAll = '<div class="fb-common-fav">' +
+        favBtnHtml("freq", top6, { label: "공통 최다", kind: "wide", cls: "fb-common-fav-btn" }) +
+        "<span>겹친 순서 상위 6개를 관심표로</span></div>";
+    }
+    return head + '<div class="fb-common-chips">' + chips + "</div>" + favAll;
   }
 
   function fixCommonNumber(n) { return pinNumber(n); }
@@ -8779,7 +9282,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     C.saveModeHistory(S.modeHistory);
     /* 오늘 총평은 오늘 기록이 바뀌면 옛 기록을 설명한 글이 되므로 지운다 */
     if (res.mode !== "total") clearModeAI("total");
-    if (S.mode === "total") renderTotal();
+    if (S.mode === "total") renderFavorites();
     else renderAccum();
     /* v10: 주파수 표의 🌟 공통 번호도 전체 누적이므로 새 회차가 쌓이면 바로 다시 그린다 */
     if (res.mode === "freq") renderFreqBoard();
@@ -8811,7 +9314,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     return C.pad2(d.getMonth() + 1) + "." + C.pad2(d.getDate());
   }
 
-  function accumListHtml(entries) {
+  function accumListHtml(entries, mode) {
     var html = '<div class="acc-list-head"><span>누적 기록</span><b>' + entries.length + "회</b><i>최신 회차가 맨 위</i></div>";
     entries.forEach(function (e) {
       html += '<div class="acc-row"><span class="acc-no">' + (e.no || 0) + "회</span><div class=\"acc-games\">";
@@ -8823,7 +9326,9 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
         if (g.hz != null) tags += '<span class="acc-tag">' + hzShort(g.hz) + "</span>";
         if (g.by) tags += '<span class="acc-tag">' + escapeHtml(g.by) + "</span>";
         if ((e.games || []).length > 1) tags += '<span class="acc-gi">' + (gi + 1) + "</span>";
-        html += '<div class="acc-game">' + tags + '<span class="acc-balls">' + nums + "</span></div>";
+        /* v11: 예전 회차도 바로 관심표에 담을 수 있게 게임마다 ⭐ */
+        var fav = mode ? favBtnHtml(mode, g.numbers, { hz: g.hz, kind: "icon", cls: "acc-fav" }) : "";
+        html += '<div class="acc-game">' + tags + '<span class="acc-balls">' + nums + "</span>" + fav + "</div>";
       });
       var f = (e.fixed && e.fixed.length) ? "🔒" + e.fixed.join("·") : "";
       html += '</div><span class="acc-side">' + (f ? '<span class="acc-fix">' + f + "</span>" : "") +
@@ -8857,7 +9362,7 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
         '<div class="acc-chip-row">' + chips + "</div>";
     }
     var listBox = $("#accList");
-    if (listBox) listBox.innerHTML = accumListHtml(entries);
+    if (listBox) listBox.innerHTML = accumListHtml(entries, mode);
     $$("#accChips [data-acc-fix]").forEach(function (b) {
       b.addEventListener("click", function () { pinNumber(Number(b.getAttribute("data-acc-fix"))); });
     });
@@ -8880,6 +9385,120 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
   }
 
   /* ── 🏆 오늘의 총통계 ── */
+
+  /* ══════════ v11: ⭐ 내 관심표 (여섯 번째 탭) ══════════
+     복권방에 들고 가서 이 화면만 보고 마킹하도록, 메뉴별로 담은 조합을 큰 공으로
+     묶어 보여 주고 바로 아래에 주파수 체크 줄들과 '체크한 것 중 최다 출현 순위'를
+     둔다. 오늘 전체 자동 집계(총통계)와 AI 총평은 맨 아래 접이식으로 남긴다. */
+  var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee"];
+
+  function favRowHtml(it, size) {
+    return '<div class="fav-row">' +
+      '<div class="fav-balls">' + it.numbers.map(function (n) { return ballHtml(n, size || "xl"); }).join("") + "</div>" +
+      '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
+      '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button>' +
+      "</div>";
+  }
+
+  function favSummaryHtml() {
+    var total = favCount();
+    var usedMenus = FAV_MENU_ORDER.filter(function (m) { return C.favoritesByMode(S.favorites, m).length > 0; }).length;
+    var freqItems = C.favoritesByMode(S.favorites, "freq");
+    var st = C.favoriteStats(freqItems);
+    var best = st.list[0] || null;
+    return '<div class="ts-cell"><span>담은 조합</span><b>' + total + '</b><i>개</i></div>' +
+      '<div class="ts-cell"><span>담은 메뉴</span><b>' + usedMenus + '</b><i>/4</i></div>' +
+      '<div class="ts-cell"><span>주파수 체크</span><b>' + freqItems.length + '</b><i>줄</i></div>' +
+      '<div class="ts-cell"><span>주파수 최다</span><b>' + (best ? C.pad2(best.n) : "--") + '</b><i>' +
+      (best ? best.count + "회" : "없음") + "</i></div>";
+  }
+
+  function favEmptyHtml() {
+    return '<div class="fav-empty"><span class="fe-ico">⭐</span>' +
+      '<b>아직 담은 관심 번호가 없어요</b>' +
+      '<span>각 메뉴의 <b>발급 결과</b>·<b>누적 기록</b>·<b>주파수 결과표 줄</b>·<b>위원회 표</b>에서 <b>⭐</b>를 누르면<br>' +
+      "여기에 메뉴별로 모입니다. 복권방에서는 이 화면만 보면 됩니다.</span></div>";
+  }
+
+  function favMenusHtml() {
+    if (!favCount()) return favEmptyHtml();
+    var html = "";
+    var emptyModes = [];
+    FAV_MENU_ORDER.forEach(function (mode) {
+      var items = C.favoritesByMode(S.favorites, mode);
+      if (!items.length) { emptyModes.push(C.favoriteMenuLabel(mode).replace(/^\S+\s/, "")); return; }
+      html += '<div class="fav-sec" data-mode="' + mode + '">' +
+        '<div class="fav-sec-head"><b>' + C.favoriteMenuLabel(mode) + '</b><i>' + items.length + '개</i></div>' +
+        items.map(function (it) { return favRowHtml(it, "xl"); }).join("") +
+        "</div>";
+    });
+    if (emptyModes.length) {
+      html += '<p class="fav-empty-line">➕ ' + emptyModes.join(" · ") +
+        " — 그 메뉴 결과에서 <b>⭐ 담기</b>를 누르면 여기에 쌓입니다.</p>";
+    }
+    return html;
+  }
+
+  function favFreqHtml() {
+    var items = C.favoritesByMode(S.favorites, "freq");
+    var html = '<div class="fav-sec freq">' +
+      '<div class="fav-sec-head"><b>〰️ 주파수 체크</b><i>' + items.length + "줄</i></div>";
+    if (!items.length) {
+      return html + '<p class="fav-hint">주파수 메뉴의 결과표에서 각 줄 오른쪽 <b>☐</b>를 누르면 그 줄이 여기에 담깁니다.</p></div>';
+    }
+    items.forEach(function (it) {
+      var label = it.label || (it.hz != null ? C.frequencyProfile(it.hz).label : "공통 최다");
+      html += '<div class="fav-row freq-row"><span class="fav-hz">' + escapeHtml(label) + "</span>" +
+        '<div class="fav-balls">' + it.numbers.map(function (n) { return ballHtml(n, "lg"); }).join("") + "</div>" +
+        '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
+        '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button></div>';
+    });
+    html += "</div>";
+
+    var st = C.favoriteStats(items);
+    var top = st.list.slice(0, C.LOTTO_PICK);
+    html += '<div class="fav-rank" id="favRank">' +
+      '<div class="fav-rank-head"><b>🏆 주파수 체크 중 최다 출현 순위</b><span>' +
+      st.entries + "줄 · " + st.games + "게임 합산</span></div>";
+    if (top.length) {
+      html += '<div class="fav-top6"><span class="fav-top6-label">최다 ' + top.length + "개</span>" +
+        '<div class="fav-top6-balls">' + top.map(function (d) {
+          return '<span class="fav-pick-ball' + (d.count === st.maxCount ? " top" : "") +
+            '" style="background:' + C.ballColor(d.n) + ";color:" + C.ballTextColor(d.n) + '">' +
+            C.pad2(d.n) + "<i>" + d.count + "회</i></span>";
+        }).join("") + "</div></div>";
+    }
+    html += '<div class="fav-rank-list">' + st.list.map(function (d) {
+      return '<span class="fav-chip' + (d.count === st.maxCount ? " top" : "") + (d.count >= 2 ? " dup" : "") +
+        '"><b>' + C.pad2(d.n) + "</b><i>" + d.count + "회</i></span>";
+    }).join("") + "</div>";
+    html += '<p class="fav-hint">체크한 주파수 줄 ' + st.entries + "줄(" + st.games +
+      "게임)만 합산했습니다 · 위 「최다 " + top.length + "개」를 복권방에서 그대로 마킹하세요.</p></div>";
+    return html;
+  }
+
+  function renderFavorites() {
+    var card = $("#totalCard");
+    if (!card) return;
+    var dateEl = $("#favDate");
+    if (dateEl) dateEl.textContent = favDateText();
+    var sum = $("#favSummary");
+    if (sum) sum.innerHTML = favSummaryHtml();
+    var menus = $("#favMenus");
+    if (menus) menus.innerHTML = favMenusHtml();
+    var freq = $("#favFreq");
+    if (freq) freq.innerHTML = favFreqHtml();
+    var hasAny = favCount() > 0;
+    var all = $("#btnFavCopyAll");
+    if (all) all.disabled = !hasAny;
+    var top = $("#btnFavCopyTop");
+    if (top) top.disabled = C.favoritesByMode(S.favorites, "freq").length === 0;
+    var clr = $("#btnFavClear");
+    if (clr) clr.disabled = !hasAny;
+    refreshFavBadge();
+    renderTotal();
+  }
+
   function totalEmptyHtml() {
     return '<div class="total-empty"><span class="te-ico">🏆</span>' +
       "<b>오늘은 아직 뽑은 번호가 없어요</b>" +
@@ -9902,6 +10521,11 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     if ($("#btnTotalFixTop")) $("#btnTotalFixTop").addEventListener("click", fixTotalTop);
     if ($("#btnTotalReset")) $("#btnTotalReset").addEventListener("click", resetToday);
     if ($("#btnTotalAI")) $("#btnTotalAI").addEventListener("click", function () { askTotalAI(false); });
+    /* v11: ⭐ 관심 담기/빼기 — 화면을 다시 그려도 살아 있도록 문서 하나에 위임한다 */
+    document.addEventListener("click", onFavDelegatedClick);
+    if ($("#btnFavCopyAll")) $("#btnFavCopyAll").addEventListener("click", copyFavorites);
+    if ($("#btnFavCopyTop")) $("#btnFavCopyTop").addEventListener("click", copyFavTop);
+    if ($("#btnFavClear")) $("#btnFavClear").addEventListener("click", clearFavorites);
     $$("[data-hz]").forEach(function (b) {
       b.addEventListener("click", function () {
         S.hz = hzKey(b);
@@ -9972,6 +10596,14 @@ if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
     state: S,
     issue: issue,
     switchMode: switchMode,
+    toggleFavorite: toggleFavorite,
+    removeFavorite: removeFavorite,
+    clearFavorites: clearFavorites,
+    renderFavorites: renderFavorites,
+    refreshFavUI: refreshFavUI,
+    copyFavorites: copyFavorites,
+    copyFavTop: copyFavTop,
+    onFavDelegatedClick: onFavDelegatedClick,
     setSelection: function (fixed, excluded) { S.fixed = fixed || []; S.excluded = excluded || []; renderPad(); },
     askAI: askAI,
     drawIdle: drawIdle,
