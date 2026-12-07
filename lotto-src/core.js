@@ -28,7 +28,9 @@ var MODES = [
   { id: "anomaly",  emoji: "🌪️", name: "이변번호",  tag: "최저 확률 역추적",
     desc: "통계상 가장 안 나올 것 같은 조합" },
   { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 황금 연못 디오라마",
-    desc: "황금 두꺼비가 삼키고 💩로 배출" }
+    desc: "황금 두꺼비가 삼키고 💩로 배출" },
+  { id: "committee", emoji: "🏛️", name: "AI 위원회", tag: "2~5인 가변 위원회 · 공통 번호",
+    desc: "키를 넣은 수만큼 2~5인 위원이 각자 6개를 뽑고, 겹친 번호를 모은다" }
 ];
 
 /* ═══════════════ 두꺼비 동작 타이머 (v2 슬로우) ═══════════════
@@ -55,7 +57,7 @@ function toadBallSeconds(mode) {
   return toadPhaseTotal() / sp.value;
 }
 function toadSlowRatio() { return toadPhaseTotal() / TOAD_V1_PER_BALL; }
-var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비" };
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회" };
 
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
 var BALL_COLORS = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
@@ -1241,6 +1243,443 @@ function callAI(providerId, key, model, prompt, opts) {
   });
 }
 
+/* ═══════════════════════════════════════════════════════════════
+   🏛️ v3 — 가변 N인 AI 위원회
+   · 위원 슬롯 5개. 키가 입력된 슬롯 수가 곧 위원 수다 (1개면 1인, 2개면 2인 … 5개면 5인).
+   · 키마다 한 명씩만 쓴다 — 한 키를 여러 역할로 쪼개지 않는다.
+   · 키가 0개면 내장 엔진 체험 위원회(데모임을 화면에 분명히 표시).
+   · 각 위원은 고유 관점으로 6개 번호 + 한 줄 이유를 내고,
+     표 맨 아래에 2명 이상 겹친 '공통 번호'를 횟수와 함께 모은다.
+   ═══════════════════════════════════════════════════════════════ */
+
+var COMMITTEE_KEY = "lotto_committee_v1";
+var COMMITTEE_SLOTS = 5;
+var COMMITTEE_MIN = 2;
+var COMMITTEE_MAX = 5;
+
+var PERSPECTIVES = [
+  { id: "stat", emoji: "📊", name: "정통 통계파", tag: "출현빈도 · 최근흐름 · 간격",
+    brief: "역대 출현빈도와 최근 20회 흐름, 미출현 간격을 가장 신뢰한다." },
+  { id: "contrarian", emoji: "🌪️", name: "이변·역발상파", tag: "차가운 번호 · 낮은 확률",
+    brief: "남들이 외면한 차가운 번호와 통계상 희귀한 쪽에 승부를 건다." },
+  { id: "flow", emoji: "⚡", name: "직감·흐름파", tag: "최근 기세 · 동반출현",
+    brief: "최근 20회의 기세와 함께 나온 짝(동반출현)을 따라간다." },
+  { id: "balance", emoji: "⚖️", name: "균형·황금비파", tag: "합계 138 · 홀짝 3:3",
+    brief: "합계·홀짝·구간·끝수를 황금비로 고르게 배분한다." },
+  { id: "multiverse", emoji: "🌌", name: "다중우주파", tag: "480우주 수렴",
+    brief: "수많은 평행우주의 선택이 가장 많이 겹친 번호를 믿는다." }
+];
+var PERSPECTIVE_BY_ID = {};
+for (var _pi = 0; _pi < PERSPECTIVES.length; _pi++) PERSPECTIVE_BY_ID[PERSPECTIVES[_pi].id] = PERSPECTIVES[_pi];
+
+function defaultCommittee() {
+  var slots = [];
+  for (var i = 0; i < COMMITTEE_SLOTS; i++) {
+    var prov = PROVIDER_ORDER[i];
+    slots.push({
+      no: i + 1,
+      provider: prov,
+      model: PROVIDERS[prov].model,
+      key: "",
+      perspective: PERSPECTIVES[i].id
+    });
+  }
+  return { slots: slots, demoCount: 3 };
+}
+
+function normalizeCommittee(saved) {
+  var out = defaultCommittee();
+  if (!saved || typeof saved !== "object") return out;
+  out.demoCount = clamp(Number(saved.demoCount) || 3, COMMITTEE_MIN, COMMITTEE_MAX);
+  var list = saved.slots || [];
+  for (var i = 0; i < COMMITTEE_SLOTS; i++) {
+    var s = list[i] || {};
+    var slot = out.slots[i];
+    if (PROVIDERS[s.provider]) slot.provider = s.provider;
+    var m = String(s.model || "").trim();
+    slot.model = m || PROVIDERS[slot.provider].model;
+    slot.key = String(s.key == null ? "" : s.key);
+    if (PERSPECTIVE_BY_ID[s.perspective]) slot.perspective = s.perspective;
+  }
+  return out;
+}
+
+function loadCommittee() {
+  var saved = storeGet(COMMITTEE_KEY, null);
+  return normalizeCommittee(saved);
+}
+function saveCommittee(comm) { storeSet(COMMITTEE_KEY, normalizeCommittee(comm)); }
+
+function committeeKeyCount(comm) {
+  var c = comm || defaultCommittee();
+  var n = 0;
+  for (var i = 0; i < c.slots.length; i++) if (String(c.slots[i].key || "").trim()) n++;
+  return n;
+}
+
+function makeCommitteeMember(index, cfg, demo, slotNo, source, perspId) {
+  cfg = cfg || {};
+  var pid = PERSPECTIVE_BY_ID[perspId] ? perspId : (PERSPECTIVE_BY_ID[cfg.perspective] ? cfg.perspective : PERSPECTIVES[(index - 1) % PERSPECTIVES.length].id);
+  var persp = PERSPECTIVE_BY_ID[pid];
+  var prov = PROVIDERS[cfg.provider] ? cfg.provider : "gemini";
+  return {
+    index: index,
+    slot: slotNo || index,
+    perspective: pid,
+    emoji: persp.emoji,
+    name: persp.name,
+    tag: persp.tag,
+    provider: prov,
+    providerLabel: PROVIDERS[prov].label,
+    providerColor: PROVIDERS[prov].color,
+    model: modelFor(prov, cfg.model),
+    key: String(cfg.key == null ? "" : cfg.key),
+    demo: !!demo,
+    source: source || "slot"
+  };
+}
+
+/* 키가 입력된 슬롯 수 = 위원 수, 1:1 원칙. 키 1개면 1인 위원, 0개면 데모. */
+function committeeMembers(comm, opts) {
+  opts = opts || {};
+  var c = comm || defaultCommittee();
+  var slots = c.slots || [];
+  var keyed = [];
+  for (var i = 0; i < slots.length; i++) {
+    if (slots[i] && String(slots[i].key || "").trim()) keyed.push({ no: i + 1, cfg: slots[i] });
+  }
+  var members = [];
+  if (!keyed.length) {
+    if (opts.demo === false) return members;
+    var n = clamp(Number(opts.demoCount || c.demoCount) || 3, COMMITTEE_MIN, COMMITTEE_MAX);
+    for (var d = 0; d < n; d++) {
+      var prov = PROVIDER_ORDER[d % PROVIDER_ORDER.length];
+      members.push(makeCommitteeMember(d + 1,
+        { provider: prov, model: PROVIDERS[prov].model, perspective: PERSPECTIVES[d].id },
+        true, d + 1, "demo", PERSPECTIVES[d].id));
+    }
+    return members;
+  }
+  for (var k = 0; k < keyed.length && k < COMMITTEE_MAX; k++) {
+    members.push(makeCommitteeMember(k + 1, keyed[k].cfg, false, keyed[k].no, "slot"));
+  }
+  return members;
+}
+
+function committeeStatus(comm) {
+  var c = comm || defaultCommittee();
+  var keyed = [], i;
+  for (i = 0; i < c.slots.length; i++) if (String(c.slots[i].key || "").trim()) keyed.push(i + 1);
+  var members = committeeMembers(c, { demoCount: c.demoCount }).length;
+  var demo = keyed.length === 0;
+  var text;
+  if (demo) text = "체험 모드 — 내장 엔진 " + members + "인 위원회";
+  else if (keyed.length === 1) text = "지금 1인 위원 (단독) · " + keyed[0] + "번 슬롯 키";
+  else text = "지금 " + members + "인 위원회 · " + keyed.join("·") + "번 위원";
+  return { count: members, keys: keyed.length, slotsWithKey: keyed, demo: demo, text: text };
+}
+
+function committeeStatsLine(stats) {
+  var hot = [], cold = [], n;
+  for (n = 1; n <= 45; n++) {
+    hot.push({ n: n, f: stats.freq[n] });
+    cold.push({ n: n, g: stats.gaps[n], f: stats.freq[n] });
+  }
+  hot.sort(function (a, b) { return b.f - a.f || a.n - b.n; });
+  cold.sort(function (a, b) { return b.g - a.g || a.f - b.f || a.n - b.n; });
+  return "역대 " + stats.N.toLocaleString() + "회 실제 당첨번호 · 평균 합계 " + Math.round(stats.sumAvg) +
+    " · 많이 나온 번호 " + hot.slice(0, 5).map(function (x) { return x.n + "(" + x.f + "회)"; }).join(", ") +
+    " · 오래 안 나온 번호 " + cold.slice(0, 5).map(function (x) { return x.n + "(" + x.g + "회째)"; }).join(", ");
+}
+
+function committeePrompt(member, ctx) {
+  var persp = PERSPECTIVE_BY_ID[member.perspective] || PERSPECTIVES[0];
+  var stats = (ctx && ctx.stats) || defaultStats();
+  var lines = [];
+  lines.push("너는 로또 6/45 'AI 위원회' " + member.index + "번 위원 — " + persp.emoji + " " + persp.name + "다.");
+  lines.push("관점: " + persp.brief + " 다른 위원과 상관없이 네 관점만 믿고 6개를 고른다.");
+  lines.push("자료: " + ((ctx && ctx.statsLine) || committeeStatsLine(stats)));
+  if (ctx && ctx.fixed && ctx.fixed.length) lines.push("반드시 포함할 고정수: " + ctx.fixed.join(", ") + " (6개 안에 꼭 넣는다)");
+  if (ctx && ctx.excluded && ctx.excluded.length) lines.push("절대 넣지 말 제외수: " + ctx.excluded.join(", "));
+  lines.push("규칙: 번호는 1~45 정수 6개, 서로 다르게, 오름차순. 실제 당첨을 보장하지 않는다는 태도를 지킨다.");
+  lines.push("출력: 다른 말 없이 JSON 한 줄만. 예: {\"numbers\":[3,7,16,22,32,41],\"reason\":\"출현 상위 번호 중심으로 골랐다\"}");
+  lines.push("reason 은 한국어 30자 이내 한 줄로, 왜 이 6개인지 네 관점답게 적는다.");
+  return lines.join("\n");
+}
+
+function toNumArray(v) {
+  var out = [];
+  if (v == null) return out;
+  var list = typeof v === "string" ? v.split(/[^0-9]+/) : v;
+  if (!list || !list.length) return out;
+  for (var i = 0; i < list.length; i++) {
+    var n = Math.floor(Number(list[i]));
+    if (n >= 1 && n <= 45) out.push(n);
+  }
+  return out;
+}
+
+function stripNoiseNumbers(text) {
+  return String(text)
+    .replace(/\d{1,4}(?:,\d{3})+\s*회/g, " ")
+    .replace(/\d+\s*회/g, " ")
+    .replace(/\d+(?:\.\d+)?\s*%/g, " ")
+    .replace(/\d{3,}/g, " ");
+}
+
+/* 고정수는 반드시 넣고, 제외수는 빼고, 모자라면 1~45에서 채워 항상 6개로 만든다. */
+function sanitizeCommitteeNumbers(list, fixed, excluded) {
+  var used = {}, out = [];
+  var fx = (fixed || []).slice();
+  var ex = (excluded || []).slice();
+  function add(n) {
+    n = Math.floor(Number(n));
+    if (n < 1 || n > 45 || used[n] || out.length >= LOTTO_PICK) return;
+    if (ex.indexOf(n) >= 0) return;
+    used[n] = 1;
+    out.push(n);
+  }
+  var i;
+  for (i = 0; i < fx.length; i++) add(fx[i]);
+  for (i = 0; i < (list || []).length; i++) add(list[i]);
+  for (var n = 1; n <= 45 && out.length < LOTTO_PICK; n++) add(n);
+  out.sort(function (a, b) { return a - b; });
+  return out;
+}
+
+function parseCommitteeReply(text, opts) {
+  opts = opts || {};
+  var fixed = uniqSorted(opts.fixed || []);
+  var excluded = uniqSorted(opts.excluded || []).filter(function (n) { return fixed.indexOf(n) < 0; });
+  var raw = String(text == null ? "" : text).trim();
+  var reason = "", source = "none", got = [];
+  var jsonMatch = raw.match(/\{[\s\S]*\}/);
+  var obj = null;
+  if (jsonMatch) {
+    try { obj = JSON.parse(jsonMatch[0]); } catch (e) { obj = null; }
+    if (!obj) {
+      try { obj = JSON.parse(jsonMatch[0].replace(/'/g, '"')); } catch (e2) { obj = null; }
+    }
+  }
+  if (obj) {
+    got = toNumArray(obj.numbers || obj.number || obj.picks || obj.nums || obj["번호"]);
+    if (obj.reason != null) reason = String(obj.reason);
+    if (got.length) source = "json";
+  }
+  if (!got.length) {
+    var cleaned = stripNoiseNumbers(raw);
+    var lines = cleaned.split(/\n+/);
+    var best = [];
+    for (var i = 0; i < lines.length; i++) {
+      var nums = toNumArray(lines[i].match(/\d{1,2}/g) || []);
+      var uniq = [];
+      for (var j = 0; j < nums.length; j++) if (uniq.indexOf(nums[j]) < 0) uniq.push(nums[j]);
+      if (uniq.length >= LOTTO_PICK) {
+        best = uniq;
+        if (/번호|조합|픽|선택|num/i.test(lines[i])) break;
+      }
+    }
+    if (!best.length) {
+      var all = toNumArray(cleaned.match(/\d{1,2}/g) || []);
+      for (var k = 0; k < all.length; k++) if (best.indexOf(all[k]) < 0) best.push(all[k]);
+    }
+    got = best;
+    if (got.length) source = "text";
+  }
+  var numbers = sanitizeCommitteeNumbers(got, fixed, excluded);
+  var clean = [];
+  for (var q = 0; q < got.length; q++) if (clean.indexOf(got[q]) < 0) clean.push(got[q]);
+  var repaired = clean.length !== LOTTO_PICK;
+  for (var r = 0; r < clean.length; r++) if (numbers.indexOf(clean[r]) < 0) repaired = true;
+  for (var f = 0; f < fixed.length; f++) if (clean.indexOf(fixed[f]) < 0) repaired = true;
+  if (!reason) reason = opts.fallbackReason || "";
+  reason = String(reason).replace(/\s+/g, " ").trim().slice(0, 60);
+  return {
+    ok: numbers.length === LOTTO_PICK,
+    numbers: numbers, reason: reason, repaired: repaired,
+    source: source, raw: raw.slice(0, 400)
+  };
+}
+
+function committeeCommon(members) {
+  var counts = zeros(46);
+  var list = members || [];
+  var i, j, n;
+  for (i = 0; i < list.length; i++) {
+    var nums = (list[i] && list[i].numbers) || [];
+    for (j = 0; j < nums.length; j++) {
+      n = Number(nums[j]);
+      if (n >= 1 && n <= 45) counts[n]++;
+    }
+  }
+  var dupes = [];
+  for (n = 1; n <= 45; n++) {
+    if (counts[n] < 2) continue;
+    var who = [];
+    for (i = 0; i < list.length; i++) if ((list[i].numbers || []).indexOf(n) >= 0) who.push(list[i].emoji || (list[i].index + "번"));
+    dupes.push({ n: n, count: counts[n], who: who });
+  }
+  dupes.sort(function (a, b) { return b.count - a.count || a.n - b.n; });
+  var shared = {};
+  for (i = 0; i < dupes.length; i++) shared[dupes[i].n] = dupes[i].count;
+  return {
+    counts: counts, dupes: dupes, shared: shared,
+    members: list.length, totalPicks: list.length * LOTTO_PICK,
+    maxCount: dupes.length ? dupes[0].count : 0
+  };
+}
+
+function committeeBalanceScore(set, stats) {
+  var sum = sumOf(set), odd = 0, ends = zeros(10), dec = zeros(6);
+  var decMax = 0, endDup = 0;
+  for (var i = 0; i < set.length; i++) {
+    var n = set[i];
+    if (n % 2 === 1) odd++;
+    ends[n % 10]++;
+    dec[decadeIndex(n)]++;
+  }
+  for (i = 0; i < 6; i++) if (dec[i] > decMax) decMax = dec[i];
+  for (i = 0; i < 10; i++) if (ends[i] > 1) endDup += ends[i] - 1;
+  return -0.6 * Math.abs(sum - (stats.sumAvg || 138)) - 9 * Math.abs(odd - 3) - 5 * Math.max(0, decMax - 2) - 4 * endDup;
+}
+
+function committeeLocalPick(member, ctx) {
+  var stats = ctx.stats;
+  var fixed = uniqSorted(ctx.fixed || []);
+  var excluded = uniqSorted(ctx.excluded || []).filter(function (n) { return fixed.indexOf(n) < 0; });
+  var pool = candidatesFor({ fixed: fixed, excluded: excluded });
+  var seed = hashSeed("committee|" + member.perspective + "|" + member.index + "|" + (ctx.seed == null ? "0" : ctx.seed));
+  var rng = makeRng(seed);
+  var i, n, weights = zeros(46), set;
+  if (member.perspective === "contrarian") {
+    weights = antiWeights(pool, stats);
+  } else if (member.perspective === "flow") {
+    for (i = 0; i < pool.length; i++) {
+      n = pool[i];
+      weights[n] = 0.08 + 1.35 * (stats.recent20[n] / stats.maxR20) + 0.5 * (stats.freq[n] / stats.maxFreq) + rng() * 0.12;
+    }
+  } else if (member.perspective === "balance") {
+    var weightsB = baseScores(pool, stats);
+    var best = null, bestScore = -1e9;
+    for (var t = 0; t < 900; t++) {
+      var cand = pickWeighted(pool, weightsB, LOTTO_PICK, rng, fixed);
+      if (cand.length !== LOTTO_PICK) continue;
+      var sc = committeeBalanceScore(cand, stats);
+      if (sc > bestScore) { bestScore = sc; best = cand; }
+    }
+    set = best || pickWeighted(pool, weightsB, LOTTO_PICK, rng, fixed);
+    return sanitizeCommitteeNumbers(set, fixed, excluded);
+  } else if (member.perspective === "multiverse") {
+    var sc0 = baseScores(pool, stats);
+    var un = universeRound(pool, sc0, 480, rng, fixed);
+    weights = un.scores;
+  } else {
+    weights = baseScores(pool, stats);
+  }
+  set = pickWeighted(pool, weights, LOTTO_PICK, rng, fixed);
+  var guard = 0;
+  while (set.length < LOTTO_PICK && guard++ < 200) {
+    var c = pool[Math.floor(rng() * pool.length)];
+    if (set.indexOf(c) < 0) set.push(c);
+  }
+  return sanitizeCommitteeNumbers(set, fixed, excluded);
+}
+
+function committeeLocalReason(member, set, stats) {
+  var sum = sumOf(set), odd = 0;
+  for (var i = 0; i < set.length; i++) if (set[i] % 2 === 1) odd++;
+  var hottest = set.slice().sort(function (a, b) { return (stats.freq[b] - stats.freq[a]) || (a - b); })[0];
+  var coldest = set.slice().sort(function (a, b) { return (stats.gaps[b] - stats.gaps[a]) || (a - b); })[0];
+  if (member.perspective === "contrarian") {
+    return "차가운 " + coldest + "번(" + stats.gaps[coldest] + "회째)과 저출현 번호에 승부";
+  }
+  if (member.perspective === "flow") {
+    return "최근 20회 기세가 붙은 " + hottest + "번 중심으로 흐름을 탄다";
+  }
+  if (member.perspective === "balance") {
+    return "합계 " + sum + " · 홀짝 " + odd + ":" + (6 - odd) + " · 구간 분산까지 황금비";
+  }
+  if (member.perspective === "multiverse") {
+    return "480개 평행우주가 가장 많이 모은 " + hottest + "번 중심";
+  }
+  return "출현 상위 " + hottest + "번(" + stats.freq[hottest] + "회) 축에 최근 흐름을 더함";
+}
+
+function committeeMetaText(results) {
+  var list = results || [], ai = 0, demo = 0;
+  for (var i = 0; i < list.length; i++) { if (list[i].ai) ai++; if (list[i].demo) demo++; }
+  var t = list.length + "인 위원회";
+  if (ai) t += " · AI " + ai + "명";
+  if (demo) t += " · 체험 " + demo + "명";
+  if (list.length - ai - demo > 0) t += " · 내장 " + (list.length - ai - demo) + "명";
+  return t;
+}
+
+/* 위원회 소집 — AI가 답하면 그 답을, 실패하면 같은 관점의 내장 엔진이 대신 뽑는다. */
+function runCommittee(opts) {
+  opts = opts || {};
+  var sel = normalizeSelection(opts.fixed, opts.excluded);
+  if (!sel.ok) return Promise.resolve({ ok: false, message: sel.message });
+  var stats = opts.stats || defaultStats();
+  var comm = opts.committee || loadCommittee();
+  var members = committeeMembers(comm, { demoCount: opts.demoCount, demo: opts.demo !== false });
+  if (!members.length) {
+    return Promise.resolve({ ok: false, message: "위원 슬롯에 API 키를 넣거나 체험 인원을 골라 주세요." });
+  }
+  var seed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
+  var ctx = {
+    stats: stats, fixed: sel.fixed, excluded: sel.excluded, seed: seed,
+    statsLine: committeeStatsLine(stats)
+  };
+  var callOne = opts.callAI || function (member, prompt) {
+    return callAI(member.provider, member.key, member.model, prompt, { timeout: opts.timeout || 26000, maxTokens: 420 });
+  };
+  function localResult(member, why, prompt, t0) {
+    var nums = committeeLocalPick(member, ctx);
+    return {
+      index: member.index, slot: member.slot, name: member.name, emoji: member.emoji, tag: member.tag,
+      perspective: member.perspective, provider: member.provider, providerLabel: member.providerLabel,
+      providerColor: member.providerColor, model: member.model, demo: member.demo,
+      numbers: nums, reason: committeeLocalReason(member, nums, stats),
+      ai: false, repaired: false, note: why || "", prompt: prompt || "", ms: Date.now() - t0
+    };
+  }
+  var jobs = members.map(function (member) {
+    var t0 = Date.now();
+    var prompt = committeePrompt(member, ctx);
+    if (member.demo) return Promise.resolve(localResult(member, "체험 모드 · 내장 엔진", prompt, t0));
+    return Promise.resolve().then(function () {
+      return callOne(member, prompt);
+    }).then(function (out) {
+      var text = out && typeof out === "object" ? out.text : out;
+      var parsed = parseCommitteeReply(text, { fixed: sel.fixed, excluded: sel.excluded });
+      if (!parsed.ok) return localResult(member, "AI 응답을 해석하지 못해 내장 엔진으로 대신", prompt, t0);
+      return {
+        index: member.index, slot: member.slot, name: member.name, emoji: member.emoji, tag: member.tag,
+        perspective: member.perspective, provider: member.provider, providerLabel: member.providerLabel,
+        providerColor: member.providerColor, model: (out && out.model) || member.model, demo: false,
+        numbers: parsed.numbers, reason: parsed.reason || committeeLocalReason(member, parsed.numbers, stats),
+        ai: true, repaired: parsed.repaired, note: parsed.repaired ? "AI 답을 고정수·제외수에 맞게 보정" : "",
+        prompt: prompt, ms: Date.now() - t0
+      };
+    }).catch(function (err) {
+      var msg = err && err.message ? String(err.message) : "AI 호출 실패";
+      return localResult(member, msg.slice(0, 120), prompt, t0);
+    });
+  });
+  return Promise.all(jobs).then(function (results) {
+    results.sort(function (a, b) { return a.index - b.index; });
+    return {
+      ok: true, mode: "committee", members: results,
+      common: committeeCommon(results),
+      numbers: results[0] ? results[0].numbers.slice() : [],
+      fixed: sel.fixed, excluded: sel.excluded, size: results.length,
+      demo: results.every(function (r) { return r.demo; }),
+      seed: seed, statsLine: ctx.statsLine, note: committeeMetaText(results)
+    };
+  });
+}
+
 /* ═══════════════ 저장소 (localStorage · 테스트용 메모리) ═══════════════ */
 
 var memoryStore = {};
@@ -1480,6 +1919,13 @@ var LottoCore = {
   FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
   pad2: pad2, formatDate: formatDate,
   loadKeys: loadKeys, saveKeys: saveKeys, activeProvider: activeProvider, anyKeyReady: anyKeyReady,
+  defaultCommittee: defaultCommittee, normalizeCommittee: normalizeCommittee, loadCommittee: loadCommittee,
+  saveCommittee: saveCommittee, committeeKeyCount: committeeKeyCount, committeeMembers: committeeMembers,
+  committeeStatus: committeeStatus, committeeStatsLine: committeeStatsLine, committeePrompt: committeePrompt,
+  parseCommitteeReply: parseCommitteeReply, sanitizeCommitteeNumbers: sanitizeCommitteeNumbers,
+  committeeCommon: committeeCommon, committeeLocalPick: committeeLocalPick, committeeLocalReason: committeeLocalReason,
+  committeeMetaText: committeeMetaText, runCommittee: runCommittee, PERSPECTIVES: PERSPECTIVES,
+  COMMITTEE_KEY: COMMITTEE_KEY, COMMITTEE_SLOTS: COMMITTEE_SLOTS, COMMITTEE_MIN: COMMITTEE_MIN, COMMITTEE_MAX: COMMITTEE_MAX,
   defaultDraws: defaultDraws, defaultStats: defaultStats, invalidateStats: invalidateStats,
   addDraw: addDraw, dataBadge: dataBadge,
   HISTORY_KEY: HISTORY_KEY, KEYS_KEY: KEYS_KEY, EXTRA_KEY: EXTRA_KEY

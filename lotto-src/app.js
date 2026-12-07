@@ -24,9 +24,15 @@
     universe: null,
     universeMode: "3d",
     keys: C.loadKeys(),
+    committee: C.loadCommittee(),
+    demoCount: 3,
+    picked: [],
+    pickedMember: 0,
+    committeeResult: null,
     anim: null,
     aiBusy: false
   };
+  S.demoCount = S.committee.demoCount || 3;
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -110,6 +116,19 @@
     $("#toadWrap").hidden = id !== "toad";
     $("#universeWrap").hidden = id !== "freq";
     $("#stageCanvas").style.display = (id === "toad" || id === "freq") ? "none" : "block";
+    $("#committeeCard").hidden = !(id === "committee" && S.committeeResult);
+    $("#resultCard").hidden = id === "committee";
+    $("#aiCard").hidden = id === "committee";
+    $("#bottomBar").classList.toggle("committee", id === "committee");
+    $("#btnIssue").textContent = issueLabel();
+    if (id === "committee") {
+      var cst = C.committeeStatus(S.committee);
+      $("#stageCounter").innerHTML = "위원 <b>" + cst.count + "</b>명 · " + (cst.demo ? "체험" : "AI");
+      setCaption("🏛️ 위원들이 각자 6개를 뽑고, 두 명 이상 겹친 번호를 모읍니다. 키 1개 = 위원 1명입니다.");
+      drawCommitteeIdle();
+      resetStatus();
+      return;
+    }
     if (id === "toad") {
       ensureToad();
       $("#stageSub").textContent = S.toadMode === "2d" ? "2D 폴백 무대" : "3D 황금 연못 디오라마";
@@ -161,6 +180,10 @@
     if (S.mode === "multi") $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
     if (S.mode === "anomaly") $("#stageCounter").innerHTML = "역대 <b>" + C.defaultStats().N.toLocaleString() + "</b>회 역추적";
     if (S.mode === "freq") $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> " + hzFamily(S.hz) + " 공명 대기";
+    if (S.mode === "committee") {
+      var st = C.committeeStatus(S.committee);
+      $("#stageCounter").innerHTML = "위원 <b>" + st.count + "</b>명 · " + (st.demo ? "체험" : "AI");
+    }
   }
   function setCaption(text) { $("#stageCaption").textContent = text; }
 
@@ -344,7 +367,7 @@
 
   /* ── 대기 화면 ── */
   function drawIdle() {
-    if (S.mode === "toad" || S.mode === "freq") return;
+    if (S.mode === "toad" || S.mode === "freq" || S.mode === "committee") return;
     if (S.anim) { cancelAnimationFrame(S.anim); S.anim = null; }
     var canvas = $("#stageCanvas");
     var env = canvasEnv(canvas);
@@ -389,6 +412,9 @@
     } else if (modeId === "anomaly") {
       st.textContent = "최저 확률 역추적";
       un.textContent = "이변 탐색";
+    } else if (modeId === "committee") {
+      st.textContent = "위원회 소집";
+      un.textContent = C.committeeStatus(S.committee).count + "인";
     } else {
       st.textContent = "3D 추첨";
       un.textContent = "";
@@ -401,6 +427,7 @@
     if (S.mode === "multi") { st.textContent = "대기 · 45개 후보"; un.textContent = ""; }
     else if (S.mode === "freq") { st.textContent = hzLabel(S.hz) + " 대기"; un.textContent = ""; }
     else if (S.mode === "anomaly") { st.textContent = "탐색 대기"; un.textContent = ""; }
+    else if (S.mode === "committee") { st.textContent = "위원회 대기"; un.textContent = C.committeeStatus(S.committee).text; }
     else { st.textContent = "3D 추첨"; un.textContent = ""; }
   }
 
@@ -684,6 +711,397 @@
     return S.universe;
   }
 
+  /* ═══════════════ 🏛️ AI 위원회 (v3) ═══════════════ */
+
+  function issueLabel() { return S.mode === "committee" ? "🗳️ 위원회 소집" : "🎰 번호 발급"; }
+
+  function committeeMembersNow() {
+    return C.committeeMembers(S.committee, { demoCount: S.demoCount });
+  }
+
+  function sameSet(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    var x = a.slice().sort(function (p, q) { return p - q; });
+    var y = b.slice().sort(function (p, q) { return p - q; });
+    for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
+  }
+
+  function committeeSeat(i, n, W, H) {
+    var cx = W / 2, cy = H / 2 + 10;
+    if (n === 1) return { x: cx, y: cy - 16, ang: 0 };
+    var ang = -Math.PI / 2 + (i / n) * Math.PI * 2;
+    return { x: cx + Math.cos(ang) * Math.min(W * 0.35, 150), y: cy + Math.sin(ang) * Math.min(H * 0.29, 74), ang: ang };
+  }
+
+  function drawSeat(ctx, x, y, member, alpha, pulse, r) {
+    r = r || 21;
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    var g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 2, x, y, r);
+    g.addColorStop(0, "rgba(255,255,255,0.92)");
+    g.addColorStop(0.45, member.providerColor || "#6ee7a8");
+    g.addColorStop(1, "rgba(8,22,15,0.92)");
+    ctx.fillStyle = g;
+    ctx.shadowColor = member.providerColor || "#6ee7a8";
+    ctx.shadowBlur = 10 + (pulse || 0) * 10;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.font = Math.round(r * 0.9) + "px -apple-system, 'Noto Sans KR', sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(member.emoji || "🗳️", x, y + 1);
+    ctx.fillStyle = "rgba(6,18,12,0.85)";
+    ctx.beginPath(); ctx.arc(x + r * 0.72, y - r * 0.72, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffe7ab";
+    ctx.font = "800 9px -apple-system, sans-serif";
+    ctx.fillText(String(member.index), x + r * 0.72, y - r * 0.72 + 0.5);
+    ctx.restore();
+  }
+
+  function drawCommitteeIdle() {
+    if (S.mode !== "committee") return;
+    stopAnim();
+    var canvas = $("#stageCanvas");
+    var env = canvasEnv(canvas), ctx = env.ctx, W = env.W, H = env.H;
+    var members = committeeMembersNow();
+    var start = performance.now();
+    function frame(now) {
+      var t = (now - start) / 1000;
+      ctx.clearRect(0, 0, W, H);
+      drawStars(ctx, W, H, t);
+      var cx = W / 2, cy = H / 2 + 10;
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,214,107,0.34)";
+      ctx.lineWidth = 2;
+      ctx.fillStyle = "rgba(255,214,107,0.05)";
+      ctx.beginPath(); ctx.ellipse(cx, cy, W * 0.39, H * 0.32, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "rgba(110,231,168,0.14)";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(cx, cy, W * 0.30, H * 0.24, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      for (var i = 0; i < members.length; i++) {
+        var p = committeeSeat(i, members.length, W, H);
+        var pulse = 0.5 + 0.5 * Math.sin(t * 2.4 + i * 0.8);
+        drawSeat(ctx, p.x, p.y, members[i], 0.55 + 0.35 * pulse, pulse, 20);
+        ctx.save();
+        ctx.globalAlpha = 0.75;
+        ctx.fillStyle = "#cfe9d8";
+        ctx.font = "600 9px -apple-system, 'Noto Sans KR', sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(members[i].name, p.x, p.y + 33);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffe7ab";
+      ctx.font = "800 17px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText(members.length + "인 위원회", cx, cy - 4);
+      ctx.fillStyle = "rgba(190,220,203,0.8)";
+      ctx.font = "600 10px -apple-system, 'Noto Sans KR', sans-serif";
+      ctx.fillText("각자 6개 · 공통 번호 집계", cx, cy + 14);
+      ctx.restore();
+      S.anim = requestAnimationFrame(frame);
+    }
+    S.anim = requestAnimationFrame(frame);
+  }
+
+  function animateCommittee(result, done) {
+    stopAnim();
+    var canvas = $("#stageCanvas");
+    var env = canvasEnv(canvas), ctx = env.ctx, W = env.W, H = env.H;
+    overlayHtml("committee");
+    var members = result.members;
+    var common = result.common;
+    var per = 0.40;
+    var revealAt = members.length * per + 0.55;
+    var start = performance.now();
+    var last = start;
+    var finished = false;
+    function frame(now) {
+      last = now;
+      var t = Math.max(0, (now - start) / 1000);
+      ctx.clearRect(0, 0, W, H);
+      drawStars(ctx, W, H, t);
+      var cx = W / 2, cy = H / 2 + 10;
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,214,107,0.4)";
+      ctx.lineWidth = 2;
+      ctx.fillStyle = "rgba(255,214,107,0.06)";
+      ctx.beginPath(); ctx.ellipse(cx, cy, W * 0.39, H * 0.32, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      for (var i = 0; i < members.length; i++) {
+        var p = committeeSeat(i, members.length, W, H);
+        var on = t >= i * per;
+        var pulse = on ? 0.6 + 0.4 * Math.sin(t * 7 + i) : 0.15;
+        drawSeat(ctx, p.x, p.y, members[i], on ? 1 : 0.28, pulse, on ? 22 : 18);
+        if (on) {
+          var grow = Math.min(1, (t - i * per) * 3);
+          for (var k = 0; k < 6; k++) {
+            var a2 = -Math.PI / 2 + (k / 6) * Math.PI * 2;
+            var rr = 30 + (1 - grow) * 16;
+            ctx.save();
+            ctx.globalAlpha = 0.85 * grow;
+            ctx.fillStyle = C.ballColor(members[i].numbers[k]);
+            ctx.beginPath(); ctx.arc(p.x + Math.cos(a2) * rr, p.y + Math.sin(a2) * rr, 4.2, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+      ctx.save();
+      ctx.textAlign = "center";
+      if (t < revealAt) {
+        var step = Math.min(members.length, Math.floor(t / per) + 1);
+        ctx.fillStyle = "#ffe7ab";
+        ctx.font = "800 16px -apple-system, 'Noto Sans KR', sans-serif";
+        ctx.fillText("🗳️ 집계 " + step + "/" + members.length, cx, cy - 2);
+        ctx.fillStyle = "rgba(190,220,203,0.8)";
+        ctx.font = "600 10px -apple-system, 'Noto Sans KR', sans-serif";
+        ctx.fillText("위원마다 6개 · 1,253회 통계 대조", cx, cy + 16);
+      } else {
+        ctx.fillStyle = "#ffe7ab";
+        ctx.font = "800 16px -apple-system, 'Noto Sans KR', sans-serif";
+        ctx.fillText("공통 번호 " + common.dupes.length + "개", cx, cy - 2);
+        ctx.fillStyle = "rgba(190,220,203,0.85)";
+        ctx.font = "600 10px -apple-system, 'Noto Sans KR', sans-serif";
+        ctx.fillText(members.length + "인 위원회 · 2명 이상 겹침", cx, cy + 16);
+        if (!finished) {
+          finished = true;
+          setCaption("🏛️ " + result.note + " — 공통 번호 " + common.dupes.length + "개를 모았습니다.");
+          $("#stageCounter").innerHTML = "위원 <b>" + members.length + "</b>명 · 공통 <b>" + common.dupes.length + "</b>개";
+          $("#ovStage").textContent = "위원회 집계 완료";
+          $("#ovUniverse").textContent = "공통 " + common.dupes.length + "개";
+          if (done) { done(); done = null; }
+        }
+      }
+      ctx.restore();
+      S.anim = requestAnimationFrame(frame);
+    }
+    S.anim = requestAnimationFrame(frame);
+  }
+
+  function committeeRowHtml(m, common) {
+    var picked = S.pickedMember === m.index || (S.picked.length === 6 && sameSet(S.picked, m.numbers));
+    var ai = m.demo ? "체험 · 내장 엔진" : (m.ai ? m.providerLabel + " · " + m.model : m.providerLabel + " · 내장 대체");
+    var nums = m.numbers.map(function (n) {
+      var cnt = (common.counts && common.counts[n]) || 0;
+      var on = S.picked.indexOf(n) >= 0;
+      return '<button type="button" class="cm-ball' + (cnt >= 2 ? " common" : "") + (on ? " picked" : "") +
+        '" data-num="' + n + '" data-c="' + cnt + '" aria-pressed="' + on + '" aria-label="' + n + "번" +
+        (cnt >= 2 ? ", 공통 " + cnt + "명" : "") + '" style="background:' + C.ballColor(n) + ";color:" + C.ballTextColor(n) + '">' + C.pad2(n) +
+        (cnt >= 2 ? "<i>×" + cnt + "</i>" : "") + "</button>";
+    }).join("");
+    return '<div class="cm-row' + (picked ? " chosen" : "") + '" data-member="' + m.index + '">' +
+      '<div class="cm-top">' +
+      '<span class="cm-no">' + m.index + "</span>" +
+      '<span class="cm-persp">' + m.emoji + " " + escapeHtml(m.name) + "</span>" +
+      '<span class="cm-ai"><i style="background:' + m.providerColor + '"></i>' + escapeHtml(ai) + "</span>" +
+      '<button type="button" class="cm-check' + (picked ? " on" : "") + '" data-pickmember="' + m.index + '">' +
+      (picked ? "✓ 골랐음" : "이 조합 체크") + "</button></div>" +
+      '<div class="cm-balls">' + nums + "</div>" +
+      '<div class="cm-reason">' + (m.reason ? "“" + escapeHtml(m.reason) + "”" : "") +
+      (m.note ? '<span class="cm-note">' + escapeHtml(m.note) + "</span>" : "") + "</div></div>";
+  }
+
+  function bindCommitteeTable() {
+    $$("#committeeTable .cm-ball").forEach(function (b) {
+      b.addEventListener("click", function () { togglePickedNumber(Number(b.getAttribute("data-num"))); });
+    });
+    $$("#committeeTable [data-pickmember]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var idx = Number(b.getAttribute("data-pickmember"));
+        var m = (S.committeeResult.members || []).filter(function (x) { return x.index === idx; })[0];
+        if (m) pickMemberCombo(m);
+      });
+    });
+  }
+
+  function rerenderCommitteeSelection() {
+    var res = S.committeeResult;
+    if (!res) return;
+    $("#committeeTable").innerHTML = res.members.map(function (m) { return committeeRowHtml(m, res.common); }).join("");
+    bindCommitteeTable();
+    renderPicked();
+    renderCommitteeCommon(res);
+  }
+
+  function togglePickedNumber(n) {
+    var i = S.picked.indexOf(n);
+    if (i >= 0) {
+      S.picked.splice(i, 1);
+      S.pickedMember = 0;
+    } else {
+      if (S.picked.length >= 6) { toast("6개까지 고를 수 있습니다 — 하나를 빼고 담아 주세요"); return; }
+      S.picked.push(n);
+      S.picked.sort(function (a, b) { return a - b; });
+      S.pickedMember = 0;
+    }
+    rerenderCommitteeSelection();
+  }
+
+  function pickMemberCombo(m) {
+    if (S.pickedMember === m.index || sameSet(S.picked, m.numbers)) {
+      S.picked = [];
+      S.pickedMember = 0;
+      toast("체크를 해제했습니다");
+    } else {
+      S.picked = m.numbers.slice().sort(function (a, b) { return a - b; });
+      S.pickedMember = m.index;
+      toast("🙋 " + m.index + "번 " + m.name + " 조합을 체크했습니다");
+    }
+    rerenderCommitteeSelection();
+  }
+
+  function renderPicked() {
+    var box = $("#committeePicked");
+    box.hidden = false;
+    var slots = "";
+    for (var i = 0; i < 6; i++) {
+      var n = S.picked[i];
+      slots += n
+        ? '<span class="cm-pick-ball" style="background:' + C.ballColor(n) + ";color:" + C.ballTextColor(n) + '">' + C.pad2(n) + "</span>"
+        : '<span class="cm-pick-ball empty">?</span>';
+    }
+    var ready = S.picked.length === 6;
+    box.innerHTML = '<div class="cm-pick-head"><b>🙋 내 6개</b><span>' + S.picked.length +
+      '/6</span>' + (ready ? '<span class="cm-ready">완성!</span>' : '') + "</div>" +
+      '<div class="cm-pick-balls">' + slots + "</div>" +
+      '<div class="cm-pick-actions">' +
+      '<button type="button" id="btnPickCopy"' + (S.picked.length ? "" : " disabled") + ">📋 복사</button>" +
+      '<button type="button" id="btnPickSave"' + (ready ? "" : " disabled") + ">💾 내역 저장</button>" +
+      '<button type="button" id="btnPickClear"' + (S.picked.length ? "" : " disabled") + ">지우기</button>" +
+      "</div>" +
+      '<p class="hint">번호 공을 탭하면 하나씩, 「이 조합 체크」를 누르면 6개를 한 번에 담습니다.</p>';
+    $("#btnPickCopy").addEventListener("click", copyPicked);
+    $("#btnPickSave").addEventListener("click", savePicked);
+    $("#btnPickClear").addEventListener("click", function () {
+      S.picked = []; S.pickedMember = 0; rerenderCommitteeSelection();
+    });
+  }
+
+  function copyPicked() {
+    var res = S.committeeResult;
+    if (!res || !S.picked.length) return;
+    var lines = ["🏛️ AI 위원회 · " + res.note + (res.demo ? " (체험)" : ""),
+      "🙋 내 6개  " + S.picked.map(C.pad2).join("  ")];
+    if (S.fixed.length) lines.push("고정수 " + S.fixed.join(", "));
+    if (S.excluded.length) lines.push("제외수 " + S.excluded.join(", "));
+    lines.push("— " + C.LOTTO_DISCLAIMER);
+    copyText(lines.join("\n"));
+  }
+
+  function savePicked() {
+    if (S.picked.length !== 6) { toast("6개를 다 고른 뒤 저장해 주세요"); return; }
+    C.historyAdd({
+      mode: "committee",
+      games: [{ numbers: S.picked.slice() }],
+      fixed: S.fixed, excluded: S.excluded
+    });
+    toast("💾 발급 내역에 저장했습니다");
+  }
+
+  function renderCommitteeCommon(res) {
+    var box = $("#committeeCommon");
+    var c = res.common;
+    box.hidden = false;
+    var html = '<div class="cm-common-head"><h4>✅ 위원회 공통 번호 체크사항</h4><span>2명 이상 겹친 번호</span></div>';
+    if (c.dupes.length) {
+      html += '<div class="cm-common-chips">' + c.dupes.map(function (d) {
+        var on = S.picked.indexOf(d.n) >= 0;
+        return '<button type="button" class="cm-common-chip' + (on ? " picked" : "") + '" data-common="' + d.n +
+          '" aria-pressed="' + on + '"><b>' + C.pad2(d.n) + '</b><i>×' + d.count + "</i></button>";
+      }).join("") + "</div>";
+      html += '<div class="cm-common-actions">' +
+        '<button type="button" id="btnCommonCheck">✅ 공통 번호 체크</button>' +
+        '<button type="button" id="btnCommonFixed">📌 공통 번호 고정수에 담기</button></div>';
+    } else {
+      html += '<p class="cm-common-none">이번에는 2명 이상 겹친 번호가 없습니다 — 위원들이 완전히 갈렸습니다.</p>';
+    }
+    html += '<p class="hint">표에서 금색 테두리와 ×배지가 붙은 번호가 공통 번호입니다. 탭해서 내 6개에 담을 수 있습니다.</p>';
+    box.innerHTML = html;
+    $$("#committeeCommon [data-common]").forEach(function (b) {
+      b.addEventListener("click", function () { togglePickedNumber(Number(b.getAttribute("data-common"))); });
+    });
+    var bc = $("#btnCommonCheck");
+    if (bc) bc.addEventListener("click", function () {
+      var added = 0;
+      c.dupes.forEach(function (d) {
+        if (S.picked.length >= 6 || S.picked.indexOf(d.n) >= 0) return;
+        S.picked.push(d.n); added++;
+      });
+      S.picked.sort(function (a, b) { return a - b; });
+      S.pickedMember = 0;
+      rerenderCommitteeSelection();
+      toast(added ? "✅ 공통 번호 " + added + "개를 체크했습니다" : "이미 다 담겨 있습니다");
+    });
+    var bf = $("#btnCommonFixed");
+    if (bf) bf.addEventListener("click", function () {
+      var added = 0;
+      c.dupes.forEach(function (d) {
+        if (S.fixed.length >= C.MAX_FIXED) return;
+        if (S.fixed.indexOf(d.n) >= 0 || S.excluded.indexOf(d.n) >= 0) return;
+        S.fixed.push(d.n); added++;
+      });
+      S.fixed.sort(function (a, b) { return a - b; });
+      renderPad();
+      toast(added ? "📌 공통 번호 " + added + "개를 고정수에 담았습니다" : "고정수에 담을 자리가 없습니다 (최대 " + C.MAX_FIXED + "개)");
+    });
+  }
+
+  function renderCommittee(res) {
+    S.committeeResult = res;
+    S.picked = [];
+    S.pickedMember = 0;
+    $("#committeeCard").hidden = false;
+    $("#committeeMeta").textContent = res.note + (res.demo ? " · 체험(데모)" : "") + " · 공통 " + res.common.dupes.length + "개";
+    $("#committeeTable").innerHTML = res.members.map(function (m) { return committeeRowHtml(m, res.common); }).join("");
+    bindCommitteeTable();
+    renderPicked();
+    renderCommitteeCommon(res);
+    $("#resultMeta").textContent = res.note;
+    $("#aiProviderLabel").textContent = "위원회";
+  }
+
+  function issueCommittee() {
+    if (S.busy) return;
+    var sel = C.normalizeSelection(S.fixed, S.excluded);
+    if (!sel.ok) { toast(sel.message); return; }
+    S.fixed = sel.fixed; S.excluded = sel.excluded; renderPad();
+    var members = committeeMembersNow();
+    if (!members.length) { openSettings(); toast("위원 슬롯에 API 키를 넣어 주세요"); return; }
+    S.busy = true;
+    var btn = $("#btnIssue");
+    btn.classList.add("busy"); btn.disabled = true; btn.textContent = "🗳️ 소집 중…";
+    $("#committeeCard").hidden = false;
+    $("#committeeMeta").textContent = members.length + "인 위원회 소집 중…";
+    $("#committeePicked").hidden = true;
+    $("#committeeCommon").hidden = true;
+    $("#committeeTable").innerHTML = '<div class="cm-wait">🏛️ ' + members.map(function (m) { return m.emoji; }).join(" ") +
+      " " + members.length + "인 위원회가 각자 6개를 고르는 중입니다…</div>";
+    $("#stageCounter").innerHTML = "위원 <b>" + members.length + "</b>명 소집";
+    setCaption("🏛️ " + members.length + "인 위원회가 각자 관점으로 6개를 뽑고 있습니다…");
+    var fail = function (msg) {
+      S.busy = false;
+      btn.classList.remove("busy"); btn.disabled = false; btn.textContent = issueLabel();
+      $("#committeeTable").innerHTML = '<div class="cm-wait">⚠️ ' + escapeHtml(msg || "위원회 소집에 실패했습니다") + "</div>";
+      toast(msg || "위원회 소집에 실패했습니다");
+    };
+    C.runCommittee({
+      stats: C.defaultStats(),
+      committee: S.committee,
+      demoCount: S.demoCount,
+      fixed: sel.fixed,
+      excluded: sel.excluded,
+      seed: Date.now() + "|" + Math.random()
+    }).then(function (res) {
+      if (!res.ok) { fail(res.message); return; }
+      renderCommittee(res);
+      animateCommittee(res, function () {
+        S.busy = false;
+        btn.classList.remove("busy"); btn.disabled = false; btn.textContent = issueLabel();
+      });
+    }).catch(function (err) { fail(err && err.message ? err.message : "위원회 소집 실패"); });
+  }
+
   /* ── 결과 카드 ── */
   function renderResult(res) {
     var body = $("#resultBody");
@@ -728,6 +1146,7 @@
   /* ── 발급 ── */
   function issue() {
     if (S.busy) return;
+    if (S.mode === "committee") { issueCommittee(); return; }
     var sel = C.normalizeSelection(S.fixed, S.excluded);
     if (!sel.ok) { toast(sel.message); return; }
     S.fixed = sel.fixed; S.excluded = sel.excluded; renderPad();
@@ -773,7 +1192,7 @@
       S.busy = false;
       $("#btnIssue").classList.remove("busy");
       $("#btnIssue").disabled = false;
-      $("#btnIssue").textContent = "🎰 번호 발급";
+      $("#btnIssue").textContent = issueLabel();
     };
     if (res.mode === "multi") animateMulti(first, done);
     else if (res.mode === "freq") animateFrequency(first, done);
@@ -950,10 +1369,137 @@
 
   function openSettings() { openSheet("settings"); }
 
+  function committeeSlotHtml(i) {
+    var slot = S.committee.slots[i];
+    var p = C.PROVIDERS[slot.provider];
+    var perspOptions = C.PERSPECTIVES.map(function (pp) {
+      return '<option value="' + pp.id + '"' + (slot.perspective === pp.id ? " selected" : "") + ">" + pp.emoji + " " + pp.name + "</option>";
+    }).join("");
+    var provOptions = C.PROVIDER_ORDER.map(function (id) {
+      var pv = C.PROVIDERS[id];
+      return '<option value="' + id + '"' + (slot.provider === id ? " selected" : "") + ">" + pv.label + " · " + (pv.free ? "무료" : "유료") + "</option>";
+    }).join("");
+    var models = p.models.slice();
+    if (slot.model && models.indexOf(slot.model) < 0) models.unshift(slot.model);
+    var modelOptions = models.map(function (m) {
+      return '<option value="' + escapeHtml(m) + '"' + (slot.model === m ? " selected" : "") + ">" + escapeHtml(m) + "</option>";
+    }).join("");
+    var hasKey = !!String(slot.key || "").trim();
+    return '<div class="cslot' + (hasKey ? " on" : "") + '" data-cslot="' + i + '">' +
+      '<div class="cslot-head"><span class="cslot-no">' + (i + 1) + '</span>' +
+      '<select data-cpersp="' + i + '" aria-label="' + (i + 1) + '번 위원 관점">' + perspOptions + "</select>" +
+      '<span class="cslot-state">' + (hasKey ? "✓ 참여" : "빈 슬롯") + "</span></div>" +
+      '<div class="prov-fields">' +
+      '<select data-cprov="' + i + '" aria-label="' + (i + 1) + '번 위원 제공사">' + provOptions + "</select>" +
+      '<select data-cmodel="' + i + '" aria-label="' + (i + 1) + '번 위원 모델">' + modelOptions + "</select>" +
+      "</div>" +
+      '<input type="password" data-ckey="' + i + '" placeholder="' + escapeHtml(p.label) + ' API 키 — 비우면 이 위원은 빠집니다" value="' +
+      escapeHtml(slot.key) + '" autocomplete="off" spellcheck="false">' +
+      '<div class="cslot-foot"><a class="link-btn" href="' + p.signup + '" target="_blank" rel="noopener">🔑 ' + p.label + ' 키 발급</a>' +
+      "<span>" + (hasKey ? "이 키 1개 = 위원 1명" : "키를 넣는 순간 위원이 됩니다") + "</span></div></div>";
+  }
+
+  function committeeSettingsHtml() {
+    var st = C.committeeStatus(S.committee);
+    var html = '<div class="sheet-section committee-setup">';
+    html += '<h4>🏛️ AI 위원회 슬롯 — 키 1개 = 위원 1명</h4>';
+    html += '<p class="hint">슬롯마다 제공사·모델·관점을 고르고 API 키를 넣으세요. 키가 든 슬롯 수가 그대로 위원 수입니다 (2개면 2인, 5개면 5인). 같은 키를 여러 슬롯에 넣어도 되고, 키가 없는 슬롯은 빠집니다.</p>';
+    for (var i = 0; i < C.COMMITTEE_SLOTS; i++) html += committeeSlotHtml(i);
+    html += '<div class="committee-summary" id="committeeSummary">' + committeeSummaryHtml(st) + "</div>";
+    html += '<div class="demo-row" id="demoRow"' + (st.keys ? ' style="display:none"' : '') +
+      '><span>체험 인원</span><div class="demo-count" id="demoCountBtns">' +
+      [2, 3, 4, 5].map(function (n) {
+        return '<button type="button" data-demo="' + n + '" class="' + (S.demoCount === n ? "on" : "") + '">' + n + '인</button>';
+      }).join("") + '</div><span class="hint" style="margin:0">키가 없을 때만 · 데모</span></div>';
+    html += "</div>";
+    return html;
+  }
+
+  function committeeSummaryHtml(st) {
+    return '<b>' + escapeHtml(st.text) + '</b><span>' + (st.demo
+      ? "API 키가 없어 내장 엔진이 위원 역할을 대신합니다 — 화면에 데모로 표시됩니다."
+      : "키마다 위원 한 명, 1:1로만 씁니다. 키를 더 넣으면 그만큼 위원이 늘어납니다.") + "</span>";
+  }
+
+  function updateCommitteeSummaryDom() {
+    var st = C.committeeStatus(S.committee);
+    var sum = $("#committeeSummary");
+    if (sum) sum.innerHTML = committeeSummaryHtml(st);
+    $$("[data-cslot]").forEach(function (node) {
+      var i = Number(node.getAttribute("data-cslot"));
+      var has = !!String(S.committee.slots[i].key || "").trim();
+      node.classList.toggle("on", has);
+      var stEl = node.querySelector(".cslot-state");
+      if (stEl) stEl.textContent = has ? "✓ 참여" : "빈 슬롯";
+    });
+    var demoRow = $("#demoRow");
+    if (demoRow) demoRow.style.display = st.keys ? "none" : "";
+    refreshTopBadges();
+    if (S.mode === "committee" && !S.busy) {
+      $("#stageCounter").innerHTML = "위원 <b>" + st.count + "</b>명 · " + (st.demo ? "체험" : "AI");
+      drawCommitteeIdle();
+    }
+  }
+
+  function bindCommitteeSettings() {
+    $$("[data-cprov]").forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var i = Number(sel.getAttribute("data-cprov"));
+        var id = sel.value;
+        if (!C.PROVIDERS[id]) return;
+        S.committee.slots[i].provider = id;
+        S.committee.slots[i].model = C.PROVIDERS[id].model;
+        C.saveCommittee(S.committee);
+        renderSettings();
+      });
+    });
+    $$("[data-cmodel]").forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var i = Number(sel.getAttribute("data-cmodel"));
+        S.committee.slots[i].model = sel.value;
+        C.saveCommittee(S.committee);
+      });
+    });
+    $$("[data-cpersp]").forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var i = Number(sel.getAttribute("data-cpersp"));
+        S.committee.slots[i].perspective = sel.value;
+        C.saveCommittee(S.committee);
+        updateCommitteeSummaryDom();
+      });
+    });
+    $$("[data-ckey]").forEach(function (inp) {
+      inp.addEventListener("change", function () {
+        var i = Number(inp.getAttribute("data-ckey"));
+        S.committee.slots[i].key = inp.value.trim();
+        C.saveCommittee(S.committee);
+        updateCommitteeSummaryDom();
+        var node = $('[data-cslot="' + i + '"]');
+        if (node) {
+          node.classList.toggle("on", !!inp.value.trim());
+          var stEl = node.querySelector(".cslot-state");
+          if (stEl) stEl.textContent = inp.value.trim() ? "✓ 참여" : "빈 슬롯";
+          var foot = node.querySelector(".cslot-foot span");
+          if (foot) foot.textContent = inp.value.trim() ? "이 키 1개 = 위원 1명" : "키를 넣는 순간 위원이 됩니다";
+        }
+      });
+    });
+    $$("#demoCountBtns [data-demo]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        S.demoCount = Number(b.getAttribute("data-demo"));
+        S.committee.demoCount = S.demoCount;
+        C.saveCommittee(S.committee);
+        $$("#demoCountBtns [data-demo]").forEach(function (x) { x.classList.toggle("on", x === b); });
+        updateCommitteeSummaryDom();
+      });
+    });
+  }
+
   function renderSettings() {
     var body = $("#sheetBody");
     var keys = S.keys;
     var html = "";
+    html += committeeSettingsHtml();
     html += '<div class="sheet-section"><h4>AI 제공사 — 키를 넣으면 그 AI가 번호를 해설합니다</h4>';
     html += '<p class="hint">키는 이 기기 브라우저(localStorage)에만 저장됩니다. 키가 없어도 통계 엔진은 그대로 동작합니다.</p>';
     C.PROVIDER_ORDER.forEach(function (id) {
@@ -981,6 +1527,7 @@
       '<button type="button" id="btnClearKeys">🧽 키 지우기</button></div>';
     html += '<p class="hint" style="margin-top:10px">· 실제 응답은 제공사 정책·크레딧에 따라 달라집니다. 키가 거부되면 다른 제공사로 바꿔 보세요.<br>· Gemini·Groq·OpenRouter 는 무료 키로 시작할 수 있습니다.</p>';
     body.innerHTML = html;
+    bindCommitteeSettings();
 
     $$("[data-pick]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -1016,8 +1563,12 @@
         keys.providers[inp.getAttribute("data-key")].key = inp.value.trim();
       });
       C.saveKeys(keys);
-      $("#aiBadge").textContent = C.anyKeyReady(keys) ? "AI 연결됨" : "체험 모드";
-      $("#aiBadge").classList.toggle("on", C.anyKeyReady(keys));
+      $$("[data-ckey]").forEach(function (inp) {
+        var i = Number(inp.getAttribute("data-ckey"));
+        S.committee.slots[i].key = inp.value.trim();
+      });
+      C.saveCommittee(S.committee);
+      refreshTopBadges();
       $("#aiProviderLabel").textContent = providerLabel();
       toast("💾 저장했습니다");
       closeSheet();
@@ -1025,6 +1576,8 @@
     $("#btnClearKeys").addEventListener("click", function () {
       C.PROVIDER_ORDER.forEach(function (id) { keys.providers[id].key = ""; });
       C.saveKeys(keys);
+      S.committee.slots.forEach(function (slot) { slot.key = ""; });
+      C.saveCommittee(S.committee);
       renderSettings();
       toast("키를 지웠습니다");
     });
@@ -1211,10 +1764,11 @@
     var stats = C.defaultStats();
     $("#drawCount").textContent = stats.N.toLocaleString();
     $("#dataBadge").textContent = C.dataBadge(stats);
-    var ready = C.anyKeyReady(S.keys);
-    $("#aiBadge").textContent = ready ? "AI 연결됨" : "체험 모드";
+    var cst = C.committeeStatus(S.committee);
+    var ready = C.anyKeyReady(S.keys) || cst.keys > 0;
+    $("#aiBadge").textContent = cst.keys > 0 ? "위원회 " + cst.count + "인" : (ready ? "AI 연결됨" : "체험 모드");
     $("#aiBadge").classList.toggle("on", ready);
-    $("#aiProviderLabel").textContent = providerLabel();
+    $("#aiProviderLabel").textContent = S.mode === "committee" ? "위원회" : providerLabel();
   }
 
   /* ── 이벤트 연결 ── */
@@ -1275,7 +1829,8 @@
     window.addEventListener("resize", function () {
       if (resizeT) clearTimeout(resizeT);
       resizeT = setTimeout(function () {
-        if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
+        if (S.mode === "committee") drawCommitteeIdle();
+        else if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
         if (S.toad) S.toad.resize();
         if (S.universe) S.universe.resize();
       }, 180);
@@ -1284,17 +1839,17 @@
 
   /* ── 시작 ── */
   function init() {
+    var v = "";
+    try { v = new URLSearchParams(window.location.search).get("v") || ""; } catch (e) { v = ""; }
+    if (v === "3") S.mode = "committee";
     buildModeTabs();
     buildPad();
     buildGames();
     bind();
     refreshTopBadges();
-    var m = C.MODES[0];
-    $("#stageTitle").textContent = m.emoji + " " + m.name;
-    $("#stageSub").textContent = m.tag;
-    drawIdle();
+    switchMode(S.mode);
     /* 모바일 주소창 높이 변화 대응 */
-    setTimeout(function () { drawIdle(); }, 300);
+    setTimeout(function () { if (S.mode === "committee") drawCommitteeIdle(); else drawIdle(); }, 300);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
@@ -1308,6 +1863,10 @@
     setSelection: function (fixed, excluded) { S.fixed = fixed || []; S.excluded = excluded || []; renderPad(); },
     askAI: askAI,
     drawIdle: drawIdle,
+    drawCommitteeIdle: drawCommitteeIdle,
+    issueCommittee: issueCommittee,
+    renderSettings: renderSettings,
+    openSettings: openSettings,
     ensureToad: ensureToad
   };
 })();
