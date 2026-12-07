@@ -153,17 +153,26 @@ self.addEventListener('fetch', (event) => {
   // 외부 도메인(AI API, 키 발급 링크 등)은 네트워크 전용.
   if (url.origin !== self.location.origin) return;
 
-  // 페이지 이동 요청은 항상 네트워크를 먼저 확인해서 새 index.html을 받아옵니다.
+  // 페이지 이동 요청은 항상 네트워크를 먼저 확인해서 새 화면을 받아옵니다.
   // (온라인이면 갱신, 오프라인이면 캐시된 화면)
+  // 저장소 루트 화면만 './index.html' 자리에 저장합니다. /city/ · /island/ · /lotto/ 같은
+  // 하위 앱으로 이동할 때 그 화면이 루트 캐시를 덮어써서 오프라인에 엉뚱한 앱이 뜨는 일을 막습니다.
   if (request.mode === 'navigate') {
+    let scopePath = '/';
+    try { scopePath = new URL(self.registration.scope).pathname; } catch (e) {}
+    const isShell = url.pathname === scopePath || url.pathname === scopePath + 'index.html';
     event.respondWith(
       fetch(request, { cache: 'no-store' })
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy)).catch(() => {});
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(request, copy.clone()).catch(() => {});
+            if (isShell) cache.put('./index.html', copy).catch(() => {});
+          }).catch(() => {});
           return response;
         })
-        .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
+        .catch(() => caches.match(isShell ? './index.html' : request)
+          .then((cached) => cached || (isShell ? caches.match('./') : undefined)))
     );
     return;
   }

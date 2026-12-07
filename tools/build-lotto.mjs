@@ -1,0 +1,82 @@
+// tools/build-lotto.mjs
+// lotto-src/ 의 조각(body.html · style.css · core.js · app.js · three3d.js)과
+// 실제 당첨번호(lotto-src/draws.json), 로컬 Three.js 번들을 하나의 HTML 로 묶는다.
+//   node tools/build-lotto.mjs            → www/lotto/index.html + ../downloads/ai-lotto.html
+//   node tools/build-lotto.mjs --check    → 지금 파일과 같은지만 확인
+import fs from 'node:fs';
+import path from 'node:path';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const OUT_WWW = path.join(REPO_ROOT, 'www', 'lotto', 'index.html');
+const OUT_DL = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');
+
+export function buildLottoHtml(root = REPO_ROOT) {
+  const src = path.join(root, 'lotto-src');
+  const read = (f) => fs.readFileSync(path.join(src, f), 'utf8');
+  const css = read('style.css');
+  const body = read('body.html');
+  const draws = JSON.parse(read('draws.json'));
+  const core = read('core.js');
+  const three3d = read('three3d.js');
+  const app = read('app.js');
+  const vendorPath = path.join(root, 'www', 'vendor', 'three.min.js');
+  const three = fs.existsSync(vendorPath) ? fs.readFileSync(vendorPath, 'utf8') : '';
+
+  const latest = draws[draws.length - 1] || [0, '', [], 0];
+
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06120c">
+<meta name="description" content="AI 로또복권 번호 발급기 — 역대 동행복권 로또 6/45 실제 ${draws.length}회 통계로 다중통계·3/6/9Hz 주파수 공명·이변번호·3D 황금두꺼비 추첨 (WebGL 불가 시 2D 폴백). 재미와 참고용입니다.">
+<title>🍀 AI 로또복권 번호 발급기</title>
+<style>
+${css}
+</style>
+</head>
+<body>
+${body}
+<script>
+${three}
+</script>
+<script>
+/* 동행복권 로또 6/45 실제 당첨번호 — 1회(${draws.length ? draws[0][1] : ''}) ~ ${latest[0]}회(${latest[1] || ''}) */
+window.LOTTO_DRAWS_RAW = ${JSON.stringify(draws)};
+</script>
+<script>
+${core}
+</script>
+<script>
+${three3d}
+</script>
+<script>
+${app}
+</script>
+</body>
+</html>
+`;
+}
+
+const check = process.argv.indexOf('--check') >= 0;
+const runDirect = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
+if (runDirect) {
+  const html = buildLottoHtml();
+  if (check) {
+    const a = fs.existsSync(OUT_WWW) ? fs.readFileSync(OUT_WWW, 'utf8') : '';
+    const b = fs.existsSync(OUT_DL) ? fs.readFileSync(OUT_DL, 'utf8') : '';
+    if (a !== html || b !== html) {
+      console.error('✗ www/lotto/index.html 또는 downloads/ai-lotto.html 이 최신이 아닙니다. node tools/build-lotto.mjs 로 다시 만드세요.');
+      process.exit(1);
+    }
+    console.log('✓ AI 로또 발급기 최신');
+  } else {
+    fs.mkdirSync(path.dirname(OUT_WWW), { recursive: true });
+    fs.mkdirSync(path.dirname(OUT_DL), { recursive: true });
+    fs.writeFileSync(OUT_WWW, html);
+    fs.writeFileSync(OUT_DL, html);
+    console.log('✓ 작성: www/lotto/index.html (' + html.length.toLocaleString() + '자)');
+    console.log('✓ 작성: ' + OUT_DL);
+  }
+}
