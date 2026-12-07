@@ -199,6 +199,10 @@ b { font-weight: 800; }
 .fb-common-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; }
 .fb-common-title { font-size: 11px; font-weight: 800; color: #ffe7ab; }
 .fb-common-note { font-size: 9px; color: #7f9f8d; }
+.fb-common-meta { font-size: 9px; color: #c9b98a; margin-left: auto; }
+.fb-common-meta b { color: #ffe7ab; }
+.fb-hint { font-size: 9px; color: #7f9f8d; line-height: 1.45; margin: 4px 0 0; }
+.fb-hint b { color: #bcd8ea; }
 .fb-common-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .fb-common-chip {
   display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px 3px 6px;

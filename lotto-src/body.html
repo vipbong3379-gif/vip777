@@ -92,30 +92,11 @@
     <section class="freq-board" id="freqBoard" hidden>
       <div class="fb-head">
         <h3>📊 주파수별 공명 결과표</h3>
-        <button type="button" id="btnFreqReset" class="fb-reset">초기화</button>
+        <button type="button" id="btnFreqReset" class="fb-reset" title="결과표와 주파수 누적 기록을 함께 비웁니다">초기화</button>
       </div>
+      <p class="fb-hint">표는 주파수마다 <b>최근 한 줄</b>씩, <b>🌟 공통 번호</b>는 이 메뉴에서 지금까지 돌린 <b>전체 누적</b> 기준입니다.</p>
       <div class="fb-common" id="freqBoardCommon"></div>
       <div class="fb-body" id="freqBoardBody"></div>
-    </section>
-
-    <section class="pad-card" id="padCard">
-      <div class="pad-head">
-        <div class="pad-title">
-          <strong>번호판</strong>
-          <span>탭해서 <b>🔒 고정수</b> / <b>🚫 제외수</b> 지정</span>
-        </div>
-        <div class="pad-tools" id="padTools">
-          <button type="button" data-padmode="none" class="on">✋ 없음</button>
-          <button type="button" data-padmode="fixed">🔒 고정</button>
-          <button type="button" data-padmode="exclude">🚫 제외</button>
-          <button type="button" id="btnClearSel" class="clear">초기화</button>
-        </div>
-      </div>
-      <div class="sel-chips" id="selChips">
-        <span class="chip empty" id="fixedChip">🔒 고정수 없음</span>
-        <span class="chip empty" id="excludedChip">🚫 제외수 없음</span>
-      </div>
-      <div class="pad" id="pad" role="group" aria-label="1부터 45까지 번호판"></div>
     </section>
 
     <section class="committee-card" id="committeeCard" hidden>
@@ -152,6 +133,26 @@
       </div>
       <div class="acc-chips" id="accChips"></div>
       <div class="acc-list" id="accList"></div>
+    </section>
+
+    <section class="pad-card" id="padCard">
+      <div class="pad-head">
+        <div class="pad-title">
+          <strong>번호판</strong>
+          <span>탭해서 <b>🔒 고정수</b> / <b>🚫 제외수</b> 지정</span>
+        </div>
+        <div class="pad-tools" id="padTools">
+          <button type="button" data-padmode="none" class="on">✋ 없음</button>
+          <button type="button" data-padmode="fixed">🔒 고정</button>
+          <button type="button" data-padmode="exclude">🚫 제외</button>
+          <button type="button" id="btnClearSel" class="clear">초기화</button>
+        </div>
+      </div>
+      <div class="sel-chips" id="selChips">
+        <span class="chip empty" id="fixedChip">🔒 고정수 없음</span>
+        <span class="chip empty" id="excludedChip">🚫 제외수 없음</span>
+      </div>
+      <div class="pad" id="pad" role="group" aria-label="1부터 45까지 번호판"></div>
     </section>
 
     <section class="ai-card" id="aiCard">

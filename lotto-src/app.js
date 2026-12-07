@@ -1884,17 +1884,32 @@
     if (S.toad && S.toad.renderer && S.toad.renderer.setCamera) S.toad.renderer.setCamera(0, 0.30, 9.0);
   }
 
-  /* ══════════ 📊 주파수별 공명 결과표 (v6 · v7 공통번호 횟수 순위) ══════════ */
+  /* ══════════ 📊 주파수별 공명 결과표 (v6 · v7 공통번호 횟수 순위 · v10 전체 누적 합산) ══════════ */
+  /* v10: 표의 7줄(마지막 한 바퀴)만 보여 주는 상단 🌟 공통 번호를 freq 전체 누적 기록으로
+     합산한다. 10회를 돌렸으면 10회 전부 — 번호마다 몇 게임에서 나왔는지(N회) 내림차순.
+     예전에 표만 저장해 둔 기록이 있거나 누적 기록이 비어 있으면 표 줄 기준으로 물러난다. */
+  function freqCommonNow() {
+    var entries = C.modeHistoryList(S.modeHistory, "freq");
+    var hist = C.freqHistoryCommonStats(entries);
+    if (hist.entries > 0) return { list: hist.list, entries: hist.entries, games: hist.games, history: true };
+    var rows = C.freqBoardCommonStats(S.freqBoard);
+    return { list: rows, entries: 0, games: C.freqBoardRows(S.freqBoard).length, history: false };
+  }
+
   function renderFreqBoard() {
     var body = $("#freqBoardBody");
     if (!body) return;
     var rows = C.freqBoardRows(S.freqBoard);
     var common = C.freqBoardCommon(S.freqBoard);
-    var stats = C.freqBoardCommonStats(S.freqBoard);
+    var picked = freqCommonNow();
     var commonBox = $("#freqBoardCommon");
     if (!rows.length) {
       body.innerHTML = '<div class="fb-empty">아직 뽑은 주파수가 없습니다. 주파수를 고르고 <b>🎰 번호 발급</b>을 누르면 주파수마다 한 줄씩 쌓입니다.</div>';
-      if (commonBox) commonBox.innerHTML = "같은 번호가 <b>2개 이상</b> 주파수에서 겹치면 금색으로 빛납니다.";
+      if (commonBox) {
+        commonBox.innerHTML = picked.history
+          ? commonBoxHtml(picked.list, picked)
+          : "같은 번호가 <b>2개 이상</b> 주파수에서 겹치면 금색으로 빛납니다.";
+      }
       return;
     }
     var html = "";
@@ -1909,16 +1924,30 @@
         "</div>";
     });
     body.innerHTML = html;
-    if (commonBox) commonBox.innerHTML = commonBoxHtml(stats);
+    if (commonBox) commonBox.innerHTML = commonBoxHtml(picked.list, picked);
     $$("#freqBoardCommon [data-fix-common]").forEach(function (b) {
       b.addEventListener("click", function () { fixCommonNumber(Number(b.getAttribute("data-fix-common"))); });
     });
   }
 
-  /* v7: 공통 번호를 많이 겹친 순서대로 칩으로 — 칩에는 몇 개 주파수에서 나왔는지 보인다.
-     가장 많이 겹친 번호는 더 진한 금장 배지로 강조하고, 칩을 탭하면 고정수에 담는다. */
-  function commonBoxHtml(stats) {
-    if (!stats.length) return "지금은 겹친 번호가 없습니다. 다른 주파수도 뽑아 보세요.";
+  /* v7: 공통 번호를 많이 겹친 순서대로 칩으로 — 칩에는 몇 게임에서 나왔는지 보인다.
+     가장 많이 겹친 번호는 더 진한 금장 배지로 강조하고, 칩을 탭하면 고정수에 담는다.
+     v10: 칩의 N회는 freq 누적 기록 전체(10회면 10회 전부)를 센 값이고, 머리말에 몇 회·
+     몇 게임을 합산했는지 함께 적어 '최근 7줄만' 보이던 예전과 헷갈리지 않게 한다. */
+  function commonBoxHtml(stats, info) {
+    info = info || {};
+    var srcNote = info.history ? "전체 누적 기준 · 많이 겹친 순서" : "표의 주파수 줄 기준 · 많이 겹친 순서";
+    var meta = info.history
+      ? "주파수 <b>" + info.entries + "회</b> · <b>" + info.games + "게임</b> 전부 합산"
+      : "";
+    var head = '<div class="fb-common-head"><span class="fb-common-title">🌟 공통 번호</span>' +
+      '<span class="fb-common-note">' + srcNote + '</span>' +
+      (meta ? '<span class="fb-common-meta">' + meta + "</span>" : "") + "</div>";
+    if (!stats.length) {
+      return head + (info.history
+        ? "아직 <b>2게임 이상</b> 겹친 번호가 없습니다 — 주파수를 한 번 더 돌리면 여기에 쌓입니다. (지금 " + info.games + "게임)"
+        : "지금은 겹친 번호가 없습니다. 다른 주파수도 뽑아 보세요.");
+    }
     var top = stats[0].count;
     var chips = stats.map(function (d) {
       var fixed = S.fixed.indexOf(d.n) >= 0;
@@ -1927,9 +1956,7 @@
         '" title=" 탭하면 ' + C.pad2(d.n) + '번을 고정수에 담습니다"><b>' + C.pad2(d.n) +
         "</b><i>" + d.count + "회</i></button>";
     }).join("");
-    return '<div class="fb-common-head"><span class="fb-common-title">🌟 공통 번호</span>' +
-      '<span class="fb-common-note">많이 겹친 순서 · 2개 이상 주파수</span></div>' +
-      '<div class="fb-common-chips">' + chips + "</div>";
+    return head + '<div class="fb-common-chips">' + chips + "</div>";
   }
 
   function fixCommonNumber(n) { return pinNumber(n); }
@@ -1943,6 +1970,8 @@
     if (res.mode !== "total") clearModeAI("total");
     if (S.mode === "total") renderTotal();
     else renderAccum();
+    /* v10: 주파수 표의 🌟 공통 번호도 전체 누적이므로 새 회차가 쌓이면 바로 다시 그린다 */
+    if (res.mode === "freq") renderFreqBoard();
     return S.modeHistory;
   }
 
@@ -2034,6 +2063,8 @@
     S.modeHistory = C.modeHistoryClearMode(S.modeHistory, mode);
     C.saveModeHistory(S.modeHistory);
     renderAccum();
+    /* v10: 주파수 누적을 비우면 표의 🌟 공통 번호도 같은 기준으로 다시 그린다 */
+    if (mode === "freq") renderFreqBoard();
     toast("📊 " + (C.MODE_LABEL[mode] || mode) + " 누적 기록을 비웠습니다");
   }
 
@@ -2171,6 +2202,7 @@
     C.saveModeHistory(S.modeHistory);
     clearModeAI("total");
     renderTotal();
+    renderFreqBoard();
     toast("🗑️ 오늘 기록을 초기화했습니다");
   }
 
@@ -2186,11 +2218,24 @@
     renderFreqBoard();
   }
 
+  /* v10: 초기화는 표와 freq 누적 기록을 '함께' 비운다. 표만 지우면 🌟 공통 번호(전체
+     누적)가 예전 숫자를 그대로 들고 있어 서로 어긋나기 때문이다. */
   function resetFreqBoard() {
-    if (!C.freqBoardRows(S.freqBoard).length) { toast("비울 결과표가 없습니다"); return; }
+    var rows = C.freqBoardRows(S.freqBoard);
+    var entries = C.modeHistoryList(S.modeHistory, "freq");
+    if (!rows.length && !entries.length) { toast("비울 주파수 기록이 없습니다"); return; }
+    var ok = true;
+    try {
+      ok = window.confirm("주파수 결과표" + (entries.length ? "와 누적 기록 " + entries.length + "회" : "") +
+        "를 함께 비울까요?\n🌟 공통 번호도 처음부터 다시 쌓입니다.");
+    } catch (e) { ok = true; }
+    if (!ok) return;
     S.freqBoard = C.clearFreqBoard();
+    S.modeHistory = C.modeHistoryClearMode(S.modeHistory, "freq");
+    C.saveModeHistory(S.modeHistory);
     renderFreqBoard();
-    toast("📊 주파수별 결과표를 비웠습니다");
+    renderAccum();
+    toast("📊 주파수 결과표와 누적 기록을 함께 비웠습니다");
   }
 
   /* ══════════ 🔊 주파수 소리 (Web Audio · v6) ══════════
@@ -3131,6 +3176,7 @@
     renderResult: renderResult,
     renderResultEmpty: renderResultEmpty,
     renderFreqBoard: renderFreqBoard,
+    resetFreqBoard: resetFreqBoard,
     fixCommonNumber: fixCommonNumber,
     rememberModeHistory: rememberModeHistory,
     renderAccum: renderAccum,
