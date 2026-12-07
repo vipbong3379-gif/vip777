@@ -28,6 +28,7 @@
   var hoverTile = null;
   var selectedId = null;
   var dispPos = {};   // 시민별 연속 보행기(시각 좌표) — makeWalker 참고
+  var animalDisp = {}; // 동물별 부드러운 이동 표시
   var settings = { commonProvider: "gemini", commonKey: "", commonModel: PROVIDERS.gemini.model, commonMode: "api" };
   var islandRng = makeRng((Date.now() ^ 0x51a7e3) >>> 0);
   var apiTurn = 0, liveBusy = false, apiFailShown = false;
@@ -622,6 +623,20 @@
 
     if (cam.zoom > 0.7) drawGroundDetail(gx, gy, w, h, terr);
 
+    /* v5: 무리 영토 색 */
+    var zone = tileTribe(city, gx, gy);
+    if (zone) {
+      diamondPath(w.x, w.y, hw - 1, hd - 1);
+      ctx.fillStyle = rgba(zone.color, 0.16);
+      ctx.fill();
+      ctx.strokeStyle = rgba(zone.color, 0.45);
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+    /* v5: 밭 고랑·작물 */
+    var fm = farmAt(city, gx, gy);
+    if (fm) drawFarmTile(w, fm);
+
     if (terr === "h") {
       /* 언덕 — 살짝 솟은 판 */
       diamondPath(w.x, w.y - 3, hw * 0.78, hd * 0.74);
@@ -871,10 +886,183 @@
     else if (s.kind === "hearth") drawHearth(cx, cy, s, t, sun);
     else if (s.kind === "hut") drawHut(cx, cy, s, t, sun, false);
     else if (s.kind === "cabin") drawHut(cx, cy, s, t, sun, true);
+    else if (s.kind === "house") drawHouse(cx, cy, s, t, sun);
+    else if (s.kind === "monument") drawMonument(cx, cy, s, t, sun);
     else if (s.kind === "raft") drawRaft(cx, cy, s, t, sun);
     else if (s.kind === "statue") drawStatue(cx, cy, s, t, sun);
     else if (s.kind === "hoop") drawHoop(cx, cy, s, t, sun);
     else if (s.kind === "dock") drawDock(cx, cy, s, t, sun);
+  }
+
+  /* ── v5: 제각각 집·조형물 2.5D ─────────────────────── */
+  function drawHouse(cx, cy, s, t, sun) {
+    var st = (typeof HOUSE_STYLES !== "undefined" && HOUSE_STYLES[s.style]) ? HOUSE_STYLES[s.style] : HOUSE_STYLES.leaf;
+    var W = 18, H = 12, bodyH = st.id === "tower" ? 30 : 19;
+    drawShadow(cx + 1, cy + 2, W, H * 0.6, sun, 0.28, 36);
+    ctx.fillStyle = "rgba(0,0,0,.13)";
+    diamondPath(cx, cy + 1.5, W, H * 0.55); ctx.fill();
+    if (st.id === "tent") {
+      ctx.fillStyle = C(st.roof);
+      ctx.beginPath(); ctx.moveTo(cx, cy - 32); ctx.lineTo(cx + W + 3, cy); ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - W - 3, cy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(st.wall);
+      ctx.beginPath(); ctx.moveTo(cx, cy - 32); ctx.lineTo(cx + W + 3, cy); ctx.lineTo(cx, cy + 5); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = 1;
+      for (var ts = 1; ts <= 3; ts++) { ctx.beginPath(); ctx.moveTo(cx, cy - 30 + ts * 7); ctx.lineTo(cx + (W + 3) * (ts / 4), cy - (ts * 0.1)); ctx.stroke(); }
+    } else if (st.id === "stone" || st.id === "shell") {
+      ctx.fillStyle = C(st.wall);
+      ctx.beginPath(); ctx.moveTo(cx - W, cy); ctx.lineTo(cx - W, cy - bodyH); ctx.lineTo(cx, cy - H - bodyH); ctx.lineTo(cx, cy - H); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(shadeHex(st.wall, -18));
+      ctx.beginPath(); ctx.moveTo(cx, cy - H); ctx.lineTo(cx, cy - H - bodyH); ctx.lineTo(cx + W, cy - bodyH); ctx.lineTo(cx + W, cy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(st.roof);
+      if (st.id === "shell") {
+        ctx.beginPath(); ctx.ellipse(cx, cy - H - bodyH, W + 3, 12, 0, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = "rgba(255,143,168,.55)"; ctx.lineWidth = 1;
+        for (var rib = -2; rib <= 2; rib++) { ctx.beginPath(); ctx.ellipse(cx, cy - H - bodyH, (W + 3) * Math.abs(rib) / 2.4 + 2, 12, 0, Math.PI, 0); ctx.stroke(); }
+      } else {
+        ctx.beginPath(); ctx.moveTo(cx - W - 3, cy - H - bodyH + 4); ctx.lineTo(cx, cy - H - bodyH - 8); ctx.lineTo(cx + W + 3, cy - H - bodyH + 4); ctx.lineTo(cx, cy - H - bodyH + 9); ctx.closePath(); ctx.fill();
+      }
+    } else if (st.id === "tower") {
+      ctx.fillStyle = C(st.wall);
+      ctx.beginPath(); ctx.moveTo(cx - W, cy); ctx.lineTo(cx - W, cy - 14); ctx.lineTo(cx, cy - H - 14); ctx.lineTo(cx, cy - H); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(shadeHex(st.wall, -14));
+      ctx.beginPath(); ctx.moveTo(cx, cy - H); ctx.lineTo(cx, cy - H - 14); ctx.lineTo(cx + W, cy - 14); ctx.lineTo(cx + W, cy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C("#d9b871");
+      ctx.beginPath(); ctx.moveTo(cx - W + 4, cy - 15); ctx.lineTo(cx - W + 4, cy - 28); ctx.lineTo(cx, cy - H - 26); ctx.lineTo(cx, cy - H - 13); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(st.roof);
+      ctx.beginPath(); ctx.moveTo(cx - W, cy - 28); ctx.lineTo(cx, cy - H - 26); ctx.lineTo(cx + W, cy - 28); ctx.lineTo(cx, cy - H - 36); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(90,60,30,.8)"; ctx.fillRect(cx - W, cy - 16, W * 2, 1.6);
+    } else {
+      ctx.fillStyle = C(st.wall);
+      ctx.beginPath(); ctx.moveTo(cx - W, cy); ctx.lineTo(cx - W, cy - bodyH); ctx.lineTo(cx, cy - H - bodyH); ctx.lineTo(cx, cy - H); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(shadeHex(st.wall, -16));
+      ctx.beginPath(); ctx.moveTo(cx, cy - H); ctx.lineTo(cx, cy - H - bodyH); ctx.lineTo(cx + W, cy - bodyH); ctx.lineTo(cx + W, cy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(st.roof);
+      ctx.beginPath(); ctx.moveTo(cx, cy - H - bodyH - 12); ctx.lineTo(cx + W + 4, cy - H - bodyH + 3); ctx.lineTo(cx, cy - bodyH + 2); ctx.lineTo(cx - W - 4, cy - H - bodyH + 3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(shadeHex(st.roof, 16));
+      ctx.beginPath(); ctx.moveTo(cx, cy - H - bodyH - 12); ctx.lineTo(cx + W + 4, cy - H - bodyH + 3); ctx.lineTo(cx, cy - bodyH + 2); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = "rgba(58,39,22,.9)";
+    roundRect(cx + 2, cy - 11, 5.5, 11, 1.4); ctx.fill();
+    ctx.fillStyle = "rgba(255,225,150,.95)";
+    ctx.fillRect(cx - 9, cy - 13, 4, 4);
+  }
+
+  function drawMonument(cx, cy, s, t, sun) {
+    var style = s.style || "stone_tower";
+    drawShadow(cx + 1, cy + 2, 12, 7, sun, 0.24, 30);
+    if (style === "stone_tower") {
+      for (var i = 0; i < 5; i++) {
+        ctx.fillStyle = C(i % 2 ? "#9a9e95" : "#b2b5aa");
+        var rr = 9 - i * 1.4;
+        ctx.beginPath(); ctx.ellipse(cx, cy - 3 - i * 6, rr, rr * 0.4, 0, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.arc(cx, cy - 33, 2.2, 0, 7); ctx.fill();
+    } else if (style === "totem") {
+      ctx.fillStyle = C("#8a5f3a"); roundRect(cx - 4, cy - 40, 8, 38, 2); ctx.fill();
+      for (var f = 0; f < 3; f++) {
+        ctx.fillStyle = C(f % 2 ? "#c98a4f" : "#a9713f");
+        roundRect(cx - 6, cy - 36 + f * 10, 12, 8, 2); ctx.fill();
+        ctx.fillStyle = "#2a2320"; ctx.fillRect(cx - 3, cy - 33 + f * 10, 1.5, 1.5); ctx.fillRect(cx + 1.5, cy - 33 + f * 10, 1.5, 1.5);
+      }
+      ctx.fillStyle = C("#e26a8d"); ctx.beginPath(); ctx.moveTo(cx, cy - 46); ctx.lineTo(cx + 8, cy - 40); ctx.lineTo(cx, cy - 36); ctx.closePath(); ctx.fill();
+    } else if (style === "shell_fountain") {
+      ctx.fillStyle = C("#9a9e95"); ctx.beginPath(); ctx.ellipse(cx, cy, 12, 5, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = C("#4fc3f7"); ctx.beginPath(); ctx.ellipse(cx, cy - 1, 9, 3.5, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = C("#ffe0c2"); ctx.beginPath(); ctx.ellipse(cx, cy - 8, 6, 7, 0, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = "rgba(180,230,255,.75)";
+      for (var d = 0; d < 3; d++) { ctx.beginPath(); ctx.arc(cx - 2 + d * 2, cy - 16 - ((t * 12 + d * 7) % 9), 1.1, 0, 7); ctx.fill(); }
+    } else if (style === "star_arch") {
+      ctx.strokeStyle = C("#c9a36a"); ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, 15, Math.PI, 0); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,224,138,.85)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, 15, Math.PI, 0); ctx.stroke();
+      for (var st2 = 0; st2 < 5; st2++) {
+        var a2 = Math.PI + st2 / 4 * Math.PI;
+        ctx.fillStyle = "#fff6d8"; ctx.beginPath(); ctx.arc(cx + Math.cos(a2) * 15, cy + Math.sin(a2) * 15, 1.4, 0, 7); ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = C("#9a9e95"); ctx.beginPath(); ctx.ellipse(cx, cy, 12, 5.5, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = C("#b2b5aa"); ctx.beginPath(); ctx.ellipse(cx, cy - 3, 8, 4, 0, 0, 7); ctx.fill();
+      for (var p = 0; p < 4; p++) {
+        ctx.fillStyle = C("#b2b5aa");
+        ctx.fillRect(cx - 8 + (p < 2 ? 0 : 13), cy - 12 - (p % 2) * 2, 3, 12);
+      }
+      ctx.fillStyle = "rgba(255,179,71,.9)"; ctx.beginPath(); ctx.ellipse(cx, cy - 8, 2.4, 4, 0, 0, 7); ctx.fill();
+    }
+  }
+
+  /* ── v5: 밭·동물·깃발 2.5D ───────────────────────────── */
+  function drawFarmTile(w, f) {
+    var crop = (typeof CROPS !== "undefined" && CROPS[f.crop]) ? CROPS[f.crop] : CROPS.berry;
+    diamondPath(w.x, w.y, TILE_W / 2 - 4, TILE_H / 2 - 4);
+    ctx.fillStyle = "rgba(122,81,51,.85)"; ctx.fill();
+    ctx.strokeStyle = "rgba(80,50,30,.5)"; ctx.lineWidth = 1; ctx.stroke();
+    for (var r = -1; r <= 1; r++) {
+      var yy = w.y + r * 5;
+      ctx.strokeStyle = "rgba(141,95,60,.9)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(w.x - 14, yy); ctx.lineTo(w.x + 14, yy); ctx.stroke();
+    }
+    if (f.stage >= 1) {
+      for (var c2 = 0; c2 < 4; c2++) {
+        var px = w.x - 11 + (c2 % 2) * 22, py = w.y - 5 + (c2 < 2 ? -3 : 4);
+        if (f.stage === 1) {
+          ctx.fillStyle = "#6fcf74"; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, 7); ctx.fill();
+        } else {
+          ctx.strokeStyle = "#4f9c55"; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(px, py + 2); ctx.lineTo(px, py - 4); ctx.stroke();
+          ctx.fillStyle = "#57b96a"; ctx.beginPath(); ctx.arc(px, py - 5, 2.3, 0, 7); ctx.fill();
+          if (f.stage >= 3) { ctx.fillStyle = crop.color; ctx.beginPath(); ctx.arc(px + 1.6, py - 3, 1.5, 0, 7); ctx.fill(); }
+        }
+      }
+    }
+  }
+
+  function drawAnimal(a, t, sun) {
+    var p = animalDisp[a.id] || (animalDisp[a.id] = { x: a.gx, y: a.gy });
+    p.x += (a.gx - p.x) * 0.18; p.y += (a.gy - p.y) * 0.18;
+    var w = worldOf(p.x, p.y);
+    var cx = w.x, cy = w.y;
+    drawShadow(cx, cy + 0.5, 5.5, 2.3, sun, 0.2, 10);
+    var bob = Math.abs(Math.sin(t * 7 + a.gx)) * 0.8;
+    ctx.save();
+    ctx.translate(cx, cy - bob);
+    if (a.face < 0) ctx.scale(-1, 1);
+    if (a.kind === "rabbit") {
+      ctx.fillStyle = "#eee6d8"; ctx.beginPath(); ctx.ellipse(0, -4, 5, 3.6, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(4.2, -7, 2.6, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#e6dccb"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(4, -9); ctx.lineTo(4.6, -14); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(5.4, -9); ctx.lineTo(6.4, -13); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(-4.5, -5, 1.6, 0, 7); ctx.fill();
+    } else if (a.kind === "deer") {
+      ctx.fillStyle = "#a9713f"; ctx.beginPath(); ctx.ellipse(0, -7, 7, 4, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(6, -12, 2.8, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#6f4a2c"; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(6, -14); ctx.lineTo(6, -19); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(7, -14); ctx.lineTo(9, -18); ctx.stroke();
+      ctx.strokeStyle = "#8a5f3a"; ctx.lineWidth = 1.4;
+      for (var l = 0; l < 4; l++) { ctx.beginPath(); ctx.moveTo(l < 2 ? 4 : -4, -4); ctx.lineTo(l < 2 ? 4 : -4, 0); ctx.stroke(); }
+    } else {
+      ctx.fillStyle = "#5d4a3f"; ctx.beginPath(); ctx.ellipse(0, -5, 7, 4.2, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(6, -6, 3.4, 0, 7); ctx.fill();
+      ctx.fillStyle = "#8a6f5c"; ctx.beginPath(); ctx.ellipse(8.4, -5, 2, 1.5, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#f4f1e4"; ctx.beginPath(); ctx.moveTo(8, -3); ctx.lineTo(9.6, -1.4); ctx.lineTo(9, -3.4); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#4a3a31"; ctx.lineWidth = 1.4;
+      for (var bl = 0; bl < 4; bl++) { ctx.beginPath(); ctx.moveTo(bl < 2 ? 4 : -4, -2); ctx.lineTo(bl < 2 ? 4 : -4, 1); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+
+  function drawTribeFlag(tb, t, sun) {
+    if (!tb.center) return;
+    var w = worldOf(tb.center.gx, tb.center.gy);
+    var cx = w.x, cy = w.y;
+    drawShadow(cx, cy + 1, 3, 1.4, sun, 0.2, 20);
+    ctx.strokeStyle = C("#c9a36a"); ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - 30); ctx.stroke();
+    ctx.fillStyle = C(tb.color);
+    var wave = Math.sin(t * 2.2 + hashStr(tb.id) * 5) * 1.8;
+    ctx.beginPath(); ctx.moveTo(cx, cy - 30); ctx.lineTo(cx + 13 + wave, cy - 26); ctx.lineTo(cx, cy - 21); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.font = "700 6px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(tb.flag || "🏴", cx + 6, cy - 25);
   }
 
   function drawCampfire(cx, cy, s, t, sun) {
@@ -1284,6 +1472,41 @@
     ctx.fillStyle = C(skin);
     ctx.beginPath(); ctx.arc(-4.7 - armX, bodyTop + 6.4 + armSwing, 1.15, 0, 7); ctx.fill();
     ctx.beginPath(); ctx.arc(4.8 + armX, bodyTop + 6.4 - armSwing, 1.15, 0, 7); ctx.fill();
+
+    /* v5: 입은 옷·든 무기 */
+    var od = (c.wear && c.wear.outfit && typeof OUTFITS !== "undefined") ? OUTFITS[c.wear.outfit] : null;
+    if (od) {
+      if (c.wear.outfit === "leafcloak") {
+        ctx.fillStyle = rgba(od.color, 0.85);
+        ctx.beginPath(); ctx.moveTo(-4.2, bodyTop + 1); ctx.quadraticCurveTo(0, hip + 2, 4.2, bodyTop + 1); ctx.lineTo(3, bodyTop + 5); ctx.lineTo(-3, bodyTop + 5); ctx.closePath(); ctx.fill();
+      } else if (c.wear.outfit === "leathervest") {
+        ctx.fillStyle = rgba(od.color, 0.9); roundRect(-3.2, bodyTop + 1.5, 6.4, 5.5, 1.6); ctx.fill();
+      } else if (c.wear.outfit === "shellnecklace") {
+        ctx.strokeStyle = rgba(od.color, 0.95); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(0, bodyTop + 1.4, 2.4, 0.2, Math.PI - 0.2); ctx.stroke();
+      } else {
+        ctx.fillStyle = rgba(od.color, 0.85); roundRect(-3, bodyTop + 1.5, 1.6, 5.5, 1); ctx.fill();
+      }
+    }
+    var wd = (c.wear && c.wear.weapon && typeof WEAPONS !== "undefined") ? WEAPONS[c.wear.weapon] : null;
+    if (wd) {
+      var hx = 4.8 + armX, hy = bodyTop + 6.4 - armSwing;
+      if (c.wear.weapon === "spear") {
+        ctx.strokeStyle = C("#8a5f3c"); ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.moveTo(hx, hy + 4); ctx.lineTo(hx + 1, hy - 9); ctx.stroke();
+        ctx.fillStyle = "#b2b5aa"; ctx.beginPath(); ctx.moveTo(hx + 1, hy - 9); ctx.lineTo(hx - 0.6, hy - 11.5); ctx.lineTo(hx + 2.4, hy - 10.8); ctx.closePath(); ctx.fill();
+      } else if (c.wear.weapon === "bow") {
+        ctx.strokeStyle = C("#a9713f"); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(hx + 1, hy, 5, -1.2, 1.2); ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.beginPath(); ctx.moveTo(hx + 3, hy - 4.6); ctx.lineTo(hx + 3, hy + 4.6); ctx.stroke();
+      } else if (c.wear.weapon === "axe") {
+        ctx.strokeStyle = C("#8a5f3c"); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(hx, hy + 3); ctx.lineTo(hx + 2, hy - 4); ctx.stroke();
+        ctx.fillStyle = "#8c9087"; ctx.beginPath(); ctx.moveTo(hx + 1, hy - 4); ctx.lineTo(hx + 5, hy - 5); ctx.lineTo(hx + 4, hy - 2); ctx.closePath(); ctx.fill();
+      } else {
+        ctx.fillStyle = C("#9a6b3f"); ctx.beginPath(); ctx.arc(hx + 1, hy + 2, 1.8, 0, 7); ctx.fill();
+      }
+    }
     ctx.restore();
 
     ctx.fillStyle = C(skin);
@@ -1308,6 +1531,15 @@
     ctx.fillStyle = "rgba(230,120,110,.25)";
     ctx.beginPath(); ctx.arc(-2.9, headY + 2, 1.1, 0, 7); ctx.fill();
     ctx.beginPath(); ctx.arc(2.9, headY + 2, 1.1, 0, 7); ctx.fill();
+    /* v5: 꽃관·털모자 */
+    if (c.wear && c.wear.outfit === "flowercrown") {
+      ctx.fillStyle = "#ff8fb1"; ctx.beginPath(); ctx.arc(-2.4, headY - 4.4, 1.4, 0, 7); ctx.fill();
+      ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.arc(0, headY - 5, 1.4, 0, 7); ctx.fill();
+      ctx.fillStyle = "#ff8fb1"; ctx.beginPath(); ctx.arc(2.4, headY - 4.4, 1.4, 0, 7); ctx.fill();
+    } else if (c.wear && c.wear.outfit === "furhat") {
+      ctx.fillStyle = C("#8d6a45"); ctx.beginPath(); ctx.ellipse(0, headY - 3.6, 5, 3.2, 0, Math.PI, 0); ctx.fill();
+      ctx.fillRect(-5, headY - 4.2, 10, 1.6);
+    }
     ctx.restore();
 
     /* 횃불을 아는 시민은 밤에 작은 횃불을 든다 */
@@ -1340,13 +1572,13 @@
     var nightness = clamp((0.18 - sun.elevation) / 0.35, 0, 1);
     var talkers = city.citizens.filter(function (c) {
       return c.say && city.tick - c.sayAt < 4;
-    }).sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 1).map(function (c) { return c.id; });
+    }).sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 3).map(function (c) { return c.id; });
     city.citizens.forEach(function (c, ci) {
       var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
       var w = worldOf(p.x, p.y);
       var s = projectWorld(w.x, w.y, cam);
       if (s.x < -60 || s.x > cam.viewW + 60 || s.y < -30 || s.y > cam.viewH + 30) return;
-      var showName = cam.zoom > 0.72 || selectedId === c.id;
+      var showName = cam.zoom > 1.15 || selectedId === c.id;
       var recentSay = c.say && city.tick - c.sayAt < 4 && talkers.indexOf(c.id) >= 0;
       if (!showName && !recentSay) return;
 
@@ -1354,7 +1586,8 @@
         ctx.font = "800 " + Math.max(8, 9 * Math.min(1.25, cam.zoom)) + "px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        var name = c.name;
+        var md = (typeof moodOf === "function") ? moodOf(c) : null;
+        var name = (md ? md.emoji + " " : "") + c.name;
         var tw = ctx.measureText(name).width;
         ctx.fillStyle = "rgba(4,20,26,.55)";
         roundRect(s.x - tw / 2 - 4, s.y + 5, tw + 8, 11, 5); ctx.fill();
@@ -1618,6 +1851,14 @@
     city.nature.forEach(function (n) { list.push({ z: n.gx + n.gy, kind: "nature", obj: n, gy: n.gy, gx: n.gx }); });
     city.structures.forEach(function (s) { list.push({ z: s.gx + s.gy, kind: "struct", obj: s, gy: s.gy, gx: s.gx }); });
     city.items.forEach(function (it) { list.push({ z: it.gx + it.gy + 0.2, kind: "item", obj: it, gy: it.gy, gx: it.gx }); });
+    (city.animals || []).forEach(function (a) {
+      var p = animalDisp[a.id] || a;
+      list.push({ z: p.x + p.y + 0.3, kind: "animal", obj: a, gy: p.y, gx: p.x });
+    });
+    (city.tribes || []).forEach(function (tb) {
+      if (!tb.center) return;
+      list.push({ z: tb.center.gx + tb.center.gy + 0.35, kind: "flag", obj: tb, gy: tb.center.gy, gx: tb.center.gx });
+    });
     city.citizens.forEach(function (c) {
       var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
       list.push({ z: p.x + p.y + 0.4, kind: "cit", obj: c, gy: p.y, gx: p.x });
@@ -1630,6 +1871,8 @@
       if (e.kind === "nature") drawNature(e.obj, t, sun);
       else if (e.kind === "struct") drawStructure(e.obj, t, sun);
       else if (e.kind === "item") drawItem(e.obj, t, sun);
+      else if (e.kind === "animal") drawAnimal(e.obj, t, sun);
+      else if (e.kind === "flag") drawTribeFlag(e.obj, t, sun);
       else drawCitizen(e.obj, t, sun);
     });
   }
@@ -1686,10 +1929,24 @@
     }
     for (var j = 0; j < city.structures.length; j++) {
       var s = city.structures[j];
-      mctx.fillStyle = s.kind === "cabin" ? "#ffe6b8" : s.kind === "hut" ? "#e8d2a4" :
+      mctx.fillStyle = s.kind === "house" ? "#ffd9a0" : s.kind === "monument" ? "#cfd4cc" :
+        s.kind === "cabin" ? "#ffe6b8" : s.kind === "hut" ? "#e8d2a4" :
         s.kind === "campfire" ? "#ff9d5c" : s.kind === "statue" ? "#cfd4cc" : "#ffe0a0";
       mctx.fillRect(s.gx * px + 0.6, s.gy * px + 0.6, px - 1.2, px - 1.2);
     }
+    (city.farms || []).forEach(function (f) {
+      mctx.fillStyle = "#8d5f3c";
+      mctx.fillRect(f.gx * px + 0.8, f.gy * px + 0.8, px - 1.6, px - 1.6);
+    });
+    (city.animals || []).forEach(function (a) {
+      mctx.fillStyle = a.kind === "boar" ? "#5d4a3f" : a.kind === "deer" ? "#a9713f" : "#f4ecdf";
+      mctx.beginPath(); mctx.arc(a.gx * px + px / 2, a.gy * px + px / 2, 1.1, 0, 7); mctx.fill();
+    });
+    (city.tribes || []).forEach(function (tb) {
+      if (!tb.center) return;
+      mctx.fillStyle = tb.color;
+      mctx.fillRect(tb.center.gx * px, tb.center.gy * px, px * 0.8, px * 0.8);
+    });
     for (var k = 0; k < city.citizens.length; k++) {
       var c2 = city.citizens[k];
       var wp = dispPos[c2.id] || c2;
@@ -1906,6 +2163,13 @@
       } else toast(res.reason);
       return;
     }
+    if (tool && tool.kind === "farm") {
+      var cf = createFarm(city, gx, gy, "창조주", pick(islandRng, CROP_ORDER));
+      if (cf) {
+        toast("🌾 밭이 생겼어요! AI들이 씨앗을 심고 수확합니다"); saveSoon(); updateAll();
+      } else toast("여기에는 밭을 만들 수 없어요 (풀·들꽃·언덕 칸에만)");
+      return;
+    }
     if (tool && tool.kind === "terrain") {
       var r;
       if (tool.id === "pond") r = digPond(city, gx, gy);
@@ -1922,7 +2186,17 @@
     else {
       var n = natureAt(city, gx, gy);
       if (n) toast(NATURE_KINDS[n.kind].emoji + " " + NATURE_KINDS[n.kind].name + " · " + NATURE_KINDS[n.kind].desc);
-      else toast(districtAt(city, gx, gy));
+      else {
+        var fm2 = farmAt(city, gx, gy);
+        var an2 = animalAt(city, gx, gy);
+        if (fm2) {
+          var cb = cropDef(fm2.crop);
+          toast("🌾 " + cb.emoji + " " + cb.name + " 밭 · " + stageName(fm2.stage));
+        } else if (an2) {
+          var ab = ANIMAL_KINDS[an2.kind];
+          toast(ab.emoji + " 야생 " + ab.name + " · 사냥하면 🥩 고기와 🟫 가죽을 얻습니다");
+        } else toast(districtAt(city, gx, gy));
+      }
     }
   }
 
@@ -1932,6 +2206,15 @@
     if (s.kind === "hearth") return "비가 와도 꺼지지 않는 화덕";
     if (s.kind === "hut") return "비·밤을 피하는 첫 지붕";
     if (s.kind === "cabin") return "돌을 채워 튼튼하게 키운 집";
+    if (s.kind === "house") {
+      var hd = HOUSE_STYLES[s.style] || HOUSE_STYLES.leaf;
+      var owner = s.owner ? findCitizen(city, s.owner) : null;
+      return (owner ? owner.emoji + owner.name + "의 " : "") + hd.name + " · 지은 사람마다 모양이 다르다";
+    }
+    if (s.kind === "monument") {
+      var md = MONUMENTS[s.style] || MONUMENTS.stone_tower;
+      return md.emoji + " " + md.name + " · " + md.desc + (s.by ? " (" + s.by + " 작)" : "");
+    }
     if (s.kind === "raft") return "바다로 나가 노는 뗏목";
     if (s.kind === "statue") return "섬의 첫 기념비";
     if (s.kind === "hoop") return "공을 던져 넣는 놀이터";
@@ -1958,11 +2241,40 @@
   function tickLoop() {
     if (!running) return;
     maybeLiveTurn();
+    maybeChatTurn();
     var events = stepIsland(city, islandRng);
     if (events.length) saveSoon();
     lastTickAt = performance.now();
     updateAll();
     loopTimer = setTimeout(tickLoop, TICK_MS);
+  }
+
+  /* API 두뇌 시민끼리 실제 LLM 티키타카 — 가끔 한 쌍 */
+  var chatBusy = false;
+  function maybeChatTurn() {
+    if (chatBusy || city.tick % 9 !== 0) return;
+    var live = city.citizens.filter(brainActive);
+    if (live.length < 1) return;
+    var a = null, b = null;
+    for (var i = 0; i < live.length && !a; i++) {
+      for (var j = 0; j < city.citizens.length; j++) {
+        var o = city.citizens[j];
+        if (o.id === live[i].id) continue;
+        if (dist(live[i], o) <= 3) { a = live[i]; b = o; break; }
+      }
+    }
+    if (!a) { a = live[Math.floor(Math.random() * live.length)]; b = nearestCitizen(city, a); }
+    if (!a || !b) return;
+    chatBusy = true;
+    var prompt = buildChatPrompt(a, b, city);
+    callCitizenAI(a, prompt.system, prompt.user).then(function (text) {
+      var res = parseChatResponse(text);
+      if (!res.ok) return;
+      applyChatResponse(city, a, b, res);
+      saveSoon(); updateAll();
+    }).catch(function () {
+      /* 실패는 조용히 — 데모 대화가 계속된다 */
+    }).finally(function () { chatBusy = false; });
   }
 
   function maybeLiveTurn() {
@@ -2195,8 +2507,18 @@
     if (!box) return;
     var known = Object.keys(city.techs).length;
     $("codexSummary").textContent = "AI들이 " + city.stats.experiments + "번 실험해 " + known + "개의 기술을 터득했습니다 · 실패 " +
-      city.stats.failures + "회 · 기술 전수 " + city.stats.teaches + "회";
+      city.stats.failures + "회 · 기술 전수 " + city.stats.teaches + "회 · 조형물 " + (city.artworks || []).length + "점";
     var html = "";
+    if ((city.artworks || []).length) {
+      html += '<div class="art-sec"><h4 style="font-size:11px;margin:6px 0 5px;color:#d9fff9">🗿 창작 조형물 ' + city.artworks.length + '점</h4>';
+      html += artworkList(city).map(function (a) {
+        return '<div class="codex-item on" style="margin-bottom:5px"><span class="ci-em">' + a.emoji + '</span>' +
+          '<div class="ci-body"><b>' + escapeHtml(a.name) + '<em>🎨 창작</em></b>' +
+          '<div class="ci-desc">' + escapeHtml(a.desc) + '</div>' +
+          '<div class="ci-meta">' + escapeHtml(a.by || "?") + ' 작 · ' + (a.tick + 1) + '틱</div></div></div>';
+      }).join("");
+      html += '</div>';
+    }
     RECIPES.forEach(function (r) {
       var t = city.techs[r.id];
       var names = t ? t.knowers.map(function (id) { var c = findCitizen(city, id); return c ? c.name : "?"; }).join(", ") : "";
@@ -2214,12 +2536,82 @@
     box.innerHTML = html;
   }
 
+  /* ══════════════════ v5 사회·농사·시민 UI ══════════════════ */
+  function tribeTag(c) {
+    var t = tribeOf(city, c);
+    if (!t) return '<span class="pr-tribe" style="background:rgba(255,255,255,.06);color:var(--muted)">무리 없음</span>';
+    return '<span class="pr-tribe" style="background:' + rgba(t.color, 0.18) + ';border:1px solid ' + rgba(t.color, 0.55) + ';color:' + t.color + '">' + t.flag + ' ' + escapeHtml(t.name) + '</span>';
+  }
+  function renderSociety() {
+    var stats = $("societyStats");
+    if (stats) {
+      var chatN = (city.chats || []).length;
+      stats.innerHTML = '<span>👥 시민 <b>' + city.citizens.length + '명</b></span>' +
+        '<span>🏴 무리 <b>' + (city.tribes || []).length + '개</b></span>' +
+        '<span>💬 대화 <b>' + (city.stats.chats || 0) + '회</b></span>' +
+        '<span>🤝 교환 <b>' + (city.stats.trades || 0) + '회</b></span>';
+    }
+    var tl = $("tribeList");
+    if (tl) {
+      if (!(city.tribes || []).length) {
+        tl.innerHTML = '<div class="empty" style="padding:6px">아직 무리가 없어요. 시민들이 친해지면 스스로 무리를 만듭니다.</div>';
+      } else {
+        tl.innerHTML = city.tribes.map(function (t) {
+          var names = tribeMembers(city, t).map(function (m) { return m.emoji + m.name; }).join(" · ");
+          return '<div class="tribe-chip" style="border-color:' + rgba(t.color, 0.5) + '">' +
+            '<span class="flag" style="background:' + rgba(t.color, 0.22) + ';color:' + t.color + '">' + t.flag + '</span>' +
+            '<span>' + escapeHtml(t.name) + '</span><small>' + escapeHtml(names) + ' (' + t.members.length + ')</small></div>';
+        }).join("");
+      }
+    }
+    var cl = $("chatList");
+    if (cl) {
+      var chats = (city.chats || []).slice(-8).reverse();
+      cl.innerHTML = chats.length ? chats.map(function (ch) {
+        return '<div class="chat-line ' + (ch.kind || "") + '">' + escapeHtml(ch.text) + '</div>';
+      }).join("") : '<div class="empty" style="padding:6px">아직 대화가 없어요. AI들이 마주치면 인사를 건넵니다.</div>';
+    }
+  }
+  function renderFarmPanel() {
+    var el = $("farmStats");
+    if (!el) return;
+    var ripe = (city.farms || []).filter(function (f) { return f.stage >= 3; }).length;
+    el.innerHTML = '<span>🌾 밭 <b>' + (city.farms || []).length + '개</b></span>' +
+      '<span>🧺 익은 밭 <b>' + ripe + '개</b></span>' +
+      '<span>🐇 동물 <b>' + (city.animals || []).length + '마리</b></span>' +
+      '<span>🏹 사냥 <b>' + (city.stats.hunts || 0) + '회</b></span>' +
+      '<span>🌳 나무 <b>' + city.nature.filter(function (n) { return n.kind === "tree"; }).length + '그루</b></span>';
+  }
+  var newCitProviderId = "gemini";
+  function renderPeople() {
+    var box = $("peopleList");
+    if (!box) return;
+    $("peopleCount").textContent = "지금 " + city.citizens.length + "명 · 최소 " + MIN_CITIZENS + "명, 최대 " + MAX_CITIZENS + "명까지 살 수 있어요. 빼기를 누르면 3D 피규어와 관계에서 바로 사라집니다.";
+    box.innerHTML = city.citizens.map(function (c) {
+      var b = brainOf(c);
+      var md = moodOf(c);
+      return '<div class="people-row" data-pid="' + c.id + '">' +
+        '<span class="pr-em">' + c.emoji + '</span>' +
+        '<span class="pr-name"><b>' + escapeHtml(c.name) + ' <small style="display:inline;color:var(--muted)">' + md.emoji + ' ' + md.label + '</small></b>' +
+        '<small>' + escapeHtml(c.persona) + ' · ' + (b.mode === "api" ? BRAIN_PROVIDERS[b.provider].label : "데모") + '</small></span>' +
+        tribeTag(c) +
+        '<button class="pr-del" data-del="' + c.id + '" aria-label="' + escapeHtml(c.name) + ' 내보내기"' + (city.citizens.length <= MIN_CITIZENS ? " disabled" : "") + '>－</button>' +
+        '</div>';
+    }).join("");
+    var pg = $("newCitProvider");
+    if (pg && !pg.children.length) {
+      pg.innerHTML = PROVIDER_ORDER.map(function (pid) {
+        return '<button data-pcpid="' + pid + '" class="' + (pid === newCitProviderId ? "active" : "") + '">' + PROVIDERS[pid].label + '</button>';
+      }).join("");
+    }
+  }
+
   function updateAll() {
     var w = WEATHERS[city.weather];
     var ph = phaseOf(city.clock);
     $("weatherIcon").textContent = w.icon;
     $("weatherLabel").textContent = w.label;
-    $("modeBadge").textContent = "🏝️ 텅 빈 무인도 · " + city.day + "일차 · " + Object.keys(city.techs).length + "개 발명";
+    $("modeBadge").textContent = "🏝️ 무인도 · " + city.day + "일차 · " + city.citizens.length + "명 · " + Object.keys(city.techs).length + "개 발명";
     if ($("sideMode")) $("sideMode").textContent = brainActiveCount() + "/" + city.citizens.length + " API 두뇌";
     $("miniClock").textContent = ph.icon + " " + timeLabel(city.clock) + " · " + city.day + "일차";
     var avgE = Math.round(city.citizens.reduce(function (a, c) { return a + c.energy; }, 0) / Math.max(1, city.citizens.length));
@@ -2246,6 +2638,9 @@
     renderSide();
     renderLog($("sideLog"), 12, null);
     renderCodexGrid();
+    renderSociety();
+    renderFarmPanel();
+    if (!$("sheetPeople").hidden) renderPeople();
     if (!$("sheetCodex").hidden) renderCodexSheet();
     if (!$("sheetCitizen").hidden && selectedId) fillCitizenCard(findCitizen(city, selectedId));
     if ($("brainCount")) $("brainCount").textContent = brainActiveCount() + "/" + city.citizens.length + " 실연동";
@@ -2272,6 +2667,34 @@
     $("citEnergyBar").style.width = Math.round(c.energy) + "%";
     $("citJoy").textContent = Math.round(c.joy);
     $("citHunger").textContent = Math.round(c.hunger);
+    var md = moodOf(c);
+    $("citMood").innerHTML = '<span class="mood-em">' + md.emoji + '</span><b>' + md.label + '</b>' +
+      '<span class="mood-bar"><i style="width:' + Math.round(clamp(c.joy, 0, 100)) + '%;background:' + (md.color || "#5eead4") + '"></i></span>' +
+      '<small style="color:var(--muted);font-size:9px">기분 ' + Math.round(c.joy) + '</small>';
+    var emos = emotionTop(c, 6);
+    $("citEmotions").innerHTML = emos.length ? emos.map(function (e) {
+      return '<span class="mood-chip" style="border-color:' + rgba(e.color, 0.5) + '">' + e.emoji + ' ' + e.label + ' <b style="opacity:.65">' + e.value + '</b></span>';
+    }).join("") : '<span class="empty" style="padding:2px">감정이 잔잔하다</span>';
+    var tb = tribeOf(city, c);
+    $("citTribe").innerHTML = tb ? '<span style="color:' + tb.color + ';font-weight:900">' + tb.flag + ' ' + escapeHtml(tb.name) + '</span> · 함께 사는 이: ' +
+      tribeMembers(city, tb).filter(function (m) { return m.id !== c.id; }).map(function (m) { return m.emoji + m.name; }).join(", ") : "아직 무리가 없다. 친해지면 무리가 생긴다.";
+    var gearHtml = "";
+    var wo = wornDef(c, "outfit"), ww = wornDef(c, "weapon");
+    if (wo) gearHtml += '<span class="gear-chip worn">' + wo.emoji + ' ' + wo.name + ' 입음</span>';
+    if (ww) gearHtml += '<span class="gear-chip worn">' + ww.emoji + ' ' + ww.name + ' 들음</span>';
+    (c.gear || []).forEach(function (g) {
+      if ((c.wear && c.wear.outfit === g.id) || (c.wear && c.wear.weapon === g.id)) return;
+      var gd = gearDef(g.id);
+      if (gd) gearHtml += '<span class="gear-chip">' + gd.emoji + ' ' + gd.name + ' (여분)</span>';
+    });
+    $("citGear").innerHTML = gearHtml || '<span class="empty" style="padding:2px">아직 만든 옷·무기가 없다</span>';
+    var rels = topRelations(city, c, 5);
+    $("citRelations").innerHTML = rels.length ? rels.map(function (r) {
+      var bl = bondLabel(r.rel.bond);
+      return '<li>' + r.other.emoji + ' ' + escapeHtml(r.other.name) + ' · ' + bl.emoji + ' ' + bl.label +
+        ' <b style="color:' + bl.color + ';font-size:9px">' + Math.round(r.rel.bond) + '</b>' +
+        ' <small style="color:var(--muted);font-size:8.5px">대화 ' + (r.rel.chats || 0) + ' · 선물 ' + (r.rel.gifts || 0) + ' · 다툼 ' + (r.rel.quarrels || 0) + '</small></li>';
+    }).join("") : '<li style="list-style:none;color:var(--muted)">아직 가까운 사이가 없다</li>';
     $("citGoal").textContent = c.goal;
     $("citThink").textContent = c.thought || "아직 아무 생각도 없다.";
     var inv = inventoryList(city, c);
@@ -2337,6 +2760,9 @@
       { id: "vinebush", emoji: "🌿", label: "덩굴 덤불" },
       { id: "berrybush", emoji: "🍒", label: "열매 덤불" },
       { id: "reeds", emoji: "🌾", label: "갈대" },
+      { id: "tree", emoji: "🌳", label: "과일나무" },
+      { id: "sapling", emoji: "🌱", label: "묘목" },
+      { id: "shellbed", emoji: "🐚", label: "조개밭" },
       { id: "pond", emoji: "💧", label: "연못 파기" },
       { id: "erase", emoji: "🧽", label: "지우기" }
     ];
@@ -2357,7 +2783,8 @@
     if (!t) { hint.hidden = true; return; }
     hint.hidden = false;
     var label = t.kind === "mat" ? (MATERIALS[t.id] ? MATERIALS[t.id].emoji + " " + MATERIALS[t.id].name : "재료") :
-      t.kind === "terrain" ? (t.id === "erase" ? "🧽 지우기" : t.id === "pond" ? "💧 연못" : NATURE_KINDS[t.id].emoji + " " + NATURE_KINDS[t.id].name) : "";
+      t.kind === "farm" ? "🌾 밭 개간" :
+      t.kind === "terrain" ? (t.id === "erase" ? "🧽 지우기" : t.id === "pond" ? "💧 연못" : (NATURE_KINDS[t.id] ? NATURE_KINDS[t.id].emoji + " " + NATURE_KINDS[t.id].name : "지형")) : "";
     hint.innerHTML = '<span>' + label + ' · 섬을 터치하세요</span><button id="toolClear" aria-label="도구 해제">✕</button>';
     var btn = $("toolClear");
     if (btn) btn.onclick = function () {
@@ -2599,6 +3026,72 @@
       renderCommonProvider();
       renderBrainList();
       openSheet("sheetSettings");
+    };
+
+    /* ── v5: 시민 추가·빼기 ── */
+    $("btnPeople").onclick = function () { renderPeople(); openSheet("sheetPeople"); };
+    if ($("btnPeoplePanel")) $("btnPeoplePanel").onclick = function () { renderPeople(); openSheet("sheetPeople"); };
+    $("btnAddRandom").onclick = function () {
+      var r = addCitizen(city, {}, islandRng);
+      if (!r.ok) { toast(r.reason); return; }
+      renderPeople(); saveSoon(); updateAll();
+      toast("✨ " + r.citizen.emoji + " " + r.citizen.name + " 영입! 3D 섬에 바로 나타났어요");
+    };
+    $("btnAddCitizen").onclick = function () {
+      var opts = {
+        name: $("newCitName").value.trim(),
+        emoji: $("newCitEmoji").value.trim(),
+        persona: $("newCitPersona").value.trim(),
+        provider: newCitProviderId
+      };
+      var r = addCitizen(city, opts, islandRng);
+      if (!r.ok) { toast(r.reason); return; }
+      $("newCitName").value = ""; $("newCitPersona").value = "";
+      renderPeople(); saveSoon(); updateAll();
+      toast("✨ " + r.citizen.emoji + " " + r.citizen.name + " 영입! " + r.citizen.persona);
+    };
+    $("peopleList").addEventListener("click", function (e) {
+      var del = e.target.closest("button[data-del]");
+      if (!del) return;
+      var c = findCitizen(city, del.dataset.del);
+      if (!c) return;
+      if (!confirm(c.name + "을(를) 섬에서 내보낼까요? 관계·무리에서도 사라집니다.")) return;
+      var r = removeCitizen(city, c.id);
+      if (!r.ok) { toast(r.reason); return; }
+      if (selectedId === c.id) selectedId = null;
+      renderPeople(); saveSoon(); updateAll();
+      toast("👋 " + c.name + "이(가) 섬을 떠났어요");
+    });
+    $("newCitProvider").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-pcpid]");
+      if (!b) return;
+      newCitProviderId = b.dataset.pcpid;
+      document.querySelectorAll("#newCitProvider button").forEach(function (x) { x.classList.toggle("active", x === b); });
+    });
+
+    /* ── v5: 농사·사냥 도구 ── */
+    $("btnTillFarm").onclick = function () { selectTool({ kind: "farm", id: "farm" }); toast("🌾 밭을 일굴 칸을 터치하세요"); };
+    $("btnGiveSeed").onclick = function () {
+      var items = rainMaterials(city, "seed", 5, islandRng);
+      items.forEach(function (it) { skyDrops.push({ x: 0.5, y: 0.5, emoji: it.emoji, t: 0 }); });
+      toast("🌰 씨앗 " + items.length + "개를 하늘에서 내려줬어요");
+      saveSoon(); updateAll();
+    };
+    $("btnPlantSapling").onclick = function () { selectTool({ kind: "terrain", id: "sapling" }); toast("🌳 묘목을 심을 칸을 터치하세요"); };
+    $("btnSpawnAnimal").onclick = function () {
+      var spot = randomLandTile(city, islandRng);
+      if (!spot) { toast("동물이 나타날 자리가 없어요"); return; }
+      var kind = pick(islandRng, ["rabbit", "deer", "boar"]);
+      var a = spawnAnimal(city, kind, spot.gx, spot.gy);
+      if (!a) { toast("그 자리에는 동물이 나올 수 없어요"); return; }
+      toast(ANIMAL_KINDS[kind].emoji + " 야생 " + ANIMAL_KINDS[kind].name + " 등장!");
+      saveSoon(); updateAll();
+    };
+    $("btnChatMore").onclick = function () {
+      logFilter = "social";
+      document.querySelectorAll("#logFilter button").forEach(function (x) { x.classList.toggle("active", x.dataset.filter === "social"); });
+      renderLog($("logList"), 200, "social");
+      openSheet("sheetLog");
     };
 
     /* 키 발급 바로가기·주소 복사 — 부모 시트 이벤트보다 먼저 잡는다 */
@@ -2849,6 +3342,19 @@
       queueAction(city, c, { action: action || "wander", target: { gx: gx, gy: gy } });
       return true;
     },
-    codex: function () { return codexList(city); }
+    codex: function () { return codexList(city); },
+    addCitizen: function (opts) { var r = addCitizen(city, opts || {}, islandRng); updateAll(); return r; },
+    removeCitizen: function (id) { var r = removeCitizen(city, id); updateAll(); return r; },
+    farm: function (gx, gy, crop) { var f = createFarm(city, gx, gy, "창조주", crop); updateAll(); return f; },
+    spawnAnimal: function (kind, gx, gy) {
+      var a = spawnAnimal(city, kind || "rabbit", gx, gy); updateAll(); return a;
+    },
+    buildHouse: function (id, gx, gy) { var c = findCitizen(city, id); return c ? buildHouse(city, c, gx, gy) : null; },
+    monument: function (id, style, gx, gy) { var c = findCitizen(city, id); return c ? buildMonument(city, c, style, gx, gy) : null; },
+    converse: function (aId, bId) { var a = findCitizen(city, aId), b = findCitizen(city, bId); return a && b ? converse(city, a, b, islandRng) : null; },
+    equip: function (id, gearId) { var c = findCitizen(city, id); return c ? equipGear(c, gearId) : false; },
+    give: function (id, mat, n) { var c = findCitizen(city, id); if (!c) return false; addMaterial(c, mat, n || 1); updateAll(); return true; },
+    tribes: function () { return city.tribes; },
+    relations: function () { return city.relations; }
   };
 })();

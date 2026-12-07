@@ -388,3 +388,68 @@ ul.mem li::marker{color:#5eead4}
   font-size:11.5px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.45);
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100% - 26px);text-align:center}
 .toast.show{opacity:1;transform:translateY(0)}
+
+/* ═══════════════ v5 사회·농사·시민 추가 UI ═══════════════ */
+.tabs{grid-template-columns:repeat(7,1fr)}
+.tab{font-size:8.5px}
+.tab i{font-size:14px}
+.l3d-mood{position:absolute;left:-30px;top:-8px;width:15px;height:15px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:8px;background:rgba(6,26,32,.75);
+  border:1px solid rgba(94,234,212,.6);pointer-events:none}
+.l3d-mood:empty{display:none}
+
+.cit-mood{display:flex;align-items:center;gap:6px;margin:2px 0 6px;font-size:11px;font-weight:800;color:#d9fff9}
+.cit-mood .mood-em{font-size:17px;line-height:1}
+.cit-mood .mood-bar{flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.cit-mood .mood-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#5eead4,#ffd166)}
+
+.mood-chip{display:inline-flex;align-items:center;gap:3px;font-size:9px;font-weight:800;padding:3px 7px;border-radius:999px;
+  background:rgba(255,255,255,.06);border:1px solid var(--line);color:#e6fffb}
+.gear-chip{display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:800;padding:3px 8px;border-radius:999px;
+  background:rgba(94,234,212,.12);border:1px solid rgba(94,234,212,.35);color:#d9fff9}
+.gear-chip.worn{background:rgba(255,209,102,.16);border-color:rgba(255,209,102,.5);color:#ffe9b0}
+
+.tribe-list{display:flex;flex-direction:column;gap:6px;margin:7px 0}
+.tribe-chip{display:flex;align-items:center;gap:7px;padding:6px 9px;border-radius:10px;background:rgba(255,255,255,.05);
+  border:1px solid var(--line);font-size:10.5px;font-weight:800}
+.tribe-chip .flag{width:19px;height:19px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:11px}
+.tribe-chip small{margin-left:auto;font-size:8.5px;color:var(--muted);font-weight:700}
+.chat-list{display:flex;flex-direction:column;gap:5px;max-height:150px;overflow:auto;margin-bottom:6px}
+.chat-line{font-size:10px;line-height:1.45;padding:5px 8px;border-radius:9px;background:rgba(255,255,255,.04);border-left:2px solid rgba(94,234,212,.5)}
+.chat-line.trade{border-left-color:rgba(255,209,102,.8)}
+.chat-line.quarrel{border-left-color:rgba(255,123,123,.8)}
+.chat-line b{color:#d9fff9}
+
+.people-list{display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto;margin-bottom:10px}
+.people-row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:11px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.people-row .pr-em{font-size:19px}
+.people-row .pr-name{flex:1;min-width:0}
+.people-row .pr-name b{display:block;font-size:12px}
+.people-row .pr-name small{display:block;font-size:9px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.people-row .pr-tribe{font-size:8.5px;font-weight:800;padding:2px 6px;border-radius:99px}
+.people-row .pr-del{width:28px;height:28px;border-radius:9px;border:1px solid rgba(255,123,123,.45);background:rgba(255,123,123,.12);color:#ffb3b3;font-size:13px;font-weight:900}
+.people-row .pr-del[disabled]{opacity:.35}
+.add-citizen{border-top:1px solid var(--line);padding-top:10px}
+.add-citizen h4{font-size:11px;margin:0 0 7px;color:#d9fff9}
+.add-citizen .row{margin-bottom:6px}
+.add-citizen .wide{width:100%;margin-bottom:6px}
+
+.panel .mini-stats{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.panel .mini-stats span{font-size:9.5px;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.panel .mini-stats b{color:#d9fff9}
+
+@media (max-width:430px){
+  .topbar{padding:8px 9px 7px;gap:5px}
+  .brand{gap:6px}
+  .brand-logo{font-size:20px}
+  .brand-text b{font-size:12.5px}
+  .brand-sub{font-size:8px}
+  .top-actions{gap:3px}
+  .icon-btn{width:29px;height:29px;border-radius:9px;font-size:13px}
+  .weather-pill{padding:5px 7px;font-size:9px}
+  .weather-pill span{font-size:9px}
+}
+@media (max-width:430px){
+  .brand-sub{display:none}
+  .brand-text b{font-size:13px}
+}

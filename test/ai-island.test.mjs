@@ -57,20 +57,20 @@ function loadIsland(globals = {}) {
 const ISLAND = loadIsland();
 
 /* ───────────── 1. 텅 빈 무인도 ───────────── */
-test('무인도는 16×16 격자이며 사방이 바다로 둘러싸인 섬이다', () => {
-  assert.equal(ISLAND.GRID, 16);
-  assert.equal(ISLAND.ISLAND_MAP.length, 16);
-  ISLAND.ISLAND_MAP.forEach((row, i) => assert.equal(row.length, 16, i + '행 길이'));
+test('무인도는 24×24 격자이며 사방이 바다로 둘러싸인 섬이다', () => {
+  assert.equal(ISLAND.GRID, 24);
+  assert.equal(ISLAND.ISLAND_MAP.length, 24);
+  ISLAND.ISLAND_MAP.forEach((row, i) => assert.equal(row.length, 24, i + '행 길이'));
   const c = ISLAND.createIsland({ seed: 1 });
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 24; i++) {
     assert.ok(ISLAND.isWater(c, i, 0), '북쪽 테두리 물');
-    assert.ok(ISLAND.isWater(c, i, 15), '남쪽 테두리 물');
+    assert.ok(ISLAND.isWater(c, i, 23), '남쪽 테두리 물');
     assert.ok(ISLAND.isWater(c, 0, i), '서쪽 테두리 물');
-    assert.ok(ISLAND.isWater(c, 15, i), '동쪽 테두리 물');
+    assert.ok(ISLAND.isWater(c, 23, i), '동쪽 테두리 물');
   }
   let land = 0;
-  for (let gy = 0; gy < 16; gy++) for (let gx = 0; gx < 16; gx++) if (ISLAND.isLand(c, gx, gy)) land++;
-  assert.ok(land >= 120, '걸어 다닐 땅이 충분해야 한다: ' + land);
+  for (let gy = 0; gy < 24; gy++) for (let gx = 0; gx < 24; gx++) if (ISLAND.isLand(c, gx, gy)) land++;
+  assert.ok(land >= 260, '걸어 다닐 땅이 충분해야 한다: ' + land);
 });
 
 test('섬은 모래사장·초원·들꽃·언덕·바위·담수 연못을 모두 갖는다', () => {
@@ -110,9 +110,9 @@ test('섬에는 야자수·바위·덩굴·열매 같은 자연물이 흩어져 
   });
 });
 
-test('아이소메트릭 좌표 변환이 16×16 전체에서 왕복 일치한다', () => {
+test('아이소메트릭 좌표 변환이 24×24 전체에서 왕복 일치한다', () => {
   const cam = { zoom: 0.9, panX: -300, panY: -260, viewW: 390, viewH: 560 };
-  for (const [gx, gy] of [[0, 0], [15, 15], [0, 15], [15, 0], [8, 8], [12, 2]]) {
+  for (const [gx, gy] of [[0, 0], [23, 23], [0, 23], [23, 0], [12, 12], [18, 4]]) {
     const p = ISLAND.projectTile(gx, gy, cam);
     const back = ISLAND.tileFromScreen(p.x, p.y, cam);
     assert.deepEqual(JSON.parse(JSON.stringify(back)), { gx, gy });
@@ -126,8 +126,8 @@ test('난수 생성기는 같은 씨앗이면 같은 순서를 낸다', () => {
 });
 
 /* ───────────── 2. 재료·창조주 개입 ───────────── */
-test('재료 7종과 성질 설명이 준비되어 있다', () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(ISLAND.MATERIAL_ORDER)), ['log', 'stone', 'vine', 'flint', 'fruit', 'ball', 'iron']);
+test('재료 11종과 성질 설명이 준비되어 있다', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(ISLAND.MATERIAL_ORDER)), ['log', 'stone', 'vine', 'flint', 'fruit', 'ball', 'iron', 'meat', 'leather', 'seed', 'shell']);
   ISLAND.MATERIAL_ORDER.forEach((id) => {
     const m = ISLAND.MATERIALS[id];
     assert.ok(m.name && m.emoji && m.trait, id);
@@ -207,10 +207,10 @@ test('지형 도구: 야자수 심기·연못 파기·지우기가 동작한다'
 test('도시 구역 이름이 섬 지형에 맞게 나뉜다', () => {
   const c = ISLAND.createIsland({ seed: 9 });
   assert.equal(ISLAND.districtAt(c, 0, 0), '바다');
-  assert.equal(ISLAND.districtAt(c, 5, 9), '담수 연못');
-  assert.equal(ISLAND.districtAt(c, 8, 7), '중앙 초원');
-  assert.equal(ISLAND.districtAt(c, 11, 6), '동쪽 바위 지대');
-  assert.equal(ISLAND.districtAt(c, 6, 5), '북동쪽 언덕');
+  assert.equal(ISLAND.districtAt(c, 7, 11), '담수 연못');
+  assert.equal(ISLAND.districtAt(c, 11, 10), '중앙 초원');
+  assert.equal(ISLAND.districtAt(c, 16, 12), '동쪽 바위 지대');
+  assert.equal(ISLAND.districtAt(c, 10, 6), '북동쪽 언덕');
 });
 
 /* ───────────── 3. 채집·길찾기 ───────────── */
@@ -244,8 +244,8 @@ test('돌도끼를 아는 시민은 야자수에서 통나무를 2개 얻는다'
 
 test('길찾기는 바다를 건너지 않고, 뗏목·부두 위는 설 수 있다', () => {
   const c = ISLAND.createIsland({ seed: 12 });
-  const p = { gx: 7, gy: 7 };
-  const path = ISLAND.findPath(c, p, { gx: 3, gy: 7 });
+  const p = { gx: 11, gy: 10 };
+  const path = ISLAND.findPath(c, p, { gx: 5, gy: 10 });
   assert.ok(path && path.length > 0);
   path.forEach((t) => assert.ok(ISLAND.isLand(c, t.gx, t.gy)));
   assert.equal(ISLAND.findPath(c, p, { gx: 0, gy: 0 }), null);
@@ -675,7 +675,7 @@ test('AI 응답 JSON을 해석하고 코드블록·잘못된 값도 안전하게
   assert.equal(bad.action, 'wander');
   const clampd = ISLAND.parseBrainResponse('{"action":"fly","target":{"gx":99,"gy":-3}}');
   assert.equal(clampd.action, 'wander');
-  assert.deepEqual(JSON.parse(JSON.stringify(clampd.target)), { gx: 15, gy: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(clampd.target)), { gx: 23, gy: 0 });
 });
 
 test('시민별 두뇌로 판단하면 그 시민만 API 대기 상태가 된다', () => {

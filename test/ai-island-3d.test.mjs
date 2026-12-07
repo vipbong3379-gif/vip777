@@ -123,6 +123,6 @@ test('기존 기능(연속 보행·17종 발명·개별 API·키 발급) 유지'
   }
   const core = html.slice(html.indexOf('@@ISLAND_CORE_START@@'), html.indexOf('@@ISLAND_CORE_END@@'));
   const recipeCount = (core.match(/\{ id: "[a-z]+", name: /g) || []).length;
-  assert.ok(recipeCount >= 17, '레시피 17종 이상: ' + recipeCount);
-  assert.ok(core.includes('GRID = 16'), '16×16 무인도');
+  assert.ok(recipeCount >= 27, '레시피 27종 이상: ' + recipeCount);
+  assert.ok(core.includes('GRID = 24'), '24×24 무인도');
 });

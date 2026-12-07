@@ -1,42 +1,51 @@
 /* ══════════════════════════════════════════════════════════════
-   🏝️ AI 무인도 문명 관찰기 · 핵심 엔진 (DOM 없음 — node 테스트에서 그대로 실행)
-   16×16 텅 빈 무인도 · 시행착오로 기술을 터득하는 AI 시민
-   · 재료 채집 → 실험(실패/성공) → 발명·건축·놀이 → 지식 전파
+   🏝️ AI 무인도 문명 v5 · 핵심 엔진 (DOM 없음 — node 테스트에서 그대로 실행)
+   24×24 넓은 무인도 · 시행착오로 기술을 터득하는 AI 시민
+   · 사회: 대화·감정·호감도·물물교환·무리(부족)·협동·영토
+   · 문명: 농사·나무 심기·사냥·의상·무기·조형물·제각각 집
    · 시민마다 개별 AI 두뇌(데모 / 제공사별 API)를 가질 수 있다
    ══════════════════════════════════════════════════════════════ */
 /* @@ISLAND_CORE_START@@ */
 
-var GRID = 16;
+var GRID = 24;
 var TILE_W = 52;
 var TILE_H = 40;
-var STATE_VERSION = 1;
+var STATE_VERSION = 5;
 var ISLAND_NAME = "무명도";
-var MAX_LOG = 320;
-var MIN_CITIZENS = 3;
-var MAX_CITIZENS = 8;
+var MAX_LOG = 420;
+var MIN_CITIZENS = 1;
+var MAX_CITIZENS = 16;
 var MINUTES_PER_TICK = 6;
 
-/* ── 16×16 무인도 지형도 ──────────────────────────────────────
+/* ── 24×24 무인도 지형도 ──────────────────────────────────────
    ~ 깊은 바다   w 얕은 바다·파도   s 하얀 모래사장
    . 초원       , 들꽃 초원        h 언덕
    r 바위 지대   o 담수 연못                                  */
 var ISLAND_MAP = [
-  "~~~~~~wwww~~~~~~",
-  "~~~wwssssssww~~~",
-  "~~wssss,,....ssw",
-  "~wss..,,......s~",
-  "~wss.,,,,..hh..~",
-  "~ws...hhh....h.~",
-  "~ws..hhhh..rr..~",
-  "~ws...hh...rrr.~",
-  "~ws..o.o...rr..~",
-  "~wss.o..o..hh.~~",
-  "~ws...o...hhh..~",
-  "~wss......hh..s~",
-  "~~wsss........s~",
-  "~~~wwssssssssww~",
-  "~~~~wwssssssww~~",
-  "~~~~~~wwww~~~~~~"
+  "~~~~~~~~~wwwww~~~~~~~~~~",
+  "~~~~~~~~wsssssww~~~~~~~~",
+  "~~~~~~wwss,..ssww~~~~~~~",
+  "~~~~~wsss.....,ssww~~~~~",
+  "~~~~wss,..h..h..sssw~~~~",
+  "~~~~ws,,.hhhhh...,ssw~~~",
+  "~~~wss,..hh.h......sw~~~",
+  "~~~ws..,...hhh.....ssw~~",
+  "~~ws.....hh..h..oo..ssw~",
+  "~wss..,...,.,.....,..sw~",
+  "~ws...,,,,.....,.....ss~",
+  "wss...,oo.,,.,.rrrr,.ssw",
+  "wss....o,..,..,rrrr..ssw",
+  "~ss,......,,,,.rrrr..sw~",
+  "~ws.........,,.rrrr.ssw~",
+  "~wss...........rrrr.sw~~",
+  "~~wss....,,...,....sw~~~",
+  "~~~ws,,,.....,....ssw~~~",
+  "~~~wss....,,...,.,sw~~~~",
+  "~~~~wsss..,......ssw~~~~",
+  "~~~~~wwss......sssw~~~~~",
+  "~~~~~~~wwss...ssww~~~~~~",
+  "~~~~~~~~wwsssssw~~~~~~~~",
+  "~~~~~~~~~~wwwww~~~~~~~~~"
 ];
 
 var TERRAINS = {
@@ -84,14 +93,25 @@ var MATERIALS = {
   flint: { id: "flint", name: "부싯돌",   emoji: "🔥", trait: "부딪히면 불티가 튄다" },
   fruit: { id: "fruit", name: "열매",     emoji: "🍎", trait: "달고 물기가 많다 · 먹을 수 있다" },
   ball:  { id: "ball",  name: "둥근 공",  emoji: "🏀", trait: "동그랗고 튄다 · 굴러간다" },
-  iron:  { id: "iron",  name: "철광석",   emoji: "⚙️", trait: "무겁고 검푸르다 · 단단하다" }
+  iron:  { id: "iron",  name: "철광석",   emoji: "⚙️", trait: "무겁고 검푸르다 · 단단하다" },
+  meat:  { id: "meat",  name: "고기",     emoji: "🥩", trait: "사냥으로 얻은 단백질 · 구우면 든든하다" },
+  leather:{ id: "leather", name: "가죽",   emoji: "🟫", trait: "질기고 부드럽다 · 옷과 갑옷이 된다" },
+  seed:  { id: "seed",  name: "씨앗",     emoji: "🌰", trait: "밭에 심으면 열매가 자란다" },
+  shell: { id: "shell", name: "조개껍질", emoji: "🐚", trait: "반들반들하고 울림이 있다 · 장식이 된다" },
+  cloth: { id: "cloth", name: "천",       emoji: "🧵", trait: "엮으면 옷이 된다 · 가볍다" }
 };
-var MATERIAL_ORDER = ["log", "stone", "vine", "flint", "fruit", "ball", "iron"];
+var MATERIAL_ORDER = ["log", "stone", "vine", "flint", "fruit", "ball", "iron", "meat", "leather", "seed", "shell"];
 
 /* ── 자연 지형지물 (건물 아님) ───────────────────────────── */
 var NATURE_KINDS = {
   palm:     { id: "palm",     name: "야자수",   emoji: "🌴", yield: "log",
               desc: "야자 열매와 통나무를 준다." },
+  tree:     { id: "tree",     name: "과일나무", emoji: "🌳", yield: "fruit",
+              desc: "가지마다 열매가 열린다. 심으면 몇 세대를 먹여 살린다." },
+  sapling:  { id: "sapling",  name: "묘목",     emoji: "🌱", yield: "log", growAt: 0,
+              desc: "흙에 심은 어린 나무. 시간이 지나면 큰 나무가 된다." },
+  shellbed: { id: "shellbed", name: "조개밭",   emoji: "🐚", yield: "shell",
+              desc: "모래사장에 흩어진 조개껍질을 줍는다." },
   boulder:  { id: "boulder",  name: "바위",     emoji: "🪨", yield: "stone",
               desc: "돌을 떼어낼 수 있다." },
   vinebush: { id: "vinebush", name: "덩굴 덤불", emoji: "🌿", yield: "vine",
@@ -111,7 +131,9 @@ var STRUCTURE_KINDS = {
   raft:     { id: "raft",     name: "뗏목",       emoji: "🛶", h: 12, water: true, ride: true },
   statue:   { id: "statue",   name: "돌 조각상",  emoji: "🗿", h: 38 },
   hoop:     { id: "hoop",     name: "간이 농구대", emoji: "🏀", h: 30, play: true },
-  dock:     { id: "dock",     name: "나무 부두",  emoji: "🌉", h: 10, water: true, ride: true }
+  dock:     { id: "dock",     name: "나무 부두",  emoji: "🌉", h: 10, water: true, ride: true },
+  house:    { id: "house",    name: "시민의 집",  emoji: "🏡", h: 44, shelter: 0.95, light: "warm" },
+  monument: { id: "monument", name: "창작 조형물", emoji: "🗿", h: 44, landmark: true }
 };
 
 /* ── 발명 레시피 (테크 트리) ────────────────────────────────
@@ -168,14 +190,48 @@ var RECIPES = [
     desc: "통나무를 바다 위로 걸쳐 만든 부두. 뗏목을 대고 배를 만든다." },
   { id: "parasol", name: "야자잎 그늘", emoji: "⛱️", kind: "tool",
     mats: ["vine", "log", "fruit"], formula: "🌿 + 🪵 + 🍎",
-    desc: "야자잎을 엮은 그늘막. 뙤약볕과 폭우를 막아 준다." }
+    desc: "야자잎을 엮은 그늘막. 뙤약볕과 폭우를 막아 준다." },
+
+  /* ── v5: 무기 · 옷 · 집 · 창작 조형물 ──────────────────── */
+  { id: "spear", name: "나무 창", emoji: "🔱", kind: "weapon", gear: "spear",
+    mats: ["log", "log", "flint"], formula: "🪵🪵 + 🔥",
+    desc: "통나무 끝에 돌촉을 묶은 사냥 창. 멀리서도 동물을 노릴 수 있다." },
+  { id: "bow", name: "활", emoji: "🏹", kind: "weapon", gear: "bow",
+    mats: ["vine", "log"], formula: "🌿 + 🪵",
+    desc: "휘어진 나무에 덩굴 시위를 걸었다. 조용하고 빠른 사냥 도구." },
+  { id: "sling", name: "돌팔매", emoji: "🪃", kind: "weapon", gear: "sling",
+    mats: ["vine", "stone"], formula: "🌿 + 🪨",
+    desc: "가죽 대신 덩굴로 돌을 감싸 던진다. 토끼 잡기에 딱 좋다." },
+  { id: "leafcloak", name: "풀잎 망토", emoji: "🍃", kind: "outfit", gear: "leafcloak",
+    mats: ["vine", "vine", "fruit"], formula: "🌿🌿 + 🍎",
+    desc: "넓은 잎을 엮어 만든 망토. 비를 막고 숲속에서 몸을 감춘다." },
+  { id: "leathervest", name: "가죽 조끼", emoji: "🦺", kind: "outfit", gear: "leathervest",
+    mats: ["leather", "vine"], formula: "🟫 + 🌿",
+    desc: "사냥한 가죽을 덩굴로 꿰매 만든 단단한 조끼." },
+  { id: "flowercrown", name: "꽃관", emoji: "👑", kind: "outfit", gear: "flowercrown",
+    mats: ["fruit", "fruit", "vine"], formula: "🍎🍎 + 🌿",
+    desc: "들꽃과 열매를 엮은 화관. 쓴 사람이 왼지 섬의 주인공이 된다." },
+  { id: "furhat", name: "털모자", emoji: "🎩", kind: "outfit", gear: "furhat",
+    mats: ["leather", "leather"], formula: "🟫 + 🟫",
+    desc: "두툼한 가죽을 겹쳐 만든 모자. 밤바람과 비를 막아 준다." },
+  { id: "shellnecklace", name: "조개 목걸이", emoji: "📿", kind: "outfit", gear: "shellnecklace",
+    mats: ["shell", "vine"], formula: "🐚 + 🌿",
+    desc: "바다가 준 조개를 덩굴에 꿴 목걸이. 무리끼리 우정의 표시로 나눈다." },
+  { id: "house", name: "내 집 짓기", emoji: "🏡", kind: "structure", place: "house",
+    mats: ["log", "log", "vine", "stone"], formula: "🪵🪵 + 🌿 + 🪨",
+    desc: "지은 사람의 개성대로 지붕도 색도 다른 집. 모두 똑같은 오두막이 아니다." },
+  { id: "monument", name: "창작 조형물", emoji: "🗿", kind: "structure", place: "monument",
+    mats: ["stone", "stone", "vine", "log"], formula: "🪨🪨 + 🌿 + 🪵",
+    desc: "돌탑·토템·분수·아치·제단… AI가 상상으로 빚은 섬의 예술작품." }
 ];
 var RECIPE_ORDER = RECIPES.map(function (r) { return r.id; });
 var TECH_KINDS = {
   tool:      { id: "tool",      label: "도구",   icon: "🛠️" },
   fire:      { id: "fire",      label: "불",     icon: "🔥" },
   structure: { id: "structure", label: "건축",   icon: "🏠" },
-  play:      { id: "play",      label: "놀이",   icon: "🎲" }
+  play:      { id: "play",      label: "놀이",   icon: "🎲" },
+  weapon:    { id: "weapon",    label: "무기",   icon: "⚔️" },
+  outfit:    { id: "outfit",    label: "의상",   icon: "👕" }
 };
 
 /* ── 5개 AI 제공사 두뇌 ───────────────────────────────────── */
@@ -234,17 +290,22 @@ var DEFAULT_CITIZENS = [
 ];
 
 var ACTIONS = ["wander", "gather", "pickup", "experiment", "build", "play", "talk", "teach",
-               "eat", "sleep", "rest", "row", "campfire", "shelter", "dance", "watch", "idle"];
+               "eat", "sleep", "rest", "row", "campfire", "shelter", "dance", "watch", "idle",
+               "farm", "harvest", "plant", "hunt", "trade", "coop", "monument", "buildhouse"];
 var ACTION_STATUS = {
   wander: "🚶", gather: "🌿", pickup: "🎁", experiment: "🧪", build: "🏗️",
   play: "🏀", talk: "💬", teach: "🧑‍🏫", eat: "🍎", sleep: "😴", rest: "☕",
-  row: "🛶", campfire: "🔥", shelter: "🛖", dance: "💃", watch: "👀", idle: "·"
+  row: "🛶", campfire: "🔥", shelter: "🛖", dance: "💃", watch: "👀", idle: "·",
+  farm: "🌾", harvest: "🧺", plant: "🌱", hunt: "🏹", trade: "🤝", coop: "🤝",
+  monument: "🗿", buildhouse: "🏡"
 };
 var ACTION_LABEL = {
   wander: "배회", gather: "재료 채집", pickup: "재료 줍기", experiment: "실험 중",
   build: "건물 짓기", play: "놀이", talk: "대화", teach: "기술 전수",
   eat: "열매 먹기", sleep: "잠", rest: "휴식", row: "뗏목 타기",
-  campfire: "모닥불 곁", shelter: "비 피하기", dance: "춤", watch: "관찰", idle: "쉬는 중"
+  campfire: "모닥불 곁", shelter: "비 피하기", dance: "춤", watch: "관찰", idle: "쉬는 중",
+  farm: "밭 가꾸기", harvest: "수확", plant: "나무 심기", hunt: "사냥",
+  trade: "물물교환", coop: "협동 작업", monument: "조형물 제작", buildhouse: "집 짓기"
 };
 
 /* ── 대사 ─────────────────────────────────────────────────── */
@@ -273,6 +334,97 @@ var LINES = {
   watch:   ["창조주가 보고 있나?", "하늘에서 누가 보는 것 같아…"],
   hint:    ["창조주의 목소리다! “{msg}”", "하늘이 말했어: {msg}", "“{msg}”라니… 해볼게!"]
 };
+
+/* ══════════════════ v5 콘텐츠 표 ══════════════════ */
+
+/* ── 옷과 무기 ──────────────────────────────────────────── */
+var OUTFITS = {
+  leafcloak:    { id: "leafcloak",    name: "풀잎 망토",   emoji: "🍃", color: "#4f9c55", desc: "잎사귀를 엮은 초록 망토" },
+  leathervest:  { id: "leathervest",  name: "가죽 조끼",   emoji: "🦺", color: "#a9713f", desc: "질긴 가죽 조끼" },
+  flowercrown:  { id: "flowercrown",  name: "꽃관",       emoji: "👑", color: "#ff8fb1", desc: "들꽃 화관" },
+  furhat:       { id: "furhat",       name: "털모자",     emoji: "🎩", color: "#8d6a45", desc: "두툼한 털모자" },
+  shellnecklace:{ id: "shellnecklace",name: "조개 목걸이", emoji: "📿", color: "#ffe0c2", desc: "조개를 꿴 목걸이" }
+};
+var WEAPONS = {
+  spear: { id: "spear", name: "나무 창", emoji: "🔱", power: 0.62, reach: 2, color: "#9a6b3f" },
+  bow:   { id: "bow",   name: "활",     emoji: "🏹", power: 0.58, reach: 3, color: "#b3854c" },
+  sling: { id: "sling", name: "돌팔매", emoji: "🪃", power: 0.40, reach: 2, color: "#c9a36a" },
+  axe:   { id: "axe",   name: "돌도끼", emoji: "🪓", power: 0.50, reach: 1, color: "#8b8f86" }
+};
+var GEAR_KINDS = { outfit: OUTFITS, weapon: WEAPONS };
+
+/* ── 집 스타일 (지은 사람·무리마다 다르다) ────────────────── */
+var HOUSE_STYLES = {
+  leaf:   { id: "leaf",   name: "나뭇잎 오두막", emoji: "🛖", roof: "#3f9c5a", wall: "#9a6b3f", deco: "leaf" },
+  log:    { id: "log",    name: "통나무집",     emoji: "🏠", roof: "#8a5f3a", wall: "#b3854c", deco: "log" },
+  stone:  { id: "stone",  name: "돌 오두막",    emoji: "🏚️", roof: "#9a9e95", wall: "#b2b5aa", deco: "stone" },
+  tent:   { id: "tent",   name: "알록달록 천막집", emoji: "⛺", roof: "#e26a8d", wall: "#ffd166", deco: "tent" },
+  tower:  { id: "tower",  name: "2층 원두막",   emoji: "🏯", roof: "#c46a3a", wall: "#d9b871", deco: "tower" },
+  shell:  { id: "shell",  name: "조개 지붕집",  emoji: "🐚", roof: "#ffb3c7", wall: "#f6e3c5", deco: "shell" }
+};
+
+/* ── 창작 조형물 ─────────────────────────────────────────── */
+var MONUMENTS = {
+  stone_tower:   { id: "stone_tower",   name: "돌탑",       emoji: "🗼", desc: "돌을 높이 쌓아 하늘에 소원을 보낸다" },
+  totem:         { id: "totem",         name: "나무 토템",  emoji: "🗿", desc: "나무를 깎아 만든 수호신 기둥" },
+  shell_fountain:{ id: "shell_fountain",name: "조개 분수",  emoji: "⛲", desc: "조개에서 물이 흘러내리는 작은 분수" },
+  star_arch:     { id: "star_arch",     name: "별빛 아치",  emoji: "🌈", desc: "밤이면 별빛이 맺히는 나무 아치" },
+  altar:         { id: "altar",         name: "기원 제단",  emoji: "🛕", desc: "모두가 모여 빌 수 있는 돌 제단" }
+};
+var MONUMENT_ORDER = ["stone_tower", "totem", "shell_fountain", "star_arch", "altar"];
+
+/* ── 무리(부족) 이름·색 ──────────────────────────────────── */
+var TRIBE_NAMES = ["해달 무리", "불꽃 무리", "파도 무리", "별빛 무리", "바람 무리", "코코넛 무리",
+                   "꽃잎 무리", "모래 무리", "노을 무리", "덩굴 무리"];
+var TRIBE_FLAGS = ["🦦", "🔥", "🌊", "⭐", "🐚", "🥥", "🌸", "🏖️", "🌇", "🌿"];
+var TRIBE_COLORS = ["#ff9f43", "#ff6b6b", "#4fc3f7", "#c4a7ff", "#7fd1ae", "#ffd166", "#ff8fb1", "#e8d3a2", "#ff7a59", "#6fcf97"];
+
+/* ── 야생 동물 ──────────────────────────────────────────── */
+var ANIMAL_KINDS = {
+  rabbit: { id: "rabbit", name: "토끼",   emoji: "🐇", hp: 1, meat: 1, leather: 0, speed: 0.55, shy: 5, danger: 0 },
+  deer:   { id: "deer",   name: "사슴",   emoji: "🦌", hp: 2, meat: 2, leather: 1, speed: 0.42, shy: 6, danger: 0 },
+  boar:   { id: "boar",   name: "멧돼지", emoji: "🐗", hp: 3, meat: 3, leather: 2, speed: 0.38, shy: 3, danger: 0.45 }
+};
+var ANIMAL_ORDER = ["rabbit", "deer", "boar"];
+
+/* ── 밭 작물 ────────────────────────────────────────────── */
+var CROPS = {
+  berry: { id: "berry", name: "열매 덩굴", emoji: "🍓", grow: 3, yield: 3, mat: "fruit", color: "#d94f6f" },
+  melon: { id: "melon", name: "섬 멜론",  emoji: "🍈", grow: 4, yield: 2, mat: "fruit", color: "#9ddc6a" },
+  grain: { id: "grain", name: "섬 곡식",  emoji: "🌾", grow: 3, yield: 2, mat: "seed",  color: "#e0c56a" }
+};
+var CROP_ORDER = ["berry", "melon", "grain"];
+
+/* ── 감정 13종 ──────────────────────────────────────────── */
+var EMOTIONS = {
+  joy:       { id: "joy",       label: "기쁨",   emoji: "😊", color: "#ffd166" },
+  excite:    { id: "excite",    label: "설렘",   emoji: "🤩", color: "#ff9f43" },
+  grateful:  { id: "grateful",  label: "고마움", emoji: "🥹", color: "#ffb3c7" },
+  love:      { id: "love",      label: "호감",   emoji: "💗", color: "#ff6fa5" },
+  surprise:  { id: "surprise",  label: "놀람",   emoji: "😲", color: "#8ab4f8" },
+  curious:   { id: "curious",   label: "호기심", emoji: "🤔", color: "#7fd1ae" },
+  tired:     { id: "tired",     label: "피곤",   emoji: "😩", color: "#b0bec5" },
+  lonely:    { id: "lonely",    label: "외로움", emoji: "🥺", color: "#90a4ae" },
+  sad:       { id: "sad",       label: "서운함", emoji: "😢", color: "#64b5f6" },
+  envy:      { id: "envy",      label: "질투",   emoji: "😒", color: "#aed581" },
+  anger:     { id: "anger",     label: "화남",   emoji: "😠", color: "#ef5350" },
+  fear:      { id: "fear",      label: "두려움", emoji: "😨", color: "#9575cd" },
+  pride:     { id: "pride",     label: "자부심", emoji: "😤", color: "#ffca28" }
+};
+var EMOTION_ORDER = ["joy", "excite", "grateful", "love", "surprise", "curious", "tired", "lonely", "sad", "envy", "anger", "fear", "pride"];
+
+/* ── 상황·감정별 대사 ──────────────────────────────────── */
+LINES.greet = ["{other}, 안녕!", "어, {other}! 잘 지냈어?", "{other}야, 만나서 반가워", "같이 있을 때가 좋다"];
+LINES.compliment = ["{other}, 오늘 좀 멏져 보이네", "네가 한 거 진짜 대단해", "같이 있으면 힘이 나", "넌 정말 대단한 사람이야"];
+LINES.share = ["{other}, 이거 나눠 먹자", "내가 이거 하나 더 있어. 줄게", "이걸로 뭘 해볼까?", "받아, 내 선물이야"];
+LINES.quarrel = ["{other}, 그건 아니지…", "나라고 맨날 양보하는 건 아니야", "네가 요즘 너무해", "흥, 혼자 해봐"];
+LINES.reconcile = ["미안했어, {other}", "우리 금방 또 같이 일하자", "삐지지 마라, {other}"];
+LINES.hunt = ["조용히… 저기 동물이다!", "창 들고 가자!", "오늘은 고기가 먹고 싶다!", "둘이서 에워싸자!"];
+LINES.hunt_success = ["잡았다! 고기다!", "이거면 오늘은 배부르겠다", "무리에게 나눠 주자!" ];
+LINES.farm = ["이 흙이면 됨을 것 같아", "씨앗을 심자", "한 알 심으면 백 알이 열린다", "물을 좀 줘야겠는데?"];
+LINES.harvest = ["열매가 주렁주렁!", "수확이다! 다들 와서 줘!" ];
+LINES.tribe = ["우리 무리 이름 정하자", "같이 모여 살자", "깃발을 세우자!"];
+LINES.coop = ["{other}, 이거 같이 들자", "네 힘이 필요해!", "둘이면 무겁지 않을 거야"];
 
 /* ══════════════════ 작은 도우미 ══════════════════ */
 function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -553,8 +705,8 @@ function buildBrainRequest(c, system, user) {
 
 /* ══════════════════ 섬 만들기 ══════════════════ */
 function startTiles() {
-  return [{ gx: 6, gy: 7 }, { gx: 7, gy: 7 }, { gx: 8, gy: 7 }, { gx: 9, gy: 7 },
-          { gx: 6, gy: 8 }, { gx: 8, gy: 8 }, { gx: 9, gy: 8 }, { gx: 10, gy: 9 }];
+  return [{ gx: 10, gy: 9 }, { gx: 11, gy: 9 }, { gx: 12, gy: 9 }, { gx: 10, gy: 10 },
+          { gx: 11, gy: 10 }, { gx: 12, gy: 10 }, { gx: 9, gy: 10 }, { gx: 13, gy: 10 }];
 }
 
 function scatterNature(city, rng) {
@@ -571,13 +723,16 @@ function scatterNature(city, rng) {
           if (isSea(city, gx + d[0], gy + d[1])) nearWater = true;
         });
         if (nearWater && h < 0.36) kind = "palm";
+        else if (h > 0.80) kind = "shellbed";
       } else if (t === "r") {
         if (h < 0.62) kind = "boulder";
       } else if (t === ",") {
         if (h < 0.30) kind = "berrybush";
+        else if (h > 0.90) kind = "tree";
       } else if (t === ".") {
         if (h < 0.20) kind = "vinebush";
         else if (h > 0.93) kind = "berrybush";
+        else if (h > 0.84) kind = "tree";
       } else if (t === "h") {
         if (h < 0.24) kind = "boulder";
       }
@@ -632,7 +787,16 @@ function makeCitizen(index, city, rng) {
     lastExperiment: -99, lastSocial: -99, lastGather: -99,
     experiments: 0, failures: 0, discoveries: 0,
     attempts: {},
-    brain: defaultBrain(provider)
+    brain: defaultBrain(provider),
+    /* ── v5 사회·감정·장비 ── */
+    emotion: defaultEmotion(),
+    mood: "curious",
+    wear: { outfit: null, weapon: null },
+    gear: [],
+    home: null,
+    tribeId: null,
+    lastChat: -99, lastHunt: -99, lastTrade: -99, lastFarm: -99,
+    gifts: 0, quarrels: 0, hunts: 0, harvests: 0, builds: 0
   };
 }
 
@@ -658,7 +822,17 @@ function createIsland(opts) {
     nextId: 1,
     hint: null,
     watch: false,
-    stats: { experiments: 0, failures: 0, discoveries: 0, teaches: 0, plays: 0, builds: 0 }
+    /* ── v5 문명·사회 상태 ── */
+    farms: [],
+    animals: [],
+    tribes: [],
+    relations: {},
+    chats: [],
+    artworks: [],
+    terrMap: {},
+    terrTick: -99,
+    stats: { experiments: 0, failures: 0, discoveries: 0, teaches: 0, plays: 0, builds: 0,
+             chats: 0, trades: 0, hunts: 0, harvests: 0, monuments: 0, houses: 0 }
   };
   scatterNature(city, rng);
   var reserved = {};
@@ -666,6 +840,10 @@ function createIsland(opts) {
   city.nature = city.nature.filter(function (n) { return !reserved[tileKey(n.gx, n.gy)]; });
   var n = clamp(opts.citizens || 6, MIN_CITIZENS, MAX_CITIZENS);
   for (var i = 0; i < n; i++) city.citizens.push(makeCitizen(i, city, rng));
+  city.nextId = Math.max(city.nextId, n + 1);
+  /* 섬에 처음부터 야생 동물 한 마리 — 사냥과 도망의 관찰거리 */
+  var firstAnimal = randomLandTile(city, rng);
+  if (firstAnimal) spawnAnimal(city, "rabbit", firstAnimal.gx, firstAnimal.gy);
   addLog(city, "🏝️ " + ISLAND_NAME + "에 AI " + n + "명이 내려왔다. 나무도 돌도 없는 텅 빈 섬, 이제 무엇을 터득할까?", "🏝️", "system");
   addLog(city, "👀 창조주가 하늘에서 지켜보고 있다. 재료를 내려주거나 날씨를 바꿔 개입할 수 있다.", "👀", "system");
   return city;
@@ -674,13 +852,10 @@ function createIsland(opts) {
 function setCitizenCount(city, n, rng) {
   n = clamp(Math.round(n), MIN_CITIZENS, MAX_CITIZENS);
   rng = rng || makeRng(1234);
-  while (city.citizens.length > n) city.citizens.pop();
+  while (city.citizens.length > n) removeCitizen(city, city.citizens[city.citizens.length - 1].id);
   while (city.citizens.length < n) {
-    var c = makeCitizen(city.citizens.length, city, rng);
-    var spot = freeTileNear(city, c, rng) || { gx: 8, gy: 8 };
-    c.gx = spot.gx; c.gy = spot.gy;
-    city.citizens.push(c);
-    addLog(city, "✨ 새 시민 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " 섬에 도착했다.", "✨", "system");
+    var r = addCitizen(city, {}, rng);
+    if (!r.ok) break;
   }
   return city.citizens.length;
 }
@@ -1000,6 +1175,10 @@ function logKinds() {
     { id: "discover", label: "발명", icon: "💡" },
     { id: "build", label: "건축", icon: "🏗️" },
     { id: "teach", label: "전수", icon: "🧑‍🏫" },
+    { id: "social", label: "사회", icon: "💬" },
+    { id: "farm", label: "농사", icon: "🌾" },
+    { id: "hunt", label: "사냥", icon: "🏹" },
+    { id: "craft", label: "제작", icon: "👕" },
     { id: "play", label: "놀이", icon: "🎲" },
     { id: "creator", label: "창조주", icon: "✨" }
   ];
@@ -1086,6 +1265,7 @@ function placeNature(city, kind, gx, gy) {
   if (structureAt(city, gx, gy)) return { ok: false, reason: "건물이 있는 칸이에요" };
   if (natureAt(city, gx, gy)) return { ok: false, reason: "이미 자라고 있어요" };
   var n = { id: "n" + (city.nextId++), kind: kind, gx: gx, gy: gy, ready: true, regrowAt: 0 };
+  if (kind === "sapling") n.growAt = city.tick + 24;
   city.nature.push(n);
   var def = NATURE_KINDS[kind];
   addLog(city, "🌱 창조주가 " + def.emoji + " " + def.name + josa(def.name, "을", "를") + " 심었다.", "🌱", "creator");
@@ -1199,6 +1379,8 @@ function gatherYield(c, kind) {
   if (kind === "palm") return knowsTech(c, "axe") ? 2 : 1;
   if (kind === "boulder") return knowsTech(c, "pickaxe") ? 2 : 1;
   if (kind === "berrybush") return 1;
+  if (kind === "tree") return 2;
+  if (kind === "shellbed") return 2;
   return 1;
 }
 
@@ -1216,17 +1398,21 @@ function codexList(city) {
     };
   });
 }
+function artworkList(city) { return (city.artworks || []).slice().reverse(); }
 
 function gatherFromNature(city, c, node) {
   if (!node) return { ok: false, reason: "채집할 것이 없어요" };
   if (!node.ready) return { ok: false, reason: "아직 자라지 않았어요" };
   var def = NATURE_KINDS[node.kind];
+  if (node.kind === "sapling") return { ok: false, reason: "아직 어린 나무라 거둘 게 없다" };
   var mat = def.yield;
   var n = gatherYield(c, node.kind);
   addMaterial(c, mat, n);
   node.ready = false;
   node.regrowAt = city.tick + 16 + (node.gx * 3 + node.gy * 5) % 7;
   var mdef = materialDef(city, mat);
+  /* 열매·덩굴을 거두다 보면 씨앗도 함께 떨어진다 */
+  if ((node.kind === "berrybush" || node.kind === "tree") && (city.tick + node.gx * 7 + node.gy * 13) % 2 === 0) addMaterial(c, "seed", 1);
   city.stats.gathers = (city.stats.gathers || 0) + 1;
   c.lastGather = city.tick;
   c.joy = clamp(c.joy + 1, 0, 100);
@@ -1242,6 +1428,11 @@ function regrowNature(city) {
   for (var i = 0; i < city.nature.length; i++) {
     var n = city.nature[i];
     if (!n.ready && city.tick >= n.regrowAt) n.ready = true;
+    /* 묘목이 자라 큰 과일나무가 된다 */
+    if (n.kind === "sapling" && n.growAt && city.tick >= n.growAt) {
+      n.kind = "tree"; n.ready = true; n.regrowAt = 0;
+      addLog(city, "🌳 창조주가 심은 묘목이 자라 " + n.gx + "," + n.gy + " 칸에 제법 큰 과일나무가 됐다!", "🌳", "farm");
+    }
   }
 }
 
@@ -1351,6 +1542,24 @@ function placeRecipeResult(city, c, recipe, rng) {
   if (res.ok) {
     city.stats.builds = (city.stats.builds || 0) + 1;
     res.structure.tech = recipe.id;
+    if (recipe.place === "house") {
+      var style = houseStyleFor(city, c, rng);
+      res.structure.style = style;
+      res.structure.owner = c.id;
+      res.structure.tribeId = c.tribeId || null;
+      c.home = res.structure.id;
+      c.builds = (c.builds || 0) + 1;
+      city.stats.houses = (city.stats.houses || 0) + 1;
+      bumpEmotion(c, "pride", 20);
+      addLog(city, "🏡 " + HOUSE_STYLES[style].emoji + " " + c.name + josa(c.name, "이", "가") + " " + HOUSE_STYLES[style].name + josa(HOUSE_STYLES[style].name, "을", "를") + " 지었다!", "🏡", "build");
+    } else if (recipe.place === "monument") {
+      var ms = MONUMENT_ORDER[Math.floor((hashStrLocal(c.id) * 100 + city.tick) % MONUMENT_ORDER.length)];
+      res.structure.style = ms;
+      city.artworks.push({ id: res.structure.id, style: ms, name: MONUMENTS[ms].name, emoji: MONUMENTS[ms].emoji, desc: MONUMENTS[ms].desc, by: c.name, tick: city.tick });
+      city.stats.monuments = (city.stats.monuments || 0) + 1;
+      bumpEmotion(c, "pride", 24);
+      addLog(city, "🗿 창작 조형물 · " + c.name + josa(c.name, "이", "가") + " " + MONUMENTS[ms].emoji + " " + MONUMENTS[ms].name + josa(MONUMENTS[ms].name, "을", "를") + " 빚었다 — " + MONUMENTS[ms].desc, "🗿", "discover");
+    }
   }
   return res.ok ? res.structure : null;
 }
@@ -1457,6 +1666,10 @@ function attemptExperiment(city, c, mats, rng) {
   consumeMats(c, recipe.mats);
   var tech = discoverTech(city, c, recipe);
   var placed = placeRecipeResult(city, c, recipe, rng);
+  if (recipe.kind === "weapon" || recipe.kind === "outfit") {
+    var gear = craftGear(city, c, recipe, rng);
+    if (gear) placed = gear;
+  }
   c.say = pick(rng, LINES.success);
   c.sayAt = city.tick;
   c.thought = recipe.name + "을(를) 터득했다! " + recipe.desc;
@@ -1517,12 +1730,14 @@ function teachTech(city, teacher, learner, rng) {
 /* ══════════════════ AI 두뇌 프롬프트 ══════════════════ */
 function describeIsland(city, c, radius) {
   radius = radius || 3;
-  var mats = [], people = [], structures = [], nature = [];
+  var mats = [], people = [], structures = [], nature = [], farms = [], animals = [];
   city.items.forEach(function (it) { if (dist(c, it) <= radius) mats.push(it.name + "(" + it.gx + "," + it.gy + ")"); });
   city.citizens.forEach(function (o) { if (o.id !== c.id && dist(c, o) <= radius) people.push(o.name + "(" + o.gx + "," + o.gy + ")"); });
   city.structures.forEach(function (s) { if (dist(c, s) <= radius) structures.push((STRUCTURE_KINDS[s.kind] || {}).name || s.kind); });
   city.nature.forEach(function (n) { if (dist(c, n) <= radius && n.ready) nature.push((NATURE_KINDS[n.kind] || {}).name || n.kind); });
-  return { mats: mats, people: people, structures: structures, nature: nature };
+  (city.farms || []).forEach(function (f) { if (dist(c, f) <= radius) farms.push(cropDef(f.crop).name + "(" + stageName(f.stage) + ")"); });
+  (city.animals || []).forEach(function (a) { if (dist(c, a) <= radius) animals.push((ANIMAL_KINDS[a.kind] || {}).name + "(" + a.gx + "," + a.gy + ")"); });
+  return { mats: mats, people: people, structures: structures, nature: nature, farms: farms, animals: animals };
 }
 
 function buildBrainPrompt(c, city) {
@@ -1531,39 +1746,103 @@ function buildBrainPrompt(c, city) {
   var inv = inventoryList(city, c);
   var known = (c.techs || []).map(function (id) { return (city.techs[id] || {}).name || id; });
   var system = [
-    "너는 'AI 무인도 문명 관찰기'라는 16×16 텅 빈 무인도에 사는 AI 시민 '" + c.name + "'(" + c.emoji + ")이야.",
+    "너는 'AI 무인도 문명 관찰기'라는 24×24 무인도에 사는 AI 시민 '" + c.name + "'(" + c.emoji + ")이야.",
     "성격: " + c.persona + ". 목표: " + c.goal + ".",
     "너는 이 섬에 건물도 도구도 없이 맨몸으로 내려왔다. 재료를 줍고, 합쳐 보고, 실패하면서 기술을 터득해야 해.",
     "지금은 " + ph.label + "(" + timeLabel(city.clock) + "), 날씨는 " + w.label + ", " + city.day + "일차야.",
     "네가 이미 터득한 기술: " + (known.length ? known.join(", ") : "아무것도 없음") + ".",
     "소지 재료: " + (inv.length ? inv.map(function (x) { return x.emoji + x.name + "×" + x.count; }).join(", ") : "없음") + ".",
+    "지금 기분: " + (c.emotion ? moodOf(c).label : "평범") + ". 무리: " + (tribeOf(city, c) ? tribeOf(city, c).name : "아직 없음") + ".",
     "규칙: 한 번에 한 가지 행동. 모르는 재료 조합도 두려워하지 말고 실험해. 실패해도 괜찮아.",
+    "이웃과 대화하고, 물물교환하고, 둘이 협동하고, 밭을 가꾸고, 동물을 사냥하고, 옷·무기를 만들고, 집과 조형물을 지을 수 있어.",
     "행동은 반드시 아래 JSON 하나만 출력해. 설명·인사·코드블록 없이 JSON만.",
-    '{"action":"gather|pickup|experiment|build|play|talk|teach|eat|sleep|wander",',
-    '"target":{"gx":0-15,"gy":0-15} 또는 null,',
+    '{"action":"gather|pickup|experiment|build|buildhouse|monument|play|talk|teach|trade|coop|farm|harvest|plant|hunt|eat|sleep|wander",',
+    '"target":{"gx":0-23,"gy":0-23} 또는 null,',
     '"mats":["재료id","재료id"] (experiment일 때만),',
     '"say":"지금 하고 싶은 말 한마디(한국어, 40자 이내)",',
     '"memo":"관찰 일지에 남길 생각 한 줄(한국어, 50자 이내)",',
     '"invent":"새 조합으로 발명한다면 지어낼 이름(선택)"}',
-    "재료 id: log(통나무) stone(돌) vine(덩굴) flint(부싯돌) fruit(열매) ball(공) iron(철광석). 네 소지품에 있는 것만 쓸 수 있어.",
+    "재료 id: log(통나무) stone(돌) vine(덩굴) flint(부싯돌) fruit(열매) ball(공) iron(철광석) meat(고기) leather(가죽) seed(씨앗) shell(조개껍질). 네 소지품에 있는 것만 쓸 수 있어.",
     "말투는 성격에 맞게 짧고 생생하게."
   ].join("\n");
   var state = {
     나: { 이름: c.name, 성격: c.persona, 목표: c.goal, 위치: { gx: c.gx, gy: c.gy }, 구역: districtAt(city, c.gx, c.gy),
           에너지: Math.round(c.energy), 배고픔: Math.round(c.hunger), 기분: Math.round(c.joy),
+          감정: moodOf(c).label, 무리: tribeOf(city, c) ? tribeOf(city, c).name : null,
+          입은옷: wornDef(c, "outfit") ? wornDef(c, "outfit").name : null,
+          든무기: wornDef(c, "weapon") ? wornDef(c, "weapon").name : null,
           소지품: inv.map(function (x) { return { id: x.id, 이름: x.name, 개수: x.count }; }),
           기술: known, 현재고민: c.thought, 최근메모: (c.memo || []).slice(-4).map(function (m) { return m.text; }) },
     섬: { 이름: city.name, 날씨: w.label, 시간: timeLabel(city.clock), 시간대: ph.label, 날짜: city.day + "일차",
           건물: city.structures.map(function (s) { return (STRUCTURE_KINDS[s.kind] || {}).name; }),
           발명된기술: Object.keys(city.techs).length, 인구: city.citizens.length,
+          밭: (city.farms || []).length, 동물: (city.animals || []).length, 무리: (city.tribes || []).map(function (t) { return t.name; }),
           계시: city.hint ? city.hint.text : null },
     주변: describeIsland(city, c, 3),
     이웃: city.citizens.filter(function (o) { return o.id !== c.id; }).map(function (o) {
-      return { 이름: o.name, 성격: o.persona, 위치: { gx: o.gx, gy: o.gy }, 기술: (o.techs || []).length };
+      return { 이름: o.name, 성격: o.persona, 위치: { gx: o.gx, gy: o.gy }, 기술: (o.techs || []).length,
+               호감도: relationOf(city, c, o).bond, 감정: moodOf(o).label };
     }),
     최근사건: city.log.slice(-6).map(function (l) { return l.text; })
   };
   return { system: system, user: JSON.stringify(state) };
+}
+
+/* ── API 시민끼리 실제 LLM 대화 ──────────────────────── */
+function buildChatPrompt(a, b, city) {
+  var system = [
+    "너는 'AI 무인도 문명 관찰기'의 AI 시민 '" + a.name + "'(" + a.emoji + ")이야. 성격: " + a.persona + ". 목표: " + a.goal + ".",
+    "지금 무인도에서 이웃 '" + b.name + "'(" + b.emoji + ", " + b.persona + ")와 마주쳤다. 짧고 생생하게 말을 건네고, 상대의 대답도 네 성격에 맞게 상상해 써라.",
+    "내 기분: " + moodOf(a).label + ". 상대와의 호감도: " + relationOf(city, a, b).bond + ".",
+    "정보 공유·감정 표현·물물교환 제안·협동 제안·칭찬·투정 중 하나를 자연스럽게 담아라.",
+    "아래 JSON 하나만 출력. 설명·코드블록 금지.",
+    '{"say":"내가 할 말(한국어 40자 이내)","reply":"상대가 할 법한 대답(한국어 40자 이내)","topic":"greet|info|gift|trade|coop|compliment|quarrel"}'
+  ].join("\n");
+  var state = {
+    나: { 이름: a.name, 성격: a.persona, 감정: moodOf(a).label, 배고픔: Math.round(a.hunger), 기력: Math.round(a.energy),
+          소지품: materialKinds(a).map(function (k) { return materialDef(city, k).name; }),
+          입은옷: wornDef(a, "outfit") ? wornDef(a, "outfit").name : null,
+          든무기: wornDef(a, "weapon") ? wornDef(a, "weapon").name : null },
+    상대: { 이름: b.name, 성격: b.persona, 감정: moodOf(b).label, 든무기: wornDef(b, "weapon") ? wornDef(b, "weapon").name : null },
+    섬: { 날씨: (WEATHERS[city.weather] || WEATHERS.clear).label, 시간: timeLabel(city.clock), 날짜: city.day + "일차",
+          밭: (city.farms || []).length, 동물: (city.animals || []).length,
+          무리: tribeOf(city, a) ? tribeOf(city, a).name : null },
+    최근사건: city.log.slice(-4).map(function (l) { return l.text; })
+  };
+  return { system: system, user: JSON.stringify(state) };
+}
+function parseChatResponse(text) {
+  var fallback = { ok: false, say: "", reply: "", topic: "greet" };
+  if (typeof text !== "string") return fallback;
+  var s = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  var a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b <= a) return fallback;
+  var obj;
+  try { obj = JSON.parse(s.slice(a, b + 1)); } catch (e) { return fallback; }
+  if (!obj || typeof obj !== "object") return fallback;
+  var say = typeof obj.say === "string" ? obj.say.slice(0, 80) : "";
+  var reply = typeof obj.reply === "string" ? obj.reply.slice(0, 80) : "";
+  if (!say) return fallback;
+  var topic = ["greet", "info", "gift", "trade", "coop", "compliment", "quarrel"].indexOf(obj.topic) >= 0 ? obj.topic : "greet";
+  return { ok: true, say: say, reply: reply || "그래!", topic: topic };
+}
+function applyChatResponse(city, a, b, res) {
+  if (!res || !res.ok) return null;
+  sayTo(city, a, res.say);
+  sayTo(city, b, res.reply);
+  var bond = 3;
+  if (res.topic === "quarrel") { bond = -7; bumpEmotion(a, "anger", 10); bumpEmotion(b, "sad", 8); }
+  else if (res.topic === "compliment") { bond = 6; bumpEmotion(b, "love", 8); bumpEmotion(a, "joy", 5); }
+  else if (res.topic === "gift") { bond = 7; bumpEmotion(b, "grateful", 12); }
+  else if (res.topic === "trade") { bond = 5; city.stats.trades = (city.stats.trades || 0) + 1; }
+  else if (res.topic === "coop") { bond = 5; bumpEmotion(b, "excite", 6); }
+  addBond(city, a, b, bond, res.topic === "quarrel" ? "quarrels" : "chats");
+  var text = a.name + ": “" + String(res.say).slice(0, 44) + "” · " + b.name + ": “" + String(res.reply).slice(0, 44) + "”";
+  city.chats.push({ tick: city.tick, a: a.id, b: b.id, kind: res.topic === "quarrel" ? "quarrel" : "social", text: text, llm: true });
+  if (city.chats.length > 80) city.chats = city.chats.slice(-80);
+  city.stats.chats = (city.stats.chats || 0) + 1;
+  addLog(city, "🧠💬 " + a.emoji + " " + String(res.say).slice(0, 46) + "  →  " + b.emoji + " " + String(res.reply).slice(0, 46), "💬", "social");
+  return res;
 }
 
 function parseBrainResponse(text) {
@@ -1619,7 +1898,8 @@ function decideDemoAction(c, city, rng) {
   }
   if (c.hunger >= 58) {
     if (invCount(c, "fruit") > 0) return { action: "eat", target: null, say: pick(rng, LINES.eat), memo: "열매를 먹고 배를 채웠다" };
-    var berry = nearestNature(city, c, ["berrybush"]);
+    if (invCount(c, "meat") > 0) return { action: "eat", target: null, say: "고기다!", memo: "사냥한 고기를 구워 먹었다" };
+    var berry = nearestNature(city, c, ["berrybush", "tree"]);
     if (berry) return { action: "gather", target: { gx: berry.gx, gy: berry.gy }, natureId: berry.id, say: "배고파… 열매 찾자", memo: "열매 덤불을 찾아갔다" };
   }
   if ((w.id === "rain" || w.id === "typhoon") && shelter && rng() < 0.75) {
@@ -1632,6 +1912,80 @@ function decideDemoAction(c, city, rng) {
     return { action: "sleep", target: { gx: shelter.gx, gy: shelter.gy }, say: pick(rng, LINES.sleep), memo: "오두막에서 잠들었다" };
   }
 
+  /* ── v5: 익은 밭 수확 ── */
+  var ripe = nearestRipeFarm(city, c, 7);
+  if (ripe && city.tick - (c.lastHarvest || -99) > 3 && rng() < 0.5) {
+    c.lastHarvest = city.tick;
+    return { action: "harvest", target: { gx: ripe.gx, gy: ripe.gy }, farmId: ripe.id,
+      say: pick(rng, LINES.harvest), memo: cropDef(ripe.crop).name + " 밭을 수확했다" };
+  }
+
+  var mate = nearestCitizen(city, c);
+  /* 같은 무리원이 가까이 있으면 먼저 찾는다 — 무리끼리 모여 다니고 협동·나눔 우선 */
+  var trb = tribeOf(city, c);
+  if (trb) {
+    var tm = null, tmd = 4;
+    tribeMembers(city, trb).forEach(function (m) {
+      if (m.id === c.id) return;
+      var dd = dist(c, m);
+      if (dd <= tmd) { tmd = dd; tm = m; }
+    });
+    if (tm) mate = tm;
+  }
+
+  /* ── v5: 협동 제안 수락 ── */
+  if (c.coopOffer && city.tick <= c.coopOffer.until) {
+    var offerer = findCitizen(city, c.coopOffer.from);
+    if (offerer && !offerer.pending && dist(c, offerer) <= 3) {
+      var okind = c.coopOffer.kind || "stone";
+      c.coopOffer = null;
+      startCoop(city, c, offerer, okind, null);
+      return c.pending || { action: "coop", target: { gx: offerer.gx, gy: offerer.gy }, mateId: offerer.id, coopKind: okind };
+    }
+  }
+  c.coopOffer = null;
+
+  /* ── v5: 사냥 ── */
+  var prey = nearestAnimal(city, c, 7);
+  if (prey && city.tick - (c.lastHunt || -99) > 3) {
+    var armed = weaponPower(c) >= 0.28;
+    var partner = mate && dist(c, mate) <= 4;
+    if ((armed || partner) && rng() < (armed ? 0.55 : 0.22)) {
+      if (partner && rng() < 0.35) {
+        startCoop(city, c, mate, "hunt", { gx: prey.gx, gy: prey.gy });
+        return c.pending || { action: "hunt", target: { gx: prey.gx, gy: prey.gy }, animalId: prey.id };
+      }
+      return { action: "hunt", target: { gx: prey.gx, gy: prey.gy }, animalId: prey.id,
+        say: pick(rng, LINES.hunt), memo: ANIMAL_KINDS[prey.kind].name + "를 사냥하러 갔다" };
+    }
+  }
+
+  /* ── v5: 내 집 — 시민마다 다른 모습 ── */
+  var houseMats = invCount(c, "log") >= 2 && invCount(c, "vine") >= 1 && invCount(c, "stone") >= 1;
+  if (!homeOf(city, c) && houseMats && city.tick - (c.lastBuildTry || -99) > 4) {
+    c.lastBuildTry = city.tick;
+    return { action: "buildhouse", target: freeTileNear(city, c, rng) || { gx: c.gx, gy: c.gy },
+      say: "이제 내 집을 지을 재료가 된다!", memo: "집 지을 자리를 골랐다" };
+  }
+
+  /* ── v5: 밭 가꾸기 ── */
+  if (invCount(c, "seed") > 0 && (city.farms || []).length < 5 && city.tick - (c.lastFarm || -99) > 4 && rng() < 0.5) {
+    var fspot = farmSpotNear(city, c, rng);
+    if (fspot) {
+      c.lastFarm = city.tick;
+      return { action: "farm", target: fspot, cropId: pick(rng, CROP_ORDER),
+        say: pick(rng, LINES.farm), memo: "밭을 일구고 씨앗을 심었다" };
+    }
+  }
+
+  /* ── v5: 창작 조형물 ── */
+  if (invCount(c, "stone") >= 2 && invCount(c, "vine") >= 1 && invCount(c, "log") >= 1 &&
+      (city.artworks || []).length < 7 && city.tick - (c.lastArt || -99) > 8 && rng() < 0.42) {
+    c.lastArt = city.tick;
+    return { action: "monument", target: freeTileNear(city, c, rng) || { gx: c.gx, gy: c.gy },
+      say: "뭔가 아름다운 걸 세워 보자", memo: "조형물을 구상했다" };
+  }
+
   var canExperiment = materialKinds(c).length >= 2 && materialTotal(c) >= 2 && city.tick - (c.lastExperiment || -99) >= 2;
   if (canExperiment && rng() < 0.55) {
     var choice = chooseExperiment(city, c, rng);
@@ -1641,15 +1995,29 @@ function decideDemoAction(c, city, rng) {
     }
   }
 
-  var mate = nearestCitizen(city, c);
-  if (mate && dist(c, mate) <= 3) {
-    var teachable = (c.techs || []).filter(function (id) { return !knowsTech(mate, id); });
-    if (teachable.length && rng() < 0.5) {
-      return { action: "teach", target: { gx: mate.gx, gy: mate.gy }, mateId: mate.id, say: pick(rng, LINES.teach).replace("{other}", mate.name), memo: mate.name + "에게 기술을 알려줬다" };
+  /* ── v5: 이웃과 교류 ── */
+  if (mate && dist(c, mate) <= 4) {
+    var rel = relationOf(city, c, mate);
+    if (city.tick - (c.lastChat || -99) > 2 && rng() < 0.30) {
+      return { action: "talk", target: { gx: mate.gx, gy: mate.gy }, mateId: mate.id,
+        say: pick(rng, LINES.greet).replace("{other}", mate.name), memo: mate.name + "와 이야기했다" };
     }
-  }
-  if (city.tick - (c.lastSocial || -99) > 4 && mate && rng() < 0.18) {
-    return { action: "talk", target: { gx: mate.gx, gy: mate.gy }, mateId: mate.id, say: pick(rng, LINES.talk).replace("{other}", mate.name), memo: mate.name + "와 이야기했다" };
+    if (rel.chats < 3 && rng() < 0.22) {
+      return { action: "talk", target: { gx: mate.gx, gy: mate.gy }, mateId: mate.id,
+        say: pick(rng, LINES.greet).replace("{other}", mate.name), memo: mate.name + "에게 먼저 인사를 건넸다" };
+    }
+    if (rng() < 0.18 && city.tick - (c.lastTrade || -99) > 4) {
+      c.lastTrade = city.tick;
+      return { action: "trade", target: { gx: mate.gx, gy: mate.gy }, mateId: mate.id,
+        say: mate.name + ", 우리 뭐 좀 바꾸자!", memo: mate.name + "와 물물교환했다" };
+    }
+    if (rng() < 0.10 && city.tick - (c.lastCoop || -99) > 5) {
+      c.lastCoop = city.tick;
+      var heavy = nearestNature(city, c, ["boulder"]);
+      var ctarget = heavy ? { gx: heavy.gx, gy: heavy.gy } : null;
+      startCoop(city, c, mate, heavy ? "stone" : "monument", ctarget);
+      return c.pending || { action: "coop", target: ctarget || { gx: mate.gx, gy: mate.gy }, mateId: mate.id, coopKind: heavy ? "stone" : "monument" };
+    }
   }
 
   if (playSpot && knowsTech(c, "ballgame") && c.joy < 85 && rng() < 0.28) {
@@ -1682,7 +2050,9 @@ function queueAction(city, c, a) {
     target: a.target || null,
     say: a.say || "", memo: a.memo || "",
     mats: a.mats || null, itemId: a.itemId, natureId: a.natureId,
-    mateId: a.mateId, playKind: a.playKind, invent: a.invent || null
+    mateId: a.mateId, playKind: a.playKind, invent: a.invent || null,
+    farmId: a.farmId || null, animalId: a.animalId || null,
+    cropId: a.cropId || null, coopKind: a.coopKind || null
   };
   c.action = c.pending.action;
   c.path = null;
@@ -1771,7 +2141,17 @@ function resolveAction(city, c, rng) {
         c.say = pick(rng, LINES.eat);
         c.sayAt = city.tick;
         c.thought = "열매를 먹고 배가 불렀다.";
+        bumpEmotion(c, "joy", 6);
         addLog(city, "🍎 " + c.name + josa(c.name, "이", "가") + " 열매를 먹고 기운을 냈다.", "🍎", "life");
+      } else if (takeMaterial(c, "meat", 1)) {
+        c.hunger = clamp(c.hunger - 70, 0, 100);
+        c.energy = clamp(c.energy + 24, 0, 100);
+        c.joy = clamp(c.joy + 8, 0, 100);
+        c.say = "고기 맛있다!";
+        c.sayAt = city.tick;
+        c.thought = "사냥한 고기를 구워 먹었다. 힘이 난다.";
+        bumpEmotion(c, "joy", 10); bumpEmotion(c, "pride", 4);
+        addLog(city, "🥩 " + c.name + josa(c.name, "이", "가") + " 사냥한 고기를 구워 먹고 힘을 냈다.", "🥩", "life");
       } else {
         c.hunger = clamp(c.hunger - 20, 0, 100);
         c.thought = "먹을 게 없어서 침만 삼켰다.";
@@ -1845,13 +2225,68 @@ function resolveAction(city, c, rng) {
     }
     case "talk": {
       var other = findCitizen(city, a.mateId) || nearestCitizen(city, c);
-      if (other) {
+      if (other && dist(c, other) <= 3) {
         c.lastSocial = city.tick;
-        other.lastSocial = city.tick;
-        c.joy = clamp(c.joy + 4, 0, 100);
-        if (rng() < 0.4) teachTech(city, other, c, rng);
-        else addLog(city, "💬 " + c.name + "와 " + other.name + josa(other.name, "이", "가") + " 잠깐 이야기를 나눴다.", "💬", "talk");
+        converse(city, c, other, rng);
+      } else if (other) {
+        c.lastSocial = city.tick;
+        c.thought = other.name + "를 찾아갔지만 이야기를 나누지 못했다.";
       }
+      break;
+    }
+    case "harvest": {
+      var hf = a.farmId ? farmById(city, a.farmId) : farmAt(city, c.gx, c.gy);
+      if (hf) {
+        var hr = harvestFarm(city, c, hf, rng);
+        if (hr.ok) out.push(ev("🧺", c.name + " 수확 " + hr.n));
+      }
+      break;
+    }
+    case "farm": {
+      var fnew = createFarm(city, a.target ? a.target.gx : c.gx, a.target ? a.target.gy : c.gy, c.name, a.cropId || "berry");
+      c.lastFarm = city.tick;
+      if (fnew) {
+        c.say = "씨앗을 심었다!"; c.sayAt = city.tick;
+        bumpEmotion(c, "excite", 10);
+        out.push(ev("🌾", c.name + " 밭 일구기"));
+      }
+      break;
+    }
+    case "plant": {
+      var tgt = a.target || { gx: c.gx, gy: c.gy };
+      if (isLand(city, tgt.gx, tgt.gy) && !isPond(city, tgt.gx, tgt.gy) && !structureAt(city, tgt.gx, tgt.gy) && !natureAt(city, tgt.gx, tgt.gy)) {
+        var sap = { id: "n" + (city.nextId++), kind: "sapling", gx: tgt.gx, gy: tgt.gy, ready: true, regrowAt: 0, growAt: city.tick + 24 };
+        city.nature.push(sap);
+        c.say = "묘목을 심었다. 잘 자라라!"; c.sayAt = city.tick;
+        addLog(city, "🌱 " + c.name + josa(c.name, "이", "가") + " " + tgt.gx + "," + tgt.gy + "에 묘목을 심었다.", "🌱", "farm");
+        bumpEmotion(c, "joy", 6);
+      }
+      break;
+    }
+    case "hunt": {
+      var prey = a.animalId ? animalById(city, a.animalId) : animalAt(city, c.gx, c.gy);
+      if (!prey) prey = nearestAnimal(city, c, 2);
+      if (prey) {
+        var hr2 = huntAnimal(city, c, prey, rng);
+        if (hr2.ok) out.push(ev("🏹", c.name + " 사냥 성공"));
+      }
+      break;
+    }
+    case "trade": {
+      var trader = findCitizen(city, a.mateId) || nearestCitizen(city, c);
+      if (trader && dist(c, trader) <= 3) tryBarter(city, c, trader, rng);
+      break;
+    }
+    case "coop": {
+      resolveCoop(city, c, a, rng);
+      break;
+    }
+    case "monument": {
+      buildMonument(city, c, null, a.target && a.target.gx, a.target && a.target.gy);
+      break;
+    }
+    case "buildhouse": {
+      buildHouse(city, c, a.target && a.target.gx, a.target && a.target.gy);
       break;
     }
     case "build": {
@@ -1880,6 +2315,22 @@ function stepCitizen(c, city, rng) {
   if (structureAt(city, c.gx, c.gy)) drain -= 0.2;
   c.energy = clamp(c.energy - Math.max(0, drain), 0, 100);
   if (c.sleeping && c.energy > 65) c.sleeping = false;
+  tickEmotion(c, city);
+
+  /* 마주치면 먼저 인사를 건넨다 — 말풍선 티키타카 */
+  if (!c.pending && !c.sleeping && !brainActive(c) && city.tick - (c.lastChat || -99) > 2 && rng() < 0.10) {
+    var near = null, nd = 1;
+    for (var ni = 0; ni < city.citizens.length; ni++) {
+      var o = city.citizens[ni];
+      if (o.id === c.id || o.sleeping) continue;
+      var ndd = Math.abs(o.gx - c.gx) + Math.abs(o.gy - c.gy);
+      if (ndd <= nd) { nd = ndd; near = o; }
+    }
+    if (near) {
+      converse(city, c, near, rng);
+      return out;
+    }
+  }
 
   /* 대기 중이면 목표로 이동 */
   if (c.pending && c.target) {
@@ -1941,6 +2392,14 @@ function stepIsland(city, rng) {
     for (var k = 0; k < e.length; k++) events.push(e[k]);
   }
 
+  /* ── v5 문명 시스템 진행 ── */
+  advanceFarms(city);
+  stepAnimals(city, rng);
+  maybeSpawnAnimals(city, rng);
+  if (city.tick % 4 === 0) formTribes(city, rng);
+  if (city.tick - (city.terrTick || -99) >= 8) recomputeTerritories(city);
+  if (city.chats && city.chats.length > 80) city.chats = city.chats.slice(-80);
+
   /* 밤이 되면 모닥불 곁에 모이는 잔잔한 연출 */
   if (isNightTime(city.clock) && city.weather === "clear" && city.tick % 6 === 0) {
     var fire = findStructure(city, "campfire");
@@ -1957,6 +2416,881 @@ function stepIsland(city, rng) {
   }
   return events;
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v5 사회·감정·협동·농사·사냥·의상·무기 시스템
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 감정 ──────────────────────────────────────────────── */
+function defaultEmotion() {
+  return { joy: 22, excite: 10, grateful: 0, love: 0, surprise: 0, curious: 30, tired: 10,
+           lonely: 8, sad: 0, envy: 0, anger: 0, fear: 0, pride: 0 };
+}
+function bumpEmotion(c, id, amt) {
+  if (!c.emotion) c.emotion = defaultEmotion();
+  if (c.emotion[id] == null) c.emotion[id] = 0;
+  c.emotion[id] = clamp(c.emotion[id] + amt, -100, 100);
+}
+function moodOf(c) {
+  var e = c.emotion || defaultEmotion();
+  var score = {
+    joy: e.joy + Math.max(0, (c.joy || 50) - 60) * 0.8,
+    excite: e.excite,
+    grateful: e.grateful,
+    love: e.love * 1.1,
+    surprise: e.surprise,
+    curious: e.curious * 0.82,
+    tired: Math.max(e.tired, c.energy < 35 ? (35 - c.energy) * 1.7 : 0),
+    lonely: e.lonely,
+    sad: e.sad + Math.max(0, (c.joy || 50) < 30 ? 12 : 0),
+    envy: e.envy,
+    anger: e.anger * 1.05,
+    fear: e.fear,
+    pride: e.pride
+  };
+  var best = "curious", bestV = -999;
+  for (var i = 0; i < EMOTION_ORDER.length; i++) {
+    var id = EMOTION_ORDER[i];
+    var v = score[id] || 0;
+    if (v > bestV) { bestV = v; best = id; }
+  }
+  if (bestV < 12) return { id: "curious", label: "호기심", emoji: "🤔", color: "#7fd1ae" };
+  return EMOTIONS[best] || EMOTIONS.curious;
+}
+function emotionTop(c, n) {
+  if (!c.emotion) c.emotion = defaultEmotion();
+  var out = [];
+  for (var i = 0; i < EMOTION_ORDER.length; i++) {
+    var id = EMOTION_ORDER[i];
+    var v = c.emotion[id] || 0;
+    if (v > 6) out.push({ id: id, label: EMOTIONS[id].label, emoji: EMOTIONS[id].emoji, color: EMOTIONS[id].color, value: Math.round(v) });
+  }
+  out.sort(function (a, b) { return b.value - a.value; });
+  return out.slice(0, n || 3);
+}
+function tickEmotion(c, city) {
+  if (!c.emotion) c.emotion = defaultEmotion();
+  var e = c.emotion;
+  e.joy = clamp(e.joy - 0.06 + (c.sleeping ? 0.25 : 0), -100, 100);
+  e.excite = clamp(e.excite - 0.30, -100, 100);
+  e.curious = clamp(e.curious - 0.10 + 0.05, -100, 100);
+  e.grateful = clamp(e.grateful - 0.22, -100, 100);
+  e.love = clamp(e.love - 0.02, -100, 100);
+  e.surprise = clamp(e.surprise - 0.55, -100, 100);
+  e.anger = clamp(e.anger - 0.30, -100, 100);
+  e.fear = clamp(e.fear - 0.22, -100, 100);
+  e.sad = clamp(e.sad - 0.16, -100, 100);
+  e.envy = clamp(e.envy - 0.10, -100, 100);
+  e.pride = clamp(e.pride - 0.06, -100, 100);
+  e.tired = clamp(50 - c.energy, 0, 100);
+  var since = city.tick - (c.lastChat == null ? -99 : c.lastChat);
+  if (since > 6) e.lonely = clamp(e.lonely + 0.10, 0, 100);
+  else if (since < 2) e.lonely = clamp(e.lonely - 0.7, 0, 100);
+  var w = WEATHERS[city.weather] || WEATHERS.clear;
+  if (w.id === "typhoon") e.fear = clamp(e.fear + 0.35, 0, 100);
+  else if (w.id === "rain") e.fear = clamp(e.fear + 0.10, 0, 100);
+  if (w.id === "rainbow") { e.excite = clamp(e.excite + 0.35, 0, 100); e.joy = clamp(e.joy + 0.2, 0, 100); }
+  if (c.joy > 78) e.joy = clamp(e.joy + 0.12, 0, 100);
+}
+
+/* ── 호감도·친밀도 매트릭스 ─────────────────────────────── */
+function relKey(a, b) {
+  var x = typeof a === "string" ? a : a.id;
+  var y = typeof b === "string" ? b : b.id;
+  return x < y ? x + "|" + y : y + "|" + x;
+}
+function newRelation() { return { bond: 0, chats: 0, gifts: 0, quarrels: 0, trades: 0, coops: 0, lastTick: -1 }; }
+function relationOf(city, a, b) {
+  var k = relKey(a, b);
+  if (!city.relations) city.relations = {};
+  if (!city.relations[k]) city.relations[k] = newRelation();
+  return city.relations[k];
+}
+function addBond(city, a, b, amt, kind) {
+  var r = relationOf(city, a, b);
+  r.bond = clamp(r.bond + amt, -100, 100);
+  r.lastTick = city.tick;
+  if (kind && r[kind] != null) r[kind] += 1;
+  return r;
+}
+function bondLabel(v) {
+  if (v <= -40) return { label: "원수", emoji: "💢", color: "#ef5350" };
+  if (v <= -12) return { label: "서먹함", emoji: "😒", color: "#aed581" };
+  if (v < 8) return { label: "아는 사이", emoji: "🙂", color: "#90a4ae" };
+  if (v < 26) return { label: "친구", emoji: "😊", color: "#7fd1ae" };
+  if (v < 50) return { label: "절친", emoji: "🤝", color: "#ffd166" };
+  if (v < 75) return { label: "가장 친한 벗", emoji: "💞", color: "#ff9f43" };
+  return { label: "영혼의 동반자", emoji: "💖", color: "#ff6fa5" };
+}
+function topRelations(city, c, n) {
+  var out = [];
+  Object.keys(city.relations || {}).forEach(function (k) {
+    var parts = k.split("|");
+    if (parts.indexOf(c.id) < 0) return;
+    var other = findCitizen(city, parts[0] === c.id ? parts[1] : parts[0]);
+    if (!other) return;
+    out.push({ other: other, rel: city.relations[k] });
+  });
+  out.sort(function (a, b) { return b.rel.bond - a.rel.bond; });
+  return out.slice(0, n || 4);
+}
+
+/* ── 무리(부족) ─────────────────────────────────────── */
+function tribeById(city, id) {
+  for (var i = 0; i < (city.tribes || []).length; i++) if (city.tribes[i].id === id) return city.tribes[i];
+  return null;
+}
+function tribeOf(city, c) { return c && c.tribeId ? tribeById(city, c.tribeId) : null; }
+function createTribe(city, members, rng) {
+  rng = rng || makeRng(city.tick + 11);
+  var used = (city.tribes || []).map(function (t) { return t.name; });
+  var idx = -1;
+  for (var i = 0; i < TRIBE_NAMES.length; i++) {
+    var cand = (i + (city.tribes || []).length) % TRIBE_NAMES.length;
+    if (used.indexOf(TRIBE_NAMES[cand]) < 0) { idx = cand; break; }
+  }
+  if (idx < 0) idx = Math.floor(rng() * TRIBE_NAMES.length);
+  var t = {
+    id: "t" + (city.nextId++),
+    name: TRIBE_NAMES[idx],
+    flag: TRIBE_FLAGS[idx],
+    color: TRIBE_COLORS[idx],
+    members: [],
+    founded: city.tick,
+    center: null
+  };
+  city.tribes.push(t);
+  members.forEach(function (m) { joinTribe(city, t, m); });
+  recomputeTerritories(city);
+  addLog(city, "🏴 새 무리 “" + t.flag + " " + t.name + "”" + josa(t.name, "이", "가") + " 결성됐다! " +
+    members.map(function (m) { return m.emoji + m.name; }).join(" · "), "🏴", "social");
+  return t;
+}
+function joinTribe(city, t, c) {
+  if (!t || !c) return false;
+  var old = tribeOf(city, c);
+  if (old && old.id === t.id) return false;
+  if (old) old.members = old.members.filter(function (id) { return id !== c.id; });
+  if (t.members.indexOf(c.id) < 0) t.members.push(c.id);
+  c.tribeId = t.id;
+  c.emotion = c.emotion || defaultEmotion();
+  bumpEmotion(c, "grateful", 12);
+  bumpEmotion(c, "lonely", -30);
+  c.joy = clamp(c.joy + 8, 0, 100);
+  return true;
+}
+function tribeMembers(city, t) {
+  return t.members.map(function (id) { return findCitizen(city, id); }).filter(Boolean);
+}
+function tribeCenter(city, t) {
+  var ms = tribeMembers(city, t);
+  if (!ms.length) return t.center || { gx: 11, gy: 11 };
+  var sx = 0, sy = 0;
+  ms.forEach(function (m) { sx += m.gx; sy += m.gy; });
+  var center = { gx: Math.round(sx / ms.length), gy: Math.round(sy / ms.length) };
+  t.center = center;
+  return center;
+}
+function formTribes(city, rng) {
+  rng = rng || makeRng(city.tick + 17);
+  var cs = city.citizens;
+  if (cs.length < 2) return;
+  /* 이미 무리 있는 시민과 새 시민의 합류 */
+  for (var i = 0; i < city.tribes.length; i++) {
+    var t = city.tribes[i];
+    if (t.members.length >= 5) continue;
+    for (var j = 0; j < cs.length; j++) {
+      var c = cs[j];
+      if (c.tribeId) continue;
+      var best = 0;
+      tribeMembers(city, t).forEach(function (m) { best = Math.max(best, relationOf(city, c, m).bond); });
+      if (best >= 12 && rng() < 0.35) {
+        joinTribe(city, t, c);
+        addLog(city, "🏴 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " " + t.name + "에 합류했다.", "🏴", "social");
+        break;
+      }
+    }
+  }
+  /* 새 무리 — 호감도 높은 두 사람 */
+  if (city.tribes.length < 6) {
+    var bestPair = null, bestBond = 12;
+    for (var a = 0; a < cs.length; a++) {
+      for (var b = a + 1; b < cs.length; b++) {
+        if (cs[a].tribeId || cs[b].tribeId) continue;
+        var bond = relationOf(city, cs[a], cs[b]).bond;
+        if (bond > bestBond && rng() < 0.55) { bestBond = bond; bestPair = [cs[a], cs[b]]; }
+      }
+    }
+    if (bestPair) createTribe(city, bestPair, rng);
+  }
+  /* 무리 갈라짐 — 사이가 나빠진 무리원이 탈퇴 */
+  city.tribes.slice().forEach(function (t) {
+    if (t.members.length >= 3 && rng() < 0.05) {
+      var ms = tribeMembers(city, t);
+      if (ms.length < 3) return;
+      var out = ms[ms.length - 1];
+      var avg = 0;
+      ms.forEach(function (m) { if (m.id !== out.id) avg += relationOf(city, out, m).bond; });
+      avg = avg / Math.max(1, ms.length - 1);
+      if (avg < -8) {
+        t.members = t.members.filter(function (id) { return id !== out.id; });
+        out.tribeId = null;
+        addLog(city, "💔 " + out.emoji + " " + out.name + josa(out.name, "이", "가") + " " + t.name + "를 떠났다.", "💔", "social");
+      }
+    }
+  });
+  city.tribes = city.tribes.filter(function (t) { return t.members.length > 0; });
+  recomputeTerritories(city);
+}
+function recomputeTerritories(city) {
+  city.terrMap = {};
+  city.terrTick = city.tick;
+  if (!city.tribes || !city.tribes.length) return;
+  for (var gy = 0; gy < GRID; gy++) {
+    for (var gx = 0; gx < GRID; gx++) {
+      if (!isLand(city, gx, gy) || isPond(city, gx, gy)) continue;
+      var best = null, bestD = 4.6;
+      for (var i = 0; i < city.tribes.length; i++) {
+        var cen = tribeCenter(city, city.tribes[i]);
+        var d = Math.abs(cen.gx - gx) + Math.abs(cen.gy - gy);
+        if (d < bestD) { bestD = d; best = city.tribes[i]; }
+      }
+      if (best) city.terrMap[tileKey(gx, gy)] = best.id;
+    }
+  }
+}
+function tileTribe(city, gx, gy) {
+  var id = city.terrMap && city.terrMap[tileKey(gx, gy)];
+  return id ? tribeById(city, id) : null;
+}
+
+/* ── 농사 ──────────────────────────────────────────────── */
+function cropDef(id) { return CROPS[id] || CROPS.berry; }
+function farmAt(city, gx, gy) {
+  for (var i = 0; i < (city.farms || []).length; i++) if (city.farms[i].gx === gx && city.farms[i].gy === gy) return city.farms[i];
+  return null;
+}
+function farmById(city, id) {
+  for (var i = 0; i < (city.farms || []).length; i++) if (city.farms[i].id === id) return city.farms[i];
+  return null;
+}
+function canFarmAt(city, gx, gy) {
+  if (!inBounds(gx, gy) || !isLand(city, gx, gy) || isPond(city, gx, gy)) return false;
+  if (structureAt(city, gx, gy) || natureAt(city, gx, gy) || farmAt(city, gx, gy)) return false;
+  var t = terrainAt(city, gx, gy);
+  return t === "." || t === "," || t === "h";
+}
+function createFarm(city, gx, gy, by, cropId) {
+  if (!canFarmAt(city, gx, gy)) return null;
+  var crop = cropDef(cropId || "berry");
+  var f = { id: "f" + (city.nextId++), gx: gx, gy: gy, crop: crop.id,
+            stage: 1, planted: city.tick, by: by || null, tribeId: null };
+  var owner = by ? city.citizens.filter(function (x) { return x.name === by; })[0] : null;
+  if (owner && owner.tribeId) f.tribeId = owner.tribeId;
+  city.farms.push(f);
+  addLog(city, "🌾 " + (by ? by + josa(by, "이", "가") : "창조주가") + " 밭을 일구고 " + crop.emoji + " " + crop.name + " 씨앗을 심었다.", "🌾", "farm");
+  return f;
+}
+function stageName(stage) {
+  return stage <= 1 ? "새싹" : stage === 2 ? "자라는 중" : "익음";
+}
+function advanceFarms(city) {
+  for (var i = 0; i < city.farms.length; i++) {
+    var f = city.farms[i];
+    var crop = cropDef(f.crop);
+    while (f.stage < 3 && city.tick - f.planted >= crop.grow * f.stage) f.stage++;
+    if (f.stage === 3 && !f.reapAt) f.reapAt = city.tick;
+  }
+}
+function nearestRipeFarm(city, c, range) {
+  var best = null, bestD = range || 8;
+  for (var i = 0; i < city.farms.length; i++) {
+    var f = city.farms[i];
+    if (f.stage < 3) continue;
+    var d = dist(c, f);
+    if (d < bestD) { bestD = d; best = f; }
+  }
+  return best;
+}
+function farmSpotNear(city, c, rng) {
+  for (var r = 1; r <= 4; r++) {
+    var opts = [];
+    for (var dx = -r; dx <= r; dx++) {
+      for (var dy = -r; dy <= r; dy++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        if (canFarmAt(city, c.gx + dx, c.gy + dy)) opts.push({ gx: c.gx + dx, gy: c.gy + dy });
+      }
+    }
+    if (opts.length) return pick(rng, opts);
+  }
+  return null;
+}
+function harvestFarm(city, c, f, rng) {
+  if (!f || f.stage < 3) return { ok: false };
+  rng = rng || makeRng(city.tick + 3);
+  var crop = cropDef(f.crop);
+  var n = crop.yield + (crop.id === "berry" ? 1 : 0);
+  addMaterial(c, crop.mat, n);
+  if (rng() < 0.6) addMaterial(c, "seed", 1);
+  f.stage = 1; f.planted = city.tick; f.reapAt = 0;
+  c.harvests = (c.harvests || 0) + 1;
+  city.stats.harvests = (city.stats.harvests || 0) + 1;
+  c.joy = clamp(c.joy + 9, 0, 100);
+  bumpEmotion(c, "joy", 14); bumpEmotion(c, "pride", 6);
+  c.say = pick(rng, LINES.harvest); c.sayAt = city.tick;
+  addLog(city, "🧺 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " 밭에서 " + crop.emoji + " " + crop.name + " " + n + "개를 수확했다!", "🧺", "farm");
+  remember(c, city, "🌾 " + crop.name + " 수확 +" + n);
+  return { ok: true, n: n, crop: crop };
+}
+
+/* ── 야생 동물·사냥 ─────────────────────────────────────── */
+function spawnAnimal(city, kind, gx, gy) {
+  var def = ANIMAL_KINDS[kind] || ANIMAL_KINDS.rabbit;
+  if (!inBounds(gx, gy) || !isLand(city, gx, gy) || isPond(city, gx, gy)) return null;
+  if (structureAt(city, gx, gy) || citizenAt(city, gx, gy)) return null;
+  var a = { id: "a" + (city.nextId++), kind: def.id, gx: gx, gy: gy,
+            hp: def.hp, maxHp: def.hp, state: "wander", born: city.tick, face: 1 };
+  city.animals.push(a);
+  return a;
+}
+function animalById(city, id) {
+  for (var i = 0; i < (city.animals || []).length; i++) if (city.animals[i].id === id) return city.animals[i];
+  return null;
+}
+function animalAt(city, gx, gy) {
+  for (var i = 0; i < (city.animals || []).length; i++) if (city.animals[i].gx === gx && city.animals[i].gy === gy) return city.animals[i];
+  return null;
+}
+function nearestAnimal(city, c, range) {
+  var best = null, bestD = range || 99;
+  for (var i = 0; i < (city.animals || []).length; i++) {
+    var a = city.animals[i];
+    var d = dist(c, a);
+    if (d < bestD) { bestD = d; best = a; }
+  }
+  return best;
+}
+function stepAnimals(city, rng) {
+  rng = rng || makeRng(city.tick + 23);
+  var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]];
+  for (var i = 0; i < city.animals.length; i++) {
+    var a = city.animals[i];
+    var def = ANIMAL_KINDS[a.kind] || ANIMAL_KINDS.rabbit;
+    /* 가까운 시민이 있으면 도망간다 */
+    var threat = null, td = def.shy;
+    for (var j = 0; j < city.citizens.length; j++) {
+      var c = city.citizens[j];
+      var d = Math.abs(c.gx - a.gx) + Math.abs(c.gy - a.gy);
+      if (d < td) { td = d; threat = c; }
+    }
+    if (threat) a.state = "flee";
+    else if (city.tick - (a.born || 0) > 3) a.state = "wander";
+    if (rng() < (a.state === "flee" ? 0.9 : 0.45)) {
+      var opts = [];
+      for (var k = 0; k < dirs.length; k++) {
+        var nx = a.gx + dirs[k][0], ny = a.gy + dirs[k][1];
+        if (!inBounds(nx, ny) || !isLand(city, nx, ny) || isPond(city, nx, ny)) continue;
+        if (structureAt(city, nx, ny) || farmAt(city, nx, ny)) continue;
+        if (threat) {
+          var d2 = Math.abs(threat.gx - nx) + Math.abs(threat.gy - ny);
+          if (d2 <= Math.abs(threat.gx - a.gx) + Math.abs(threat.gy - a.gy)) continue;
+        }
+        opts.push({ gx: nx, gy: ny });
+      }
+      if (opts.length) {
+        var to = pick(rng, opts);
+        a.face = to.gx >= a.gx ? 1 : -1;
+        a.gx = to.gx; a.gy = to.gy;
+      }
+    }
+    a.age = city.tick - (a.born || 0);
+  }
+}
+function weaponPower(c) {
+  var def = c.wear && c.wear.weapon ? WEAPONS[c.wear.weapon] : null;
+  if (def) return def.power;
+  if (knowsTech(c, "spear")) return 0.34;
+  if (knowsTech(c, "axe")) return 0.28;
+  return 0.16;
+}
+function huntAnimal(city, c, a, rng, coopMate) {
+  rng = rng || makeRng(city.tick + 29);
+  if (!a) return { ok: false };
+  var def = ANIMAL_KINDS[a.kind] || ANIMAL_KINDS.rabbit;
+  var power = weaponPower(c) + (coopMate ? 0.30 : 0);
+  var chance = clamp(0.18 + power * 0.85 + (c.hunts || 0) * 0.02, 0.12, 0.94);
+  var ok = rng() < chance;
+  c.lastHunt = city.tick;
+  if (ok) {
+    a.hp -= 1;
+    if (a.hp > 0) {
+      c.energy = clamp(c.energy - 5, 0, 100);
+      c.say = "맞았는데 도망갔다!"; c.sayAt = city.tick;
+      addLog(city, "🏹 " + c.name + josa(c.name, "이", "가") + " " + def.emoji + " " + def.name + josa(def.name, "을", "를") + " 급소에 맞혔지만 놓쳤다.", "🏹", "hunt");
+      return { ok: false, reason: "놓침" };
+    }
+    var mi = a.gx, mj = a.gy;
+    city.animals.splice(city.animals.indexOf(a), 1);
+    addMaterial(c, "meat", def.meat);
+    if (def.leather) addMaterial(c, "leather", def.leather);
+    c.hunts = (c.hunts || 0) + 1;
+    city.stats.hunts = (city.stats.hunts || 0) + 1;
+    c.joy = clamp(c.joy + 12, 0, 100);
+    bumpEmotion(c, "pride", 16); bumpEmotion(c, "excite", 12); bumpEmotion(c, "fear", -10);
+    c.say = pick(rng, LINES.hunt_success); c.sayAt = city.tick;
+    addLog(city, "🏹 " + c.emoji + " " + c.name + (coopMate ? "와 " + coopMate.emoji + " " + coopMate.name : "") +
+      josa(c.name, "이", "가") + " " + def.emoji + " " + def.name + josa(def.name, "을", "를") + " 사냥했다! 🥩 고기 +" + def.meat +
+      (def.leather ? " · 🟫 가죽 +" + def.leather : ""), "🏹", "hunt");
+    remember(c, city, "🏹 " + def.name + " 사냥 성공");
+    if (coopMate) {
+      addMaterial(coopMate, "meat", Math.max(1, Math.floor(def.meat / 2)));
+      addBond(city, c, coopMate, 9, "coops");
+      bumpEmotion(coopMate, "grateful", 12);
+      coopMate.say = "같이 사냥 성공!"; coopMate.sayAt = city.tick;
+    }
+    if (def.danger > 0 && rng() < def.danger) {
+      c.energy = clamp(c.energy - 14, 0, 100);
+      bumpEmotion(c, "fear", 26);
+      addLog(city, "😨 " + c.name + josa(c.name, "이", "가") + " " + def.name + "의 반격에 크게 다칠 뻔했다.", "😨", "hunt");
+    }
+    return { ok: true, def: def };
+  }
+  c.energy = clamp(c.energy - 8, 0, 100);
+  bumpEmotion(c, "anger", 6); bumpEmotion(c, "fear", 4);
+  c.say = "아깝다, 놓쳤어!"; c.sayAt = city.tick;
+  addLog(city, "🏃 " + c.name + josa(c.name, "이", "가") + " " + def.emoji + " " + def.name + josa(def.name, "을", "를") + " 쫓았지만 놓쳤다.", "🏃", "hunt");
+  return { ok: false, reason: "놓침" };
+}
+function maybeSpawnAnimals(city, rng) {
+  if (city.animals.length >= 5) return;
+  if (city.tick < 4) return;
+  if (rng() > (city.animals.length < 2 ? 0.14 : 0.06)) return;
+  var spot = randomLandTile(city, rng);
+  if (!spot) return;
+  var kind = pick(rng, ["rabbit", "rabbit", "deer", "boar"]);
+  var a = spawnAnimal(city, kind, spot.gx, spot.gy);
+  if (a) {
+    var ad = ANIMAL_KINDS[kind];
+    addLog(city, "🐾 야생 " + ad.emoji + " " + ad.name + josa(ad.name, "이", "가") + " 섬에 나타났다.", "🐾", "hunt");
+  }
+}
+
+/* ── 옷·무기 장비 ────────────────────────────────────── */
+function gearDef(id) {
+  return OUTFITS[id] || WEAPONS[id] || null;
+}
+function gearType(id) { return OUTFITS[id] ? "outfit" : WEAPONS[id] ? "weapon" : null; }
+function typeOfGear(id) { return gearType(id); }
+function wornDef(c, type) {
+  var id = c.wear && c.wear[type];
+  return id ? gearDef(id) : null;
+}
+function addGear(city, c, id) {
+  var type = gearType(id);
+  if (!type) return null;
+  var item = { uid: "g" + (city.nextId++), id: id, type: type };
+  c.gear = c.gear || [];
+  c.gear.push(item);
+  if (!c.wear) c.wear = { outfit: null, weapon: null };
+  if (!c.wear[type]) c.wear[type] = id;
+  return item;
+}
+function equipGear(c, id) {
+  var type = gearType(id);
+  if (!type) return false;
+  c.wear = c.wear || { outfit: null, weapon: null };
+  c.wear[type] = id;
+  return true;
+}
+function hasGear(c, id) { return (c.gear || []).some(function (g) { return g.id === id; }); }
+function spareGear(c) {
+  var used = {};
+  return (c.gear || []).filter(function (g) {
+    if (c.wear && c.wear[g.type] === g.id && !used[g.type]) { used[g.type] = 1; return false; }
+    return true;
+  });
+}
+function craftGear(city, c, recipe, rng) {
+  var id = recipe.gear;
+  var def = gearDef(id);
+  if (!def) return null;
+  addGear(city, c, id);
+  if (!c.wear) c.wear = { outfit: null, weapon: null };
+  c.wear[typeOfGear(id)] = id;
+  c.say = def.emoji + " " + def.name + " 완성!"; c.sayAt = city.tick;
+  c.joy = clamp(c.joy + 8, 0, 100);
+  bumpEmotion(c, "pride", 14); bumpEmotion(c, "excite", 10);
+  addLog(city, "👕 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " " + recipe.formula + "로 " +
+    def.emoji + " " + def.name + josa(def.name, "을", "를") + " 만들었다! 몸에 바로 걸쳤다.", "👕", "craft");
+  return def;
+}
+
+/* ── 물물교환 ──────────────────────────────────────────── */
+function giveMaterial(c, id, n) { addMaterial(c, id, n); }
+function tryBarter(city, a, b, rng) {
+  rng = rng || makeRng(city.tick + 31);
+  if (!a || !b || a.id === b.id) return { ok: false };
+  var want = [], give = [];
+  var matIds = MATERIAL_ORDER.concat(Object.keys(city.customMats || {}));
+  for (var i = 0; i < matIds.length; i++) {
+    var id = matIds[i];
+    var ac = invCount(a, id), bc = invCount(b, id);
+    if (ac >= 2 && bc === 0) give.push(id);
+    if (bc >= 2 && ac === 0) want.push(id);
+  }
+  /* 장비 중 안 쓰는 중복 */
+  var aExtra = spareGear(a);
+  var bExtra = spareGear(b);
+  /* 남는 옷·무기끼리, 또는 남는 장비와 재료를 맞바꾼다 */
+  if (aExtra.length && bExtra.length) {
+    var ga2 = aExtra[0], gb2 = bExtra[0];
+    a.gear = a.gear.filter(function (g) { return g.uid !== ga2.uid; });
+    b.gear = b.gear.filter(function (g) { return g.uid !== gb2.uid; });
+    a.gear.push(gb2); b.gear.push(ga2);
+    if (a.wear[gb2.type] === gb2.id) a.wear[gb2.type] = null;
+    if (b.wear[ga2.type] === ga2.id) b.wear[ga2.type] = null;
+    a.wear[gb2.type] = gb2.id;
+    b.wear[ga2.type] = ga2.id;
+    var da2 = gearDef(ga2.id) || {}, db2 = gearDef(gb2.id) || {};
+    addBond(city, a, b, 8, "trades");
+    bumpEmotion(a, "grateful", 8); bumpEmotion(b, "grateful", 8);
+    a.say = (db2.emoji || "") + " ↔ " + (da2.emoji || "") + " 바꾸자!"; a.sayAt = city.tick;
+    b.say = "좋아, 잘 입을게!"; b.sayAt = city.tick;
+    city.stats.trades = (city.stats.trades || 0) + 1;
+    city.chats.push({ tick: city.tick, a: a.id, b: b.id, kind: "trade", text: a.name + " ⇄ " + b.name + " · " + (da2.name || "") + " ↔ " + (db2.name || "") });
+    addLog(city, "👕🤝 옷·무기 교환 · " + a.emoji + " " + a.name + " ↔ " + b.emoji + " " + b.name + " · " +
+      (da2.emoji || "") + " " + (da2.name || "") + " ↔ " + (db2.emoji || "") + " " + (db2.name || ""), "🤝", "social");
+    return { ok: true, gear: true };
+  }
+  if (aExtra.length && want.length) {
+    var gg = aExtra[0], mm = pick(rng, want);
+    a.gear = a.gear.filter(function (g) { return g.uid !== gg.uid; });
+    b.gear.push(gg);
+    if (a.wear[gg.type] === gg.id) a.wear[gg.type] = null;
+    if (!b.wear[gg.type]) b.wear[gg.type] = gg.id;
+    takeMaterial(b, mm, 1); addMaterial(a, mm, 1);
+    var gd2 = gearDef(gg.id) || {}, md2 = materialDef(city, mm);
+    addBond(city, a, b, 7, "trades");
+    bumpEmotion(b, "grateful", 12);
+    a.say = "내 " + (gd2.name || "장비") + "랑 " + md2.name + " 바꿀래?"; a.sayAt = city.tick;
+    b.say = "좋아, 잘 쓸게!"; b.sayAt = city.tick;
+    city.stats.trades = (city.stats.trades || 0) + 1;
+    addLog(city, "👕🤝 장비 교환 · " + a.emoji + " " + a.name + "의 " + (gd2.emoji || "") + " " + (gd2.name || "") +
+      " ↔ " + b.emoji + " " + b.name + "의 " + md2.emoji + " " + md2.name, "🤝", "social");
+    return { ok: true, gear: true };
+  }
+  if ((!give.length || !want.length) && !(aExtra.length || bExtra.length)) {
+    /* 서로 다른 재료를 하나씩 교환 */
+    var aKinds = materialKinds(a), bKinds = materialKinds(b);
+    var aOnly = aKinds.filter(function (k) { return bKinds.indexOf(k) < 0; });
+    var bOnly = bKinds.filter(function (k) { return aKinds.indexOf(k) < 0; });
+    if (aOnly.length && bOnly.length && rng() < 0.55) {
+      var g1 = pick(rng, aOnly), g2 = pick(rng, bOnly);
+      takeMaterial(a, g1, 1); addMaterial(b, g1, 1);
+      takeMaterial(b, g2, 1); addMaterial(a, g2, 1);
+      var d1 = materialDef(city, g1), d2 = materialDef(city, g2);
+      addBond(city, a, b, 5, "trades");
+      bumpEmotion(a, "grateful", 6); bumpEmotion(b, "grateful", 6);
+      a.say = d1.emoji + " ↔ " + d2.emoji + " 바꾸자!"; a.sayAt = city.tick;
+      b.say = "좋아, 거래 성사!"; b.sayAt = city.tick;
+      city.stats.trades = (city.stats.trades || 0) + 1;
+      city.chats.push({ tick: city.tick, a: a.id, b: b.id, kind: "trade", text: a.name + " ⇄ " + b.name + " · " + d1.name + " ↔ " + d2.name });
+      addLog(city, "🤝 물물교환 · " + a.emoji + " " + a.name + " ↔ " + b.emoji + " " + b.name + " · " +
+        d1.emoji + " " + d1.name + " ↔ " + d2.emoji + " " + d2.name, "🤝", "social");
+      return { ok: true, g1: g1, g2: g2 };
+    }
+    return { ok: false };
+  }
+  if (give.length && want.length) {
+    var ga = pick(rng, give), gb = pick(rng, want);
+    takeMaterial(a, ga, 1); addMaterial(b, ga, 1);
+    takeMaterial(b, gb, 1); addMaterial(a, gb, 1);
+    var da = materialDef(city, ga), db = materialDef(city, gb);
+    addBond(city, a, b, 7, "trades");
+    bumpEmotion(a, "grateful", 8); bumpEmotion(b, "grateful", 8);
+    a.say = da.emoji + " ↔ " + db.emoji + " 교환하자!"; a.sayAt = city.tick;
+    b.say = "필요했어. 고마워!"; b.sayAt = city.tick;
+    city.stats.trades = (city.stats.trades || 0) + 1;
+    city.chats.push({ tick: city.tick, a: a.id, b: b.id, kind: "trade", text: a.name + " ⇄ " + b.name + " · " + da.name + " ↔ " + db.name });
+    addLog(city, "🤝 물물교환 · " + a.emoji + " " + a.name + " ↔ " + b.emoji + " " + b.name + " · " +
+      da.emoji + " " + da.name + " ↔ " + db.emoji + " " + db.name, "🤝", "social");
+    return { ok: true, g1: ga, g2: gb };
+  }
+  return { ok: false };
+}
+
+/* ── 대화(티키타카) ─────────────────────────────────────── */
+function sayTo(city, c, text) {
+  c.say = String(text || "").slice(0, 60);
+  c.sayAt = city.tick;
+  c.lastChat = city.tick;
+}
+function chatTopic(city, a, b, rng) {
+  var rel = relationOf(city, a, b);
+  var ea = a.emotion || defaultEmotion();
+  if (rel.bond < -10 || ea.anger > 30 || ea.envy > 35) return "quarrel";
+  if (rel.bond > 26 && ea.love > 25) return "compliment";
+  if (ea.grateful > 25 || ea.love > 20) return "gift";
+  if (a.hunger > 60 && invCount(b, "fruit") > 0) return "share";
+  if (a.tribeId && a.tribeId === b.tribeId && rng() < 0.22) return "tribe";
+  var teachable = (a.techs || []).filter(function (id) { return !knowsTech(b, id) && city.techs[id]; });
+  if (teachable.length && rng() < 0.30) return "info";
+  if (rng() < 0.34) return "trade";
+  if (rng() < 0.22) return "coop";
+  if (rel.bond < 4 && rel.chats > 2) return "reconcile";
+  return "greet";
+}
+function converse(city, a, b, rng) {
+  rng = rng || makeRng(city.tick + 37);
+  if (!a || !b || a.id === b.id) return null;
+  var topic = chatTopic(city, a, b, rng);
+  var rel = relationOf(city, a, b);
+  var lines = [];
+  var lineFor = function (who, other) {
+    var arr = LINES[topic] || LINES.greet;
+    return pick(rng, arr).replace("{other}", other.name);
+  };
+  var aLine = lineFor(a, b), bLine = "";
+  var logKind = "social";
+
+  if (topic === "info") {
+    var teachable = (a.techs || []).filter(function (id) { return !knowsTech(b, id) && city.techs[id]; });
+    if (teachable.length) {
+      var tid = pick(rng, teachable);
+      var t = teachTech(city, a, b, rng);
+      aLine = "야, " + b.name + ". " + (city.techs[tid] ? city.techs[tid].name : "이거") + " 만드는 법 알려줄까?";
+      bLine = "정말? 가르쳐 줘!";
+      logKind = "teach";
+      bumpEmotion(b, "grateful", 14); addBond(city, a, b, 6, "chats");
+    }
+  } else if (topic === "gift" || topic === "share") {
+    var kinds = materialKinds(a);
+    var pickGift = null;
+    for (var i = 0; i < kinds.length; i++) {
+      if (invCount(a, kinds[i]) >= (kinds[i] === "fruit" ? 1 : 2)) { pickGift = kinds[i]; break; }
+    }
+    if (pickGift) {
+      takeMaterial(a, pickGift, 1); addMaterial(b, pickGift, 1);
+      var gd = materialDef(city, pickGift);
+      a.gifts = (a.gifts || 0) + 1;
+      aLine = b.name + ", 이거 내가 " + gd.name + " 하나 남는 게 있어. 줄게!";
+      bLine = "고마워! 소중히 쓸게.";
+      addBond(city, a, b, 9, "gifts");
+      bumpEmotion(b, "grateful", 18); bumpEmotion(a, "joy", 10);
+    }
+  } else if (topic === "trade") {
+    var tr = tryBarter(city, a, b, rng);
+    if (tr.ok) { aLine = ""; bLine = ""; }
+  } else if (topic === "coop") {
+    var mate = nearestCitizen(city, a);
+    var heavy = nearestNature(city, a, ["boulder"]);
+    b.coopOffer = { from: a.id, until: city.tick + 8, kind: heavy ? "stone" : "monument" };
+    aLine = "우리 같이 돌을 옮겨볼까? 둘이면 거뜬할 거야.";
+    bLine = "좋아, 손잡고 해보자!";
+    bumpEmotion(b, "excite", 8);
+    addBond(city, a, b, 3, "chats");
+  } else if (topic === "quarrel") {
+    a.quarrels = (a.quarrels || 0) + 1;
+    aLine = "요즘 네 행동은 좀 아니라고 생각해.";
+    bLine = "뭐? 나도 할 말 있어!";
+    addBond(city, a, b, -9, "quarrels");
+    bumpEmotion(a, "anger", 16); bumpEmotion(b, "sad", 14); bumpEmotion(b, "anger", 8);
+    logKind = "quarrel";
+  } else if (topic === "reconcile") {
+    aLine = "전에 내가 너무 심하게 말했지. 미안해, " + b.name + ".";
+    bLine = "괜찮아. 나도 서운했지만 이제 풀자.";
+    addBond(city, a, b, 7, "chats");
+    bumpEmotion(b, "grateful", 12); bumpEmotion(a, "grateful", 6);
+  } else if (topic === "compliment") {
+    aLine = b.name + ", 너는 정말 대단해. 함께 있어서 좋아.";
+    bLine = "나도 네가 좋아. 고마워.";
+    addBond(city, a, b, 6, "chats");
+    bumpEmotion(a, "love", 8); bumpEmotion(b, "love", 10); bumpEmotion(b, "grateful", 8);
+  } else if (topic === "tribe") {
+    aLine = "우리 " + (tribeOf(city, a) ? tribeOf(city, a).name : "무리") + " 모두 모여서 뭐 할까?";
+    bLine = "같이 밭을 넓히거나 집을 고치자!";
+    addBond(city, a, b, 4, "chats");
+  } else {
+    aLine = aLine || (b.name + ", 안녕!");
+    bLine = pick(rng, ["어, " + a.name + "!", "잘 지냈어?", "같이 어디 가볼까?", "오늘도 좋은 날이야"]);
+    addBond(city, a, b, 3, "chats");
+  }
+  if (!bLine) bLine = "좋아!";
+  if (aLine) sayTo(city, a, aLine);
+  if (bLine) sayTo(city, b, bLine);
+  bumpEmotion(a, "curious", -4); bumpEmotion(b, "lonely", -12);
+  a.joy = clamp(a.joy + 3, 0, 100); b.joy = clamp(b.joy + 3, 0, 100);
+  rel.chats += 1; rel.lastTick = city.tick;
+  city.stats.chats = (city.stats.chats || 0) + 1;
+  var text = a.name + ": “" + String(aLine).slice(0, 40) + "” · " + b.name + ": “" + String(bLine).slice(0, 40) + "”";
+  city.chats.push({ tick: city.tick, a: a.id, b: b.id, kind: logKind, text: text });
+  if (city.chats.length > 80) city.chats = city.chats.slice(-80);
+  addLog(city, "💬 " + a.emoji + " " + String(aLine).slice(0, 46) + "  →  " + b.emoji + " " + String(bLine).slice(0, 46), "💬", logKind);
+  return { topic: topic, a: aLine, b: bLine };
+}
+
+/* ── 협동 작업 ─────────────────────────────────────────── */
+function startCoop(city, a, b, kind, target) {
+  if (!a || !b) return false;
+  var t = target || { gx: Math.round((a.gx + b.gx) / 2), gy: Math.round((a.gy + b.gy) / 2) };
+  queueAction(city, a, { action: "coop", target: t, mateId: b.id, coopKind: kind, say: pick(makeRng(city.tick + 3), LINES.coop).replace("{other}", b.name) });
+  queueAction(city, b, { action: "coop", target: { gx: t.gx, gy: t.gy }, mateId: a.id, coopKind: kind });
+  addBond(city, a, b, 4, "coops");
+  return true;
+}
+function resolveCoop(city, c, a, rng) {
+  var mate = findCitizen(city, a.mateId);
+  var pair = mate && dist(c, mate) <= 2;
+  var kind = a.coopKind || "stone";
+  if (!pair) {
+    c.energy = clamp(c.energy - 6, 0, 100);
+    c.say = "혼자서는 무거워서 못 들겠어…"; c.sayAt = city.tick;
+    addLog(city, "😖 " + c.name + josa(c.name, "이", "가") + " 무거운 돌을 혼자 들려다 놓쳤다. 누가 도와줘야 할 것 같다.", "😖", "social");
+    return;
+  }
+  mate.pending = null; mate.action = "idle"; mate.path = null; mate.route = null;
+  c.joy = clamp(c.joy + 10, 0, 100); mate.joy = clamp(mate.joy + 8, 0, 100);
+  bumpEmotion(c, "pride", 10); bumpEmotion(mate, "grateful", 10);
+  addBond(city, c, mate, 10, "coops");
+  if (kind === "stone") {
+    addMaterial(c, "stone", 2); addMaterial(mate, "stone", 2);
+    addLog(city, "🤝 협동! " + c.emoji + " " + c.name + "와 " + mate.emoji + " " + mate.name + josa(mate.name, "이", "가") +
+      " 둘이 함께 무거운 바위를 들어 올려 돌을 나눠 가졌다. (🪨 +2씩)", "🤝", "social");
+    c.say = "둘이니 거뜬하다!"; mate.say = "힘 합치니까 되네!";
+    c.sayAt = city.tick; mate.sayAt = city.tick;
+  } else if (kind === "hunt") {
+    var prey = nearestAnimal(city, c, 4);
+    if (prey) huntAnimal(city, c, prey, rng, mate);
+    else {
+      addLog(city, "🤝 " + c.name + "와 " + mate.name + "가 함께 사냥을 준비했지만 동물이 이미 달아났다.", "🤝", "hunt");
+    }
+  } else if (kind === "monument") {
+    buildMonument(city, c, null, a.target && a.target.gx, a.target && a.target.gy);
+    c.say = "우리 둘의 작품이다!"; mate.say = "멋지다!";
+  } else {
+    addLog(city, "🤝 " + c.name + "와 " + mate.name + "가 힘을 합쳐 일을 끝냈다.", "🤝", "social");
+  }
+}
+
+/* ── 집·조형물 ─────────────────────────────────────────── */
+function houseStyleFor(city, c, rng) {
+  var p = String(c.persona || "");
+  if (/정원|꽃|다정/.test(p)) return "leaf";
+  if (/개척|튼튼|용감/.test(p)) return "log";
+  if (/발명|탐험/.test(p)) return "tower";
+  if (/놀이|노래|에너지/.test(p)) return "tent";
+  if (/낚시|바다|밤하늘/.test(p)) return "shell";
+  if (/잠|느긋/.test(p)) return "stone";
+  var keys = Object.keys(HOUSE_STYLES);
+  return keys[Math.floor((rng ? rng() : hashStrLocal(c.id)) * keys.length) % keys.length];
+}
+function hashStrLocal(s) {
+  var h = 2166136261;
+  s = String(s || "");
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) / 4294967296;
+}
+function homeOf(city, c) {
+  if (!c || !c.home) return null;
+  return structureById(city, c.home);
+}
+function buildHouse(city, c, gx, gy) {
+  var spot = (gx != null && gx >= 0) ? { gx: gx, gy: gy } : freeTileNear(city, c, makeRng(city.tick + 41));
+  if (!spot) return null;
+  var res = placeStructure(city, "house", spot.gx, spot.gy, c.name);
+  if (!res.ok) return null;
+  takeMaterial(c, "log", Math.min(2, invCount(c, "log")));
+  takeMaterial(c, "vine", Math.min(1, invCount(c, "vine")));
+  takeMaterial(c, "stone", Math.min(1, invCount(c, "stone")));
+  var style = houseStyleFor(city, c);
+  res.structure.style = style;
+  res.structure.owner = c.id;
+  res.structure.tribeId = c.tribeId || null;
+  c.home = res.structure.id;
+  c.builds = (c.builds || 0) + 1;
+  city.stats.houses = (city.stats.houses || 0) + 1;
+  bumpEmotion(c, "pride", 22); bumpEmotion(c, "joy", 14);
+  c.say = "내 집이다!"; c.sayAt = city.tick;
+  var hd = HOUSE_STYLES[style];
+  addLog(city, "🏡 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " " + hd.emoji + " " + hd.name + josa(hd.name, "을", "를") +
+    " 지었다! 시민마다 집 모양이 다르다.", "🏡", "build");
+  return res.structure;
+}
+function buildMonument(city, c, styleId, gx, gy) {
+  var spot = (gx != null && gx >= 0 && tileFree(city, gx, gy)) ? { gx: gx, gy: gy } : freeTileNear(city, c, makeRng(city.tick + 43));
+  if (!spot) return null;
+  var res = placeStructure(city, "monument", spot.gx, spot.gy, c.name);
+  if (!res.ok) return null;
+  var style = styleId || MONUMENT_ORDER[Math.floor((hashStrLocal(c.id) * 100 + city.tick) % MONUMENT_ORDER.length)];
+  res.structure.style = style;
+  res.structure.by = c.name;
+  var md = MONUMENTS[style] || MONUMENTS.stone_tower;
+  city.artworks.push({ id: res.structure.id, style: style, name: md.name, emoji: md.emoji, desc: md.desc, by: c.name, tick: city.tick });
+  city.stats.monuments = (city.stats.monuments || 0) + 1;
+  bumpEmotion(c, "pride", 26); bumpEmotion(c, "excite", 16);
+  c.say = md.emoji + " " + md.name + " 완성!"; c.sayAt = city.tick;
+  addLog(city, "🗿 창작 조형물 · " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " " + md.emoji + " " + md.name +
+    josa(md.name, "을", "를") + " 빚어 세웠다 — " + md.desc, "🗿", "discover");
+  return res.structure;
+}
+
+/* ── 사람 추가·빼기 ─────────────────────────────────────── */
+var NAME_POOL = ["하늘", "나래", "소금", "바다", "이슬", "노을", "겨울", "여름", "솔", "구름",
+                 "호수", "별", "다람", "하루", "온새미", "초록", "미르", "새벽", "율무", "보리"];
+var PERSONA_POOL = ["호기심 많은 탐험가", "다정한 정원사", "용감한 사냥꾼", "느긋한 어부", "수다스러운 이야기꾼",
+                    "부지런한 농부", "조용한 관찰자", "장난꾸러기", "엄격한 대장", "꿈꾸는 예술가"];
+var EMOJI_POOL = ["🐻", "🐰", "🐢", "🦉", "🐬", "🦋", "🐝", "🦕", "🐙", "🦜", "🐺", "🦝"];
+var COLOR_POOL = ["#ff9f43", "#ff6fa5", "#4fc3f7", "#7fd1ae", "#b39ddb", "#90caf9", "#ff8a65", "#ffd166",
+                  "#a5d6a7", "#f48fb1", "#81d4fa", "#ce93d8"];
+function addCitizen(city, opts, rng) {
+  rng = rng || makeRng((city.nextId * 2654435761) >>> 0);
+  if (city.citizens.length >= MAX_CITIZENS) return { ok: false, reason: "섬에는 최대 " + MAX_CITIZENS + "명까지 살 수 있어요" };
+  opts = opts || {};
+  var index = city.citizens.length;
+  var tpl = DEFAULT_CITIZENS[index % DEFAULT_CITIZENS.length];
+  var c = makeCitizen(index, city, rng);
+  var nid = city.nextId++;
+  while (findCitizen(city, "c" + nid)) nid = city.nextId++;
+  c.id = "c" + nid;
+  c.name = String(opts.name || "").trim() || pick(rng, NAME_POOL) + (index + 1);
+  c.emoji = opts.emoji || pick(rng, EMOJI_POOL);
+  c.color = opts.color || pick(rng, COLOR_POOL);
+  c.persona = String(opts.persona || "").trim() || pick(rng, PERSONA_POOL);
+  c.goal = opts.goal || (c.persona + "로서 섬에 흔적 남기기");
+  if (opts.provider && BRAIN_PROVIDERS[opts.provider]) c.brain = defaultBrain(opts.provider);
+  c.brain = normalizeBrain(c.brain);
+  var spot = null;
+  for (var i = 0; i < 40; i++) {
+    var s = startTiles()[Math.floor(rng() * 8)];
+    if (!citizenAt(city, s.gx, s.gy)) { spot = s; break; }
+  }
+  if (!spot) spot = freeTileNear(city, c, rng) || { gx: 11, gy: 11 };
+  c.gx = spot.gx; c.gy = spot.gy;
+  city.citizens.push(c);
+  addLog(city, "✨ 새 시민 " + c.emoji + " " + c.name + "(" + c.persona + ")" + josa(c.name, "이", "가") + " 섬에 도착했다! 모두 환영해 줘.", "✨", "system");
+  city.citizens.forEach(function (o) {
+    if (o.id !== c.id) { relationOf(city, o, c); bumpEmotion(o, "curious", 6); }
+  });
+  return { ok: true, citizen: c };
+}
+function removeCitizen(city, id) {
+  if (city.citizens.length <= MIN_CITIZENS) return { ok: false, reason: "최소 " + MIN_CITIZENS + "명은 남겨 둬야 해요" };
+  var idx = -1;
+  for (var i = 0; i < city.citizens.length; i++) if (city.citizens[i].id === id) idx = i;
+  if (idx < 0) return { ok: false, reason: "그런 시민이 없어요" };
+  var c = city.citizens[idx];
+  city.citizens.splice(idx, 1);
+  Object.keys(city.relations || {}).forEach(function (k) {
+    if (k.split("|").indexOf(id) >= 0) delete city.relations[k];
+  });
+  city.tribes.forEach(function (t) { t.members = t.members.filter(function (m) { return m !== id; }); });
+  city.tribes = city.tribes.filter(function (t) { return t.members.length > 0; });
+  recomputeTerritories(city);
+  addLog(city, "👋 " + c.emoji + " " + c.name + josa(c.name, "이", "가") + " 섬을 떠났다. 남은 시민들이 오래 바라봤다.", "👋", "system");
+  return { ok: true, citizen: c };
+}
+
+/* @@ISLAND_V5_SYSTEMS_END@@ */
 
 /* ══════════════════ 저장·불러오기 ══════════════════ */
 function exportState(city) {
@@ -1983,6 +3317,14 @@ function exportState(city) {
     nextId: city.nextId,
     hint: city.hint,
     watch: city.watch,
+    farms: city.farms || [],
+    animals: city.animals || [],
+    tribes: city.tribes || [],
+    relations: city.relations || {},
+    chats: (city.chats || []).slice(-60),
+    artworks: city.artworks || [],
+    terrMap: city.terrMap || {},
+    terrTick: city.terrTick,
     stats: city.stats
   });
 }
@@ -2008,6 +3350,14 @@ function importState(json, opts) {
     city.hint = raw.hint && raw.hint.text ? raw.hint : null;
     city.watch = !!raw.watch;
     city.stats = Object.assign(city.stats, raw.stats || {});
+    city.farms = Array.isArray(raw.farms) ? raw.farms.filter(function (f) { return f && f.gx != null && f.gy != null && CROPS[f.crop]; }) : [];
+    city.animals = Array.isArray(raw.animals) ? raw.animals.filter(function (a) { return a && ANIMAL_KINDS[a.kind]; }) : [];
+    city.tribes = Array.isArray(raw.tribes) ? raw.tribes.filter(function (t) { return t && Array.isArray(t.members); }) : [];
+    city.relations = raw.relations && typeof raw.relations === "object" ? raw.relations : {};
+    city.chats = Array.isArray(raw.chats) ? raw.chats.slice(-60) : [];
+    city.artworks = Array.isArray(raw.artworks) ? raw.artworks : [];
+    city.terrMap = raw.terrMap && typeof raw.terrMap === "object" ? raw.terrMap : {};
+    city.terrTick = isFinite(raw.terrTick) ? raw.terrTick : -99;
     city.citizens = raw.citizens.map(function (src, index) {
       var base = makeCitizen(index, city, makeRng(index + 1));
       var c = Object.assign(base, src || {});
@@ -2016,6 +3366,16 @@ function importState(json, opts) {
       c.memory = Array.isArray(src && src.memory) ? src.memory.slice(-24) : base.memory;
       c.memo = Array.isArray(src && src.memo) ? src.memo.slice(-8) : [];
       c.brain = normalizeBrain(src && src.brain);
+      c.emotion = Object.assign(defaultEmotion(), (src && src.emotion) || {});
+      c.wear = Object.assign({ outfit: null, weapon: null }, (src && src.wear) || {});
+      c.gear = Array.isArray(src && src.gear) ? src.gear.filter(function (g) { return g && gearType(g.id); }) : [];
+      c.home = (src && src.home) || null;
+      c.tribeId = (src && src.tribeId) || null;
+      c.mood = (src && src.mood) || "curious";
+      c.lastChat = src && isFinite(src.lastChat) ? src.lastChat : -99;
+      c.lastHunt = src && isFinite(src.lastHunt) ? src.lastHunt : -99;
+      c.lastTrade = src && isFinite(src.lastTrade) ? src.lastTrade : -99;
+      c.lastFarm = src && isFinite(src.lastFarm) ? src.lastFarm : -99;
       c.pending = null; c.path = null; c.target = null; c.route = null;
       c.thinking = false; c.apiWait = 0;
       c.apiFallbackUntil = 0;
@@ -2027,6 +3387,16 @@ function importState(json, opts) {
       }
       return c;
     });
+    var ids = city.citizens.map(function (c) { return c.id; });
+    city.tribes.forEach(function (t) {
+      t.members = (t.members || []).filter(function (id) { return ids.indexOf(id) >= 0; });
+    });
+    city.tribes = city.tribes.filter(function (t) { return t.members.length > 0; });
+    city.citizens.forEach(function (c) {
+      if (c.tribeId && !tribeById(city, c.tribeId)) c.tribeId = null;
+      if (c.home && !structureById(city, c.home)) c.home = null;
+    });
+    recomputeTerritories(city);
     return city;
   } catch (e) { return null; }
 }

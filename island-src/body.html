@@ -12,6 +12,7 @@
         <button class="pill weather-pill" id="weatherPill" title="날씨 바꾸기">
           <span id="weatherIcon">☀️</span><span id="weatherLabel">맑음</span>
         </button>
+        <button class="icon-btn" id="btnPeople" aria-label="시민 추가·빼기">👥</button>
         <button class="icon-btn" id="btnCodex" aria-label="문명 발명 도감">📖</button>
         <button class="icon-btn" id="btnLog" aria-label="관찰 일지">📜</button>
         <button class="icon-btn" id="btnSettings" aria-label="설정">⚙️</button>
@@ -69,6 +70,29 @@
           <p class="hint-note">야자수·바위·덩불·열매·갈대를 심고, 연못을 파거나 🧽로 지웁니다.</p>
         </div>
 
+        <div class="panel" data-panel="farm">
+          <div class="panel-head"><b>🌾 농사·사냥</b><span>밭을 일구고 야생 동물을 부르세요</span></div>
+          <div class="mini-stats" id="farmStats"></div>
+          <div class="chips row3" style="grid-template-columns:repeat(2,1fr);gap:6px">
+            <button id="btnTillFarm">🧑‍🌾 밭 개간</button>
+            <button id="btnGiveSeed">🌰 씨앗 5개</button>
+            <button id="btnPlantSapling">🌳 묘목 심기</button>
+            <button id="btnSpawnAnimal">🐗 동물 부르기</button>
+          </div>
+          <p class="hint-note">밭을 개간하고 섬을 터치하면 그 칸에 밭이 생깁니다. AI들이 씨앗을 심고, 익으면 스스로 수확합니다.</p>
+        </div>
+
+        <div class="panel" data-panel="society">
+          <div class="panel-head"><b>🌍 무리·관계</b><span>호감도·대화·물물교환</span></div>
+          <div class="mini-stats" id="societyStats"></div>
+          <div class="tribe-list" id="tribeList"></div>
+          <div class="chat-list" id="chatList"></div>
+          <div class="panel-foot">
+            <button class="ghost" id="btnPeoplePanel">👥 시민 추가·빼기</button>
+            <button class="ghost" id="btnChatMore">💬 대화 더 보기</button>
+          </div>
+        </div>
+
         <div class="panel" data-panel="hint">
           <div class="panel-head"><b>📢 하늘의 힌트·계시</b><span>모든 AI가 듣고 기억합니다</span></div>
           <div class="voice-row">
@@ -99,6 +123,8 @@
         <button class="tab active" data-tab="mat"><i>🪵</i><span>재료</span></button>
         <button class="tab" data-tab="nature"><i>🌦️</i><span>자연</span></button>
         <button class="tab" data-tab="terrain"><i>🌱</i><span>지형</span></button>
+        <button class="tab" data-tab="farm"><i>🌾</i><span>농사</span></button>
+        <button class="tab" data-tab="society"><i>🌍</i><span>사회</span></button>
         <button class="tab" data-tab="hint"><i>📢</i><span>계시</span></button>
         <button class="tab" data-tab="codex"><i>📖</i><span>도감</span></button>
       </nav>
@@ -147,6 +173,11 @@
       <div class="stat"><label>기분</label><b id="citJoy">65</b></div>
       <div class="stat"><label>배고픔</label><b id="citHunger">20</b></div>
     </div>
+    <div class="cit-mood" id="citMood"></div>
+    <div class="cit-sec"><h4>💗 지금 감정</h4><div class="chips small" id="citEmotions"></div></div>
+    <div class="cit-sec"><h4>🏴 무리</h4><p class="cit-now" id="citTribe"></p></div>
+    <div class="cit-sec"><h4>👕 옷 · 무기</h4><div class="chips small" id="citGear"></div></div>
+    <div class="cit-sec"><h4>💞 가까운 사이</h4><ul class="mem" id="citRelations"></ul></div>
     <div class="cit-goal" id="citGoal"></div>
     <div class="cit-think" id="citThink"></div>
     <div class="cit-sec"><h4>🎒 소지 재료</h4><div class="chips small" id="citInventory"></div></div>
@@ -226,6 +257,31 @@
     <textarea id="customTrait" maxlength="60" placeholder="성질 설명 (예: 뜨겁고 단단하다 · 깨면 무언가 나온다)"></textarea>
     <button class="primary wide" id="btnCustomDrop">🎁 지금 섬에 떨어뜨리기</button>
     <p class="hint">적은 성질을 AI가 읽고 다르게 실험합니다. 커스텀 재료끼리 섞으면 LLM이 새 발명 이름을 즉석에서 지어냅니다.</p>
+  </div>
+</div>
+
+<!-- 시민 추가·빼기 -->
+<div class="sheet" id="sheetPeople" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-card">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><b>👥 시민 추가 · 빼기</b><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+    <p class="unknown-note" id="peopleCount"></p>
+    <div class="people-list" id="peopleList"></div>
+    <div class="add-citizen">
+      <h4>✨ 새 시민 맞이하기</h4>
+      <div class="row">
+        <input id="newCitName" class="grow-input" maxlength="10" placeholder="이름 (비우면 즉시 생성)">
+        <input id="newCitEmoji" class="emoji-input" maxlength="4" value="🐻" aria-label="이모지">
+      </div>
+      <input id="newCitPersona" class="grow-input wide" maxlength="24" placeholder="성격 (예: 다정한 정원사)">
+      <div class="provider-grid" id="newCitProvider" style="grid-template-columns:repeat(5,1fr)"></div>
+      <div class="row" style="gap:6px;margin-top:6px">
+        <button class="primary grow" id="btnAddCitizen">➕ 이 시민 영입</button>
+        <button class="ghost" id="btnAddRandom">🎲 즉시 생성</button>
+      </div>
+      <p class="hint">이름·성격·AI 회사를 고르면 3D 피규어와 시뮬레이션에 바로 반영됩니다. 최대 16명까지.</p>
+    </div>
   </div>
 </div>
 
