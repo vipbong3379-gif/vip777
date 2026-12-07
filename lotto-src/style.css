@@ -190,6 +190,28 @@ b { font-weight: 800; }
 .fb-reset:active { background: rgba(255, 255, 255, 0.14); }
 .fb-common { font-size: 10px; color: #8fb3c4; margin: 6px 0 7px; line-height: 1.45; min-height: 14px; }
 .fb-common b { color: var(--gold); }
+/* v7: 공통 번호 횟수 순위 칩 */
+.fb-common-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; }
+.fb-common-title { font-size: 11px; font-weight: 800; color: #ffe7ab; }
+.fb-common-note { font-size: 9px; color: #7f9f8d; }
+.fb-common-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.fb-common-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px 3px 6px;
+  border-radius: 999px; border: 1px solid rgba(255, 214, 107, 0.45);
+  background: rgba(255, 214, 107, 0.10); color: #ffe7ab; cursor: pointer;
+  font: inherit; line-height: 1;
+}
+.fb-common-chip b { font-size: 11.5px; font-weight: 800; color: #ffe7ab; }
+.fb-common-chip i { font-style: normal; font-size: 8.5px; color: #d8c48c; opacity: 0.95; }
+.fb-common-chip.top {
+  border-color: #ffd66b; background: linear-gradient(180deg, rgba(255, 214, 107, 0.42), rgba(255, 170, 40, 0.22));
+  box-shadow: 0 0 9px rgba(255, 196, 60, 0.45);
+}
+.fb-common-chip.top b { color: #fff6d8; font-size: 12.5px; }
+.fb-common-chip.top i { color: #ffe7ab; font-weight: 800; }
+.fb-common-chip.fixed { border-style: dashed; opacity: 0.95; }
+.fb-common-chip.fixed::after { content: "🔒"; font-size: 8px; margin-left: 1px; }
+.fb-common-chip:active { transform: scale(0.96); }
 .fb-body { display: flex; flex-direction: column; gap: 5px; }
 .fb-row {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;

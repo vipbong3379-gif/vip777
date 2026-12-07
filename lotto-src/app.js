@@ -1807,12 +1807,13 @@
     if (S.toad && S.toad.renderer && S.toad.renderer.setCamera) S.toad.renderer.setCamera(0, 0.30, 9.0);
   }
 
-  /* ══════════ 📊 주파수별 공명 결과표 (v6) ══════════ */
+  /* ══════════ 📊 주파수별 공명 결과표 (v6 · v7 공통번호 횟수 순위) ══════════ */
   function renderFreqBoard() {
     var body = $("#freqBoardBody");
     if (!body) return;
     var rows = C.freqBoardRows(S.freqBoard);
     var common = C.freqBoardCommon(S.freqBoard);
+    var stats = C.freqBoardCommonStats(S.freqBoard);
     var commonBox = $("#freqBoardCommon");
     if (!rows.length) {
       body.innerHTML = '<div class="fb-empty">아직 뽑은 주파수가 없습니다. 주파수를 고르고 <b>🎰 번호 발급</b>을 누르면 주파수마다 한 줄씩 쌓입니다.</div>';
@@ -1831,11 +1832,40 @@
         "</div>";
     });
     body.innerHTML = html;
-    if (commonBox) {
-      commonBox.innerHTML = common.length
-        ? "🌟 공통 번호 <b>" + common.map(C.pad2).join(" · ") + "</b> — 2개 이상 주파수에서 겹쳐 금색으로 표시했습니다"
-        : "지금은 겹친 번호가 없습니다. 다른 주파수도 뽑아 보세요.";
-    }
+    if (commonBox) commonBox.innerHTML = commonBoxHtml(stats);
+    $$("#freqBoardCommon [data-fix-common]").forEach(function (b) {
+      b.addEventListener("click", function () { fixCommonNumber(Number(b.getAttribute("data-fix-common"))); });
+    });
+  }
+
+  /* v7: 공통 번호를 많이 겹친 순서대로 칩으로 — 칩에는 몇 개 주파수에서 나왔는지 보인다.
+     가장 많이 겹친 번호는 더 진한 금장 배지로 강조하고, 칩을 탭하면 고정수에 담는다. */
+  function commonBoxHtml(stats) {
+    if (!stats.length) return "지금은 겹친 번호가 없습니다. 다른 주파수도 뽑아 보세요.";
+    var top = stats[0].count;
+    var chips = stats.map(function (d) {
+      var fixed = S.fixed.indexOf(d.n) >= 0;
+      return '<button type="button" class="fb-common-chip' + (d.count === top ? " top" : "") +
+        (fixed ? " fixed" : "") + '" data-fix-common="' + d.n + '" aria-pressed="' + fixed +
+        '" title=" 탭하면 ' + C.pad2(d.n) + '번을 고정수에 담습니다"><b>' + C.pad2(d.n) +
+        "</b><i>" + d.count + "회</i></button>";
+    }).join("");
+    return '<div class="fb-common-head"><span class="fb-common-title">🌟 공통 번호</span>' +
+      '<span class="fb-common-note">많이 겹친 순서 · 2개 이상 주파수</span></div>' +
+      '<div class="fb-common-chips">' + chips + "</div>";
+  }
+
+  function fixCommonNumber(n) {
+    if (S.fixed.indexOf(n) >= 0) { toast("🔒 " + n + "번은 이미 고정수입니다"); return false; }
+    if (S.fixed.length >= C.MAX_FIXED) { toast("고정수는 최대 " + C.MAX_FIXED + "개입니다"); return false; }
+    S.excluded = S.excluded.filter(function (x) { return x !== n; });
+    S.fixed.push(n);
+    S.fixed.sort(function (a, b) { return a - b; });
+    renderPad();
+    drawIdle();
+    renderFreqBoard();
+    toast("🔒 " + C.pad2(n) + "번을 고정수에 담았습니다");
+    return true;
   }
 
   function rememberFreqResult(result) {
@@ -2589,7 +2619,9 @@
     restoreModeResult: restoreModeResult,
     restoreCommitteeCard: restoreCommitteeCard,
     renderResult: renderResult,
-    renderResultEmpty: renderResultEmpty
+    renderResultEmpty: renderResultEmpty,
+    renderFreqBoard: renderFreqBoard,
+    fixCommonNumber: fixCommonNumber
   };
 })();
 /* @@LOTTO_APP_END@@ */
