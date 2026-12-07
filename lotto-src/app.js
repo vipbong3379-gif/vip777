@@ -402,13 +402,13 @@
       var flow = 0.5 + 0.5 * Math.sin(t * 1.7 - LINK_PAIRS[k][0] * 0.55);
       var al = (pa.alpha == null ? 1 : pa.alpha) * (pb.alpha == null ? 1 : pb.alpha);
       if (al < 0.05) continue;
-      ctx.globalAlpha = (0.05 + 0.10 * flow) * a0 * al;
+      ctx.globalAlpha = (0.07 + 0.13 * flow) * a0 * al;
       ctx.strokeStyle = "#9dffcf";
       ctx.lineWidth = 0.8;
       ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
       if (flow > 0.55) {
         /* 연결선 위를 흐르는 빛 토막 */
-        ctx.globalAlpha = 0.30 * a0 * al * ((flow - 0.55) / 0.45);
+        ctx.globalAlpha = 0.42 * a0 * al * ((flow - 0.55) / 0.45);
         ctx.strokeStyle = "#ffe9b0";
         ctx.lineWidth = 1.1;
         ctx.setLineDash([2.5, 20]);
