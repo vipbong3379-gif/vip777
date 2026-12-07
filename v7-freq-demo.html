@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 로또 v7 · 주파수 공통번호 표시 확인</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #101010; }
+  iframe { width: 390px; height: 844px; border: 0; display: block; background: #0b1512; }
+</style>
+</head>
+<body>
+<script>
+/* 표시 확인용 고정 데이터 — 이 브라우저에만 들어가고, 확인 뒤 지운다 */
+try {
+  localStorage.setItem('lotto_freq_board_v1', JSON.stringify({
+    '3':   { key: '3',   hz: 3,   label: '3Hz · 세포 호흡', numbers: [3, 5, 18, 27, 40, 41], at: 1, count: 1 },
+    '6':   { key: '6',   hz: 6,   label: '6Hz · 세타',      numbers: [5, 18, 27, 42, 43, 44], at: 2, count: 1 },
+    '9':   { key: '9',   hz: 9,   label: '9Hz · 알파',      numbers: [1, 2, 3, 4, 5, 18], at: 3, count: 1 },
+    '369': { key: '369', hz: 369, label: '369Hz · 솔페지오', numbers: [5, 6, 7, 8, 9, 27], at: 4, count: 1 }
+  }));
+} catch (e) {}
+</script>
+<iframe src="lotto/?v=7" width="390" height="844" title="AI 로또 v7 주파수 화면"></iframe>
+</body>
+</html>
