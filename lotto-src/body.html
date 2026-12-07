@@ -1,0 +1,130 @@
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">🍀</span>
+      <div class="brand-txt">
+        <h1>AI 로또 발급기</h1>
+        <p>동행복권 6/45 · 실제 <b id="drawCount">1,253</b>회 통계</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnHistory" class="icon-btn" type="button" title="발급 내역" aria-label="발급 내역">🧾</button>
+      <button id="btnSettings" class="icon-btn" type="button" title="AI 설정" aria-label="AI 설정">⚙️</button>
+    </div>
+  </header>
+
+  <div class="subbar">
+    <span class="pill" id="dataBadge">데이터 준비 중…</span>
+    <button id="btnData" class="mini-btn" type="button">📊 데이터</button>
+    <span class="pill ai" id="aiBadge">체험 모드</span>
+  </div>
+
+  <nav class="modes" id="modeTabs" aria-label="추첨 모드"></nav>
+
+  <main>
+    <section class="stage-card">
+      <div class="stage-head">
+        <h2 id="stageTitle">다중통계</h2>
+        <span id="stageSub">다중우주 반복 소거</span>
+      </div>
+      <div class="stage-status">
+        <span class="ov-stage" id="ovStage">대기</span>
+        <span class="ov-universe" id="ovUniverse"></span>
+      </div>
+
+      <div class="stage" id="stage">
+        <canvas id="stageCanvas" width="780" height="520" aria-label="다중통계·주파수·이변번호 시각화"></canvas>
+        <div class="toad-wrap" id="toadWrap" hidden>
+          <canvas id="toadCanvas" aria-label="3D 황금 두꺼비 추첨기"></canvas>
+          <button id="viewBadge" class="view-badge" type="button">🧊 3D</button>
+          <div class="toad-caption" id="toadCaption">🐸 두꺼비가 자리를 잡았습니다</div>
+          <div class="toad-tray" id="toadTray" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="stage-foot">
+        <div class="ov-bars" id="ovBars" hidden><div class="ov-bar"><i id="ovBar1"></i></div><div class="ov-bar red"><i id="ovBar2"></i></div></div>
+        <div class="counter" id="stageCounter">후보 <b>45</b> → <b>6</b></div>
+        <div class="hz-row" id="hzRow" hidden>
+          <button type="button" data-hz="3" class="hz on">3Hz</button>
+          <button type="button" data-hz="6" class="hz">6Hz</button>
+          <button type="button" data-hz="9" class="hz">9Hz</button>
+          <span class="hz-note" id="hzNote">파동을 고르고 발급을 누르세요</span>
+        </div>
+        <div class="stage-caption" id="stageCaption">🌌 45개 후보가 단계별로 줄어들며 6자리가 남는 과정을 보여 줍니다.</div>
+      </div>
+    </section>
+
+    <section class="pad-card" id="padCard">
+      <div class="pad-head">
+        <div class="pad-title">
+          <strong>번호판</strong>
+          <span>탭해서 <b>🔒 고정수</b> / <b>🚫 제외수</b> 지정</span>
+        </div>
+        <div class="pad-tools" id="padTools">
+          <button type="button" data-padmode="none" class="on">✋ 없음</button>
+          <button type="button" data-padmode="fixed">🔒 고정</button>
+          <button type="button" data-padmode="exclude">🚫 제외</button>
+          <button type="button" id="btnClearSel" class="clear">초기화</button>
+        </div>
+      </div>
+      <div class="sel-chips" id="selChips">
+        <span class="chip empty" id="fixedChip">🔒 고정수 없음</span>
+        <span class="chip empty" id="excludedChip">🚫 제외수 없음</span>
+      </div>
+      <div class="pad" id="pad" role="group" aria-label="1부터 45까지 번호판"></div>
+    </section>
+
+    <section class="result-card" id="resultCard">
+      <div class="result-head">
+        <h3>🎟️ 발급 결과</h3>
+        <span id="resultMeta">아직 없음</span>
+      </div>
+      <div class="result-body" id="resultBody">
+        <div class="empty-state">아래 <b>🎰 번호 발급</b>을 누르면 여기에 번호가 나옵니다.</div>
+      </div>
+      <div class="result-actions" id="resultActions" hidden>
+        <button type="button" id="btnCopy" class="ghost-btn">📋 번호 복사</button>
+        <button type="button" id="btnAgain" class="ghost-btn">🔄 한 번 더</button>
+        <button type="button" id="btnSave" class="ghost-btn">💾 내역 저장</button>
+      </div>
+    </section>
+
+    <section class="ai-card" id="aiCard">
+      <div class="ai-head">
+        <h3>🤖 AI 해설</h3>
+        <span id="aiProviderLabel">Gemini</span>
+      </div>
+      <div class="ai-body" id="aiBody">
+        <div class="empty-state">⚙️ 에서 API 키를 넣으면 AI가 이 번호를 직접 해설합니다. 키가 없어도 통계 엔진은 그대로 동작합니다.</div>
+      </div>
+      <div class="ai-actions" id="aiActions" hidden>
+        <button type="button" id="btnAskAI" class="ghost-btn">🤖 AI 해설 받기</button>
+        <button type="button" id="btnAiSetup" class="ghost-btn">🔑 키 설정</button>
+      </div>
+    </section>
+
+    <p class="disclaimer" id="disclaimer">🍀 통계·AI·시뮬레이션은 재미와 참고용이며 실제 당첨을 보장하지 않습니다.</p>
+  </main>
+
+  <div class="bottom-bar" id="bottomBar">
+    <div class="games-box">
+      <span>게임 수</span>
+      <div class="games" id="gameCount"></div>
+    </div>
+    <button type="button" id="btnIssue" class="issue-btn">🎰 번호 발급</button>
+  </div>
+
+  <!-- 설정 · 데이터 · 내역 시트 -->
+  <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+  <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-head">
+      <h3 id="sheetTitle">설정</h3>
+      <button type="button" id="sheetClose" class="icon-btn" aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
+</div>

@@ -14,7 +14,8 @@
     "cap:sync": "cap sync android",
     "cap:copy": "cap copy android",
     "cap:open": "cap open android",
-    "build:island": "node tools/build-island.mjs"
+    "build:island": "node tools/build-island.mjs",
+    "build:lotto": "node tools/build-lotto.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",

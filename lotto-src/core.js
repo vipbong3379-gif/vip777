@@ -1,0 +1,1341 @@
+/* @@LOTTO_CORE_START@@ */
+/* ═══════════════════════════════════════════════════════════════
+   🍀 AI 로또복권 번호 발급기 — 엔진(core)
+   · 역대 동행복권 로또 6/45 실제 당첨번호(1회~최신) 통계
+   · 4가지 추첨 엔진: 다중통계 · 주파수 공명 · 이변번호 · 두꺼비
+   · 고정수/제외수 규칙, 발급 내역, 5개 AI 제공사 호출
+   UI(app.js)와 3D(three3d.js)는 이 파일의 함수만 쓴다.
+   ═══════════════════════════════════════════════════════════════ */
+
+var LOTTO_MIN = 1;
+var LOTTO_MAX = 45;
+var LOTTO_PICK = 6;
+var MAX_FIXED = 5;              /* 고정수는 최대 5개 — 6개를 다 고정하면 추첨이 아니다 */
+var MAX_EXCLUDE = 39;           /* 제외수 최대 39개 — 6개는 남겨야 한다 */
+var HISTORY_KEY = "lotto_history_v1";
+var KEYS_KEY = "lotto_ai_keys_v1";
+var EXTRA_KEY = "lotto_extra_draws_v1";
+var HISTORY_MAX = 60;
+
+var LOTTO_DISCLAIMER =
+  "통계·AI·시뮬레이션은 재미와 참고용이며 실제 당첨을 보장하지 않습니다.";
+
+var MODES = [
+  { id: "multi",    emoji: "🌌", name: "다중통계",  tag: "다중우주 반복 소거",
+    desc: "실제 당첨 통계 → 2차 재통계 → 다중우주 수렴" },
+  { id: "freq",     emoji: "〰️", name: "주파수",    tag: "3Hz · 6Hz · 9Hz 공명",
+    desc: "파동 간섭에서 가장 강하게 울리는 6개" },
+  { id: "anomaly",  emoji: "🌪️", name: "이변번호",  tag: "최저 확률 역추적",
+    desc: "통계상 가장 안 나올 것 같은 조합" },
+  { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 랜덤 추첨기",
+    desc: "황금 두꺼비가 삼키고 💩로 배출" }
+];
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비" };
+
+/* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
+var BALL_COLORS = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
+function ballColor(n) {
+  if (n <= 10) return BALL_COLORS[0];
+  if (n <= 20) return BALL_COLORS[1];
+  if (n <= 30) return BALL_COLORS[2];
+  if (n <= 40) return BALL_COLORS[3];
+  return BALL_COLORS[4];
+}
+function ballTextColor(n) { return n <= 10 || n >= 41 ? "#3a2a00" : "#ffffff"; }
+
+/* ═══════════════ 데이터베이스 ═══════════════ */
+
+function parseRawDraws(raw) {
+  var out = [];
+  if (!raw || !raw.length) return out;
+  for (var i = 0; i < raw.length; i++) {
+    var r = raw[i];
+    if (!r || r.length < 4) continue;
+    var nums = (r[2] || []).slice().sort(function (a, b) { return a - b; });
+    if (nums.length !== 6) continue;
+    out.push({ no: r[0], date: r[1], nums: nums, bonus: r[3] || 0 });
+  }
+  out.sort(function (a, b) { return a.no - b.no; });
+  return out;
+}
+
+function mergeDraws(base, extra) {
+  var map = {};
+  var out = [];
+  var i;
+  for (i = 0; i < base.length; i++) map[base[i].no] = base[i];
+  for (i = 0; extra && i < extra.length; i++) {
+    var e = extra[i];
+    if (!e || !e.no || !e.nums || e.nums.length !== 6) continue;
+    map[e.no] = { no: e.no, date: e.date || "", nums: e.nums.slice().sort(function (a, b) { return a - b; }), bonus: e.bonus || 0 };
+  }
+  for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) out.push(map[k]);
+  out.sort(function (a, b) { return a.no - b.no; });
+  return out;
+}
+
+function validateDrawInput(no, nums, bonus) {
+  var n = Number(no);
+  if (!n || n < 1 || n > 9999 || Math.floor(n) !== n) return { ok: false, message: "회차는 1~9999 사이 숫자로 넣어 주세요." };
+  var list = String(nums).split(/[^0-9]+/).filter(Boolean).map(Number);
+  if (list.length !== 6) return { ok: false, message: "당첨번호 6개를 넣어 주세요." };
+  var seen = {};
+  for (var i = 0; i < list.length; i++) {
+    var v = list[i];
+    if (v < 1 || v > 45) return { ok: false, message: "번호는 1~45 사이여야 합니다." };
+    if (seen[v]) return { ok: false, message: "같은 번호가 두 번 들어갔습니다." };
+    seen[v] = 1;
+  }
+  var b = Number(bonus) || 0;
+  if (b && (b < 1 || b > 45)) return { ok: false, message: "보너스 번호는 1~45 사이여야 합니다." };
+  if (b && seen[b]) return { ok: false, message: "보너스 번호가 당첨번호와 겹칩니다." };
+  return { ok: true, draw: { no: n, date: "", nums: list.sort(function (a, c) { return a - c; }), bonus: b } };
+}
+
+/* ═══════════════ 통계 ═══════════════ */
+
+function computeStats(draws) {
+  var N = draws.length;
+  var freq = zeros(46), recent20 = zeros(46), recent52 = zeros(46), lastIdx = zeros(46);
+  var i, j, n;
+  for (n = 0; n <= 45; n++) lastIdx[n] = -1;
+  var sums = [], odds = [], highs = [], cons = [], acs = [], endDup = [], decMax = [], endCounts = [];
+  var pairs = [];
+  for (i = 0; i <= 45; i++) pairs.push(zeros(46));
+  var decadeTotals = zeros(6), endTotals = zeros(10);
+  var sumHist = {}, oddHist = {}, consHist = {}, acHist = {}, endDupHist = {}, decMaxHist = {};
+
+  for (i = 0; i < N; i++) {
+    var d = draws[i];
+    var odd = 0, high = 0, sum = 0, cp = 0, ac, edup = 0;
+    var dec = zeros(6), ends = zeros(10);
+    for (j = 0; j < 6; j++) {
+      n = d.nums[j];
+      freq[n]++; lastIdx[n] = i;
+      if (i >= N - 20) recent20[n]++;
+      if (i >= N - 52) recent52[n]++;
+      sum += n;
+      if (n % 2 === 1) odd++;
+      if (n >= 23) high++;
+      dec[decadeIndex(n)]++; decadeTotals[decadeIndex(n)]++;
+      ends[n % 10]++; endTotals[n % 10]++;
+      if (j > 0 && n - d.nums[j - 1] === 1) cp++;
+      for (var k = j + 1; k < 6; k++) pairs[n][d.nums[k]]++, pairs[d.nums[k]][n]++;
+    }
+    for (var e = 0; e < 10; e++) if (ends[e] > 1) edup += ends[e] - 1;
+    var dm = 0;
+    for (var q = 0; q < 6; q++) if (dec[q] > dm) dm = dec[q];
+    var diffs = {};
+    var diffCount = 0;
+    for (j = 0; j < 6; j++) for (k = j + 1; k < 6; k++) {
+      var diff = d.nums[k] - d.nums[j];
+      if (!diffs[diff]) { diffs[diff] = 1; diffCount++; }
+    }
+    ac = diffCount - 5;
+    sums.push(sum); odds.push(odd); highs.push(high); cons.push(cp); acs.push(ac);
+    endDup.push(edup); decMax.push(dm);
+    sumHist[sum] = (sumHist[sum] || 0) + 1;
+    oddHist[odd] = (oddHist[odd] || 0) + 1;
+    consHist[cp] = (consHist[cp] || 0) + 1;
+    acHist[ac] = (acHist[ac] || 0) + 1;
+    endDupHist[edup] = (endDupHist[edup] || 0) + 1;
+    decMaxHist[dm] = (decMaxHist[dm] || 0) + 1;
+  }
+
+  var maxFreq = 0, maxR20 = 0, maxR52 = 0;
+  for (n = 1; n <= 45; n++) {
+    if (freq[n] > maxFreq) maxFreq = freq[n];
+    if (recent20[n] > maxR20) maxR20 = recent20[n];
+    if (recent52[n] > maxR52) maxR52 = recent52[n];
+  }
+  var gaps = zeros(46), gapMax = 1;
+  for (n = 1; n <= 45; n++) {
+    gaps[n] = lastIdx[n] < 0 ? N : (N - 1 - lastIdx[n]);
+    if (gaps[n] > gapMax) gapMax = gaps[n];
+  }
+  var latestNo = N ? draws[N - 1].no : 0;
+
+  return {
+    draws: draws, N: N, latestNo: latestNo,
+    latestDate: N ? draws[N - 1].date : "",
+    freq: freq, recent20: recent20, recent52: recent52,
+    lastIdx: lastIdx, gaps: gaps, gapMax: gapMax,
+    maxFreq: maxFreq || 1, maxR20: maxR20 || 1, maxR52: maxR52 || 1,
+    pairs: pairs,
+    sums: sums, sumAvg: mean(sums), sumMin: minOf(sums), sumMax: maxOf(sums),
+    odds: odds, highs: highs, cons: cons, acs: acs,
+    endDup: endDup, decMax: decMax,
+    decadeTotals: decadeTotals, endTotals: endTotals,
+    sumHist: sumHist, oddHist: oddHist, consHist: consHist,
+    acHist: acHist, endDupHist: endDupHist, decMaxHist: decMaxHist
+  };
+}
+
+function decadeIndex(n) {
+  if (n <= 9) return 0;
+  if (n <= 19) return 1;
+  if (n <= 29) return 2;
+  if (n <= 39) return 3;
+  if (n <= 45) return 4;
+  return 5;
+}
+function decadeLabel(i) {
+  return ["1~9", "10~19", "20~29", "30~39", "40~45", "그 외"][i] || "";
+}
+
+/* ═══════════════ 난수 · 도우미 ═══════════════ */
+
+function makeRng(seed) {
+  var s = (seed >>> 0) || 1;
+  return function () {
+    s |= 0; s = (s + 0x6D2B79F5) | 0;
+    var t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hashSeed(str) {
+  var h = 2166136261;
+  var s = String(str);
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function zeros(n) { var a = []; for (var i = 0; i < n; i++) a.push(0); return a; }
+function mean(a) { if (!a.length) return 0; var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s / a.length; }
+function minOf(a) { var m = Infinity; for (var i = 0; i < a.length; i++) if (a[i] < m) m = a[i]; return a.length ? m : 0; }
+function maxOf(a) { var m = -Infinity; for (var i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return a.length ? m : 0; }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function sumOf(a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s; }
+function uniqSorted(a) {
+  var seen = {}, out = [];
+  for (var i = 0; i < a.length; i++) {
+    var v = Number(a[i]);
+    if (v >= 1 && v <= 45 && !seen[v]) { seen[v] = 1; out.push(v); }
+  }
+  out.sort(function (x, y) { return x - y; });
+  return out;
+}
+function shuffleRng(arr, rng) {
+  for (var i = arr.length - 1; i > 0; i--) {
+    var j = Math.floor(rng() * (i + 1));
+    var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
+}
+function pickWeighted(pool, weights, count, rng, mustInclude) {
+  var out = [];
+  var used = {};
+  var i;
+  for (i = 0; i < (mustInclude || []).length && out.length < count; i++) {
+    var m = mustInclude[i];
+    if (pool.indexOf(m) >= 0 && !used[m]) { out.push(m); used[m] = 1; }
+  }
+  var guard = 0;
+  while (out.length < count && guard < 4000) {
+    guard++;
+    var total = 0;
+    for (i = 0; i < pool.length; i++) if (!used[pool[i]]) total += weights[pool[i]] || 0.0001;
+    if (total <= 0) break;
+    var r = rng() * total;
+    for (i = 0; i < pool.length; i++) {
+      var n = pool[i];
+      if (used[n]) continue;
+      r -= weights[n] || 0.0001;
+      if (r <= 0) { out.push(n); used[n] = 1; break; }
+    }
+  }
+  out.sort(function (a, b) { return a - b; });
+  return out;
+}
+
+/* ═══════════════ 고정수 · 제외수 ═══════════════ */
+
+function normalizeSelection(fixed, excluded) {
+  var f = uniqSorted(fixed || []);
+  var e = uniqSorted(excluded || []).filter(function (n) { return f.indexOf(n) < 0; });
+  if (f.length > MAX_FIXED) {
+    return { ok: false, message: "고정수는 최대 " + MAX_FIXED + "개까지 고를 수 있습니다.", fixed: f.slice(0, MAX_FIXED), excluded: e };
+  }
+  if (e.length > MAX_EXCLUDE) {
+    return { ok: false, message: "제외수는 최대 " + MAX_EXCLUDE + "개까지 고를 수 있습니다.", fixed: f, excluded: e.slice(0, MAX_EXCLUDE) };
+  }
+  if (LOTTO_MAX - e.length < LOTTO_PICK) {
+    return { ok: false, message: "제외수가 너무 많습니다. 6개 이상은 남겨 두세요.", fixed: f, excluded: e };
+  }
+  if (f.length + (LOTTO_MAX - e.length - f.length) < LOTTO_PICK) {
+    return { ok: false, message: "고정수와 제외수가 겹칩니다. 다시 골라 주세요.", fixed: f, excluded: e };
+  }
+  return { ok: true, fixed: f, excluded: e };
+}
+
+function candidatesFor(sel) {
+  var out = [];
+  for (var n = LOTTO_MIN; n <= LOTTO_MAX; n++) {
+    if (sel.excluded.indexOf(n) >= 0) continue;
+    out.push(n);
+  }
+  return out;
+}
+
+/* ═══════════════ 점수 · 통계 필터 ═══════════════ */
+
+function gapShape(gap, gapMax) {
+  /* 너무 뜨겁지도 차갑지도 않은 '중간 대기' 번호에 힘을 준다 (시각을 위한 규칙) */
+  var ideal = gapMax * 0.42;
+  return 1 - clamp(Math.abs(gap - ideal) / (gapMax || 1), 0, 1);
+}
+
+function baseScores(pool, stats) {
+  var sc = zeros(46);
+  var medianGap = stats.gapMax * 0.45;
+  for (var i = 0; i < pool.length; i++) {
+    var n = pool[i];
+    var f = stats.freq[n] / stats.maxFreq;
+    var r = stats.recent20[n] / stats.maxR20;
+    var g = gapShape(stats.gaps[n], stats.gapMax);
+    var ac = 1 - Math.abs(stats.gaps[n] - medianGap) / (stats.gapMax || 1);
+    sc[n] = 0.34 * f + 0.30 * r + 0.24 * g + 0.12 * clamp(ac, 0, 1) + 0.0001;
+  }
+  return sc;
+}
+
+function pairAffinityScore(pool, stats, survivors, rng) {
+  /* 2차 재통계: 살아남은 번호들끼리 실제로 '같이 나온 적'이 많은지 */
+  var sc = zeros(46);
+  for (var i = 0; i < pool.length; i++) {
+    var n = pool[i];
+    var s = 0, cnt = 0;
+    for (var j = 0; j < survivors.length; j++) {
+      var m = survivors[j];
+      if (m === n) continue;
+      s += stats.pairs[n][m] || 0;
+      cnt++;
+    }
+    sc[n] = (cnt ? s / cnt : 0) + rng() * 0.6 + 0.05;
+  }
+  return sc;
+}
+
+function cutTo(pool, scores, keepTarget, fixedSet, rng) {
+  var keep = Math.max(LOTTO_PICK, Math.min(keepTarget, pool.length));
+  var protectedList = pool.filter(function (n) { return fixedSet.indexOf(n) >= 0; });
+  var rest = pool.filter(function (n) { return fixedSet.indexOf(n) < 0; });
+  rest.sort(function (a, b) {
+    var d = (scores[b] || 0) - (scores[a] || 0);
+    return d !== 0 ? d : (rng() - 0.5);
+  });
+  var needNonFixed = Math.max(0, keep - protectedList.length);
+  var kept = protectedList.concat(rest.slice(0, needNonFixed));
+  kept.sort(function (a, b) { return a - b; });
+  var cut = pool.filter(function (n) { return kept.indexOf(n) < 0; });
+  return { kept: kept, cut: cut };
+}
+
+function normalizeScores(pool, sc) {
+  var mx = 0;
+  for (var i = 0; i < pool.length; i++) if (sc[pool[i]] > mx) mx = sc[pool[i]];
+  mx = mx || 1;
+  var out = zeros(46);
+  for (var j = 0; j < pool.length; j++) out[pool[j]] = sc[pool[j]] / mx;
+  return out;
+}
+
+function universeRound(pool, scores, universes, rng, fixed) {
+  var hits = zeros(46);
+  var weights = normalizeScores(pool, scores);
+  for (var u = 0; u < universes; u++) {
+    var set = pickWeighted(pool, weights, LOTTO_PICK, rng, fixed);
+    for (var i = 0; i < set.length; i++) hits[set[i]]++;
+  }
+  var mx = 0;
+  for (var n = 1; n <= 45; n++) if (hits[n] > mx) mx = hits[n];
+  mx = mx || 1;
+  var next = zeros(46);
+  for (var k in scores) if (Object.prototype.hasOwnProperty.call(scores, k)) next[k] = scores[k];
+  for (var j = 0; j < pool.length; j++) {
+    var num = pool[j];
+    next[num] = 0.45 * (scores[num] || 0) + 0.55 * (hits[num] / mx);
+  }
+  return { scores: next, hits: hits, universes: universes };
+}
+
+/* ═══════════════ ① 다중통계 (다중우주 반복 소거) ═══════════════ */
+
+function runMultiUniverse(opts) {
+  opts = opts || {};
+  var sel = normalizeSelection(opts.fixed, opts.excluded);
+  if (!sel.ok) return { ok: false, message: sel.message };
+  var stats = opts.stats;
+  var seed = hashSeed(opts.seed == null ? Math.random() + "" : opts.seed);
+  var rng = makeRng(seed);
+  var pool = candidatesFor(sel);
+  var fixed = sel.fixed;
+  var stages = [];
+  var sc = baseScores(pool, stats);
+  var stepDefs = [
+    { id: "s1", title: "1차 통계 필터", note: "출현빈도 · 최근 20회 · 미출현 간격을 한 번에 훑는다", ratio: 0.66, kind: "stat" },
+    { id: "s2", title: "2차 재통계", note: "살아남은 번호들끼리 실제로 같이 나온 동반출현을 다시 계산", ratio: 0.54, kind: "pair" },
+    { id: "s3", title: "평행우주 1차 수렴", note: "480개 우주의 당첨 조합을 모아 표를 다시 매긴다", ratio: 0.0, keep: 12, kind: "universe" },
+    { id: "s4", title: "평행우주 2차 수렴", note: "살아남은 우주들의 공통 후보만 남긴다", ratio: 0.0, keep: 9, kind: "universe" },
+    { id: "s5", title: "최종 소거", note: "마지막 6자리 — 우주가 가장 많이 선택한 번호", ratio: 0.0, keep: 6, kind: "final" }
+  ];
+
+  var current = pool.slice();
+  var from = pool.length;
+  for (var i = 0; i < stepDefs.length; i++) {
+    var def = stepDefs[i];
+    var target;
+    if (def.kind === "stat") {
+      target = Math.max(LOTTO_PICK, Math.round(45 * def.ratio));
+    } else if (def.kind === "pair") {
+      target = Math.max(LOTTO_PICK, Math.round(45 * def.ratio));
+    } else {
+      target = def.keep;
+    }
+    target = Math.max(LOTTO_PICK, Math.min(target, current.length));
+
+    if (def.kind === "pair") {
+      sc = pairAffinityScore(current, stats, current, rng);
+    } else if (def.kind === "universe" || def.kind === "final") {
+      var un = universeRound(current, sc, def.kind === "final" ? 1200 : 480, rng, fixed);
+      sc = un.scores;
+    }
+    var res = cutTo(current, sc, target, fixed, rng);
+    /* 고정수·제외수는 어떤 단계에서도 흔들리지 않는다 */
+    res.kept = res.kept.filter(function (n) { return sel.excluded.indexOf(n) < 0; });
+    stages.push({
+      id: def.id, title: def.title, note: def.note, kind: def.kind,
+      from: current.length, to: res.kept.length,
+      kept: res.kept.slice(), cut: res.cut.slice(),
+      scores: snapshotScores(res.kept, sc)
+    });
+    current = res.kept;
+    from = current.length;
+  }
+
+  var finalSet = finalizeSet(current, sc, fixed, sel, rng);
+  return {
+    ok: true, mode: "multi", numbers: finalSet, stages: stages,
+    fixed: sel.fixed, excluded: sel.excluded, seed: seed,
+    summary: multiSummary(stats, finalSet)
+  };
+}
+
+function snapshotScores(list, sc) {
+  var out = {};
+  for (var i = 0; i < list.length; i++) out[list[i]] = Math.round((sc[list[i]] || 0) * 1000) / 1000;
+  return out;
+}
+
+function finalizeSet(pool, sc, fixed, sel, rng) {
+  var sorted = pool.slice().sort(function (a, b) {
+    var d = (sc[b] || 0) - (sc[a] || 0);
+    return d !== 0 ? d : (rng() - 0.5);
+  });
+  var out = fixed.slice();
+  for (var i = 0; i < sorted.length && out.length < LOTTO_PICK; i++) {
+    if (out.indexOf(sorted[i]) < 0 && sel.excluded.indexOf(sorted[i]) < 0) out.push(sorted[i]);
+  }
+  /* 후보가 모자라면(제외수 과다) 남은 번호에서 채운다 */
+  for (var n = 1; n <= 45 && out.length < LOTTO_PICK; n++) {
+    if (out.indexOf(n) < 0 && sel.excluded.indexOf(n) < 0) out.push(n);
+  }
+  return out.sort(function (a, b) { return a - b; });
+}
+
+function multiSummary(stats, set) {
+  var sum = sumOf(set), odd = 0, i;
+  for (i = 0; i < set.length; i++) if (set[i] % 2 === 1) odd++;
+  var cons = 0;
+  for (i = 1; i < set.length; i++) if (set[i] - set[i - 1] === 1) cons++;
+  return {
+    sum: sum, odd: odd, even: 6 - odd, consec: cons,
+    avgSum: Math.round(stats.sumAvg),
+    hot: set.slice().sort(function (a, b) { return stats.freq[b] - stats.freq[a]; })[0],
+    cold: set.slice().sort(function (a, b) { return stats.gaps[b] - stats.gaps[a]; })[0]
+  };
+}
+
+/* ═══════════════ ② 주파수 공명 (3Hz · 6Hz · 9Hz) ═══════════════ */
+
+function nodeLayout() {
+  /* 1~45를 세 겹 고리(반경 0.42 / 0.7 / 0.95)에 시계방향으로 배치 — 화면 좌표 0~1 */
+  var pos = {};
+  var rings = [
+    { count: 9, r: 0.40 },
+    { count: 15, r: 0.68 },
+    { count: 21, r: 0.95 }
+  ];
+  var n = 1;
+  for (var ri = 0; ri < rings.length; ri++) {
+    for (var k = 0; k < rings[ri].count; k++) {
+      if (n > 45) break;
+      var ang = -Math.PI / 2 + (k / rings[ri].count) * Math.PI * 2 + ri * 0.22;
+      pos[n] = { x: 0.5 + Math.cos(ang) * rings[ri].r * 0.5, y: 0.5 + Math.sin(ang) * rings[ri].r * 0.5, ring: ri, ang: ang };
+      n++;
+    }
+  }
+  return pos;
+}
+
+function naturalHarmonic(n) {
+  var m = n % 9;
+  if (m === 0) return 9;
+  if (m % 3 === 0) return 6;
+  if (m % 2 === 0) return 3;
+  return 3;
+}
+
+function runFrequency(opts) {
+  opts = opts || {};
+  var sel = normalizeSelection(opts.fixed, opts.excluded);
+  if (!sel.ok) return { ok: false, message: sel.message };
+  var hz = [3, 6, 9].indexOf(Number(opts.hz)) >= 0 ? Number(opts.hz) : 3;
+  var seed = hashSeed(opts.seed == null ? Math.random() + "" : opts.seed);
+  var rng = makeRng(seed);
+  var stats = opts.stats;
+  var pool = candidatesFor(sel);
+  var pos = nodeLayout();
+  var phases = zeros(46), energy = zeros(46), peak = zeros(46);
+  var n;
+  for (n = 1; n <= 45; n++) phases[n] = rng() * Math.PI * 2;
+
+  var emitters = [
+    { x: 0.5, y: 0.5, phase: phases[1], spin: 0 },
+    { x: 0.5 + 0.3 * Math.cos(phases[2]), y: 0.5 + 0.3 * Math.sin(phases[2]), phase: phases[2], spin: 1 },
+    { x: 0.5 + 0.32 * Math.cos(phases[3] + 2), y: 0.5 + 0.32 * Math.sin(phases[3] + 2), phase: phases[3], spin: -1 }
+  ];
+  var STEPS = 150, SPAN = 4.8;
+  for (var step = 0; step < STEPS; step++) {
+    var t = (step / STEPS) * SPAN;
+    for (var ei = 0; ei < emitters.length; ei++) {
+      var em = emitters[ei];
+      var er = 0.06 + 0.10 * ei;
+      em.x = 0.5 + Math.cos(em.phase + t * hz * 0.55 * (ei === 0 ? 0 : 1) + ei) * er;
+      em.y = 0.5 + Math.sin(em.phase + t * hz * 0.55 * (ei === 0 ? 0 : 1) + ei) * er;
+    }
+    for (var pi = 0; pi < pool.length; pi++) {
+      var num = pool[pi];
+      var p = pos[num];
+      var amp = 0;
+      for (var e2 = 0; e2 < emitters.length; e2++) {
+        var dx = p.x - emitters[e2].x, dy = p.y - emitters[e2].y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        var wave = Math.sin(2 * Math.PI * hz * t - dist * 22 + emitters[e2].phase);
+        amp += wave * Math.exp(-dist * 2.1) / (1 + dist * 2.2);
+      }
+      var harmonic = naturalHarmonic(num);
+      var resonance = harmonic === hz ? 1 : (Math.abs(harmonic - hz) === 3 ? 0.42 : 0.14);
+      var flutter = 0.55 + 0.45 * Math.abs(Math.sin(2 * Math.PI * (hz / 3) * t + phases[num]));
+      var e = Math.abs(amp) * resonance * flutter;
+      /* 실제 통계도 아주 약하게 섞는다 — 뜨거운 번호가 조금 더 잘 울린다 */
+      var statBoost = 1 + 0.10 * ((stats.freq[num] / stats.maxFreq) - 0.5);
+      energy[num] += e * statBoost;
+      if (e > peak[num]) peak[num] = e;
+    }
+  }
+
+  var maxE = 0;
+  for (n = 1; n <= 45; n++) if (energy[n] > maxE) maxE = energy[n];
+  maxE = maxE || 1;
+  var norm = zeros(46);
+  for (n = 1; n <= 45; n++) norm[n] = energy[n] / maxE;
+
+  var ranked = pool.slice().sort(function (a, b) {
+    var d = norm[b] - norm[a];
+    return d !== 0 ? d : (rng() - 0.5);
+  });
+  var out = sel.fixed.slice();
+  for (var ri = 0; ri < ranked.length && out.length < LOTTO_PICK; ri++) {
+    if (out.indexOf(ranked[ri]) < 0) out.push(ranked[ri]);
+  }
+  out.sort(function (a, b) { return a - b; });
+
+  var best = ranked.slice(0, 6).sort(function (a, b) { return a - b; });
+  return {
+    ok: true, mode: "freq", numbers: out, hz: hz,
+    top: best, energy: norm, peak: peak, positions: pos,
+    emitters: emitters.map(function (e) { return { x: e.x, y: e.y }; }),
+    stats: { resonant: out.map(function (x) { return naturalHarmonic(x); }) },
+    fixed: sel.fixed, excluded: sel.excluded, seed: seed,
+    note: hz + "Hz 공명 — " + out.length + "개가 가장 크게 울렸습니다"
+  };
+}
+
+/* ═══════════════ ③ 이변번호 (최저 확률 역추적) ═══════════════ */
+
+function tailCount(list, value, tol) {
+  var c = 0;
+  for (var i = 0; i < list.length; i++) if (Math.abs(list[i] - value) <= tol) c++;
+  return c;
+}
+function exactShare(list, value) {
+  var c = 0;
+  for (var i = 0; i < list.length; i++) if (list[i] === value) c++;
+  return c;
+}
+
+function setFeatures(set, stats) {
+  var sum = sumOf(set), odd = 0, high = 0, cons = 0, dec = zeros(5), ends = zeros(10), diffs = {};
+  var i;
+  for (i = 0; i < set.length; i++) {
+    var n = set[i];
+    if (n % 2 === 1) odd++;
+    if (n >= 23) high++;
+    dec[decadeIndex(n)]++;
+    ends[n % 10]++;
+    if (i > 0 && n - set[i - 1] === 1) cons++;
+  }
+  var diffCount = 0;
+  for (i = 0; i < set.length; i++) for (var j = i + 1; j < set.length; j++) {
+    var d = set[j] - set[i];
+    if (!diffs[d]) { diffs[d] = 1; diffCount++; }
+  }
+  var endDup = 0;
+  for (i = 0; i < 10; i++) if (ends[i] > 1) endDup += ends[i] - 1;
+  var decMax = 0, decIdx = 0;
+  for (i = 0; i < 5; i++) if (dec[i] > decMax) { decMax = dec[i]; decIdx = i; }
+  var lowFreqIncluded = 0;
+  for (i = 0; i < set.length; i++) if (stats.freq[set[i]] <= stats.N * 0.11) lowFreqIncluded++;
+  return {
+    sum: sum, odd: odd, high: high, cons: cons, endDup: endDup,
+    decMax: decMax, decIdx: decIdx, ac: diffCount - 5,
+    lowFreq: lowFreqIncluded
+  };
+}
+
+/* 각 특징이 역대 실제 회차에서 얼마나 희귀했는지(0~1) — 작을수록 희귀 */
+function featureRarity(f, stats) {
+  var N = stats.N || 1;
+  var sumTol = 12;
+  var pSum = Math.max(tailFromHist(stats.sumHist, f.sum, sumTol), 1) / N;
+  var pOdd = Math.max(histShare(stats.oddHist, f.odd), 1) / N;
+  var pCons = Math.max(histShare(stats.consHist, f.cons), 1) / N;
+  var pAc = Math.max(histShare(stats.acHist, f.ac), 1) / N;
+  var pEnd = Math.max(histShare(stats.endDupHist, f.endDup), 1) / N;
+  var pDec = Math.max(histShare(stats.decMaxHist, f.decMax), 1) / N;
+  var comb = pSum * pOdd * pCons * pAc * pEnd * pDec;
+  return { sum: pSum, odd: pOdd, cons: pCons, ac: pAc, endDup: pEnd, decMax: pDec, comb: comb };
+}
+
+function histShare(hist, value) {
+  if (!hist) return 0;
+  return hist[value] || 0;
+}
+function tailFromHist(hist, value, tol) {
+  if (!hist) return 0;
+  var c = 0;
+  for (var v = value - tol; v <= value + tol; v++) c += hist[v] || 0;
+  return c;
+}
+
+function numberWeightedProbability(set, stats) {
+  var p = 1, N = stats.N || 1;
+  for (var i = 0; i < set.length; i++) {
+    p *= (stats.freq[set[i]] + 6) / (N + 45);
+  }
+  return p;
+}
+
+function anomalyScore(set, stats) {
+  var f = setFeatures(set, stats);
+  var r = featureRarity(f, stats);
+  var pNum = numberWeightedProbability(set, stats);
+  /* 낮을수록 더 '안 나올 것 같은' 조합.
+     특징을 그냥 다 곱하면 '1~9 여섯 개 연속' 같은 조합만 독점해서, 특징별 무게를 둔다. */
+  var score = Math.log(pNum + 1e-12)
+    + 0.55 * Math.log(r.sum + 1e-12)
+    + 0.45 * Math.log(r.odd + 1e-12)
+    + 0.22 * (Math.log(r.cons + 1e-12) + Math.log(r.ac + 1e-12))
+    + 0.18 * (Math.log(r.endDup + 1e-12) + Math.log(r.decMax + 1e-12));
+  /* 한 구간(1~9 등)에 6개가 전부 몰린 조합은 '만들어 낸' 느낌이 강해 약하게 감점 */
+  if (f.decMax === 6) score += 1.0;
+  if (f.cons >= 4) score += 0.18;
+  return { score: score, features: f, rarity: r, pNum: pNum };
+}
+
+function structuredCandidates(pool, sel, rng, count) {
+  var out = [];
+  var i;
+  function add(list) {
+    var s = uniqSorted(list);
+    if (s.length !== LOTTO_PICK) return;
+    for (i = 0; i < sel.excluded.length; i++) if (s.indexOf(sel.excluded[i]) >= 0) return;
+    for (i = 0; i < sel.fixed.length; i++) if (s.indexOf(sel.fixed[i]) < 0) return;
+    out.push(s);
+  }
+  /* 같은 구간 몰림 */
+  for (var d = 0; d < 5; d++) {
+    var dec = pool.filter(function (n) { return decadeIndex(n) === d; });
+    if (dec.length >= 6) {
+      for (var t = 0; t < 60; t++) {
+        add(sel.fixed.concat(shuffleRng(dec.slice(), rng).slice(0, LOTTO_PICK - sel.fixed.length)));
+      }
+      /* 그 구간 전부 + 인접 */
+    }
+  }
+  /* 등차수열 · 연속 러시 */
+  for (var start = 1; start <= 20; start++) {
+    for (var diff = 1; diff <= 6; diff++) {
+      var seq = [];
+      for (var k = 0; k < 6; k++) seq.push(start + diff * k);
+      add(seq);
+    }
+  }
+  /* 극단 합계 (최소·최대 근처) */
+  add([1, 2, 3, 4, 5, 6]);
+  add([40, 41, 42, 43, 44, 45]);
+  add([1, 2, 3, 43, 44, 45]);
+  /* 전부 홀수 / 전부 짝수 */
+  var odds = pool.filter(function (n) { return n % 2 === 1; });
+  var evens = pool.filter(function (n) { return n % 2 === 0; });
+  if (odds.length >= 6) add(sel.fixed.concat(shuffleRng(odds.slice(), rng).slice(0, LOTTO_PICK - sel.fixed.length)));
+  if (evens.length >= 6) add(sel.fixed.concat(shuffleRng(evens.slice(), rng).slice(0, LOTTO_PICK - sel.fixed.length)));
+  /* 같은 끝수 */
+  for (var e = 0; e < 10; e++) {
+    var sameEnd = pool.filter(function (n) { return n % 10 === e; });
+    if (sameEnd.length >= 4) add(sel.fixed.concat(sameEnd.slice(0, LOTTO_PICK - sel.fixed.length)));
+  }
+  return out;
+}
+
+function runAnomaly(opts) {
+  opts = opts || {};
+  var sel = normalizeSelection(opts.fixed, opts.excluded);
+  if (!sel.ok) return { ok: false, message: sel.message };
+  var stats = opts.stats;
+  var seed = hashSeed(opts.seed == null ? Math.random() + "" : opts.seed);
+  var rng = makeRng(seed);
+  var pool = candidatesFor(sel);
+  var trials = opts.trials || 9000;
+
+  /* 가장 희귀한 후보 60개를 남겨 두고, 그 안에서 씨앗에 따라 고른다.
+     → 같은 통계라도 매번 '제일 희귀한 하나'만 나오지 않고, 상위 희귀 조합 사이에서
+       골라져 게임마다 다른 이변 번호가 나온다. */
+  var TOP_KEEP = 200;
+  var top = [];
+  var seen = {};
+
+  function insertTop(entry) {
+    if (top.length < TOP_KEEP) {
+      top.push(entry);
+      if (top.length === TOP_KEEP) top.sort(function (a, b) { return a.score - b.score; });
+      return;
+    }
+    if (entry.score >= top[top.length - 1].score) return;
+    top[top.length - 1] = entry;
+    top.sort(function (a, b) { return a.score - b.score; });
+  }
+
+  function consider(set) {
+    var key = set.join(",");
+    if (seen[key]) return;
+    seen[key] = 1;
+    var a = anomalyScore(set, stats);
+    insertTop({ score: a.score, set: set.slice(), features: a.features, rarity: a.rarity, pNum: a.pNum });
+  }
+
+  var struct = structuredCandidates(pool, sel, rng, trials);
+  for (var si = 0; si < struct.length; si++) consider(struct[si]);
+
+  for (var t = 0; t < trials; t++) {
+    var cand = pickWeighted(pool, antiWeights(pool, stats), LOTTO_PICK, rng, sel.fixed);
+    if (cand.length === LOTTO_PICK) consider(cand);
+  }
+
+  var best;
+  if (top.length) {
+    top.sort(function (a, b) { return a.score - b.score; });
+    /* 구조(구간 분포+홀짝)가 똑같은 조합만 잔뜩 나오지 않게 다양성 필터 */
+    var sigCount = {}, diverse = [];
+    for (var ti = 0; ti < top.length; ti++) {
+      var f2 = top[ti].features;
+      var sig = f2.decIdx + ":" + f2.decMax + ":" + f2.odd + ":" + f2.cons + ":" + f2.endDup;
+      if ((sigCount[sig] || 0) >= 2) continue;
+      sigCount[sig] = (sigCount[sig] || 0) + 1;
+      diverse.push(top[ti]);
+      if (diverse.length >= 40) break;
+    }
+    if (!diverse.length) diverse = top.slice(0, 40);
+    var pickIdx = Math.min(diverse.length - 1, Math.floor(rng() * Math.min(diverse.length, 24)));
+    best = diverse[pickIdx];
+  } else {
+    var fallback = finalizeSet(pool, baseScores(pool, stats), sel.fixed, sel, rng);
+    best = { score: -999, set: fallback, features: setFeatures(fallback, stats), rarity: { comb: 0 }, pNum: 0 };
+  }
+
+  var lines = anomalyLines(best.set, best.features, best.rarity, stats);
+  return {
+    ok: true, mode: "anomaly", numbers: best.set,
+    features: best.features, rarity: best.rarity,
+    probability: best.pNum, lines: lines,
+    fixed: sel.fixed, excluded: sel.excluded, seed: seed,
+    note: "역대 " + stats.N.toLocaleString() + "회 기준 — 가장 희귀한 특징을 모은 조합"
+  };
+}
+
+function antiWeights(pool, stats) {
+  /* 통계적으로 '덜 나온' 번호에 더 자주 뽑히게 해서 이변 후보를 만든다 */
+  var w = zeros(46);
+  var maxGap = stats.gapMax || 1;
+  for (var i = 0; i < pool.length; i++) {
+    var n = pool[i];
+    var cold = 1 - (stats.freq[n] / stats.maxFreq);
+    var gap = stats.gaps[n] / maxGap;
+    w[n] = 0.05 + 0.6 * cold + 0.5 * gap;
+  }
+  return w;
+}
+
+function pctText(p) {
+  if (!p || p <= 0) return "0%";
+  var v = p * 100;
+  if (v >= 1) return v.toFixed(1) + "%";
+  if (v >= 0.01) return v.toFixed(2) + "%";
+  if (v >= 0.001) return v.toFixed(3) + "%";
+  return v.toPrecision(2) + "%";
+}
+
+function anomalyLines(set, f, rarity, stats) {
+  var lines = [];
+  var pct = function (p) { return pctText(p); };
+  lines.push({
+    icon: "🎯", title: "번호 " + set.join(" · "),
+    detail: "역대 출현이 적은 번호에 무게를 두고 골랐습니다. " +
+      "이 조합의 데이터 가중 확률은 " + pctText(numberWeightedProbability(set, stats)) + " 수준."
+  });
+  lines.push({
+    icon: "➕", title: "합계 " + f.sum,
+    detail: "역대 평균 합계 " + Math.round(stats.sumAvg) + ". 합계 " + (f.sum - 12) + "~" + (f.sum + 12) +
+      " 구간은 역대 " + tailCount(stats.sums, f.sum, 12) + "회(" + pct(rarity.sum) + ")뿐입니다."
+  });
+  lines.push({
+    icon: "⚖️", title: "홀 " + f.odd + " : 짝 " + (6 - f.odd),
+    detail: "역대 이 홀짝 비율은 " + exactShare(stats.odds, f.odd) + "회(" + pct(rarity.odd) + "). " +
+      (f.odd === 6 || f.odd === 0 ? "한쪽으로 완전히 쏠린 조합입니다." : "흔한 편은 아닙니다.")
+  });
+  if (f.cons > 0) {
+    lines.push({
+      icon: "🔗", title: "연속번호 " + f.cons + "쌍",
+      detail: "역대 연속번호 " + f.cons + "쌍은 " + exactShare(stats.cons, f.cons) + "회(" + pct(rarity.cons) + ")."
+    });
+  } else {
+    lines.push({
+      icon: "🔗", title: "연속번호 0쌍",
+      detail: "역대 연속번호가 하나도 없는 회차는 " + exactShare(stats.cons, 0) + "회(" + pct(rarity.cons) + ")입니다."
+    });
+  }
+  lines.push({
+    icon: "🔚", title: "끝수 중복 " + f.endDup + "개 · " + decadeLabel(f.decIdx) + " 구간 " + f.decMax + "개",
+    detail: "끝수 겹침 " + f.endDup + "개는 역대 " + exactShare(stats.endDup, f.endDup) + "회(" + pct(rarity.endDup) + "), " +
+      decadeLabel(f.decIdx) + " 구간에 " + f.decMax + "개 몰린 회차는 " + exactShare(stats.decMax, f.decMax) + "회(" + pct(rarity.decMax) + ")."
+  });
+  lines.push({
+    icon: "🧊", title: "AC값 " + f.ac + " (번호 간격의 다양성)",
+    detail: "역대 AC " + f.ac + "은 " + exactShare(stats.acs, f.ac) + "회(" + pct(rarity.ac) + "). " +
+      (f.ac <= 4 ? "번호가 촘촘히 붙어 있는 조합입니다." : "번호가 넓게 흩어진 조합입니다.")
+  });
+  return lines;
+}
+
+/* ═══════════════ ④ 황금두꺼비 (랜덤) ═══════════════ */
+
+function runToad(opts) {
+  opts = opts || {};
+  var sel = normalizeSelection(opts.fixed, opts.excluded);
+  if (!sel.ok) return { ok: false, message: sel.message };
+  var seed = hashSeed(opts.seed == null ? Math.random() + "" : opts.seed);
+  var rng = makeRng(seed);
+  var stats = opts.stats;
+  var pool = candidatesFor(sel);
+  var set = pickWeighted(pool, uniformWeights(pool), LOTTO_PICK, rng, sel.fixed);
+  set = uniqSorted(set.concat(sel.fixed));
+  var guard = 0;
+  while (set.length < LOTTO_PICK && guard++ < 200) {
+    var n = pool[Math.floor(rng() * pool.length)];
+    if (set.indexOf(n) < 0) set.push(n);
+  }
+  set.sort(function (a, b) { return a - b; });
+  var moods = ["두리번", "혀 날름", "깡충", "꿀꺽", "힘주기", "💩 배출"];
+  return {
+    ok: true, mode: "toad", numbers: set.slice(0, LOTTO_PICK),
+    fixed: sel.fixed, excluded: sel.excluded, seed: seed,
+    moods: moods,
+    note: "두꺼비가 " + LOTTO_PICK + "번 삼키고 " + LOTTO_PICK + "번 배출했습니다"
+  };
+}
+
+function uniformWeights(pool) {
+  var w = zeros(46);
+  for (var i = 0; i < pool.length; i++) w[pool[i]] = 1;
+  return w;
+}
+
+/* ═══════════════ 통합 발급 ═══════════════ */
+
+function issueSet(mode, opts) {
+  opts = opts || {};
+  opts.stats = opts.stats || defaultStats();
+  if (mode === "freq") return runFrequency(opts);
+  if (mode === "anomaly") return runAnomaly(opts);
+  if (mode === "toad") return runToad(opts);
+  return runMultiUniverse(opts);
+}
+
+function issueGames(mode, opts) {
+  opts = opts || {};
+  var games = clamp(Number(opts.games) || 1, 1, 5);
+  var sel = normalizeSelection(opts.fixed, opts.excluded);
+  if (!sel.ok) return { ok: false, message: sel.message };
+  var baseSeed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
+  var results = [];
+  var seen = {};
+  for (var g = 0; g < games; g++) {
+    var attempt = 0, res = null;
+    do {
+      res = issueSet(mode, {
+        fixed: sel.fixed, excluded: sel.excluded, stats: opts.stats,
+        hz: opts.hz, seed: baseSeed + "|g" + g + "|a" + attempt,
+        trials: opts.trials || Math.max(2200, Math.round(11000 / games))
+      });
+      attempt++;
+    } while (res.ok && seen[res.numbers.join(",")] && attempt < 12);
+    if (!res.ok) return res;
+    seen[res.numbers.join(",")] = 1;
+    results.push(res);
+  }
+  return { ok: true, mode: mode, games: results, fixed: sel.fixed, excluded: sel.excluded };
+}
+
+/* ═══════════════ AI 제공사 ═══════════════ */
+
+var PROVIDERS = {
+  gemini: {
+    id: "gemini", label: "Gemini", short: "G", color: "#8ab4f8", free: true,
+    model: "gemini-3.6-flash",
+    models: ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"],
+    signup: "https://aistudio.google.com/apikey",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/models/",
+    help: "Google AI Studio에서 무료 발급"
+  },
+  chatgpt: {
+    id: "chatgpt", label: "ChatGPT", short: "GPT", color: "#6ee7a8", free: false,
+    model: "gpt-6-luna",
+    models: ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-4o-mini"],
+    signup: "https://platform.openai.com/api-keys",
+    endpoint: "https://api.openai.com/v1/chat/completions",
+    help: "OpenAI 플랫폼 · 유료 크레딧 필요"
+  },
+  claude: {
+    id: "claude", label: "Claude", short: "CL", color: "#ffb37a", free: false,
+    model: "claude-sonnet-4-5",
+    models: ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"],
+    signup: "https://console.anthropic.com/settings/keys",
+    endpoint: "https://api.anthropic.com/v1/messages",
+    help: "Anthropic 콘솔 · 유료 크레딧 필요"
+  },
+  groq: {
+    id: "groq", label: "Groq", short: "GQ", color: "#ffd166", free: true,
+    model: "openai/gpt-oss-20b",
+    models: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"],
+    signup: "https://console.groq.com/keys",
+    endpoint: "https://api.groq.com/openai/v1/chat/completions",
+    help: "Groq 콘솔에서 무료 발급 · 빠른 응답"
+  },
+  openrouter: {
+    id: "openrouter", label: "OpenRouter", short: "OR", color: "#c4a7ff", free: true,
+    model: "openrouter/auto",
+    models: ["openrouter/auto", "meta-llama/llama-3.3-70b-instruct:free", "openai/gpt-4o-mini"],
+    signup: "https://openrouter.ai/keys",
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    help: "OpenRouter에서 무료 모델 키 발급"
+  }
+};
+var PROVIDER_ORDER = ["gemini", "chatgpt", "claude", "groq", "openrouter"];
+
+function apiError(status, detail, provider) {
+  var e = new Error(detail || ("HTTP " + status));
+  e.status = status;
+  e.detail = detail || "";
+  e.provider = provider || "";
+  return e;
+}
+
+/* 붙여넣은 키에 섞인 공백·줄바꿈·보이지 않는 글자·앞의 "Bearer "를 정리하고,
+   쓸 수 없는 글자(한글 등)는 fetch 의 알 수 없는 오류 대신 분명한 오류로 알려 준다. */
+function cleanApiKey(key, label) {
+  var s = String(key == null ? "" : key);
+  if (typeof s.normalize === "function") s = s.normalize("NFKC");
+  s = s.replace(/[\u200b\u200c\u200d\ufeff]/g, "");
+  s = s.trim().replace(/^Bearer\s+/i, "").trim();
+  if (!s) return "";
+  if (/[^\x21-\x7e]/.test(s)) {
+    throw apiError(0, (label || "AI") + " API 키에 쓸 수 없는 글자(한글·공백·줄바꿈 등)가 들어 있습니다. 키를 다시 복사해 붙여넣어 주세요.", label);
+  }
+  return s;
+}
+
+function modelFor(providerId, chosen) {
+  var p = PROVIDERS[providerId];
+  if (!p) return "";
+  var m = String(chosen || "").trim();
+  return m || p.model;
+}
+
+function aiPrompt(ctx) {
+  var mode = ctx.mode;
+  var nums = (ctx.numbers || []).join(", ");
+  var lines = [];
+  lines.push("너는 로또 6/45 번호 발급기의 해설가다. 한국어로 짧고 통통 튀게, 겁주지 말고 솔직하게 말한다.");
+  lines.push("아래 번호는 앱이 역대 당첨 통계와 시뮬레이션으로 뽑은 결과다. 실제 당첨을 보장하지 않는다는 점을 숨기지 않는다.");
+  lines.push("");
+  lines.push("- 모드: " + (MODE_LABEL[mode] || mode));
+  lines.push("- 이번 번호: " + nums);
+  if (ctx.fixed && ctx.fixed.length) lines.push("- 사용자가 고정한 번호: " + ctx.fixed.join(", "));
+  if (ctx.excluded && ctx.excluded.length) lines.push("- 사용자가 제외한 번호: " + ctx.excluded.join(", "));
+  if (ctx.summary) {
+    var s = ctx.summary;
+    lines.push("- 합계 " + s.sum + " / 홀짝 " + s.odd + ":" + s.even + " / 연속 " + s.consec + "쌍 / 역대 평균 합계 " + s.avgSum);
+  }
+  if (ctx.hz) lines.push("- 공명 주파수: " + ctx.hz + "Hz");
+  if (ctx.statsLine) lines.push("- 데이터: " + ctx.statsLine);
+  lines.push("");
+  lines.push("3~5문장으로 답한다. 1) 이 번호들의 성격 한 줄 2) 통계에서 눈에 띄는 점 3) 재미있는 비유 한 가지. 이모지는 문장마다 하나까지. 마지막에 '재미로만!' 같은 짧은 말로 끝낸다.");
+  return lines.join("\n");
+}
+
+function providerRequest(providerId, model, key, prompt, maxTokens) {
+  var p = PROVIDERS[providerId];
+  var mt = maxTokens || 500;
+  if (providerId === "gemini") {
+    return {
+      url: p.endpoint + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(key),
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.95, topP: 0.95, maxOutputTokens: mt }
+        })
+      }
+    };
+  }
+  if (providerId === "claude") {
+    return {
+      url: p.endpoint,
+      init: {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true"
+        },
+        body: JSON.stringify({
+          model: model, max_tokens: mt,
+          messages: [{ role: "user", content: prompt }]
+        })
+      }
+    };
+  }
+  return {
+    url: p.endpoint,
+    init: {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + key
+      },
+      body: JSON.stringify({
+        model: model,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.95,
+        max_tokens: mt
+      })
+    }
+  };
+}
+
+function extractAIText(providerId, data) {
+  if (!data) return "";
+  if (providerId === "gemini") {
+    var c = data.candidates && data.candidates[0];
+    if (!c || !c.content || !c.content.parts) return "";
+    return c.content.parts.map(function (x) { return x.text || ""; }).join("").trim();
+  }
+  if (providerId === "claude") {
+    var parts = data.content || [];
+    var t = "";
+    for (var i = 0; i < parts.length; i++) if (parts[i] && parts[i].type === "text") t += parts[i].text || "";
+    return t.trim();
+  }
+  var ch = data.choices && data.choices[0];
+  if (!ch) return "";
+  if (ch.message && typeof ch.message.content === "string") return ch.message.content.trim();
+  if (typeof ch.text === "string") return ch.text.trim();
+  return "";
+}
+
+function apiErrorMessage(status, raw) {
+  var text = String(raw || "");
+  try {
+    var d = JSON.parse(text);
+    if (d && d.error) {
+      if (typeof d.error === "string") return d.error;
+      if (d.error.message) return d.error.message;
+    }
+    if (d && d.message) return d.message;
+  } catch (e) { /* JSON 아님 */ }
+  if (status === 401 || status === 403) return "API 키가 거부되었습니다. 키를 다시 확인해 주세요.";
+  if (status === 429) return "요청 한도를 넘었습니다. 잠시 뒤 다시 시도해 주세요.";
+  if (status === 404) return "모델을 찾지 못했습니다. 설정에서 모델을 바꿔 주세요.";
+  if (status >= 500) return "제공사 서버가 혼잡합니다. 잠시 뒤 다시 시도해 주세요.";
+  return text.slice(0, 200) || ("HTTP " + status);
+}
+
+function callAI(providerId, key, model, prompt, opts) {
+  opts = opts || {};
+  var p = PROVIDERS[providerId];
+  if (!p) return Promise.reject(apiError(0, "알 수 없는 AI 제공사입니다.", providerId));
+  var clean;
+  try { clean = cleanApiKey(key, p.label); } catch (e) { return Promise.reject(e); }
+  if (!clean) return Promise.reject(apiError(0, p.label + " API 키가 비어 있습니다.", p.label));
+  var m = modelFor(providerId, model);
+  var req = providerRequest(providerId, m, clean, prompt, opts.maxTokens);
+  var ms = opts.timeout || 25000;
+  var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var timer = null;
+  var signal = ctrl ? ctrl.signal : undefined;
+  if (opts.signal) {
+    signal = opts.signal;
+  }
+  var fetchInit = req.init;
+  fetchInit.signal = signal;
+  if (timer === null && !opts.signal && ctrl) {
+    timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms);
+  }
+  return fetch(req.url, fetchInit).then(function (res) {
+    return res.text().then(function (raw) {
+      var data = {};
+      try { data = JSON.parse(raw); } catch (e) {}
+      if (!res.ok) throw apiError(res.status, apiErrorMessage(res.status, raw), p.label);
+      var text = extractAIText(providerId, data);
+      if (!text) throw apiError(0, "AI가 빈 답변을 보냈습니다. 모델을 바꿔 보세요.", p.label);
+      return { text: text, model: m, provider: providerId };
+    });
+  }).catch(function (err) {
+    if (err && err.name === "AbortError") throw apiError(0, "AI 응답이 늦어 시간 초과했습니다. 다시 시도해 주세요.", p.label);
+    if (err && err.status) throw err;
+    throw apiError(0, (p.label + " 연결 실패 — " + (err && err.message ? err.message : "네트워크/CORS 차단")), p.label);
+  }).finally(function () {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+/* ═══════════════ 저장소 (localStorage · 테스트용 메모리) ═══════════════ */
+
+var memoryStore = {};
+function storeGet(key, fallback) {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) {
+      var v = localStorage.getItem(key);
+      return v ? JSON.parse(v) : fallback;
+    }
+  } catch (e) {}
+  return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : fallback;
+}
+function storeSet(key, value) {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    }
+  } catch (e) {}
+  memoryStore[key] = value;
+  return true;
+}
+function storeRemove(key) {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) localStorage.removeItem(key);
+  } catch (e) {}
+  delete memoryStore[key];
+}
+
+/* ═══════════════ 발급 내역 ═══════════════ */
+
+function historyList() {
+  var list = storeGet(HISTORY_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function historyAdd(entry) {
+  var list = historyList();
+  var item = {
+    id: "h" + Date.now() + Math.floor(Math.random() * 999),
+    at: new Date().toISOString(),
+    mode: entry.mode,
+    modeLabel: MODE_LABEL[entry.mode] || entry.mode,
+    games: (entry.games || []).map(function (g) {
+      return { numbers: (g.numbers || g).slice() };
+    }),
+    fixed: (entry.fixed || []).slice(),
+    excluded: (entry.excluded || []).slice(),
+    hz: entry.hz || 0,
+    ai: entry.ai ? String(entry.ai).slice(0, 4000) : ""
+  };
+  list.unshift(item);
+  if (list.length > HISTORY_MAX) list = list.slice(0, HISTORY_MAX);
+  storeSet(HISTORY_KEY, list);
+  return item;
+}
+
+function historyRemove(id) {
+  var list = historyList().filter(function (x) { return x.id !== id; });
+  storeSet(HISTORY_KEY, list);
+  return list;
+}
+
+function historyClear() {
+  storeRemove(HISTORY_KEY);
+  return [];
+}
+
+function formatHistoryText(item) {
+  var when = "";
+  try {
+    var d = new Date(item.at);
+    when = d.getFullYear() + "." + pad2(d.getMonth() + 1) + "." + pad2(d.getDate()) + " " +
+      pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  } catch (e) { when = item.at || ""; }
+  var lines = ["🍀 AI 로또 발급 내역 · " + when, item.modeLabel || item.mode, ""];
+  for (var i = 0; i < item.games.length; i++) {
+    lines.push((i + 1) + "게임  " + item.games[i].numbers.map(pad2).join("  "));
+  }
+  if (item.fixed && item.fixed.length) lines.push("고정수: " + item.fixed.join(", "));
+  if (item.excluded && item.excluded.length) lines.push("제외수: " + item.excluded.join(", "));
+  lines.push("", LOTTO_DISCLAIMER);
+  return lines.join("\n");
+}
+
+function formatGamesText(games) {
+  var out = [];
+  for (var i = 0; i < games.length; i++) out.push(games[i].numbers.map(pad2).join("  "));
+  return out.join("\n");
+}
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+function formatDate(iso) {
+  return String(iso || "").replace(/-/g, ".");
+}
+
+/* ═══════════════ 키 보관 ═══════════════ */
+
+var DEFAULT_KEYS = {
+  selected: "gemini",
+  providers: {
+    gemini: { key: "", model: "gemini-3.6-flash" },
+    chatgpt: { key: "", model: "gpt-6-luna" },
+    claude: { key: "", model: "claude-sonnet-4-5" },
+    groq: { key: "", model: "openai/gpt-oss-20b" },
+    openrouter: { key: "", model: "openrouter/auto" }
+  }
+};
+
+function loadKeys() {
+  var saved = storeGet(KEYS_KEY, null) || {};
+  var out = { selected: saved.selected || DEFAULT_KEYS.selected, providers: {} };
+  for (var i = 0; i < PROVIDER_ORDER.length; i++) {
+    var id = PROVIDER_ORDER[i];
+    var src = (saved.providers && saved.providers[id]) || {};
+    out.providers[id] = {
+      key: src.key || "",
+      model: src.model || PROVIDERS[id].model
+    };
+  }
+  if (PROVIDER_ORDER.indexOf(out.selected) < 0) out.selected = "gemini";
+  return out;
+}
+function saveKeys(keys) { storeSet(KEYS_KEY, keys); }
+
+function activeProvider(keys) {
+  var id = keys && keys.selected ? keys.selected : "gemini";
+  var slot = (keys && keys.providers && keys.providers[id]) || { key: "", model: PROVIDERS[id].model };
+  return { id: id, provider: PROVIDERS[id], key: slot.key || "", model: slot.model || PROVIDERS[id].model };
+}
+function anyKeyReady(keys) {
+  for (var i = 0; i < PROVIDER_ORDER.length; i++) {
+    var id = PROVIDER_ORDER[i];
+    if (keys && keys.providers && keys.providers[id] && keys.providers[id].key) return true;
+  }
+  return false;
+}
+
+/* ═══════════════ 기본 통계 (앱 시작 시 한 번) ═══════════════ */
+
+var _statsCache = null;
+var _allDrawsCache = null;
+
+function defaultDraws() {
+  var raw = (typeof window !== "undefined" && window.LOTTO_DRAWS_RAW) || [];
+  var base = parseRawDraws(raw);
+  var extra = storeGet(EXTRA_KEY, []);
+  return mergeDraws(base, extra);
+}
+function defaultStats() {
+  if (!_statsCache) {
+    _allDrawsCache = defaultDraws();
+    _statsCache = computeStats(_allDrawsCache);
+  }
+  return _statsCache;
+}
+function invalidateStats() { _statsCache = null; _allDrawsCache = null; }
+
+function addDraw(no, nums, bonus) {
+  var v = validateDrawInput(no, nums, bonus);
+  if (!v.ok) return v;
+  var extra = storeGet(EXTRA_KEY, []);
+  extra = extra.filter(function (x) { return x.no !== v.draw.no; });
+  extra.push(v.draw);
+  storeSet(EXTRA_KEY, extra);
+  invalidateStats();
+  return { ok: true, draw: v.draw, stats: defaultStats() };
+}
+
+/* 앱 상태 기반 요약 문구 (상단에 짧게) */
+function dataBadge(stats) {
+  return stats.N + "회 · 최신 " + stats.latestNo + "회(" + formatDate(stats.latestDate) + ")";
+}
+
+/* 내보내기 */
+var LottoCore = {
+  LOTTO_MIN: LOTTO_MIN, LOTTO_MAX: LOTTO_MAX, LOTTO_PICK: LOTTO_PICK,
+  MAX_FIXED: MAX_FIXED, MAX_EXCLUDE: MAX_EXCLUDE,
+  MODES: MODES, MODE_LABEL: MODE_LABEL, PROVIDERS: PROVIDERS, PROVIDER_ORDER: PROVIDER_ORDER,
+  LOTTO_DISCLAIMER: LOTTO_DISCLAIMER,
+  BALL_COLORS: BALL_COLORS, ballColor: ballColor, ballTextColor: ballTextColor,
+  parseRawDraws: parseRawDraws, mergeDraws: mergeDraws, validateDrawInput: validateDrawInput,
+  computeStats: computeStats, decadeIndex: decadeIndex, decadeLabel: decadeLabel,
+  makeRng: makeRng, hashSeed: hashSeed, clamp: clamp, sumOf: sumOf, mean: mean,
+  uniqSorted: uniqSorted, shuffleRng: shuffleRng, pickWeighted: pickWeighted,
+  normalizeSelection: normalizeSelection, candidatesFor: candidatesFor,
+  baseScores: baseScores, cutTo: cutTo, snapshotScores: snapshotScores,
+  runMultiUniverse: runMultiUniverse, runFrequency: runFrequency, runAnomaly: runAnomaly,
+  runToad: runToad, issueSet: issueSet, issueGames: issueGames, finalizeSet: finalizeSet,
+  nodeLayout: nodeLayout, naturalHarmonic: naturalHarmonic,
+  setFeatures: setFeatures, featureRarity: featureRarity, anomalyScore: anomalyScore,
+  anomalyLines: anomalyLines, pctText: pctText,
+  cleanApiKey: cleanApiKey, modelFor: modelFor, aiPrompt: aiPrompt,
+  providerRequest: providerRequest, extractAIText: extractAIText, apiErrorMessage: apiErrorMessage,
+  callAI: callAI, apiError: apiError,
+  storeGet: storeGet, storeSet: storeSet, storeRemove: storeRemove,
+  historyList: historyList, historyAdd: historyAdd, historyRemove: historyRemove,
+  historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
+  pad2: pad2, formatDate: formatDate,
+  loadKeys: loadKeys, saveKeys: saveKeys, activeProvider: activeProvider, anyKeyReady: anyKeyReady,
+  defaultDraws: defaultDraws, defaultStats: defaultStats, invalidateStats: invalidateStats,
+  addDraw: addDraw, dataBadge: dataBadge,
+  HISTORY_KEY: HISTORY_KEY, KEYS_KEY: KEYS_KEY, EXTRA_KEY: EXTRA_KEY
+};
+if (typeof window !== "undefined") window.LottoCore = LottoCore;
+if (typeof module !== "undefined" && module.exports) module.exports = LottoCore;
+/* @@LOTTO_CORE_END@@ */
