@@ -1976,6 +1976,133 @@ function dataBadge(stats) {
   return stats.N + "회 · 최신 " + stats.latestNo + "회(" + formatDate(stats.latestDate) + ")";
 }
 
+/* ═══════════════ v5: 살아있는 무대 — 45개 공의 움직임 ═══════════════
+   다중통계(평행우주 부유·맥박)와 이변번호(소용돌이·스파크) 무대가
+   가만히 있어도 살아 숨 쉬도록 좌표를 시간에 따라 계산한다.
+   모두 순수 함수라 화면 없이도(테스트에서도) 같은 값이 나온다. */
+var STAGE_MOTION = {
+  driftX: 0.17,        /* 칸 너비 대비 좌우 부유 폭 */
+  driftY: 0.16,        /* 칸 높이 대비 상하 부유 폭 */
+  breathHz: 1.6,       /* 맥박(호흡 발광) 속도 */
+  linkCells: 1.45,     /* 에너지 연결선을 긋는 이웃 칸 거리 */
+  vortexTop: 0.85,     /* 소용돌이 위쪽 반지름(화면 반폭 대비) */
+  vortexBottom: 0.55,  /* 소용돌이 아래쪽 반지름 */
+  sparkCount: 26
+};
+
+function ballPhase(n) {
+  /* 황금각으로 번호마다 다른 박자 — 이웃한 공이 같이 움직이지 않는다 */
+  return (n * 2.399963229728653) % (Math.PI * 2);
+}
+
+function multiGridMetrics(W, H) {
+  var padX = 10, padY = 14;
+  return { padX: padX, padY: padY, cw: (W - padX * 2) / 9, ch: (H - padY * 2) / 5 };
+}
+
+/* 다중통계: 격자 자리에서 성운 위를 부드럽게 떠다니는 공 하나 */
+function multiFloatPos(col, row, n, W, H, t) {
+  var g = multiGridMetrics(W, H);
+  var bx = g.padX + g.cw * (col + 0.5);
+  var by = g.padY + g.ch * (row + 0.5);
+  var ph = ballPhase(n);
+  var sp = 0.42 + (n % 7) * 0.055;
+  var dx = Math.sin(t * sp + ph) * g.cw * STAGE_MOTION.driftX
+         + Math.sin(t * 0.31 + ph * 1.7) * g.cw * 0.055;
+  var dy = Math.cos(t * sp * 0.92 + ph * 1.3) * g.ch * STAGE_MOTION.driftY
+         + Math.sin(t * 0.44 + ph) * g.ch * 0.05;
+  var breath = 0.5 + 0.5 * Math.sin(t * STAGE_MOTION.breathHz + ph);
+  var base = Math.min(g.cw, g.ch);
+  return {
+    x: bx + dx, y: by + dy,
+    r: base * 0.375 * (0.94 + 0.10 * breath),
+    breath: breath,
+    glow: 5 + 11 * breath,
+    phase: ph
+  };
+}
+
+/* 이웃한 공끼리 은은한 에너지 연결선을 그을 짝 (격자 기준, 프레임마다 다시 계산하지 않는다) */
+function gridLinkPairs() {
+  var pairs = [];
+  for (var i = 0; i < 45; i++) {
+    var col = i % 9, row = Math.floor(i / 9);
+    if (col < 8) pairs.push([i, i + 1]);
+    if (row < 4) pairs.push([i, i + 9]);
+    if (col < 8 && row < 4 && (i + row) % 3 === 0) pairs.push([i, i + 10]);
+  }
+  return pairs;
+}
+
+/* 이변번호: 토네이도/와류 궤도 — 아래는 좁고 위는 넓은 깔때기를 빙글빙글 돈다
+   45개를 9개씩 5겹 고리로 나눠, 겹마다 다른 속도로 돌며 위로 갈수록 반지름이 커진다. */
+function vortexPos(i, n, W, H, t, speed) {
+  speed = speed || 1;
+  var cx = W / 2, cy = H / 2 - 6;
+  var ring = Math.floor(i / 9);            /* 0 = 깔때기 아래 ~ 4 = 위 */
+  var slot = i % 9;
+  var u = (ring + 0.5) / 5;                /* 0.1 ~ 0.9 */
+  var ph = ballPhase(n);
+  var ang = slot * (Math.PI * 2 / 9) + ring * 0.42 + t * (0.85 + u * 0.95) * speed;
+  var radius = (STAGE_MOTION.vortexBottom + u * (STAGE_MOTION.vortexTop - STAGE_MOTION.vortexBottom)) * W * 0.5;
+  var wob = 1 + 0.045 * Math.sin(t * 1.6 + ph * 2.1);
+  var rx = radius * wob;
+  var ry = radius * 0.30 * wob;
+  var x = cx + Math.cos(ang) * rx;
+  var y = cy + (0.30 - u * 0.62) * H + Math.sin(ang) * ry + Math.sin(t * 0.85 + ph) * H * 0.018;
+  var z = Math.sin(ang);                   /* -1 뒤 ~ 1 앞 (입체감) */
+  var depth = (z + 1) / 2;
+  var scale = 0.70 + 0.36 * depth;
+  return {
+    x: x, y: y, z: z,
+    scale: scale,
+    alpha: 0.42 + 0.58 * depth,
+    r: Math.min(W, H) * 0.045 * scale,
+    angle: ang,
+    phase: ph,
+    speed: speed,
+    ring: ring
+  };
+}
+
+/* 소용돌이에서 피어오르는 스파크 — 위로 상승하다 사라지기를 반복한다 */
+function vortexSpark(idx, t) {
+  var ph = (idx * 0.61803398875) % 1;
+  var life = ((t * (0.22 + (idx % 5) * 0.035) + ph) % 1);
+  return {
+    life: life,
+    alpha: Math.sin(life * Math.PI) * 0.85,
+    spread: (idx % 7) / 6,
+    phase: ph
+  };
+}
+
+function sparkPos(spark, W, H, t) {
+  var cx = W / 2, cy = H / 2 - 6;
+  var ring = (STAGE_MOTION.vortexBottom + spark.spread * (STAGE_MOTION.vortexTop - STAGE_MOTION.vortexBottom)) * W * 0.5;
+  var ang = spark.phase * Math.PI * 2 + t * (1.4 + spark.spread);
+  return {
+    x: cx + Math.cos(ang) * ring * (1 + 0.06 * Math.sin(t * 2 + spark.phase * 9)),
+    y: cy + (0.31 - spark.life * 0.66) * H + Math.sin(ang) * ring * 0.18,
+    alpha: spark.alpha,
+    r: 1.1 + (1 - spark.life) * 1.5
+  };
+}
+
+/* 최종 6개가 중앙 별자리로 모이는 자리 (정육각 별) */
+function constellationPos(i, count, W, H) {
+  count = count || 6;
+  var cx = W / 2, cy = H / 2;
+  var rad = Math.min(W * 0.215, H * 0.31);
+  var ang = -Math.PI / 2 + (i / count) * Math.PI * 2;
+  return { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad * 0.92, angle: ang };
+}
+
+function easeOutCubic(t) {
+  t = clamp(t, 0, 1);
+  return 1 - Math.pow(1 - t, 3);
+}
+
 /* 내보내기 */
 var LottoCore = {
   LOTTO_MIN: LOTTO_MIN, LOTTO_MAX: LOTTO_MAX, LOTTO_PICK: LOTTO_PICK,
@@ -1995,6 +2122,10 @@ var LottoCore = {
   runMultiUniverse: runMultiUniverse, runFrequency: runFrequency, runAnomaly: runAnomaly,
   runToad: runToad, issueSet: issueSet, issueGames: issueGames, finalizeSet: finalizeSet,
   nodeLayout: nodeLayout, naturalHarmonic: naturalHarmonic,
+  STAGE_MOTION: STAGE_MOTION, ballPhase: ballPhase, multiGridMetrics: multiGridMetrics,
+  multiFloatPos: multiFloatPos, gridLinkPairs: gridLinkPairs,
+  vortexPos: vortexPos, vortexSpark: vortexSpark, sparkPos: sparkPos,
+  constellationPos: constellationPos, easeOutCubic: easeOutCubic,
   setFeatures: setFeatures, featureRarity: featureRarity, anomalyScore: anomalyScore,
   anomalyLines: anomalyLines, pctText: pctText,
   cleanApiKey: cleanApiKey, modelFor: modelFor, aiPrompt: aiPrompt,

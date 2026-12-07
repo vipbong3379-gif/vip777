@@ -1,0 +1,41 @@
+{
+  "name": "AI 로또 발급기",
+  "short_name": "AI 로또",
+  "description": "동행복권 6/45 실제 회차 통계로 다중통계·주파수 공명·이변번호·황금 두꺼비 추첨까지. 재미와 참고용입니다.",
+  "id": "/vip777/lotto/",
+  "start_url": "/vip777/lotto/",
+  "scope": "/vip777/lotto/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1512",
+  "theme_color": "#0f241c",
+  "lang": "ko",
+  "dir": "ltr",
+  "categories": ["entertainment", "utilities"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

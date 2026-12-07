@@ -4,6 +4,12 @@
  *  - 외부 AI API (api.openai.com, generativelanguage.googleapis.com 등): 손대지 않고 네트워크로 그대로 통과
  *  - 오프라인에서 앱을 열면 캐시된 index.html을 돌려줍니다.
  *
+ * v21: '🍀 AI 로또 발급기'가 스마트폰 홈 화면에 자기 아이콘(🍀🐸 황금 로또)으로 설치되도록
+ *     lotto/manifest.json 과 lotto/icon-*.png 를 앱 셸에 넣어 미리 캐시합니다. 로또 화면도
+ *     /vip777/sw.js 를 등록해 오프라인에서 마지막 화면을 열 수 있습니다. 다중통계·이변번호
+ *     무대는 45개 공이 부유·소용돌이하며 살아 움직이고, 추첨 중에는 탈락 공이 빛가루로
+ *     흩어지고 최종 6개가 중앙 별자리로 모입니다. (cache v21)
+ *
  * v20: 안드로이드 폰(피클 앱 내장 브라우저·WebView)에서 '🎪 AI 놀이터'가 3D 가 아니라
  *     2D SVG 화면으로 보이던 문제를 고쳤습니다. 3D(WebGL) 렌더러를 '좋은 설정 → 안전한
  *     설정 → 직접 만든 컨텍스트' 세 단계로 나눠 하나씩 시도하고, 실패하면 잠시 뒤 더
@@ -106,7 +112,7 @@
  *
  * v2: "응답 기다리는 중" 표시 + 25초 타임아웃
  */
-const CACHE_NAME = 'ai-meeting-room-shell-v20';
+const CACHE_NAME = 'ai-meeting-room-shell-v21';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -115,7 +121,15 @@ const SHELL_FILES = [
   './icon-192.png',
   './icon-512.png',
   './icon-192-maskable.png',
-  './icon-512-maskable.png'
+  './icon-512-maskable.png',
+  /* 🍀 AI 로또 발급기 — 홈 화면 설치용 매니페스트와 아이콘 */
+  './lotto/',
+  './lotto/index.html',
+  './lotto/manifest.json',
+  './lotto/icon-192.png',
+  './lotto/icon-512.png',
+  './lotto/icon-192-maskable.png',
+  './lotto/icon-512-maskable.png'
 ];
 
 self.addEventListener('install', (event) => {
