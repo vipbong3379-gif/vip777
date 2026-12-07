@@ -114,6 +114,109 @@ var Lotto3DKit = (function () {
     return t;
   }
 
+  /* 🌍 3D 지구본 텍스처 (v4) — 바다·대륙·극지 얼음.
+     지구를 여러 메시로 쪼개면 드로우콜이 늘어나므로 대륙까지 한 장에 그린다. */
+  function earthTexture() {
+    if (glowCache.earth) return glowCache.earth;
+    var W = 1024, H = 512;
+    var c = canvas2d(W, H);
+    var g = c.getContext("2d");
+    var sea = g.createLinearGradient(0, 0, 0, H);
+    sea.addColorStop(0, "#0a2b52");
+    sea.addColorStop(0.26, "#1d6bab");
+    sea.addColorStop(0.5, "#35b2ea");
+    sea.addColorStop(0.74, "#1d6bab");
+    sea.addColorStop(1, "#0a2b52");
+    g.fillStyle = sea;
+    g.fillRect(0, 0, W, H);
+
+    function rnd(seed) { var s = seed; return function () { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+    /* 바다의 옅은 물결 */
+    var wr = rnd(20261);
+    for (var i = 0; i < 80; i++) {
+      var wx = wr() * W, wy = wr() * H, ww = 40 + wr() * 170, wh = 8 + wr() * 24;
+      var wg = g.createRadialGradient(wx, wy, 0, wx, wy, ww * 0.5);
+      wg.addColorStop(0, "rgba(130,215,255,0.10)");
+      wg.addColorStop(1, "rgba(130,215,255,0)");
+      g.fillStyle = wg;
+      g.beginPath(); g.ellipse(wx, wy, ww * 0.5, wh * 0.5, 0, 0, Math.PI * 2); g.fill();
+    }
+
+    /* 대륙 — 덩어리들을 겹쳤을 때 자연스러운 해안선이 된다 */
+    function continent(cx, cy, rx, ry, seed, col) {
+      var cr = rnd(seed);
+      for (var k = 0; k < 34; k++) {
+        var ang = cr() * Math.PI * 2, d = cr();
+        var px = cx + Math.cos(ang) * rx * d;
+        var py = cy + Math.sin(ang) * ry * d;
+        var rad = (22 + cr() * 44) * (1 - d * 0.28);
+        var lg = g.createRadialGradient(px, py, rad * 0.15, px, py, rad);
+        lg.addColorStop(0, col[0]);
+        lg.addColorStop(0.72, col[1]);
+        lg.addColorStop(1, col[2]);
+        g.fillStyle = lg;
+        g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2); g.fill();
+      }
+    }
+    var forest = ["rgba(86,158,92,0.99)", "rgba(64,128,72,0.82)", "rgba(30,74,50,0)"];
+    var grass = ["rgba(146,168,94,0.97)", "rgba(118,136,74,0.76)", "rgba(74,92,48,0)"];
+    var desert = ["rgba(206,180,116,0.96)", "rgba(170,146,90,0.7)", "rgba(124,104,60,0)"];
+    continent(150, 168, 80, 62, 11, forest);   /* 북아메리카 */
+    continent(196, 302, 42, 80, 22, forest);   /* 남아메리카 */
+    continent(330, 86, 40, 26, 77, forest);    /* 그린란드 */
+    continent(520, 246, 62, 76, 33, desert);   /* 아프리카 */
+    continent(540, 152, 56, 38, 44, grass);    /* 유럽 */
+    continent(700, 178, 124, 72, 55, grass);   /* 아시아 */
+    continent(636, 262, 40, 38, 66, forest);   /* 인도 */
+    continent(834, 330, 48, 34, 88, desert);   /* 호주 */
+    continent(890, 226, 22, 24, 99, forest);   /* 동남아 */
+
+    /* 극지 얼음 */
+    var north = g.createLinearGradient(0, 0, 0, 52);
+    north.addColorStop(0, "rgba(242,251,255,0.98)");
+    north.addColorStop(1, "rgba(226,244,255,0)");
+    g.fillStyle = north;
+    g.fillRect(0, 0, W, 52);
+    var south = g.createLinearGradient(0, H - 64, 0, H);
+    south.addColorStop(0, "rgba(226,244,255,0)");
+    south.addColorStop(1, "rgba(244,252,255,0.99)");
+    g.fillStyle = south;
+    g.fillRect(0, H - 64, W, 64);
+
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.anisotropy = 2;
+    glowCache.earth = t;
+    return t;
+  }
+
+  /* ☁️ 구름 텍스처 — 지구 위를 천천히 흐르는 반투명 구름 */
+  function cloudTexture() {
+    if (glowCache.clouds) return glowCache.clouds;
+    var c = canvas2d(1024, 512);
+    var g = c.getContext("2d");
+    var s = 7717;
+    function rnd() { s = (s * 16807) % 2147483647; return s / 2147483647; }
+    for (var i = 0; i < 190; i++) {
+      var x = rnd() * 1024;
+      var y = 36 + rnd() * 440;
+      if (rnd() < 0.4) y = 60 + rnd() * 80 + (rnd() < 0.5 ? 250 : 0);
+      var r = 12 + rnd() * 52;
+      var cg = g.createRadialGradient(x, y, 0, x, y, r);
+      cg.addColorStop(0, "rgba(255,255,255," + (0.30 + rnd() * 0.38).toFixed(2) + ")");
+      cg.addColorStop(0.62, "rgba(255,255,255,0.14)");
+      cg.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = cg;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    glowCache.clouds = t;
+    return t;
+  }
+
   /* 우주 번호 행성 텍스처 — 행성 원반 + 테두리 빛 + 숫자 */
   var nodeCache = {};
   function nodeTexture(num, color, gold) {
@@ -306,6 +409,7 @@ var Lotto3DKit = (function () {
   return {
     detectWebGL: detectWebGL, rand: rand, clamp: clamp, ease: ease, easeOut: easeOut, lerp: lerp,
     canvas2d: canvas2d, ballTexture: ballTexture, glowTexture: glowTexture, nebulaTexture: nebulaTexture,
+    earthTexture: earthTexture, cloudTexture: cloudTexture,
     nodeTexture: nodeTexture, starField: starField, addInstanced: addInstanced, attachOrbit: attachOrbit,
     toadPhases: toadPhases, orbitPos: orbitPos, makeEnv: makeEnv,
     ballColor: function (n) { return CORE ? CORE.ballColor(n) : "#ffd66b"; },
@@ -1731,9 +1835,11 @@ var ToadStage = (function () {
 if (typeof window !== "undefined") window.LottoToad = ToadStage;
 
 /* ═══════════════════════════════════════════════════════════════
-   〰️ 2. 주파수 공명 — 드넓은 3D 우주
-   45개 번호 행성이 궤도를 따라 계속 뒤섞이다가, 3/6/9/369/639/963Hz
-   파동에 공명한 6개만 황금빛으로 카메라 앞에 정렬한다.
+   〰️ 2. 주파수 공명 — 드넓은 3D 우주 (v4: 은하 + 지구)
+   · 한가운데 3D 지구본이 자전하고, 7.83Hz 슈만 공명 링이 바깥으로 퍼진다
+   · 은하 나선팔에서는 1,420.4MHz 수소선 링이 중심으로 들어온다
+   · 45개 번호 행성은 지구 주위 궤도를 뒤섞이며 떠돈다
+   · 3/6/9/369/639/963Hz 를 고르면 그 파동이 두 바탕 위에 겹쳐 3중 간섭을 만든다
    ═══════════════════════════════════════════════════════════════ */
 var LottoUniverse = (function () {
   var K = Lotto3DKit;
@@ -1748,8 +1854,12 @@ var LottoUniverse = (function () {
     9: { css: "#c4a7ff", hex: 0xc4a7ff, speed: 1.4, ring: 1.3 },
     369: { css: "#ffd66b", hex: 0xffd66b, speed: 1.7, ring: 1.5 },
     639: { css: "#ff9ec4", hex: 0xff9ec4, speed: 2.0, ring: 1.7 },
-    963: { css: "#9be8ff", hex: 0x9be8ff, speed: 2.3, ring: 1.9 }
+    963: { css: "#9be8ff", hex: 0x9be8ff, speed: 2.3, ring: 1.9 },
+    cosmic: { css: "#ffd66b", hex: 0xffd66b, speed: 2.6, ring: 2.1, cosmic: true }
   };
+  /* v4 바탕 두 우주 — 은하 수소선(보라·청록)과 지구 슈만 공명(에메랄드·파랑) */
+  var EARTH_RING_HEX = 0x5cf0c0;
+  var GALAXY_RING_HEX = 0xa98cff;
   function styleFor(hz) { return STYLES[hz] || STYLES[3]; }
 
   function build3D(canvas, opts) {
@@ -1763,8 +1873,8 @@ var LottoUniverse = (function () {
     scene.background = null;
     scene.fog = new THREE.FogExp2(0x03040d, 0.012);
     var camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
-    var cam = { theta: 0.0, phi: 0.17, dist: 14.6, target: new THREE.Vector3(0, 0.05, 0) };
-    scene.add(new THREE.AmbientLight(0x8fa8ff, 0.9));
+    var cam = { theta: 0.0, phi: 0.17, dist: 12.6, target: new THREE.Vector3(0, 0.05, 0) };
+    scene.add(new THREE.AmbientLight(0x8fa8ff, 0.62));
     var glowLight = new THREE.PointLight(0x9fc4ff, 60, 60);
     glowLight.position.set(0, 6, 8);
     scene.add(glowLight);
@@ -1801,13 +1911,12 @@ var LottoUniverse = (function () {
     galaxy.position.y = 1.4;
     scene.add(galaxy);
 
-    /* ── 성운 ── */
+    /* ── 성운 ──(드로우콜 예산을 지키려고 4장만) */
     var nebulas = [];
     var nebSpec = [
       { c: "#5b2d9e", s: 34, x: -18, y: 6, z: -22 },
       { c: "#124a7a", s: 30, x: 20, y: -4, z: -18 },
       { c: "#7a2a55", s: 26, x: 6, y: 10, z: -30 },
-      { c: "#0f5a4a", s: 24, x: -22, y: -8, z: -8 },
       { c: "#3a2a7a", s: 40, x: 2, y: 2, z: -40 }
     ];
     for (var nb = 0; nb < nebSpec.length; nb++) {
@@ -1823,15 +1932,43 @@ var LottoUniverse = (function () {
       nebulas.push(sp);
     }
 
-    /* ── 중심핵 ── */
-    var core = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 14), new THREE.MeshBasicMaterial({ color: 0xfff2cc }));
-    scene.add(core);
-    var coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: K.glowTexture("core", "rgba(255,245,215,0.9)", "rgba(150,200,255,0.3)"),
-      transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending
+    /* ── 🌍 3D 지구본 + 전리층 오라 (v4) ──
+       푸른 바다·대륙·구름이 감싼 입체 지구가 천천히 자전한다.
+       지구는 메시 3장(바다+대륙 / 구름 / 대기권) + 오라 스프라이트 1장 = 드로우콜 4. */
+    var EARTH_R = 1.42;
+    var earthGroup = new THREE.Group();
+    earthGroup.rotation.z = 23.4 * Math.PI / 180;
+    scene.add(earthGroup);
+    var earthMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(EARTH_R, 48, 32),
+      new THREE.MeshPhongMaterial({
+        map: K.earthTexture(), shininess: 26, specular: 0x2f5b8a,
+        emissive: 0x0c2c4e, emissiveIntensity: 1.0
+      })
+    );
+    earthGroup.add(earthMesh);
+    var cloudMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(EARTH_R * 1.018, 40, 26),
+      new THREE.MeshLambertMaterial({ map: K.cloudTexture(), transparent: true, opacity: 0.5, depthWrite: false })
+    );
+    earthGroup.add(cloudMesh);
+    var airMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(EARTH_R * 1.17, 32, 22),
+      new THREE.MeshBasicMaterial({
+        color: 0x54b6ff, transparent: true, opacity: 0.16,
+        side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false
+      })
+    );
+    earthGroup.add(airMesh);
+    var ionoGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: K.glowTexture("iono", "rgba(140,230,255,0.62)", "rgba(80,140,255,0.24)"),
+      transparent: true, opacity: 0.46, depthWrite: false, blending: THREE.AdditiveBlending
     }));
-    coreGlow.scale.set(3.4, 3.4, 1);
-    scene.add(coreGlow);
+    ionoGlow.scale.set(5.2, 5.2, 1);
+    scene.add(ionoGlow);
+    var sunLight = new THREE.DirectionalLight(0xe2f1ff, 2.1);
+    sunLight.position.set(7, 5, 9);
+    scene.add(sunLight);
 
     /* ── 궤도 고리 ── */
     var ringMats = [];
@@ -1864,21 +2001,35 @@ var LottoUniverse = (function () {
       nodes.push({ n: n, sprite: sp, mat: mat, css: css, tex: tex, texGold: K.nodeTexture(n, css, true), energy: 0, yawOff: Math.random() * 6.28 });
     }
 
-    /* ── 파동 링 풀 ── */
-    var wavePool = [];
-    var waveGeo = new THREE.RingGeometry(0.97, 1.0, 72);
-    for (var wp = 0; wp < 12; wp++) {
-      var wm = new THREE.MeshBasicMaterial({
-        color: 0x7cc4ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+    /* ── 파동 링 두 겹 (v4) ──
+       🌍 지구 슈만 공명 7.83Hz — 지구에서 바깥으로 퍼지는 에메랄드 링 6장
+       🌌 은하 수소선 1,420.4MHz — 은하 바깥에서 중심으로 들어오는 보라 링 4장
+       합계 10장. 드로우콜 예산(55~70) 안에서 두 바탕 파동이 동시에 맥동한다. */
+    var waveGeo = new THREE.RingGeometry(0.953, 1.0, 84);
+    function makeWaveRing(color, opacity, kind) {
+      var mat = new THREE.MeshBasicMaterial({
+        color: color, transparent: true, opacity: 0, side: THREE.DoubleSide,
         depthWrite: false, blending: THREE.AdditiveBlending
       });
-      var wmesh = new THREE.Mesh(waveGeo, wm);
-      wmesh.rotation.x = -Math.PI / 2 + 0.18;
-      wmesh.visible = false;
-      wmesh.userData.alive = false;
-      scene.add(wmesh);
-      wavePool.push({ mesh: wmesh, mat: wm, t: 0, alive: false });
+      var mesh = new THREE.Mesh(waveGeo, mat);
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh: mesh, mat: mat, t: 0, alive: false, kind: kind, strength: 1, spin: Math.random() > 0.5 ? 1 : -1 };
     }
+    var earthRings = [], galaxyRings = [];
+    for (var eri = 0; eri < 6; eri++) {
+      var erg = makeWaveRing(EARTH_RING_HEX, 0.5, "earth");
+      erg.mesh.rotation.x = -Math.PI / 2 + 0.52 + (eri % 3 - 1) * 0.1;
+      erg.mesh.rotation.y = eri * 0.4;
+      earthRings.push(erg);
+    }
+    for (var gri = 0; gri < 4; gri++) {
+      var grg = makeWaveRing(GALAXY_RING_HEX, 0.42, "galaxy");
+      grg.mesh.rotation.x = -Math.PI / 2 + 0.35 + (gri % 2) * 0.42;
+      grg.mesh.rotation.z = gri * 0.7;
+      galaxyRings.push(grg);
+    }
+    var wavePool = earthRings.concat(galaxyRings);
 
     /* ── 카메라 ── */
     function updateCamera() {
@@ -1893,30 +2044,47 @@ var LottoUniverse = (function () {
 
     /* ── 상태 ── */
     var state = {
-      hz: 3, playing: false, t: 0, aligned: false, done: false,
+      hz: 3, cosmic: false, playing: false, t: 0, aligned: false, done: false,
       selected: [], energy: {}, formation: [], active: true
     };
     var startPos = {};
     var raf = null;
     var last = 0;
+    /* 바탕 파동은 발급을 누르지 않아도 계속 맥동한다 */
+    var nextEarth = 0.25, nextGalaxy = 1.1;
 
-    function burst(color, strength) {
+    function fireEarth(count, strength) {
       var used = 0;
-      for (var i = 0; i < TIMING.waves && used < 3; i++) {
-        for (var w = 0; w < wavePool.length; w++) {
-          if (!wavePool[w].alive) {
-            var ww = wavePool[w];
-            ww.alive = true; ww.t = -i * 0.16;
-            ww.mesh.visible = true;
-            ww.mat.color.setHEX ? ww.mat.color.setHex(color) : ww.mat.color.set(color);
-            ww.mat.opacity = 0.5 * (strength || 1);
-            ww.mesh.position.set(0, 0.1, 0);
-            ww.mesh.scale.setScalar(0.4);
-            used++;
-            break;
-          }
-        }
+      for (var w = 0; w < earthRings.length && used < count; w++) {
+        var ww = earthRings[w];
+        if (ww.alive) continue;
+        ww.alive = true;
+        ww.t = -used * 0.12;
+        ww.strength = strength || 1;
+        ww.mesh.visible = true;
+        ww.mat.opacity = 0.5 * ww.strength;
+        ww.mesh.position.set(0, 0.02, 0);
+        ww.mesh.scale.setScalar(1.7);
+        used++;
       }
+    }
+    function fireGalaxy(count, strength) {
+      var used = 0;
+      for (var w = 0; w < galaxyRings.length && used < count; w++) {
+        var ww = galaxyRings[w];
+        if (ww.alive) continue;
+        ww.alive = true;
+        ww.t = -used * 0.2;
+        ww.strength = strength || 1;
+        ww.mesh.visible = true;
+        ww.mat.opacity = 0.42 * ww.strength;
+        ww.mesh.scale.setScalar(15);
+        used++;
+      }
+    }
+    function burst(color, strength) {
+      fireEarth(3, strength);
+      fireGalaxy(2, strength);
     }
 
     function computeFormation() {
@@ -1925,11 +2093,15 @@ var LottoUniverse = (function () {
       var up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
       var fwd = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 2).negate().normalize();
       var base = cam.target.clone().addScaledVector(fwd, -6.2);
+      /* 화면 폭에 맞춰 6개 간격을 조절한다 — 좁은 폰에서도 바깥 공이 잘리지 않게 */
+      var distToForm = Math.max(2.5, cam.dist - 6.2);
+      var halfW = Math.tan((camera.fov * Math.PI / 180) / 2) * distToForm * (camera.aspect || 1);
+      var spread = Math.min(1.32, Math.max(0.62, (halfW * 0.84) / 2.5));
       var out = [];
       for (var i = 0; i < 6; i++) {
         var arc = (i - 2.5) / 2.5;
         out.push(base.clone()
-          .addScaledVector(right, (i - 2.5) * 1.32)
+          .addScaledVector(right, (i - 2.5) * spread)
           .addScaledVector(up, 0.5 * Math.cos(arc * 1.15) - 0.5)
           .addScaledVector(fwd, Math.abs(arc) * -0.45));
       }
@@ -1938,6 +2110,7 @@ var LottoUniverse = (function () {
 
     function play(result, doneCb) {
       state.hz = result.hz;
+      state.cosmic = !!result.cosmic;
       state.selected = result.numbers.slice();
       state.energy = result.energy || {};
       state.playing = true;
@@ -1955,6 +2128,11 @@ var LottoUniverse = (function () {
         nd.sprite.scale.setScalar(1.35);
       }
       burst(st.hex, 1.25);
+      if (state.cosmic) {
+        /* 🌍🌌 순수 공명 — 은하와 지구 두 바탕 파동이 동시에 터진다 */
+        fireGalaxy(3, 1.8);
+        fireEarth(3, 1.8);
+      }
       if (doneCb) state.onDone = doneCb;
       cam.dist = Math.max(11.2, cam.dist);
       updateCamera();
@@ -1975,9 +2153,12 @@ var LottoUniverse = (function () {
 
     function setHz(hz) {
       state.hz = STYLES[hz] ? hz : 3;
+      state.cosmic = !!styleFor(state.hz).cosmic;
       var st = styleFor(state.hz);
       for (var i = 0; i < ringMats.length; i++) ringMats[i].color.setHex(st.hex);
-      coreGlow.material.color.setHex(st.hex);
+      ionoGlow.material.color.setHex(state.cosmic ? 0x8ff0d8 : st.hex);
+      for (var er2 = 0; er2 < earthRings.length; er2++) earthRings[er2].mat.color.setHex(EARTH_RING_HEX);
+      for (var gr2 = 0; gr2 < galaxyRings.length; gr2++) galaxyRings[gr2].mat.color.setHex(GALAXY_RING_HEX);
     }
 
     function tick(dt, time) {
@@ -2017,27 +2198,38 @@ var LottoUniverse = (function () {
         }
       }
 
-      /* 파동 링 */
+      /* 파동 링 — 지구는 바깥으로, 은하는 중심으로 */
+      nextEarth -= dt;
+      if (nextEarth <= 0) { fireEarth(state.playing ? 2 : 1, state.playing ? 1.2 : 0.85); nextEarth = state.playing ? 0.5 : 0.85; }
+      nextGalaxy -= dt;
+      if (nextGalaxy <= 0) { fireGalaxy(state.playing ? 2 : 1, state.playing ? 1.3 : 0.85); nextGalaxy = state.playing ? 0.9 : 2.4; }
       for (var w = 0; w < wavePool.length; w++) {
         var ww = wavePool[w];
         if (!ww.alive) continue;
         ww.t += dt;
         if (ww.t < 0) continue;
-        var life = ww.t / 1.15;
-        if (life >= 1) {
-          ww.alive = false; ww.mesh.visible = false; ww.mat.opacity = 0;
-          continue;
+        if (ww.kind === "earth") {
+          var life = ww.t / 1.6;
+          if (life >= 1) { ww.alive = false; ww.mesh.visible = false; ww.mat.opacity = 0; continue; }
+          ww.mesh.scale.setScalar(1.7 + life * 15 * st.ring);
+          ww.mat.opacity = (1 - life) * 0.78 * ww.strength;
+        } else {
+          var glife = ww.t / 2.6;
+          if (glife >= 1) { ww.alive = false; ww.mesh.visible = false; ww.mat.opacity = 0; continue; }
+          ww.mesh.scale.setScalar(Math.max(4.2, 15 - glife * 11));
+          ww.mat.opacity = Math.sin(glife * Math.PI) * 0.55 * ww.strength;
+          ww.mesh.rotation.z += dt * 0.05 * ww.spin;
         }
-        var sc = 0.6 + life * 14 * st.ring;
-        ww.mesh.scale.setScalar(sc);
-        ww.mat.opacity = (1 - life) * 0.5;
       }
 
-      /* 은하·성운 회전 */
+      /* 은하·성운 회전 + 🌍 지구 자전(구름은 조금 더 빨리) */
       galaxy.rotation.y = time * 0.035 * st.speed;
       galaxy.rotation.x = -1.15 + Math.sin(time * 0.07) * 0.03;
-      core.scale.setScalar(1 + Math.sin(time * 1.8) * 0.05);
-      coreGlow.scale.setScalar(3.4 + Math.sin(time * 1.2) * 0.3);
+      earthMesh.rotation.y += dt * (state.playing ? 0.16 : 0.075);
+      cloudMesh.rotation.y += dt * (state.playing ? 0.23 : 0.105);
+      earthMesh.rotation.x = Math.sin(time * 0.14) * 0.02;
+      ionoGlow.scale.setScalar(5.2 + Math.sin(time * 1.15) * 0.28 + (state.playing ? 0.4 : 0));
+      cloudMesh.material.opacity = 0.46 + Math.sin(time * 0.5) * 0.07;
       for (var nb = 0; nb < nebulas.length; nb++) {
         nebulas[nb].material.rotation = nebulas[nb].userData.rot + time * 0.01 * (nb % 2 ? -1 : 1);
         nebulas[nb].material.opacity = 0.36 + Math.sin(time * 0.3 + nb) * 0.06;
@@ -2115,12 +2307,86 @@ var LottoUniverse = (function () {
     resize();
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
 
-    var state = { hz: 3, playing: false, t: 0, aligned: false, done: false, selected: [], energy: {}, active: true };
+    var state = { hz: 3, cosmic: false, playing: false, t: 0, aligned: false, done: false, selected: [], energy: {}, active: true };
     var stars = [];
     for (var s = 0; s < 190; s++) stars.push({ x: Math.random(), y: Math.random(), r: 0.6 + Math.random() * 1.6, ph: Math.random() * 6.28, layer: s % 3 });
     var startPos = {};
     var formation = [];
     var waves = [];
+
+    /* 🌍 2D 지구본 — 자전하는 대륙과 구름, 전리층 오라 */
+    var LANDS = [
+      { lon: 0.0, lat: -0.30, w: 0.52, h: 0.30, c: "#3f7f4c" },
+      { lon: 2.1, lat: 0.18, w: 0.62, h: 0.34, c: "#6f8248" },
+      { lon: 3.7, lat: 0.42, w: 0.44, h: 0.24, c: "#5d7a44" },
+      { lon: 4.6, lat: -0.35, w: 0.34, h: 0.26, c: "#8a7a4a" },
+      { lon: 1.1, lat: 0.55, w: 0.48, h: 0.18, c: "#4f8551" },
+      { lon: 5.5, lat: 0.05, w: 0.40, h: 0.30, c: "#3f7f4c" }
+    ];
+    function drawEarth(g, cx, cy, R, time) {
+      /* 대기권 오라 */
+      var aura = g.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.42);
+      aura.addColorStop(0, "rgba(120,220,255,0.38)");
+      aura.addColorStop(0.45, "rgba(80,160,255,0.16)");
+      aura.addColorStop(1, "rgba(60,120,255,0)");
+      g.fillStyle = aura;
+      g.beginPath(); g.arc(cx, cy, R * 1.42, 0, Math.PI * 2); g.fill();
+
+      /* 바다 */
+      var sea = g.createRadialGradient(cx - R * 0.38, cy - R * 0.42, R * 0.15, cx, cy, R * 1.05);
+      sea.addColorStop(0, "#9fe4ff");
+      sea.addColorStop(0.35, "#2a8ed0");
+      sea.addColorStop(0.78, "#0e4c85");
+      sea.addColorStop(1, "#06203c");
+      g.fillStyle = sea;
+      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+
+      /* 대륙 — 지구 둘레를 돌며 원 밖은 잘라낸다 */
+      g.save();
+      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+      var spin = time * 0.16;
+      for (var li = 0; li < LANDS.length; li++) {
+        var L = LANDS[li];
+        var lon = L.lon + spin;
+        var face = Math.cos(lon);
+        if (face <= 0.02) continue;
+        var lx = cx + Math.sin(lon) * R * 0.92;
+        var ly = cy - L.lat * R * 0.92;
+        g.globalAlpha = Math.min(1, 0.35 + face * 0.75);
+        g.fillStyle = L.c;
+        g.beginPath();
+        g.ellipse(lx, ly, R * L.w * (0.45 + face * 0.6), R * L.h, 0.4, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+      /* 구름 — 조금 더 빠르게 흐른다 */
+      var cspin = time * 0.26;
+      for (var ci = 0; ci < 5; ci++) {
+        var clon = ci * 1.32 + cspin;
+        var cface = Math.cos(clon);
+        if (cface <= 0.05) continue;
+        var cxx = cx + Math.sin(clon) * R * 0.88;
+        var cyy = cy + Math.sin(ci * 1.7 + 0.6) * R * 0.62;
+        g.globalAlpha = (0.18 + cface * 0.32).toFixed(3);
+        g.fillStyle = "#ffffff";
+        g.beginPath();
+        g.ellipse(cxx, cyy, R * 0.34 * (0.4 + cface * 0.7), R * 0.13, 0.3, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+      /* 밤쪽 그늘 */
+      var shade = g.createRadialGradient(cx + R * 0.45, cy + R * 0.42, R * 0.1, cx, cy, R * 1.05);
+      shade.addColorStop(0, "rgba(0,10,28,0.55)");
+      shade.addColorStop(0.55, "rgba(0,10,28,0.18)");
+      shade.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = shade;
+      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+      /* 테두리 */
+      g.strokeStyle = "rgba(150,230,255,0.55)";
+      g.lineWidth = 1.2;
+      g.beginPath(); g.arc(cx, cy, R - 0.4, 0, Math.PI * 2); g.stroke();
+      g.restore();
+    }
 
     function project(n, time, hz, scale, cx, cy) {
       var p = K.orbitPos(n, time, hz);
@@ -2136,6 +2402,7 @@ var LottoUniverse = (function () {
 
     function play(result, doneCb) {
       state.hz = result.hz;
+      state.cosmic = !!result.cosmic;
       state.selected = result.numbers.slice();
       state.energy = result.energy || {};
       state.playing = true; state.t = 0; state.aligned = false; state.done = false;
@@ -2154,8 +2421,8 @@ var LottoUniverse = (function () {
       for (var w = 0; w < 3; w++) waves.push({ t: -w * 0.18, color: styleFor(state.hz).css });
     }
 
-    function idle() { state.playing = false; state.selected = []; state.energy = {}; state.aligned = false; state.done = false; }
-    function setHz(hz) { state.hz = STYLES[hz] ? hz : 3; }
+    function idle() { state.playing = false; state.selected = []; state.energy = {}; state.aligned = false; state.done = false; state.cosmic = false; }
+    function setHz(hz) { state.hz = STYLES[hz] ? hz : 3; state.cosmic = !!styleFor(state.hz).cosmic; }
 
     function draw(time) {
       var W2 = W, H2 = H, cx = W / 2, cy = H / 2;
@@ -2201,15 +2468,27 @@ var LottoUniverse = (function () {
         ctx.lineWidth = 8; ctx.stroke();
       }
       ctx.restore();
-      /* 중심핵 */
-      var cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 42);
-      cg.addColorStop(0, "rgba(255,248,220,0.9)");
-      cg.addColorStop(0.3, "rgba(190,220,255,0.35)");
-      cg.addColorStop(1, "rgba(120,160,255,0)");
-      ctx.fillStyle = cg;
-      ctx.beginPath(); ctx.arc(cx, cy, 42, 0, Math.PI * 2); ctx.fill();
+      /* 🌍 3D 지구본 대신 2D 로 그리는 푸른 지구 — 바다·대륙·구름·대기권 오라 */
+      drawEarth(ctx, cx, cy, Math.min(W2, H2) * 0.135, time);
 
-      /* 파동 */
+      /* 🌍 7.83Hz 슈만 공명 — 지구에서 바깥으로 퍼지는 에메랄드 물결 */
+      for (var ek = 0; ek < 3; ek++) {
+        var elife = ((time * 0.55 + ek / 3) % 1);
+        var erad = Math.min(W2, H2) * 0.15 + elife * Math.min(W2, H2) * 0.62;
+        ctx.strokeStyle = "rgba(92,240,192," + ((1 - elife) * 0.55).toFixed(3) + ")";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.ellipse(cx, cy, erad, erad * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      /* 🌌 1,420.4MHz 은하 수소선 — 은하 바깥에서 중심으로 들어오는 보라 물결 */
+      for (var gk = 0; gk < 3; gk++) {
+        var glife = ((time * 0.26 + gk / 3) % 1);
+        var grad2 = Math.min(W2, H2) * 0.95 * (1 - glife * 0.82);
+        ctx.strokeStyle = "rgba(196,167,255," + (Math.sin(glife * Math.PI) * 0.45).toFixed(3) + ")";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.ellipse(cx, cy, grad2, grad2 * 0.5, 0.35, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      /* 파동 — 발급 순간의 충격파도 에메랄드로 */
       for (var w = waves.length - 1; w >= 0; w--) {
         var ww = waves[w];
         ww.t += 1 / 60;
@@ -2217,7 +2496,7 @@ var LottoUniverse = (function () {
         var life = ww.t / 1.1;
         if (life >= 1) { waves.splice(w, 1); continue; }
         ctx.strokeStyle = ww.color;
-        ctx.globalAlpha = (1 - life) * 0.5;
+        ctx.globalAlpha = (1 - life) * 0.55;
         ctx.lineWidth = 2;
         var rad = 16 + life * Math.min(W2, H2) * 0.9;
         ctx.beginPath(); ctx.ellipse(cx, cy, rad, rad * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
@@ -2326,7 +2605,7 @@ var LottoUniverse = (function () {
     return r;
   }
 
-  return { create: create, STYLES: STYLES, styleFor: styleFor, TIMING: TIMING };
+  return { create: create, STYLES: STYLES, styleFor: styleFor, TIMING: TIMING, DRAW_BUDGET: 70 };
 })();
 
 if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;

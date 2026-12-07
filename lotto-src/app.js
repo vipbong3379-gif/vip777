@@ -169,10 +169,19 @@
     var p = C.frequencyProfile(hz);
     return p ? p.family : "공명";
   }
+  /* 버튼의 data-hz → 상태 값 ("cosmic" 은 문자열 그대로, 나머지는 Hz 숫자) */
+  function hzKey(b) {
+    var v = b.getAttribute("data-hz");
+    return v === C.COSMIC_HZ ? C.COSMIC_HZ : Number(v);
+  }
+  function hzShort(hz) {
+    var p = C.frequencyProfile(hz);
+    return p && p.cosmic ? "🌍🌌 은하×지구" : (p ? p.label : hz + "Hz");
+  }
 
   function defaultCaption(id) {
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
-    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 파동이 우주로 퍼지고, 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
+    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹쳐 3중 간섭을 만들고, 가장 크게 울린 6개가 카메라 앞에 정렬합니다. 🌍🌌 은하×지구는 두 바탕 파동만으로 순수 공명을 측정합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
     return "🐸 황금 두꺼비가 공을 삼키고 💩와 함께 하나씩 배출합니다.";
   }
@@ -559,16 +568,20 @@
     if (!u) { if (done) done(); return; }
     overlayHtml("freq");
     $$("[data-hz]").forEach(function (b) {
-      b.classList.toggle("on", Number(b.getAttribute("data-hz")) === result.hz);
+      b.classList.toggle("on", hzKey(b) === result.hz);
     });
     $("#stageCounter").innerHTML = "<b>" + result.hzLabel + "</b> 파동 주입";
     $("#ovStage").textContent = result.hzLabel + " " + result.hzFamily + " 파동";
-    $("#ovUniverse").textContent = "공명 측정";
+    $("#ovUniverse").textContent = result.cosmic ? "은하×지구 간섭" : "공명 측정";
     $("#hzNote").textContent = result.hzLabel + " 파동 발사";
-    setCaption("🌌 " + result.hzLabel + " 파동이 우주로 퍼지고 있습니다…");
+    setCaption(result.cosmic
+      ? "🌍🌌 은하 1,420.4MHz 과 지구 7.83Hz 가 정면으로 마주쳐 보강 간섭이 커지는 지점을 찾는 중…"
+      : "🌌 " + result.hzLabel + " 파동이 은하·지구 바탕 위로 퍼지고 있습니다…");
     u.setHz(result.hz);
     u.play(result, function () {
-      setCaption("〰️ " + result.hzLabel + " " + result.hzFamily + " 공명 — " + result.numbers.join(", "));
+      setCaption(result.cosmic
+        ? "🌍🌌 은하×지구 순수 공명 — " + result.numbers.join(", ")
+        : "〰️ " + result.hzLabel + " " + result.hzFamily + " 공명 — " + result.numbers.join(", "));
       $("#stageCounter").innerHTML = "<b>" + result.hzLabel + "</b> → " + result.numbers.join(" · ");
       $("#ovStage").textContent = result.hzLabel + " 공명 완료";
       $("#ovUniverse").textContent = "공명 완료";
@@ -1116,7 +1129,7 @@
       body.appendChild(row);
     });
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
-    if (res.mode === "freq") meta += " · " + res.games[0].hz + "Hz";
+    if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
     $("#resultMeta").textContent = meta + " · " + res.games.length + "게임";
     $("#resultActions").hidden = false;
     $("#aiActions").hidden = false;
@@ -1141,7 +1154,9 @@
     if (res.mode === "freq") {
       var fp = C.frequencyProfile(res.games[0].hz);
       var note2 = el("div", "anomaly-line");
-      note2.innerHTML = '<span class="ico">🎚️</span><span>' + fp.label + " " + fp.family + "에 공명한 번호 — " +
+      note2.innerHTML = '<span class="ico">🎚️</span><span>' + (fp.cosmic
+        ? "은하 수소선 <b>1,420.4MHz</b> × 지구 슈만 공명 <b>7.83Hz</b> 보강 간섭에 가장 강하게 울린 번호 — "
+        : fp.label + " " + fp.family + "에 공명한 번호 — ") +
         res.games[0].numbers.join(", ") + "</span>";
       body.appendChild(note2);
     }
@@ -1716,7 +1731,7 @@
     list.forEach(function (it) {
       var games = it.games || [];
       if (!games.length) return;
-      var meta = (it.modeLabel || it.mode) + (it.hz ? " · " + it.hz + "Hz" : "");
+      var meta = (it.modeLabel || it.mode) + (it.hz ? " · " + (it.hz === C.COSMIC_HZ ? "🌍🌌 은하×지구" : it.hz + "Hz") : "");
       games.forEach(function (g, gi) {
         html += "<tr>";
         if (gi === 0) {
@@ -1819,11 +1834,16 @@
     $("#speedToggle").addEventListener("click", toggleToadSpeed);
     $$("[data-hz]").forEach(function (b) {
       b.addEventListener("click", function () {
-        S.hz = Number(b.getAttribute("data-hz"));
+        S.hz = hzKey(b);
         $$("[data-hz]").forEach(function (x) { x.classList.toggle("on", x === b); });
         $("#hzNote").textContent = hzLabel(S.hz) + " " + hzFamily(S.hz) + " 파동 준비";
         if (S.universe) S.universe.setHz(S.hz);
-        if (S.mode === "freq" && !S.busy) { resetCounterForMode(); setCaption(defaultCaption("freq")); }
+        if (S.mode === "freq" && !S.busy) {
+          resetCounterForMode();
+          setCaption(S.hz === C.COSMIC_HZ
+            ? "🌍🌌 은하 1,420.4MHz 과 지구 7.83Hz 만 남기고 3·6·9 계열은 끕니다. 두 파동이 보강 간섭하는 6개를 뽑습니다."
+            : defaultCaption("freq"));
+        }
       });
     });
     document.addEventListener("keydown", function (e) {
@@ -1846,6 +1866,7 @@
     var v = "";
     try { v = new URLSearchParams(window.location.search).get("v") || ""; } catch (e) { v = ""; }
     if (v === "3") S.mode = "committee";
+    if (v === "4") S.mode = "freq";
     buildModeTabs();
     buildPad();
     buildGames();
@@ -1871,7 +1892,8 @@
     issueCommittee: issueCommittee,
     renderSettings: renderSettings,
     openSettings: openSettings,
-    ensureToad: ensureToad
+    ensureToad: ensureToad,
+    ensureUniverse: ensureUniverse
   };
 })();
 /* @@LOTTO_APP_END@@ */
