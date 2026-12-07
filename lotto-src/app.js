@@ -26,6 +26,7 @@
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
+    modeResults: C.loadModeResults(),
     sound: false,
     demoCount: 3,
     picked: [],
@@ -35,6 +36,8 @@
     aiBusy: false
   };
   S.demoCount = S.committee.demoCount || 3;
+  /* v7: 메뉴별 마지막 발급 결과 — 새로 열어도 그대로 복원한다 */
+  S.committeeResult = C.modeResultsGet(S.modeResults, "committee");
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -121,7 +124,7 @@
     $("#toadWrap").hidden = id !== "toad";
     $("#universeWrap").hidden = id !== "freq";
     $("#stageCanvas").style.display = (id === "toad" || id === "freq") ? "none" : "block";
-    $("#committeeCard").hidden = !(id === "committee" && S.committeeResult);
+    $("#committeeCard").hidden = id !== "committee";
     $("#resultCard").hidden = id === "committee";
     $("#aiCard").hidden = id === "committee";
     $("#bottomBar").classList.toggle("committee", id === "committee");
@@ -132,6 +135,7 @@
       setCaption("🏛️ 위원들이 각자 6개를 뽑고, 두 명 이상 겹친 번호를 모읍니다. 키 1개 = 위원 1명입니다.");
       drawCommitteeIdle();
       resetStatus();
+      restoreCommitteeCard();
       return;
     }
     if (id === "toad") {
@@ -164,6 +168,9 @@
     }
     if (id !== "freq") resetCounterForMode();
     resetStatus();
+    /* v7: 이 메뉴에서 뽑았던 번호가 있으면 결과 카드에 그대로 되살린다.
+       없으면 다른 메뉴의 번호를 보여 주지 않고 빈 상태 안내만 보여 준다. */
+    restoreModeResult(id);
   }
 
   function hzLabel(hz) {
@@ -1418,10 +1425,121 @@
     });
   }
 
-  function renderCommittee(res) {
+  /* ══════════ v7: 메뉴별 마지막 발급 결과 저장·복원 ══════════
+     메뉴를 오갈 때마다 결과 카드가 모든 메뉴의 마지막 결과를 따로 기억한다.
+     새로고침(localStorage) 뒤에도 같다. */
+  function rememberModeResult(res) {
+    if (!res || !res.mode) return;
+    S.modeResults = C.modeResultsPut(S.modeResults, res.mode, res);
+    C.saveModeResults(S.modeResults);
+  }
+
+  function rememberModeAI(mode, text, meta) {
+    var res = C.modeResultsGet(S.modeResults, mode);
+    if (!res || !text) return;
+    res.ai = String(text).slice(0, 4000);
+    res.aiMeta = meta || "";
+    S.modeResults = C.modeResultsPut(S.modeResults, mode, res);
+    C.saveModeResults(S.modeResults);
+  }
+
+  function fillToadTray(nums) {
+    var tray = $("#toadTray");
+    if (!tray) return;
+    tray.style.display = "flex";
+    tray.classList.toggle("tray-3d", S.toadMode === "3d");
+    tray.innerHTML = "";
+    for (var i = 0; i < 6; i++) {
+      var n = (nums || [])[i];
+      var s = el("span", "mini-ball slot", n ? String(n) : "?");
+      if (n) { s.style.background = C.ballColor(n); s.style.color = C.ballTextColor(n); }
+      else s.style.background = "rgba(255,255,255,0.08)";
+      tray.appendChild(s);
+    }
+  }
+
+  function restoreModeResult(id) {
+    var res = C.modeResultsGet(S.modeResults, id);
+    if (!res) {
+      S.last = null;
+      S.lastItemId = null;
+      renderResultEmpty(id);
+      return null;
+    }
+    S.last = res;
+    S.lastItemId = res.itemId || null;
+    renderResult(res);
+    renderRestoredAI(id, res);
+    if (id === "toad" && res.games && res.games[0]) {
+      fillToadTray(res.games[0].numbers);
+      $("#stageCounter").innerHTML = "배출 <b>6</b> / 6";
+      setCaption("🐸 이 메뉴에서 지난번에 배출한 번호입니다 — " + res.games[0].numbers.join(", "));
+    }
+    return res;
+  }
+
+  function renderResultEmpty(id) {
+    var e = C.modeEmptyState(id);
+    $("#resultMeta").textContent = "아직 없음";
+    $("#resultBody").innerHTML = '<div class="result-empty">' +
+      '<span class="re-ico" aria-hidden="true">' + e.emoji + "</span>" +
+      '<span class="re-title">' + escapeHtml(e.title) + "</span>" +
+      '<span class="re-hint">' + escapeHtml(e.hint) + "</span></div>";
+    $("#resultActions").hidden = true;
+    $("#aiActions").hidden = true;
+    $("#aiBody").innerHTML = noKeyAiHtml();
+    $("#aiProviderLabel").textContent = providerLabel();
+  }
+
+  function noKeyAiHtml() {
+    return '<div class="empty-state">⚙️ 에 API 키를 넣으면 AI가 이 번호를 직접 해설합니다. ' +
+      "지금은 내장 통계 엔진 결과만 보여 주는 중입니다.</div>";
+  }
+
+  function renderRestoredAI(id, res) {
+    $("#aiActions").hidden = false;
+    if (res.ai) {
+      $("#aiBody").innerHTML = '<div class="ai-text">' + escapeHtml(res.ai) +
+        '<span class="ai-model">' + escapeHtml(res.aiMeta || providerLabel()) + " · " +
+        C.LOTTO_DISCLAIMER + "</span></div>";
+      $("#aiProviderLabel").textContent = res.aiMeta ? res.aiMeta.split(" · ")[0] : providerLabel();
+      return;
+    }
+    if (!C.anyKeyReady(S.keys)) { $("#aiBody").innerHTML = noKeyAiHtml(); return; }
+    $("#aiBody").innerHTML = '<div class="empty-state">🤖 위의 <b>AI 해설 받기</b>를 누르면 ' +
+      escapeHtml(C.MODE_LABEL[id] || "이 메뉴") + " 번호를 AI가 해설합니다.</div>";
+    $("#aiProviderLabel").textContent = providerLabel();
+  }
+
+  function showCommitteeEmpty() {
+    S.committeeResult = null;
+    $("#committeeCard").hidden = false;
+    $("#committeeMeta").textContent = "아직 소집 전";
+    $("#committeePicked").hidden = true;
+    $("#committeeCommon").hidden = true;
+    $("#committeeTable").innerHTML = '<div class="cm-empty">🏛️ 아직 이 메뉴에서 발급한 번호가 없어요 —<br>아래 <b>🗳️ 위원회 소집</b>을 눌러 위원들을 불러 보세요.</div>';
+  }
+
+  /* 위원회 탭으로 돌아왔을 때 — 그 위원회 결과표·공통 번호 체크사항을 그대로 복원 */
+  function restoreCommitteeCard() {
+    var res = S.committeeResult || C.modeResultsGet(S.modeResults, "committee");
+    if (!res) { showCommitteeEmpty(); return null; }
+    renderCommittee(res, { keepPicked: true });
+    var cst = C.committeeStatus(S.committee);
+    $("#stageCounter").innerHTML = "위원 <b>" + cst.count + "</b>명 · 공통 <b>" + res.common.dupes.length + "</b>개";
+    setCaption("🏛️ 이 메뉴에서 지난번에 소집한 위원회입니다 — " + res.note +
+      " · 공통 번호 " + res.common.dupes.length + "개");
+    return res;
+  }
+
+  function renderCommittee(res, opts) {
+    opts = opts || {};
+    var same = S.committeeResult === res;
     S.committeeResult = res;
-    S.picked = [];
-    S.pickedMember = 0;
+    if (!same) {
+      S.picked = [];
+      S.pickedMember = 0;
+    }
     $("#committeeCard").hidden = false;
     $("#committeeMeta").textContent = res.note + (res.demo ? " · 체험(데모)" : "") + " · 공통 " + res.common.dupes.length + "개";
     $("#committeeTable").innerHTML = res.members.map(function (m) { return committeeRowHtml(m, res.common); }).join("");
@@ -1466,6 +1584,7 @@
     }).then(function (res) {
       if (!res.ok) { fail(res.message); return; }
       renderCommittee(res);
+      rememberModeResult(res);
       animateCommittee(res, function () {
         S.busy = false;
         btn.classList.remove("busy"); btn.disabled = false; btn.textContent = issueLabel();
@@ -1562,6 +1681,9 @@
       hz: res.mode === "freq" ? res.games[0].hz : 0
     });
     S.lastItemId = item.id;
+    res.itemId = item.id;
+    /* v7: 이 메뉴의 마지막 결과로 따로 기억해 둔다 (다른 메뉴 갔다 와도 남는다) */
+    rememberModeResult(res);
 
     var first = res.games[0];
     /* 두꺼비는 응가(poop)로 공이 나온 뒤에만 번호를 공개한다. 느린 기기에서도
@@ -1875,6 +1997,7 @@
     }
     if (S.aiBusy) return;
     S.aiBusy = true;
+    var askedMode = S.last.mode;
     $("#aiProviderLabel").textContent = ap.provider.label;
     $("#aiBody").innerHTML = '<div class="ai-text">🤖 ' + ap.provider.label + ' 가 번호를 살펴보는 중<span class="ai-dots"></span></div>';
     var first = S.last.games[0];
@@ -1891,11 +2014,14 @@
     var prompt = C.aiPrompt(ctx);
     C.callAI(ap.id, ap.key, ap.model, prompt, { timeout: 26000, maxTokens: 520 }).then(function (out) {
       S.aiBusy = false;
+      rememberModeAI(askedMode, out.text, ap.provider.label + " · " + out.model);
+      if (S.mode !== askedMode) return;
       $("#aiBody").innerHTML = '<div class="ai-text">' + escapeHtml(out.text) +
         '<span class="ai-model">' + ap.provider.label + " · " + out.model + " · " + C.LOTTO_DISCLAIMER + "</span></div>";
       if (S.lastItemId) updateHistoryAI(S.lastItemId, out.text);
     }).catch(function (err) {
       S.aiBusy = false;
+      if (S.mode !== askedMode) return;
       var msg = err && err.message ? err.message : "AI 호출에 실패했습니다";
       $("#aiBody").innerHTML = '<div class="ai-text" style="color:#ffb3b3">⚠️ ' + escapeHtml(msg) +
         '<span class="ai-model">⚙️ 에서 다른 제공사 키나 모델로 바꿔 다시 시도해 보세요.</span></div>';
@@ -2458,7 +2584,12 @@
     renderSettings: renderSettings,
     openSettings: openSettings,
     ensureToad: ensureToad,
-    ensureUniverse: ensureUniverse
+    ensureUniverse: ensureUniverse,
+    rememberModeResult: rememberModeResult,
+    restoreModeResult: restoreModeResult,
+    restoreCommitteeCard: restoreCommitteeCard,
+    renderResult: renderResult,
+    renderResultEmpty: renderResultEmpty
   };
 })();
 /* @@LOTTO_APP_END@@ */
