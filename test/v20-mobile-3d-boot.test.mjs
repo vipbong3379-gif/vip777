@@ -215,7 +215,7 @@ test('v20 배지: P3 상태에 단계·품질·진단 로그가 담긴다', () =
 
 test('서비스 워커: 캐시 이름이 v22 이고 3D 번들을 미리 받아 둔다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v24';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v25';/);
   assert.ok(sw.indexOf("'./vendor/three.min.js'") > 0, 'vendor 사전 캐시');
   assert.match(sw, /caches\.delete\(key\)/, '이전 캐시 정리');
 });

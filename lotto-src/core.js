@@ -721,6 +721,21 @@ function freqBoardCommonStats(board) {
   out.sort(function (a, b) { return b.count - a.count || a.n - b.n; });
   return out;
 }
+/* v10: 🌟 공통 번호를 '표의 최근 줄'이 아니라 freq 메뉴의 전체 누적 기록으로 합산한다.
+   freqBoardCommonStats(board) 는 표에 남은 주파수 줄(최대 7줄)만 세므로, 10회를 돌려도
+   마지막 한 바퀴만 보였다. 이 함수는 lotto_mode_history_v1['freq'] 의 모든 회차·게임을
+   세어(10회면 10회 전부) 번호마다 몇 게임에서 나왔는지(N회) 내림차순 → 번호 오름차순으로
+   돌려준다. 2게임 이상에서 나온 번호만 '공통'으로 본다. */
+function freqHistoryCommonStats(entries) {
+  var st = modeDupStats(entries);
+  return {
+    list: st.dupes,
+    counts: st.counts,
+    entries: st.entries,
+    games: st.games,
+    maxCount: st.dupes.length ? st.dupes[0].count : 0
+  };
+}
 function freqBoardCommon(board) {
   var stats = freqBoardCommonStats(board);
   var out = [];
@@ -2978,7 +2993,7 @@ var LottoCore = {
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
   FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,
   freqBoardPut: freqBoardPut, freqBoardRows: freqBoardRows, freqBoardCommon: freqBoardCommon,
-  freqBoardCommonStats: freqBoardCommonStats,
+  freqBoardCommonStats: freqBoardCommonStats, freqHistoryCommonStats: freqHistoryCommonStats,
   loadFreqBoard: loadFreqBoard, saveFreqBoard: saveFreqBoard, clearFreqBoard: clearFreqBoard,
   MODE_RESULTS_KEY: MODE_RESULTS_KEY, MODE_RESULT_MODES: MODE_RESULT_MODES,
   modeResultSnapshot: modeResultSnapshot, normalizeModeResult: normalizeModeResult,
