@@ -306,7 +306,7 @@ test('v5 서비스 워커: 로또 매니페스트와 아이콘을 미리 캐시�
     './lotto/icon-192-maskable.png', './lotto/icon-512-maskable.png', './lotto/index.html']) {
     assert.ok(sw.includes("'" + f + "'"), f + ' 사전 캐시');
   }
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v26';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v27';/);
 });
 
 /* ───────────── 배포 파일 동기화 ───────────── */

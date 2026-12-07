@@ -104,6 +104,122 @@ function toadMotion(t, opt) {
 }
 var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "⭐ 내 관심표" };
 
+/* ═══════════════ v12: 🐸 유리 통 속 버블 회전 ═══════════════
+   두꺼비의 유리 항아리 안 45개 공이 수조 속 거품처럼 바닥에서 위로 떠오르며
+   나선(소용돌이)을 그린다. 예전에는 중력만 있어 공이 아래에 가라앉아 있었다.
+   · lift  0→1 : 바닥(0.44)에서 물 높이(2.86)까지 한 번 떠오르는 진행도
+   · ang        : 공마다 다른 박자(황금각)로 도는 나선 각도 — 다 같이 돌지 않는다
+   · radius     : 아래·위에서는 좁고 가운데에서 넓어지는 수조 단면
+   · speed      : 두꺼비가 삼킬 때(swallow) 커지면 회오리가 빨라진다
+   순수 함수이므로 3D·2D·테스트가 같은 값을 쓴다. */
+var TOAD_BUBBLE = {
+  floor: 0.50,
+  height: 2.20,
+  rise: 0.30,          /* 초당 떠오르는 비율(0~1) — 차분한 수조 */
+  riseHz: 0.21,        /* 위아래로 살짝 흔들리는 부력 박자 */
+  swirl: 0.52,         /* 초당 나선 회전(라디안) */
+  turns: 1.35,         /* 한 번 떠오르는 동안 감기는 바퀴 수 */
+  radius: 1.02,        /* 가운데에서의 최대 반지름(항아리 안벽 1.32 보다 안쪽) */
+  minRadius: 0.36,     /* 아래·위에서 조여드는 반지름 */
+  exciteBoost: 2.4,    /* 삼킬 때 회오리 배속 */
+  bubbleCount: 44,     /* 기포 파티클 수 */
+  bubbleRise: 0.55     /* 기포가 떠오르는 속도 */
+};
+/* 번호마다 다른 박자 — 황금각(137.5°) */
+function toadBubblePhase(i) { return ((i * 2.399963229728653) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); }
+
+function toadBubbleMotion(i, t, opt) {
+  opt = opt || {};
+  var speed = opt.speed == null ? 1 : Math.max(0.2, Number(opt.speed) || 1);
+  var ph = toadBubblePhase(i);
+  var travels = t * TOAD_BUBBLE.rise * speed + ph / (Math.PI * 2);
+  var lift = travels - Math.floor(travels);                     /* 0→1 반복 */
+  var y = TOAD_BUBBLE.floor + lift * TOAD_BUBBLE.height;
+  /* 위아래 부력 흔들림 — 떠오르는 결을 거스르지 않게 작게 */
+  y += Math.sin(t * Math.PI * 2 * TOAD_BUBBLE.riseHz + ph) * 0.055;
+  var shape = Math.sin(lift * Math.PI);                          /* 0(바닥) → 1(가운데) → 0(위) */
+  /* 공마다 조금씩 다른 반지름 — 한 줄로 줄 서지 않고 수조를 채운다 */
+  var spread = 0.84 + 0.16 * Math.sin(i * 1.73 + 0.6);
+  var radius = (TOAD_BUBBLE.minRadius + (TOAD_BUBBLE.radius - TOAD_BUBBLE.minRadius) * shape) * spread;
+  var ang = toadBubblePhase(i) + t * TOAD_BUBBLE.swirl * speed + lift * TOAD_BUBBLE.turns * Math.PI * 2;
+  return {
+    x: Math.cos(ang) * radius,
+    y: y,
+    z: Math.sin(ang) * radius,
+    ang: ang,
+    lift: lift,
+    radius: radius,
+    speed: speed
+  };
+}
+/* 삼킬 때 회오리 배속 — 1 → 1+부스트 (0.5초 동안 부드럽게) */
+function toadBubbleSpeed(swallowPulse) {
+  var p = clamp(Number(swallowPulse) || 0, 0, 1);
+  return 1 + p * (TOAD_BUBBLE.exciteBoost - 1);
+}
+/* 기포 파티클 한 개 — i 번째 기포의 시작 위치와 떠오르는 위상 */
+function toadBubbleSpark(i, t, opt) {
+  opt = opt || {};
+  var speed = opt.speed == null ? 1 : Math.max(0.2, Number(opt.speed) || 1);
+  var ph = toadBubblePhase(i * 3 + 1);
+  var travels = t * TOAD_BUBBLE.bubbleRise * speed * (0.6 + (i % 7) * 0.08) + ph;
+  var lift = travels - Math.floor(travels);
+  var ang = ph + t * 0.8 * speed;
+  var radius = 0.16 + (i % 9) * 0.09;
+  return { x: Math.cos(ang) * radius, y: TOAD_BUBBLE.floor + lift * TOAD_BUBBLE.height, z: Math.sin(ang) * radius, lift: lift };
+}
+
+/* ═══════════════ v12: 🐸 대기 중 폴짝폴짝 ═══════════════
+   번호 발급 전(idle)에도 두꺼비가 돌 위에서 일정 리듬으로 1~2번 폴짝 뛰고 착지한다.
+   착지 순간에는 몸이 살짝 주저앉고 배가 출렁인다. 세 번째 바퀴는 한 번만 뛴다.
+   순수 함수 — 3D·2D·테스트가 같은 값을 쓴다. */
+var TOAD_IDLE_HOP = {
+  period: 3.2,      /* 한 바퀴(초) */
+  hopDur: 0.66,     /* 한 번 뛰는 체공 시간 */
+  gap: 0.24,        /* 두 번 뛸 때 사이 간격 */
+  height: 0.34,     /* 점프 높이 */
+  belly: 0.30,      /* 착지 후 배 출렁임 */
+  landDur: 0.55     /* 착지 여운 */
+};
+function toadIdleJump(t, offset, dur) {
+  var p = (t - offset) / dur;
+  if (!(p >= 0 && p <= 1)) return null;
+  var s = Math.sin(p * Math.PI);
+  return {
+    hop: s * TOAD_IDLE_HOP.height,
+    /* 이륙은 8자로 늘고 착지는 주저앉는다 */
+    squat: -0.22 * s + (p > 0.8 ? (p - 0.8) * 1.6 : 0),
+    move: 0.30 * s,
+    airborne: p > 0.04 && p < 0.96
+  };
+}
+function toadIdleHop(t) {
+  var P = TOAD_IDLE_HOP.period;
+  var cyc = Math.floor(t / P);
+  var local = t - cyc * P;
+  var jumps = (cyc % 3 === 2) ? 1 : 2;      /* 가끔은 한 번만 폴짝 */
+  var out = { hop: 0, squat: 0, belly: 0, move: 0, airborne: false, jump: 0, cycle: cyc };
+  for (var i = 0; i < jumps; i++) {
+    var start = i * (TOAD_IDLE_HOP.hopDur + TOAD_IDLE_HOP.gap);
+    var j = toadIdleJump(local, start, TOAD_IDLE_HOP.hopDur);
+    if (j) {
+      out.hop = Math.max(out.hop, j.hop);
+      out.squat = Math.min(out.squat, j.squat);
+      out.move = Math.max(out.move, j.move);
+      out.airborne = out.airborne || j.airborne;
+      out.jump = i + 1;
+    }
+    /* 착지 — 주저앉았다 일어나고 배가 출렁 */
+    var land = local - (start + TOAD_IDLE_HOP.hopDur);
+    if (land >= 0 && land < TOAD_IDLE_HOP.landDur) {
+      var d = 1 - land / TOAD_IDLE_HOP.landDur;
+      out.squat = Math.max(out.squat, 0.34 * d * Math.cos(land * 14));
+      out.belly = Math.max(out.belly, TOAD_IDLE_HOP.belly * d * Math.abs(Math.sin(land * 13)));
+    }
+  }
+  return out;
+}
+
 /* 동행복권 공식 공 색상 (1~10 노랑 · 11~20 파랑 · 21~30 빨강 · 31~40 회색 · 41~45 초록) */
 var BALL_COLORS = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
 function ballColor(n) {
@@ -2991,6 +3107,72 @@ function dataBadge(stats) {
   return stats.N + "회 · 최신 " + stats.latestNo + "회(" + formatDate(stats.latestDate) + ")";
 }
 
+/* ═══════════════ v12: 🎯 최근 회차 당첨번호 카드 ═══════════════
+   ⭐ 내 관심표 맨 아래에 "가장 최근 실제 당첨번호"를 회차 · 추첨일 · 당첨 6개 · 보너스로
+   보여 준다. 내장 데이터(LOTTO_DRAWS_RAW)뿐 아니라 📊 데이터에서 직접 넣은 회차
+   (EXTRA_KEY)까지 합친 defaultStats().draws 의 마지막 회차를 쓴다. */
+var DRAW_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+function latestDraw(draws) {
+  /* 인자 없이 부르면 내장+직접 넣은 회차의 마지막, 빈 배열을 주면 null */
+  var list = draws;
+  if (list == null) {
+    try { list = defaultStats().draws; } catch (e) { list = []; }
+  }
+  if (!list || !list.length) return null;
+  var d = list[list.length - 1];
+  if (!d) return null;
+  return {
+    no: Number(d.no) || 0,
+    date: d.date || "",
+    nums: (d.nums || []).slice().sort(function (a, b) { return a - b; }),
+    bonus: Number(d.bonus) || 0
+  };
+}
+/* 2026-12-05 → "2026.12.05 (토)" — 날짜가 없거나 이상하면 빈 문자열 */
+function drawDateText(date) {
+  var iso = String(date || "");
+  if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return formatDate(iso);
+  var d = new Date(iso.slice(0, 10) + "T12:00:00");
+  var wd = isFinite(d.getTime()) ? DRAW_WEEKDAYS[d.getDay()] : "";
+  return formatDate(iso.slice(0, 10)) + (wd ? " (" + wd + ")" : "");
+}
+
+/* 내 관심표에 담은 번호 중 최근 회차 당첨번호와 겹친 것 — 카드의 힌트 배지가 쓴다 */
+function latestDrawMatch(list, draw) {
+  var d = draw || latestDraw();
+  var out = { draw: d, numbers: [], items: [], entries: 0, count: 0, bonusHit: false };
+  if (!d) return out;
+  var win = {}, seen = {}, i, n;
+  for (i = 0; i < d.nums.length; i++) win[d.nums[i]] = 1;
+  for (i = 0; i < (list || []).length; i++) {
+    var it = list[i] || {};
+    var hit = [];
+    var nums = it.numbers || [];
+    for (var j = 0; j < nums.length; j++) {
+      n = Number(nums[j]);
+      if (win[n]) hit.push(n);
+    }
+    if (!hit.length) continue;
+    hit.sort(function (a, b) { return a - b; });
+    out.items.push({
+      key: it.key || favoriteKey(it.mode, nums, it.hz),
+      mode: it.mode || "",
+      label: favoriteMenuLabel(it.mode),
+      count: hit.length,
+      numbers: hit
+    });
+    out.count += hit.length;
+    for (var k = 0; k < hit.length; k++) if (!seen[hit[k]]) { seen[hit[k]] = 1; out.numbers.push(hit[k]); }
+  }
+  out.entries = out.items.length;
+  out.numbers.sort(function (a, b) { return a - b; });
+  out.bonusHit = !!(d.bonus && ((list || []).some(function (x) {
+    return (x.numbers || []).indexOf(d.bonus) >= 0;
+  })));
+  return out;
+}
+
 /* ═══════════════ v5: 살아있는 무대 — 45개 공의 움직임 ═══════════════
    다중통계(평행우주 부유·맥박)와 이변번호(소용돌이·스파크) 무대가
    가만히 있어도 살아 숨 쉬도록 좌표를 시간에 따라 계산한다.
@@ -3144,6 +3326,11 @@ var LottoCore = {
   multiFloatPos: multiFloatPos, gridLinkPairs: gridLinkPairs,
   vortexPos: vortexPos, vortexSpark: vortexSpark, sparkPos: sparkPos,
   constellationPos: constellationPos, easeOutCubic: easeOutCubic,
+  TOAD_BUBBLE: TOAD_BUBBLE, toadBubblePhase: toadBubblePhase, toadBubbleMotion: toadBubbleMotion,
+  toadBubbleSpeed: toadBubbleSpeed, toadBubbleSpark: toadBubbleSpark,
+  TOAD_IDLE_HOP: TOAD_IDLE_HOP, toadIdleHop: toadIdleHop, toadIdleJump: toadIdleJump,
+  DRAW_WEEKDAYS: DRAW_WEEKDAYS, latestDraw: latestDraw, drawDateText: drawDateText,
+  latestDrawMatch: latestDrawMatch,
   setFeatures: setFeatures, featureRarity: featureRarity, anomalyScore: anomalyScore,
   anomalyLines: anomalyLines, pctText: pctText,
   cleanApiKey: cleanApiKey, cleanKeyText: cleanKeyText, modelFor: modelFor, aiPrompt: aiPrompt,
