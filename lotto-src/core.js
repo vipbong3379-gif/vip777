@@ -896,7 +896,9 @@ function modeEmptyState(mode) {
    순위를 만들고, 여섯 번째 메뉴 '🏆 오늘 총통계'는 오늘(로컬 YYYY-MM-DD) 다섯 메뉴 전체를
    합산한다. 저장 키는 lotto_mode_history_v1 이다. */
 var MODE_HISTORY_KEY = "lotto_mode_history_v1";
-var MODE_HISTORY_MAX = 60;      /* 메뉴마다 최근 60회까지 보관 */
+/* v10: 주파수는 한 바퀴에 7줄(3·6·9·369·639·963·은하×지구)이라 10회만 돌려도 70회가 쌓인다.
+   60 에서 자르면 '10회 전부'가 60회로 줄어들므로 200회까지 보관한다(5메뉴 ≈ 200KB). */
+var MODE_HISTORY_MAX = 200;     /* 메뉴마다 최근 200회까지 보관 */
 var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "두꺼비", committee: "위원회", total: "총통계" };
 
 /* 여섯 번째 메뉴 — 추첨 엔진이 아니라 오늘의 집계 화면이라 MODES 와 분리한다.

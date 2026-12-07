@@ -68,6 +68,17 @@ test('v10 코어: 10회를 돌리면 마지막 표(7줄)가 아니라 10회 전�
   assert.deepEqual(top, top.slice().sort((a, b) => b - a), '많이 겹친 순서(내림차순)');
 });
 
+test('v10 코어: 보관 한도가 200회라 주파수 10회×7줄(70회)도 잘리지 않고 전부 쌓인다', () => {
+  assert.ok(C.MODE_HISTORY_MAX >= 200, '10회를 돌려도 70회가 모두 남을 만큼 넉넉하다');
+  let map = C.emptyModeHistory();
+  for (let i = 0; i < 70; i++) {
+    map = C.modeHistoryPut(map, 'freq', {
+      mode: 'freq', games: [{ numbers: [1, 2, 3, 4, 5, 6], hz: 3 }]
+    }, 1765000000000 + i * 60000);
+  }
+  assert.equal(C.modeHistoryList(map, 'freq').length, 70, '70회 전부 보관');
+});
+
 test('v10 코어: 기존 표 기준(freqBoardCommonStats)은 그대로 7줄만 세어 호환된다', () => {
   let board = {};
   board = C.freqBoardPut(board, { hz: 3, numbers: [6, 1, 2, 3, 4, 5] });
