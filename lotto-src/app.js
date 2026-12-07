@@ -106,7 +106,7 @@
       ensureToad();
       $("#stageSub").textContent = S.toadMode === "2d" ? "2D 폴백 무대" : "3D 랜덤 추첨기";
       setCaption("🐸 두꺼비가 유리 통을 노려보고 있습니다. 번호 발급을 누르면 6개를 골라 배출합니다.");
-      $("#stageCounter").innerHTML = "삼킨 공 <b>0</b> / 6";
+      $("#stageCounter").innerHTML = "배출 <b>0</b> / 6";
     } else {
       setCaption(defaultCaption(id));
       $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
