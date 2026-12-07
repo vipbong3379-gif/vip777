@@ -2390,6 +2390,7 @@
         renderFreqBoard();
         if (S.mode === "freq" && !S.busy) {
           resetCounterForMode();
+          resetStatus();
           setCaption(S.hz === C.COSMIC_HZ
             ? "🌍🌌 은하 1,420.4MHz 과 지구 7.83Hz 만 남기고 3·6·9 계열은 끕니다. 두 파동이 보강 간섭하는 6개를 뽑습니다."
             : defaultCaption("freq"));
