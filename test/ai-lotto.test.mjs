@@ -177,6 +177,8 @@ test('이변번호: 가장 희귀한 특징을 모은 6개와 그 이유를 보�
   assert.equal(r.ok, true);
   assertValidSet(r.numbers, sel);
   assert.ok(r.probability > 0 && r.probability < 0.01);
+  assert.ok(r.topPercent > 0 && r.topPercent <= 100, '상위 % ' + r.topPercent);
+  assert.ok(r.rarityIndex >= 50 && r.rarityIndex <= 99);
   assert.ok(r.lines.length >= 5);
   assert.ok(r.lines.every((l) => l.title && l.detail));
   assert.ok(r.lines.some((l) => /합계/.test(l.title)));
