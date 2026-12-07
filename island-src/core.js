@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   🏝️ AI 무인도 문명 v5 · 핵심 엔진 (DOM 없음 — node 테스트에서 그대로 실행)
+   🏝️ AI 무인도 문명 v6 · 핵심 엔진 (DOM 없음 — node 테스트에서 그대로 실행)
    24×24 넓은 무인도 · 시행착오로 기술을 터득하는 AI 시민
    · 사회: 대화·감정·호감도·물물교환·무리(부족)·협동·영토
    · 문명: 농사·나무 심기·사냥·의상·무기·조형물·제각각 집
@@ -3399,6 +3399,91 @@ function importState(json, opts) {
     recomputeTerritories(city);
     return city;
   } catch (e) { return null; }
+}
+
+/* ══════════════════ 말풍선 겹침 방지 ══════════════════
+   시민들이 한곳에 모여 동시에 떠들면 말풍선이 포개져 글자가 가려진다.
+   3D DOM 오버레이(three3d.js)와 2.5D 캔버스(app.js)가 같은 규칙을 쓴다.
+     · 말풍선 상자는 머리 위 기준점 (x, y)에서 위쪽으로 UP 픽셀 띄워 그린다
+     · 먼저 놓인 말풍선과 겹치면 ①바로 위로 쌓고, ②화면 위끝에 닿으면 옆으로 민다
+     · 마지막에 화면 안쪽으로 가볍게 클램프한다                                        */
+var BUBBLE_UP = 16, BUBBLE_GAP = 5, BUBBLE_PAD = 4, BUBBLE_MAX_W = 180;
+
+function bubbleTextWidth(s) {
+  var w = 18;
+  s = String(s == null ? "" : s);
+  for (var i = 0; i < s.length; i++) {
+    var code = s.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDFFF) { w += 5; continue; }   /* 이모지 서로게이트쌍 */
+    w += code < 128 ? 5.6 : 10.2;
+  }
+  return Math.min(BUBBLE_MAX_W, w);
+}
+
+function bubbleRect(x, y, w, h, up) {
+  var bottom = y - (up == null ? BUBBLE_UP : up);
+  return { l: x - w / 2, r: x + w / 2, t: bottom - h, b: bottom };
+}
+
+function bubbleRectsOverlap(a, b, gap) {
+  var g = gap == null ? 0 : gap;
+  return a.l < b.r + g && a.r > b.l - g && a.t < b.b + g && a.b > b.t - g;
+}
+
+/* items: [{x, y, w, h}] (우선순위 순) → [{x, y, dx, dy, rect}] */
+function layoutBubbleBoxes(items, boxW, boxH) {
+  var out = [];
+  var placed = [];
+  var pad = BUBBLE_PAD, gap = BUBBLE_GAP, up = BUBBLE_UP;
+
+  function hits(x, y, w, h) {
+    var r = bubbleRect(x, y, w, h, up);
+    for (var k = 0; k < placed.length; k++) if (bubbleRectsOverlap(r, placed[k], gap)) return true;
+    return false;
+  }
+
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var w = it.w, h = it.h;
+    var x = it.x, y = it.y;
+    for (var pass = 0; pass < 8; pass++) {
+      var hit = null;
+      for (var j = 0; j < placed.length; j++) {
+        if (bubbleRectsOverlap(bubbleRect(x, y, w, h, up), placed[j], gap)) { hit = placed[j]; break; }
+      }
+      if (!hit) break;
+      /* ① 먼저 놓인 말풍선 바로 위로 쌓기 (화면 위끝까지) */
+      var upY = hit.t - gap + up;
+      if (upY - up - h >= pad) { y = upY; continue; }
+      /* ② 위가 막혔으면 비어 있는 옆으로 */
+      var rightX = hit.r + gap + w / 2;
+      var leftX = hit.l - gap - w / 2;
+      var moved = false;
+      if (rightX + w / 2 <= boxW - pad && !hits(rightX, y, w, h)) { x = rightX; moved = true; }
+      else if (leftX - w / 2 >= pad && !hits(leftX, y, w, h)) { x = leftX; moved = true; }
+      if (moved) continue;
+      /* ③ 양옆도 막혔으면 아래로 (사람이 화면 꼭대기에 있을 때) */
+      var downY = hit.b + gap + h + up;
+      if (downY - up + h <= boxH - pad && !hits(x, downY, w, h)) { y = downY; continue; }
+      break;   /* 화면이 정말 꾸득 — 더 밀 자리가 없다 */
+    }
+    var half = w / 2;
+    if (w > boxW - pad * 2) x = boxW / 2;
+    else x = clamp(x, pad + half, boxW - pad - half);
+    if (y - up - h < pad) y = pad + h + up;
+    var rect = bubbleRect(x, y, w, h, up);
+    placed.push(rect);
+    out.push({ x: x, y: y, dx: x - it.x, dy: y - it.y, rect: rect });
+  }
+  return out;
+}
+
+/* 이름표처럼 작은 라벨: 말풍선·앞선 이름표와 겹치면 이번 프레임은 숨긴다 */
+function fitsLabelBox(rect, obstacles, gap) {
+  for (var i = 0; i < obstacles.length; i++) {
+    if (bubbleRectsOverlap(rect, obstacles[i], gap == null ? 2 : gap)) return false;
+  }
+  return true;
 }
 
 /* @@ISLAND_CORE_END@@ */

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04121a">
-<meta name="description" content="AI 무인도 문명 v5 — 24×24 넓은 무인도에서 AI들이 대화·감정·협동·물물교환·무리·농사·사냥·옷·무기·조형물로 문명을 만들어 가는 장난감 디오라마 3D 관찰 샌드박스 (WebGL 불가 시 2.5D 자동 전환)">
-<title>🏝️ AI 무인도 문명 v5 · AI Deserted Island 3D</title>
+<meta name="description" content="AI 무인도 문명 v6 — 24×24 넓은 무인도에서 AI들이 대화·감정·협동·물물교환·무리·농사·사냥·옷·무기·조형물로 문명을 만들어 가는 장난감 디오라마 3D 관찰 샌드박스 (WebGL 불가 시 2.5D 자동 전환)">
+<title>🏝️ AI 무인도 문명 v6 · AI Deserted Island 3D</title>
 <style>
 :root{
   --bg:#04121a;
@@ -76,12 +76,12 @@ h4{margin:0}
   background:rgba(5,24,30,.85);border:1px solid #5eead4;color:#5eead4}
 .l3d-bubble{position:absolute;left:0;bottom:16px;transform:translateX(-50%);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;
   font-size:10px;font-weight:700;color:#0a2a2c;background:rgba(247,255,253,.97);padding:4px 9px;border-radius:10px;
-  box-shadow:0 5px 14px rgba(0,0,0,.28);animation:l3dBubble .22s ease-out}
+  box-shadow:0 5px 14px rgba(0,0,0,.28);animation:l3dBubble .18s ease-out}
 .l3d-bubble::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-4px;width:0;height:0;
   border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid rgba(247,255,253,.97)}
 .l3d-think{position:absolute;left:10px;bottom:22px;font-size:11px;line-height:1;padding:2px 4px;border-radius:9px;
   background:rgba(255,255,255,.92);box-shadow:0 3px 8px rgba(0,0,0,.25)}
-@keyframes l3dBubble{from{transform:translateX(-50%) translateY(4px) scale(.9);opacity:0}to{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
+@keyframes l3dBubble{from{opacity:0}to{opacity:1}}
 
 /* 3D / 2D 상태 배지 */
 .view-badge{position:absolute;left:8px;top:96px;z-index:6;height:24px;padding:0 9px;border-radius:999px;
@@ -124,11 +124,22 @@ h4{margin:0}
 .minimap.folded{width:96px}
 .minimap.folded #miniCanvas{display:none}
 
-.hud{position:absolute;right:9px;bottom:64px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.hud{position:absolute;right:9px;bottom:64px;display:flex;flex-direction:column;gap:6px;z-index:4}
 .hud-btn{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:16px;font-weight:800;
   background:rgba(4,18,26,.68);border:1px solid var(--line);backdrop-filter:blur(6px);box-shadow:0 6px 14px rgba(0,0,0,.25)}
 .hud-btn.wide-hud{font-size:13px}
 .hud-btn:active{transform:scale(.93)}
+/* 카메라 모드 토글: 🧭 앞뒤 이동(기본) ↔ 📐 각도, 각도 모드일 때만 3단계 시점 */
+.cam-pill{align-self:flex-end;width:auto;height:24px;padding:0 9px;border-radius:999px;white-space:nowrap;
+  font-size:9.5px;font-weight:800;letter-spacing:-.1px;color:#c9fff7;background:rgba(5,24,32,.72);
+  border:1px solid rgba(94,234,212,.45);backdrop-filter:blur(6px);box-shadow:0 4px 12px rgba(0,0,0,.28)}
+.cam-pill:active{transform:scale(.94)}
+.cam-pill.tilt{color:#04211d;background:linear-gradient(135deg,#5eead4,#a78bfa);border-color:transparent}
+.cam-presets{align-self:flex-end;display:flex;gap:4px}
+.cam-presets[hidden]{display:none}
+.cam-presets button{height:22px;padding:0 7px;border-radius:8px;font-size:9px;font-weight:800;
+  color:#d8fbff;background:rgba(4,18,26,.74);border:1px solid var(--line)}
+.cam-presets button.on{color:#04211d;background:linear-gradient(135deg,#5eead4,#a78bfa);border-color:transparent}
 
 .tool-hint{position:absolute;left:50%;bottom:calc(226px + var(--safe));transform:translateX(-50%);
   display:flex;align-items:center;gap:7px;padding:7px 8px 7px 12px;border-radius:999px;
@@ -501,6 +512,12 @@ ul.mem li::marker{color:#5eead4}
         <canvas id="miniCanvas" width="208" height="208" aria-label="무인도 미니맵"></canvas>
       </div>
       <div class="hud">
+        <button class="cam-pill" id="btnCamMode" hidden title="위아래 드래그: 앞뒤 이동 / 각도 조절">🧭 앞뒤</button>
+        <div class="cam-presets" id="camPresets" hidden>
+          <button data-phi-step="0">낮게</button>
+          <button data-phi-step="1">보통</button>
+          <button data-phi-step="2">위에서</button>
+        </div>
         <button class="hud-btn" id="btnZoomIn" aria-label="확대">＋</button>
         <button class="hud-btn" id="btnZoomOut" aria-label="축소">－</button>
         <button class="hud-btn wide-hud" id="btnFitWorld" aria-label="섬 전체 보기">🏝️</button>
@@ -2759,6 +2776,27 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       tTarget: new T.Vector3(0, 0.25, 0), snap: true
     };
     var MIN_Z = 0.13, MAX_Z = 1.5;
+
+    /* @@CAM_PAN_START@@ */
+    /* 한 손가락 위아래 드래그 → 지금 바라보는 수평 방향으로 앞뒤 이동(패닝)
+         dy>0(아래로 밀기) → 시선이 향한 쪽(섬 안쪽)으로 전진
+         dy<0(위로 밀기)   → 뒤로 물러남
+       섬 밖으로 너무 멀리 날아가지 않게 ±PAN_LIM 으로 제한한다. */
+    var PAN_LIM = 14, PAN_K = 0.032;
+    function clampPan(v) { return v < -PAN_LIM ? -PAN_LIM : (v > PAN_LIM ? PAN_LIM : v); }
+    function panStep(tt, theta, dy) {
+      var k = (dy || 0) * PAN_K;
+      tt.x = clampPan(tt.x - Math.sin(theta) * k);
+      tt.z = clampPan(tt.z - Math.cos(theta) * k);
+      return tt;
+    }
+    /* @@CAM_PAN_END@@ */
+
+    /* 위아래 드래그의 두 가지 뜻: pan(앞뒤 이동, 기본) / tilt(시점 각도) */
+    var dragMode = "pan";
+    var TILT_STEPS = [0.30, 0.72, 1.15];   /* 낮게 · 보통 · 위에서 */
+    function setDragMode(m) { dragMode = m === "tilt" ? "tilt" : "pan"; return dragMode; }
+    function getDragMode() { return dragMode; }
     function fitRadius() {
       var halfH = Math.tan(camera.fov * Math.PI / 360);
       var halfW = Math.max(0.06, halfH * camera.aspect);
@@ -2941,13 +2979,31 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var v = on ? "" : "none";
       if (el.__v !== v) { el.__v = v; el.style.display = v; }
     }
+    /* 말풍선 폭 예상치/배치 — core.js의 순수 함수를 쓰고, 없으면 근사치로 */
+    function labelWidth(s) {
+      return typeof bubbleTextWidth === "function" ? bubbleTextWidth(s) : Math.min(180, 18 + String(s || "").length * 9);
+    }
+    function estimateNameWidth(s) {
+      var w = 16; s = String(s || "");
+      for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) < 128 ? 5.2 : 9.6;
+      return w;
+    }
+    function layoutLabelBoxes(items) {
+      if (typeof layoutBubbleBoxes === "function") return layoutBubbleBoxes(items, W, H);
+      return items.map(function (b) {
+        return { x: b.x, y: b.y, dx: 0, dy: 0, rect: { l: b.x - b.w / 2, r: b.x + b.w / 2, t: b.y - 16 - b.h, b: b.y - 16 } };
+      });
+    }
     function updateLabels(t) {
       var city = getCity(); if (!city || !labelHost) return;
       var disp = getDisp();
-      var talkers = city.citizens.filter(function (c) { return c.say && city.tick - c.sayAt < 4; })
-        .sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 3).map(function (c) { return c.id; });
       var close = cam3.zoomK < 0.78;
       var BP = window.BRAIN_PROVIDERS || {};
+      var talkers = city.citizens.filter(function (c) { return c.say && city.tick - c.sayAt < 4; })
+        .sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 4).map(function (c) { return c.id; });
+
+      /* ① 화면에 보이는 시민들의 투영 좌표 */
+      var shown = [];
       city.citizens.forEach(function (c) {
         var node = citNodes[c.id]; if (!node || !node.el) return;
         var p = disp[c.id]; if (!p) { setVis(node.el.el, false); return; }
@@ -2960,8 +3016,54 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         setVis(node.el.el, true);
         var tf = "translate3d(" + sx.toFixed(1) + "px," + sy.toFixed(1) + "px,0)";
         if (node.el.el.__tf !== tf) { node.el.el.__tf = tf; node.el.el.style.transform = tf; }
+        shown.push({ c: c, node: node, sx: sx, sy: sy });
+      });
+
+      /* ② 말풍선끼리는 절대 겹치지 않게 — 화면 좌표에서 위/옆으로 밀어 배치 */
+      var bubbles = [];
+      shown.forEach(function (it) {
+        var c = it.c;
+        if (!(c.say && city.tick - c.sayAt < 4 && talkers.indexOf(c.id) >= 0)) return;
+        var text = String(c.say).slice(0, 34);
+        bubbles.push({
+          id: c.id, node: it.node, text: text, sayAt: c.sayAt,
+          x: it.sx, y: it.sy, w: labelWidth(text), h: 20
+        });
+      });
+      bubbles.sort(function (a, b) { return b.sayAt - a.sayAt; });
+      var laid = layoutLabelBoxes(bubbles);
+      var bubbleRects = [];
+      var said = {};
+      bubbles.forEach(function (b, i) {
+        var r = laid[i];
+        said[b.id] = true;
+        setVis(b.node.el.bubble, true);
+        setText(b.node.el.bubble, b.text);
+        var tf = "translate(calc(-50% + " + r.dx.toFixed(1) + "px)," + r.dy.toFixed(1) + "px)";
+        if (b.node.el.bubble.__btf !== tf) { b.node.el.bubble.__btf = tf; b.node.el.bubble.style.transform = tf; }
+        bubbleRects.push(r.rect);
+      });
+      shown.forEach(function (it) {
+        if (said[it.c.id]) return;
+        setVis(it.node.el.bubble, false);
+      });
+
+      /* ③ 이름표·감정·두뇌 배지 — 말풍선과 겹치면 이름표는 이번 프레임 쉼 */
+      var obstacles = bubbleRects.slice();
+      var ordered = shown.slice().sort(function (a, b) {
+        return (b.c.id === selectedId ? 1 : 0) - (a.c.id === selectedId ? 1 : 0);
+      });
+      ordered.forEach(function (it) {
+        var c = it.c, node = it.node;
         var showName = close || selectedId === c.id;
-        setVis(node.el.name, showName);
+        if (!showName) { setVis(node.el.name, false); }
+        else {
+          var nw = estimateNameWidth(node.el.name.textContent);
+          var nrect = { l: it.sx - nw / 2, r: it.sx + nw / 2, t: it.sy + 5, b: it.sy + 16 };
+          var free = selectedId === c.id || typeof fitsLabelBox !== "function" || fitsLabelBox(nrect, obstacles, 2);
+          setVis(node.el.name, free);
+          if (free) obstacles.push(nrect);
+        }
         if (node.el.mood) {
           var md = (typeof moodOf === "function") ? moodOf(c) : null;
           if (md && close) { setVis(node.el.mood, true); setText(node.el.mood, md.emoji); node.el.mood.style.borderColor = md.color || "#5eead4"; }
@@ -2976,11 +3078,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           var bc = BP[brain.provider].color || "#5eead4";
           if (node.el.brain.__c !== bc) { node.el.brain.__c = bc; node.el.brain.style.color = bc; node.el.brain.style.borderColor = bc; }
         } else setVis(node.el.brain, false);
-        var recentSay = c.say && city.tick - c.sayAt < 4 && talkers.indexOf(c.id) >= 0;
-        if (recentSay) {
-          setVis(node.el.bubble, true);
-          setText(node.el.bubble, String(c.say).slice(0, 34));
-        } else setVis(node.el.bubble, false);
         setVis(node.el.think, !!c.thinking);
       });
     }
@@ -3214,10 +3311,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
        ══════════════════════════════════════════════════════ */
     var pointers = {};          /* pointerId → {x, y} */
     var pointerIds = [];
-    var drag = { active: false, moved: 0, sx: 0, sy: 0, th0: 0, ph0: 0, vTh: 0, vPh: 0, tPrev: 0 };
+    var drag = {
+      active: false, moved: 0, sx: 0, sy: 0, th0: 0, ph0: 0,
+      vTh: 0, vPh: 0, vPanX: 0, vPanZ: 0, tPrev: 0
+    };
     var pinch3 = { active: false, d: 0 };
     var pinched = false;
-    var vTheta = 0, vPhi = 0;
+    var vTheta = 0, vPhi = 0, vPanX = 0, vPanZ = 0;   /* 손을 뗀 뒤 남는 관성 */
 
     var ROT_X = 0.0072;   /* 가로 1px 당 회전(rad) */
     var ROT_Y = 0.0054;
@@ -3232,9 +3332,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         drag.active = true; drag.moved = 0;
         drag.sx = x; drag.sy = y;
         drag.th0 = cam3.theta; drag.ph0 = cam3.phi;
-        drag.vTh = 0; drag.vPh = 0; drag.tPrev = nowMs();
+        drag.vTh = 0; drag.vPh = 0; drag.vPanX = 0; drag.vPanZ = 0; drag.tPrev = nowMs();
         pinched = false;
-        vTheta = 0; vPhi = 0;
+        vTheta = 0; vPhi = 0; vPanX = 0; vPanZ = 0;
       } else if (ptCount() === 2) {
         var a = pointers[pointerIds[0]], b = pointers[pointerIds[1]];
         pinch3.active = true;
@@ -3268,14 +3368,25 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var dx = x - drag.sx, dy = y - drag.sy;
       drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
       if (drag.moved > 4) {
+        /* 좌우(dx)는 언제나 둘러보기(회전) */
         cam3.theta = drag.th0 - dx * ROT_X;
-        cam3.phi = clamp(drag.ph0 + dy * ROT_Y, 0.16, 1.32);
         var tNow = nowMs();
         var dtm = Math.max(0.008, (tNow - drag.tPrev) / 1000);
         drag.tPrev = tNow;
-        var stepX = (x - px) * ROT_X, stepY = (y - py) * ROT_Y;
+        var stepX = (x - px) * ROT_X;
         drag.vTh = drag.vTh * 0.55 + (-stepX / dtm) * 0.45;
-        drag.vPh = drag.vPh * 0.55 + (stepY / dtm) * 0.45;
+        if (dragMode === "tilt") {
+          /* 각도 모드: 위아래 = 시점을 낮게/높게 */
+          cam3.phi = clamp(drag.ph0 + dy * ROT_Y, 0.16, 1.32);
+          var stepY = (y - py) * ROT_Y;
+          drag.vPh = drag.vPh * 0.55 + (stepY / dtm) * 0.45;
+        } else {
+          /* 기본 모드: 위아래 = 지금 보는 방향으로 앞뒤 이동 */
+          var tx0 = cam3.tTarget.x, tz0 = cam3.tTarget.z;
+          panStep(cam3.tTarget, cam3.theta, y - py);
+          drag.vPanX = drag.vPanX * 0.55 + ((cam3.tTarget.x - tx0) / dtm) * 0.45;
+          drag.vPanZ = drag.vPanZ * 0.55 + ((cam3.tTarget.z - tz0) / dtm) * 0.45;
+        }
         onHoverCb(null);
         hoverTile = null;
       } else {
@@ -3302,9 +3413,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           drag.moved = 99;
           drag.sx = rp.x; drag.sy = rp.y;
           drag.th0 = cam3.theta; drag.ph0 = cam3.phi;
-          drag.vTh = 0; drag.vPh = 0; drag.tPrev = nowMs();
+          drag.vTh = 0; drag.vPh = 0; drag.vPanX = 0; drag.vPanZ = 0; drag.tPrev = nowMs();
         }
-        vTheta = 0; vPhi = 0;
+        vTheta = 0; vPhi = 0; vPanX = 0; vPanZ = 0;
         return false;
       }
       if (ptCount() === 0) {
@@ -3315,6 +3426,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         if (!cancel && nowMs() - drag.tPrev < 140) {
           vTheta = clamp(drag.vTh, -7, 7) * 0.55;
           vPhi = clamp(drag.vPh, -4, 4) * 0.55;
+          vPanX = clamp(drag.vPanX, -16, 16) * 0.55;
+          vPanZ = clamp(drag.vPanZ, -16, 16) * 0.55;
+        } else {
+          vPanX = 0; vPanZ = 0;
         }
         return false;
       }
@@ -3323,13 +3438,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     function updateInertia(dt) {
       if (drag.active || pinch3.active) return;
-      if (!vTheta && !vPhi) return;
+      if (!vTheta && !vPhi && !vPanX && !vPanZ) return;
       cam3.theta += vTheta * dt;
       cam3.phi = clamp(cam3.phi + vPhi * dt, 0.16, 1.32);
+      cam3.tTarget.x = clampPan(cam3.tTarget.x + vPanX * dt);
+      cam3.tTarget.z = clampPan(cam3.tTarget.z + vPanZ * dt);
       var d = Math.pow(0.035, dt);
-      vTheta *= d; vPhi *= d;
+      vTheta *= d; vPhi *= d; vPanX *= d; vPanZ *= d;
       if (Math.abs(vTheta) < 0.004) vTheta = 0;
       if (Math.abs(vPhi) < 0.004) vPhi = 0;
+      if (Math.abs(vPanX) < 0.02) vPanX = 0;
+      if (Math.abs(vPanZ) < 0.02) vPanZ = 0;
     }
 
     function wheel(delta, x, y) {
@@ -3337,7 +3456,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     function zoom(f) { cam3.zoomK = clamp(cam3.zoomK / f, MIN_Z, MAX_Z); }
-    function fit() { cam3.tTarget.set(0, 0.25, 0); cam3.zoomK = 1.0; cam3.theta = 0.18; cam3.phi = 0.72; }
+    function fit() {
+      cam3.tTarget.set(0, 0.25, 0); cam3.zoomK = 1.0; cam3.theta = 0.18; cam3.phi = 0.72;
+      vTheta = 0; vPhi = 0; vPanX = 0; vPanZ = 0;
+    }
+    /* 시점 3단계: 낮게(수평에 가깝게) / 보통 / 위에서(내려다보기) */
+    function setTiltStep(i) {
+      var n = clamp(i | 0, 0, TILT_STEPS.length - 1);
+      cam3.phi = clamp(TILT_STEPS[n], 0.16, 1.32);
+      vPhi = 0;
+      applyCamera(true);
+      return { step: n, phi: cam3.phi };
+    }
     function focus(gx, gy) {
       cam3.tTarget.set(clamp(gx - HALF, -(HALF - 1.2), HALF - 1.2), 0.2, clamp(gy - HALF, -(HALF - 1.2), HALF - 1.2));
       cam3.zoomK = 0.42;
@@ -3361,6 +3491,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         mode: "3d", glVersion: support.version, triangles: renderer.info.render.triangles,
         calls: renderer.info.render.calls, zoomK: cam3.zoomK, radius: cam3.radius,
         theta: cam3.theta, phi: cam3.phi, frames: frameCount, dpr: DPR,
+        targetX: cam3.tTarget.x, targetZ: cam3.tTarget.z, dragMode: dragMode,
         quality: qLevel, shadows: sunLight.castShadow,
         citizens: Object.keys(citNodes).length, structures: getCity() ? getCity().structures.length : 0
       };
@@ -3373,6 +3504,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       frame: frame, resize: resize, pick: pick,
       pointerDown: pointerDown, pointerMove: pointerMove, pointerUp: pointerUp, wheel: wheel,
       zoom: zoom, fit: fit, focus: focus, view: view, setCam: setCam,
+      setDragMode: setDragMode, getDragMode: getDragMode, setTiltStep: setTiltStep, panStep: panStep,
       setSelected: setSelected, setHover: setHover,
       stats: stats,
       quality: function (k) {
@@ -3393,7 +3525,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 </script>
 <script>
 /* ══════════════════════════════════════════════════════════════
-   🏝️ AI 무인도 문명 v5 · 핵심 엔진 (DOM 없음 — node 테스트에서 그대로 실행)
+   🏝️ AI 무인도 문명 v6 · 핵심 엔진 (DOM 없음 — node 테스트에서 그대로 실행)
    24×24 넓은 무인도 · 시행착오로 기술을 터득하는 AI 시민
    · 사회: 대화·감정·호감도·물물교환·무리(부족)·협동·영토
    · 문명: 농사·나무 심기·사냥·의상·무기·조형물·제각각 집
@@ -6795,6 +6927,91 @@ function importState(json, opts) {
   } catch (e) { return null; }
 }
 
+/* ══════════════════ 말풍선 겹침 방지 ══════════════════
+   시민들이 한곳에 모여 동시에 떠들면 말풍선이 포개져 글자가 가려진다.
+   3D DOM 오버레이(three3d.js)와 2.5D 캔버스(app.js)가 같은 규칙을 쓴다.
+     · 말풍선 상자는 머리 위 기준점 (x, y)에서 위쪽으로 UP 픽셀 띄워 그린다
+     · 먼저 놓인 말풍선과 겹치면 ①바로 위로 쌓고, ②화면 위끝에 닿으면 옆으로 민다
+     · 마지막에 화면 안쪽으로 가볍게 클램프한다                                        */
+var BUBBLE_UP = 16, BUBBLE_GAP = 5, BUBBLE_PAD = 4, BUBBLE_MAX_W = 180;
+
+function bubbleTextWidth(s) {
+  var w = 18;
+  s = String(s == null ? "" : s);
+  for (var i = 0; i < s.length; i++) {
+    var code = s.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDFFF) { w += 5; continue; }   /* 이모지 서로게이트쌍 */
+    w += code < 128 ? 5.6 : 10.2;
+  }
+  return Math.min(BUBBLE_MAX_W, w);
+}
+
+function bubbleRect(x, y, w, h, up) {
+  var bottom = y - (up == null ? BUBBLE_UP : up);
+  return { l: x - w / 2, r: x + w / 2, t: bottom - h, b: bottom };
+}
+
+function bubbleRectsOverlap(a, b, gap) {
+  var g = gap == null ? 0 : gap;
+  return a.l < b.r + g && a.r > b.l - g && a.t < b.b + g && a.b > b.t - g;
+}
+
+/* items: [{x, y, w, h}] (우선순위 순) → [{x, y, dx, dy, rect}] */
+function layoutBubbleBoxes(items, boxW, boxH) {
+  var out = [];
+  var placed = [];
+  var pad = BUBBLE_PAD, gap = BUBBLE_GAP, up = BUBBLE_UP;
+
+  function hits(x, y, w, h) {
+    var r = bubbleRect(x, y, w, h, up);
+    for (var k = 0; k < placed.length; k++) if (bubbleRectsOverlap(r, placed[k], gap)) return true;
+    return false;
+  }
+
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var w = it.w, h = it.h;
+    var x = it.x, y = it.y;
+    for (var pass = 0; pass < 8; pass++) {
+      var hit = null;
+      for (var j = 0; j < placed.length; j++) {
+        if (bubbleRectsOverlap(bubbleRect(x, y, w, h, up), placed[j], gap)) { hit = placed[j]; break; }
+      }
+      if (!hit) break;
+      /* ① 먼저 놓인 말풍선 바로 위로 쌓기 (화면 위끝까지) */
+      var upY = hit.t - gap + up;
+      if (upY - up - h >= pad) { y = upY; continue; }
+      /* ② 위가 막혔으면 비어 있는 옆으로 */
+      var rightX = hit.r + gap + w / 2;
+      var leftX = hit.l - gap - w / 2;
+      var moved = false;
+      if (rightX + w / 2 <= boxW - pad && !hits(rightX, y, w, h)) { x = rightX; moved = true; }
+      else if (leftX - w / 2 >= pad && !hits(leftX, y, w, h)) { x = leftX; moved = true; }
+      if (moved) continue;
+      /* ③ 양옆도 막혔으면 아래로 (사람이 화면 꼭대기에 있을 때) */
+      var downY = hit.b + gap + h + up;
+      if (downY - up + h <= boxH - pad && !hits(x, downY, w, h)) { y = downY; continue; }
+      break;   /* 화면이 정말 꾸득 — 더 밀 자리가 없다 */
+    }
+    var half = w / 2;
+    if (w > boxW - pad * 2) x = boxW / 2;
+    else x = clamp(x, pad + half, boxW - pad - half);
+    if (y - up - h < pad) y = pad + h + up;
+    var rect = bubbleRect(x, y, w, h, up);
+    placed.push(rect);
+    out.push({ x: x, y: y, dx: x - it.x, dy: y - it.y, rect: rect });
+  }
+  return out;
+}
+
+/* 이름표처럼 작은 라벨: 말풍선·앞선 이름표와 겹치면 이번 프레임은 숨긴다 */
+function fitsLabelBox(rect, obstacles, gap) {
+  for (var i = 0; i < obstacles.length; i++) {
+    if (bubbleRectsOverlap(rect, obstacles[i], gap == null ? 2 : gap)) return false;
+  }
+  return true;
+}
+
 /* @@ISLAND_CORE_END@@ */
 
 </script>
@@ -7095,6 +7312,7 @@ function importState(json, opts) {
     var want = mode === "3d" && !!gl3d;
     use3d = want;
     stage.classList.toggle("mode3d", use3d);
+    syncCamUi();
     var badge = $("viewBadge");
     if (badge) {
       badge.classList.toggle("fallback", !use3d);
@@ -7118,7 +7336,36 @@ function importState(json, opts) {
       }
       if (!silent && !hint3dShown) {
         hint3dShown = true;
-        toast("🧸 장난감 디오라마 3D · 드래그로 돌리고 핀치로 확대!");
+        toast("🧸 3D 디오라마 · 좌우로 돌리고, 위아래로 밀면 앞뒤 이동! 핀치로 확대");
+      }
+    }
+  }
+
+  /* 3D 카메라 모드 버튼: 🧭 앞뒤 이동(기본) ↔ 📐 각도(낮게/보통/위에서) */
+  var TILT_LABELS = ["낮게", "보통", "위에서"];
+  function syncCamUi() {
+    var btn = $("btnCamMode"), pre = $("camPresets");
+    if (!btn) return;
+    var can = !!(use3d && gl3d && gl3d.setDragMode);
+    if (btn.__can !== can) { btn.__can = can; btn.hidden = !can; }
+    if (!can) { if (pre && !pre.hidden) pre.hidden = true; return; }
+    var tilt = (gl3d.getDragMode ? gl3d.getDragMode() : "pan") === "tilt";
+    var label = tilt ? "📐 각도" : "🧭 앞뒤";
+    if (btn.__label !== label) {
+      btn.__label = label; btn.textContent = label;
+      btn.classList.toggle("tilt", tilt);
+      btn.title = tilt ? "지금은 위아래 드래그 = 시점 각도 · 눌러서 앞뒤 이동으로" : "지금은 위아래 드래그 = 앞뒤 이동 · 눌러서 각도 조절로";
+    }
+    if (pre) {
+      if (pre.hidden !== !tilt) pre.hidden = !tilt;
+      if (tilt) {
+        var st = gl3d.stats ? gl3d.stats() : null;
+        var best = 1, bd = 9;
+        var steps = [0.30, 0.72, 1.15];
+        if (st) for (var i = 0; i < steps.length; i++) { var d = Math.abs(st.phi - steps[i]); if (d < bd) { bd = d; best = i; } }
+        pre.querySelectorAll("button").forEach(function (b) {
+          b.classList.toggle("on", (+b.getAttribute("data-phi-step")) === best);
+        });
       }
     }
   }
@@ -8373,8 +8620,11 @@ function importState(json, opts) {
     var nightness = clamp((0.18 - sun.elevation) / 0.35, 0, 1);
     var talkers = city.citizens.filter(function (c) {
       return c.say && city.tick - c.sayAt < 4;
-    }).sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 3).map(function (c) { return c.id; });
-    city.citizens.forEach(function (c, ci) {
+    }).sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 4).map(function (c) { return c.id; });
+
+    /* ① 화면에 그릴 사람들 좌표 */
+    var vis = [];
+    city.citizens.forEach(function (c) {
       var p = dispPos[c.id] || (dispPos[c.id] = makeWalker(c));
       var w = worldOf(p.x, p.y);
       var s = projectWorld(w.x, w.y, cam);
@@ -8382,41 +8632,76 @@ function importState(json, opts) {
       var showName = cam.zoom > 1.15 || selectedId === c.id;
       var recentSay = c.say && city.tick - c.sayAt < 4 && talkers.indexOf(c.id) >= 0;
       if (!showName && !recentSay) return;
+      vis.push({ c: c, x: s.x, y: s.y, showName: showName, recentSay: recentSay });
+    });
 
-      if (showName) {
-        ctx.font = "800 " + Math.max(8, 9 * Math.min(1.25, cam.zoom)) + "px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        var md = (typeof moodOf === "function") ? moodOf(c) : null;
-        var name = (md ? md.emoji + " " : "") + c.name;
-        var tw = ctx.measureText(name).width;
-        ctx.fillStyle = "rgba(4,20,26,.55)";
-        roundRect(s.x - tw / 2 - 4, s.y + 5, tw + 8, 11, 5); ctx.fill();
-        ctx.fillStyle = "rgba(235,253,255,.95)";
-        ctx.fillText(name, s.x, s.y + 11 + (ci % 2) * 9);
-      }
-      if (recentSay) {
-        var text = String(c.say).slice(0, 34);
-        ctx.font = "700 9.5px sans-serif";
-        var bw = Math.min(150, ctx.measureText(text).width + 14);
-        var ti = talkers.indexOf(c.id);
-        var by = s.y - 44 - (showName ? 0 : 6) - Math.max(0, ti) * 22;
-        ctx.fillStyle = "rgba(247,255,253,.95)";
-        roundRect(s.x - bw / 2, by - 10, bw, 18, 8); ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(s.x - 4, by + 8); ctx.lineTo(s.x, by + 13); ctx.lineTo(s.x + 4, by + 8);
-        ctx.fill();
-        ctx.fillStyle = "#0a2a2c";
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(text, s.x, by - 0.5);
-      }
-      if (c.thinking) {
-        ctx.font = "700 9px sans-serif";
-        ctx.fillStyle = "rgba(10,30,34,.7)";
-        roundRect(s.x + 8, s.y - 56, 16, 12, 5); ctx.fill();
-        ctx.fillStyle = "#ffe08a";
-        ctx.fillText("🧠", s.x + 16, s.y - 50);
-      }
+    /* ② 말풍선 — 이미 놓인 말풍선 사각형과 겹치면 위로 한 단씩 올려 그린다 */
+    var bubbles = [];
+    ctx.font = "700 9.5px sans-serif";
+    vis.forEach(function (it) {
+      if (!it.recentSay) return;
+      var text = String(it.c.say).slice(0, 34);
+      var w = Math.min(150, ctx.measureText(text).width + 14);
+      bubbles.push({
+        ref: it, text: text, w: w, h: 18, sayAt: it.c.sayAt,
+        x: it.x, y: it.y - (it.showName ? 20 : 26)
+      });
+    });
+    bubbles.sort(function (a, b) { return b.sayAt - a.sayAt; });
+    var laid = layoutBubbleBoxes(bubbles, cam.viewW, cam.viewH);
+    var obstacles = [];
+    bubbles.forEach(function (b, i) {
+      var r = laid[i];
+      b.rect = r.rect; b.bx = r.x; b.top = r.rect.t; b.w = r.rect.r - r.rect.l;
+      obstacles.push(r.rect);
+    });
+
+    /* ③ 이름표 — 말풍선·앞선 이름표와 겹치면 이번 프레임은 쉼 */
+    var named = [];
+    vis.forEach(function (it) {
+      if (!it.showName) return;
+      ctx.font = "800 " + Math.max(8, 9 * Math.min(1.25, cam.zoom)) + "px sans-serif";
+      var md = (typeof moodOf === "function") ? moodOf(it.c) : null;
+      it.name = (md ? md.emoji + " " : "") + it.c.name;
+      it.tw = ctx.measureText(it.name).width;
+      it.nameRect = { l: it.x - it.tw / 2 - 4, r: it.x + it.tw / 2 + 4, t: it.y + 5, b: it.y + 16 };
+      named.push(it);
+    });
+    named.sort(function (a, b) { return (b.c.id === selectedId ? 1 : 0) - (a.c.id === selectedId ? 1 : 0); });
+    named.forEach(function (it) {
+      var free = selectedId === it.c.id || fitsLabelBox(it.nameRect, obstacles, 2);
+      it.drawName = free;
+      if (free) obstacles.push(it.nameRect);
+    });
+
+    /* ④ 그리기: 이름표 → 말풍선(맨 위) → 생각 중 */
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    named.forEach(function (it) {
+      if (!it.drawName) return;
+      var ny = it.nameRect.t + (it.nameRect.b - it.nameRect.t) / 2;
+      ctx.fillStyle = "rgba(4,20,26,.55)";
+      roundRect(it.nameRect.l, it.nameRect.t, it.nameRect.r - it.nameRect.l, it.nameRect.b - it.nameRect.t, 5); ctx.fill();
+      ctx.fillStyle = "rgba(235,253,255,.95)";
+      ctx.fillText(it.name, it.x, ny);
+    });
+    bubbles.forEach(function (b) {
+      var it = b.ref;
+      ctx.fillStyle = "rgba(247,255,253,.95)";
+      roundRect(b.bx - b.w / 2, b.top, b.w, 18, 8); ctx.fill();
+      var tx = clamp(it.x, b.bx - b.w / 2 + 8, b.bx + b.w / 2 - 8);
+      ctx.beginPath();
+      ctx.moveTo(tx - 4, b.top + 17); ctx.lineTo(b.bx + (tx - b.bx) * 0.5, b.top + 23); ctx.lineTo(tx + 4, b.top + 17);
+      ctx.fill();
+      ctx.fillStyle = "#0a2a2c";
+      ctx.fillText(b.text, b.bx, b.top + 9);
+    });
+    vis.forEach(function (it) {
+      if (!it.c.thinking) return;
+      ctx.font = "700 9px sans-serif";
+      ctx.fillStyle = "rgba(10,30,34,.7)";
+      roundRect(it.x + 8, it.y - 56, 16, 12, 5); ctx.fill();
+      ctx.fillStyle = "#ffe08a";
+      ctx.fillText("🧠", it.x + 16, it.y - 50);
     });
   }
 
@@ -9408,6 +9693,7 @@ function importState(json, opts) {
   }
 
   function updateAll() {
+    syncCamUi();
     var w = WEATHERS[city.weather];
     var ph = phaseOf(city.clock);
     $("weatherIcon").textContent = w.icon;
@@ -10041,6 +10327,24 @@ function importState(json, opts) {
     };
     $("btnFitWorld").onclick = fitWorld;
     $("viewBadge").onclick = toggleViewMode;
+    $("btnCamMode").onclick = function () {
+      if (!(use3d && gl3d && gl3d.setDragMode)) { toast("2D 화면에서는 드래그로 지도를 옮깁니다"); return; }
+      var next = gl3d.getDragMode() === "tilt" ? "pan" : "tilt";
+      gl3d.setDragMode(next);
+      syncCamUi();
+      toast(next === "tilt"
+        ? "📐 위아래 드래그 = 시점 각도 · 낮게/보통/위에서 버튼으로도 바뀝니다"
+        : "🧭 위아래 드래그 = 앞뒤 이동 · 좌우는 둘러보기");
+    };
+    $("camPresets").querySelectorAll("button").forEach(function (b) {
+      b.onclick = function () {
+        if (!(use3d && gl3d && gl3d.setTiltStep)) return;
+        var i = +(b.getAttribute("data-phi-step") || 1);
+        gl3d.setTiltStep(i);
+        syncCamUi();
+        toast("📐 시점 " + TILT_LABELS[i] + "으로");
+      };
+    });
     $("btnFire").onclick = function () {
       var f = findStructure(city, "campfire");
       if (f) focusTile(f.gx, f.gy, 1.15);
@@ -10118,6 +10422,18 @@ function importState(json, opts) {
     cam3d: function (theta, phi, zoomK) {
       if (!gl3d || !gl3d.setCam) return null;
       return gl3d.setCam(theta, phi, zoomK);
+    },
+    camMode: function (m) {
+      if (!gl3d || !gl3d.setDragMode) return null;
+      if (m) gl3d.setDragMode(m);
+      syncCamUi();
+      return gl3d.getDragMode();
+    },
+    tilt: function (i) {
+      if (!gl3d || !gl3d.setTiltStep) return null;
+      var r = gl3d.setTiltStep(i);
+      syncCamUi();
+      return r;
     },
     bolt: function () { flash = 1; boltLife = 1; boltPath = makeBolt(); },
     pause: function () { running = false; clearTimeout(loopTimer); },

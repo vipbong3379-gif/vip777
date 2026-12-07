@@ -27,8 +27,8 @@ export function buildIslandHtml(root = REPO_ROOT) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04121a">
-<meta name="description" content="AI 무인도 문명 v5 — 24×24 넓은 무인도에서 AI들이 대화·감정·협동·물물교환·무리·농사·사냥·옷·무기·조형물로 문명을 만들어 가는 장난감 디오라마 3D 관찰 샌드박스 (WebGL 불가 시 2.5D 자동 전환)">
-<title>🏝️ AI 무인도 문명 v5 · AI Deserted Island 3D</title>
+<meta name="description" content="AI 무인도 문명 v6 — 24×24 넓은 무인도에서 AI들이 대화·감정·협동·물물교환·무리·농사·사냥·옷·무기·조형물로 문명을 만들어 가는 장난감 디오라마 3D 관찰 샌드박스 (WebGL 불가 시 2.5D 자동 전환)">
+<title>🏝️ AI 무인도 문명 v6 · AI Deserted Island 3D</title>
 <style>
 ${css}
 </style>

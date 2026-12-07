@@ -67,12 +67,12 @@ h4{margin:0}
   background:rgba(5,24,30,.85);border:1px solid #5eead4;color:#5eead4}
 .l3d-bubble{position:absolute;left:0;bottom:16px;transform:translateX(-50%);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;
   font-size:10px;font-weight:700;color:#0a2a2c;background:rgba(247,255,253,.97);padding:4px 9px;border-radius:10px;
-  box-shadow:0 5px 14px rgba(0,0,0,.28);animation:l3dBubble .22s ease-out}
+  box-shadow:0 5px 14px rgba(0,0,0,.28);animation:l3dBubble .18s ease-out}
 .l3d-bubble::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-4px;width:0;height:0;
   border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid rgba(247,255,253,.97)}
 .l3d-think{position:absolute;left:10px;bottom:22px;font-size:11px;line-height:1;padding:2px 4px;border-radius:9px;
   background:rgba(255,255,255,.92);box-shadow:0 3px 8px rgba(0,0,0,.25)}
-@keyframes l3dBubble{from{transform:translateX(-50%) translateY(4px) scale(.9);opacity:0}to{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
+@keyframes l3dBubble{from{opacity:0}to{opacity:1}}
 
 /* 3D / 2D 상태 배지 */
 .view-badge{position:absolute;left:8px;top:96px;z-index:6;height:24px;padding:0 9px;border-radius:999px;
@@ -115,11 +115,22 @@ h4{margin:0}
 .minimap.folded{width:96px}
 .minimap.folded #miniCanvas{display:none}
 
-.hud{position:absolute;right:9px;bottom:64px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.hud{position:absolute;right:9px;bottom:64px;display:flex;flex-direction:column;gap:6px;z-index:4}
 .hud-btn{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:16px;font-weight:800;
   background:rgba(4,18,26,.68);border:1px solid var(--line);backdrop-filter:blur(6px);box-shadow:0 6px 14px rgba(0,0,0,.25)}
 .hud-btn.wide-hud{font-size:13px}
 .hud-btn:active{transform:scale(.93)}
+/* 카메라 모드 토글: 🧭 앞뒤 이동(기본) ↔ 📐 각도, 각도 모드일 때만 3단계 시점 */
+.cam-pill{align-self:flex-end;width:auto;height:24px;padding:0 9px;border-radius:999px;white-space:nowrap;
+  font-size:9.5px;font-weight:800;letter-spacing:-.1px;color:#c9fff7;background:rgba(5,24,32,.72);
+  border:1px solid rgba(94,234,212,.45);backdrop-filter:blur(6px);box-shadow:0 4px 12px rgba(0,0,0,.28)}
+.cam-pill:active{transform:scale(.94)}
+.cam-pill.tilt{color:#04211d;background:linear-gradient(135deg,#5eead4,#a78bfa);border-color:transparent}
+.cam-presets{align-self:flex-end;display:flex;gap:4px}
+.cam-presets[hidden]{display:none}
+.cam-presets button{height:22px;padding:0 7px;border-radius:8px;font-size:9px;font-weight:800;
+  color:#d8fbff;background:rgba(4,18,26,.74);border:1px solid var(--line)}
+.cam-presets button.on{color:#04211d;background:linear-gradient(135deg,#5eead4,#a78bfa);border-color:transparent}
 
 .tool-hint{position:absolute;left:50%;bottom:calc(226px + var(--safe));transform:translateX(-50%);
   display:flex;align-items:center;gap:7px;padding:7px 8px 7px 12px;border-radius:999px;

@@ -1991,6 +1991,27 @@
       tTarget: new T.Vector3(0, 0.25, 0), snap: true
     };
     var MIN_Z = 0.13, MAX_Z = 1.5;
+
+    /* @@CAM_PAN_START@@ */
+    /* 한 손가락 위아래 드래그 → 지금 바라보는 수평 방향으로 앞뒤 이동(패닝)
+         dy>0(아래로 밀기) → 시선이 향한 쪽(섬 안쪽)으로 전진
+         dy<0(위로 밀기)   → 뒤로 물러남
+       섬 밖으로 너무 멀리 날아가지 않게 ±PAN_LIM 으로 제한한다. */
+    var PAN_LIM = 14, PAN_K = 0.032;
+    function clampPan(v) { return v < -PAN_LIM ? -PAN_LIM : (v > PAN_LIM ? PAN_LIM : v); }
+    function panStep(tt, theta, dy) {
+      var k = (dy || 0) * PAN_K;
+      tt.x = clampPan(tt.x - Math.sin(theta) * k);
+      tt.z = clampPan(tt.z - Math.cos(theta) * k);
+      return tt;
+    }
+    /* @@CAM_PAN_END@@ */
+
+    /* 위아래 드래그의 두 가지 뜻: pan(앞뒤 이동, 기본) / tilt(시점 각도) */
+    var dragMode = "pan";
+    var TILT_STEPS = [0.30, 0.72, 1.15];   /* 낮게 · 보통 · 위에서 */
+    function setDragMode(m) { dragMode = m === "tilt" ? "tilt" : "pan"; return dragMode; }
+    function getDragMode() { return dragMode; }
     function fitRadius() {
       var halfH = Math.tan(camera.fov * Math.PI / 360);
       var halfW = Math.max(0.06, halfH * camera.aspect);
@@ -2173,13 +2194,31 @@
       var v = on ? "" : "none";
       if (el.__v !== v) { el.__v = v; el.style.display = v; }
     }
+    /* 말풍선 폭 예상치/배치 — core.js의 순수 함수를 쓰고, 없으면 근사치로 */
+    function labelWidth(s) {
+      return typeof bubbleTextWidth === "function" ? bubbleTextWidth(s) : Math.min(180, 18 + String(s || "").length * 9);
+    }
+    function estimateNameWidth(s) {
+      var w = 16; s = String(s || "");
+      for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) < 128 ? 5.2 : 9.6;
+      return w;
+    }
+    function layoutLabelBoxes(items) {
+      if (typeof layoutBubbleBoxes === "function") return layoutBubbleBoxes(items, W, H);
+      return items.map(function (b) {
+        return { x: b.x, y: b.y, dx: 0, dy: 0, rect: { l: b.x - b.w / 2, r: b.x + b.w / 2, t: b.y - 16 - b.h, b: b.y - 16 } };
+      });
+    }
     function updateLabels(t) {
       var city = getCity(); if (!city || !labelHost) return;
       var disp = getDisp();
-      var talkers = city.citizens.filter(function (c) { return c.say && city.tick - c.sayAt < 4; })
-        .sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 3).map(function (c) { return c.id; });
       var close = cam3.zoomK < 0.78;
       var BP = window.BRAIN_PROVIDERS || {};
+      var talkers = city.citizens.filter(function (c) { return c.say && city.tick - c.sayAt < 4; })
+        .sort(function (a, b) { return b.sayAt - a.sayAt; }).slice(0, 4).map(function (c) { return c.id; });
+
+      /* ① 화면에 보이는 시민들의 투영 좌표 */
+      var shown = [];
       city.citizens.forEach(function (c) {
         var node = citNodes[c.id]; if (!node || !node.el) return;
         var p = disp[c.id]; if (!p) { setVis(node.el.el, false); return; }
@@ -2192,8 +2231,54 @@
         setVis(node.el.el, true);
         var tf = "translate3d(" + sx.toFixed(1) + "px," + sy.toFixed(1) + "px,0)";
         if (node.el.el.__tf !== tf) { node.el.el.__tf = tf; node.el.el.style.transform = tf; }
+        shown.push({ c: c, node: node, sx: sx, sy: sy });
+      });
+
+      /* ② 말풍선끼리는 절대 겹치지 않게 — 화면 좌표에서 위/옆으로 밀어 배치 */
+      var bubbles = [];
+      shown.forEach(function (it) {
+        var c = it.c;
+        if (!(c.say && city.tick - c.sayAt < 4 && talkers.indexOf(c.id) >= 0)) return;
+        var text = String(c.say).slice(0, 34);
+        bubbles.push({
+          id: c.id, node: it.node, text: text, sayAt: c.sayAt,
+          x: it.sx, y: it.sy, w: labelWidth(text), h: 20
+        });
+      });
+      bubbles.sort(function (a, b) { return b.sayAt - a.sayAt; });
+      var laid = layoutLabelBoxes(bubbles);
+      var bubbleRects = [];
+      var said = {};
+      bubbles.forEach(function (b, i) {
+        var r = laid[i];
+        said[b.id] = true;
+        setVis(b.node.el.bubble, true);
+        setText(b.node.el.bubble, b.text);
+        var tf = "translate(calc(-50% + " + r.dx.toFixed(1) + "px)," + r.dy.toFixed(1) + "px)";
+        if (b.node.el.bubble.__btf !== tf) { b.node.el.bubble.__btf = tf; b.node.el.bubble.style.transform = tf; }
+        bubbleRects.push(r.rect);
+      });
+      shown.forEach(function (it) {
+        if (said[it.c.id]) return;
+        setVis(it.node.el.bubble, false);
+      });
+
+      /* ③ 이름표·감정·두뇌 배지 — 말풍선과 겹치면 이름표는 이번 프레임 쉼 */
+      var obstacles = bubbleRects.slice();
+      var ordered = shown.slice().sort(function (a, b) {
+        return (b.c.id === selectedId ? 1 : 0) - (a.c.id === selectedId ? 1 : 0);
+      });
+      ordered.forEach(function (it) {
+        var c = it.c, node = it.node;
         var showName = close || selectedId === c.id;
-        setVis(node.el.name, showName);
+        if (!showName) { setVis(node.el.name, false); }
+        else {
+          var nw = estimateNameWidth(node.el.name.textContent);
+          var nrect = { l: it.sx - nw / 2, r: it.sx + nw / 2, t: it.sy + 5, b: it.sy + 16 };
+          var free = selectedId === c.id || typeof fitsLabelBox !== "function" || fitsLabelBox(nrect, obstacles, 2);
+          setVis(node.el.name, free);
+          if (free) obstacles.push(nrect);
+        }
         if (node.el.mood) {
           var md = (typeof moodOf === "function") ? moodOf(c) : null;
           if (md && close) { setVis(node.el.mood, true); setText(node.el.mood, md.emoji); node.el.mood.style.borderColor = md.color || "#5eead4"; }
@@ -2208,11 +2293,6 @@
           var bc = BP[brain.provider].color || "#5eead4";
           if (node.el.brain.__c !== bc) { node.el.brain.__c = bc; node.el.brain.style.color = bc; node.el.brain.style.borderColor = bc; }
         } else setVis(node.el.brain, false);
-        var recentSay = c.say && city.tick - c.sayAt < 4 && talkers.indexOf(c.id) >= 0;
-        if (recentSay) {
-          setVis(node.el.bubble, true);
-          setText(node.el.bubble, String(c.say).slice(0, 34));
-        } else setVis(node.el.bubble, false);
         setVis(node.el.think, !!c.thinking);
       });
     }
@@ -2446,10 +2526,13 @@
        ══════════════════════════════════════════════════════ */
     var pointers = {};          /* pointerId → {x, y} */
     var pointerIds = [];
-    var drag = { active: false, moved: 0, sx: 0, sy: 0, th0: 0, ph0: 0, vTh: 0, vPh: 0, tPrev: 0 };
+    var drag = {
+      active: false, moved: 0, sx: 0, sy: 0, th0: 0, ph0: 0,
+      vTh: 0, vPh: 0, vPanX: 0, vPanZ: 0, tPrev: 0
+    };
     var pinch3 = { active: false, d: 0 };
     var pinched = false;
-    var vTheta = 0, vPhi = 0;
+    var vTheta = 0, vPhi = 0, vPanX = 0, vPanZ = 0;   /* 손을 뗀 뒤 남는 관성 */
 
     var ROT_X = 0.0072;   /* 가로 1px 당 회전(rad) */
     var ROT_Y = 0.0054;
@@ -2464,9 +2547,9 @@
         drag.active = true; drag.moved = 0;
         drag.sx = x; drag.sy = y;
         drag.th0 = cam3.theta; drag.ph0 = cam3.phi;
-        drag.vTh = 0; drag.vPh = 0; drag.tPrev = nowMs();
+        drag.vTh = 0; drag.vPh = 0; drag.vPanX = 0; drag.vPanZ = 0; drag.tPrev = nowMs();
         pinched = false;
-        vTheta = 0; vPhi = 0;
+        vTheta = 0; vPhi = 0; vPanX = 0; vPanZ = 0;
       } else if (ptCount() === 2) {
         var a = pointers[pointerIds[0]], b = pointers[pointerIds[1]];
         pinch3.active = true;
@@ -2500,14 +2583,25 @@
       var dx = x - drag.sx, dy = y - drag.sy;
       drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
       if (drag.moved > 4) {
+        /* 좌우(dx)는 언제나 둘러보기(회전) */
         cam3.theta = drag.th0 - dx * ROT_X;
-        cam3.phi = clamp(drag.ph0 + dy * ROT_Y, 0.16, 1.32);
         var tNow = nowMs();
         var dtm = Math.max(0.008, (tNow - drag.tPrev) / 1000);
         drag.tPrev = tNow;
-        var stepX = (x - px) * ROT_X, stepY = (y - py) * ROT_Y;
+        var stepX = (x - px) * ROT_X;
         drag.vTh = drag.vTh * 0.55 + (-stepX / dtm) * 0.45;
-        drag.vPh = drag.vPh * 0.55 + (stepY / dtm) * 0.45;
+        if (dragMode === "tilt") {
+          /* 각도 모드: 위아래 = 시점을 낮게/높게 */
+          cam3.phi = clamp(drag.ph0 + dy * ROT_Y, 0.16, 1.32);
+          var stepY = (y - py) * ROT_Y;
+          drag.vPh = drag.vPh * 0.55 + (stepY / dtm) * 0.45;
+        } else {
+          /* 기본 모드: 위아래 = 지금 보는 방향으로 앞뒤 이동 */
+          var tx0 = cam3.tTarget.x, tz0 = cam3.tTarget.z;
+          panStep(cam3.tTarget, cam3.theta, y - py);
+          drag.vPanX = drag.vPanX * 0.55 + ((cam3.tTarget.x - tx0) / dtm) * 0.45;
+          drag.vPanZ = drag.vPanZ * 0.55 + ((cam3.tTarget.z - tz0) / dtm) * 0.45;
+        }
         onHoverCb(null);
         hoverTile = null;
       } else {
@@ -2534,9 +2628,9 @@
           drag.moved = 99;
           drag.sx = rp.x; drag.sy = rp.y;
           drag.th0 = cam3.theta; drag.ph0 = cam3.phi;
-          drag.vTh = 0; drag.vPh = 0; drag.tPrev = nowMs();
+          drag.vTh = 0; drag.vPh = 0; drag.vPanX = 0; drag.vPanZ = 0; drag.tPrev = nowMs();
         }
-        vTheta = 0; vPhi = 0;
+        vTheta = 0; vPhi = 0; vPanX = 0; vPanZ = 0;
         return false;
       }
       if (ptCount() === 0) {
@@ -2547,6 +2641,10 @@
         if (!cancel && nowMs() - drag.tPrev < 140) {
           vTheta = clamp(drag.vTh, -7, 7) * 0.55;
           vPhi = clamp(drag.vPh, -4, 4) * 0.55;
+          vPanX = clamp(drag.vPanX, -16, 16) * 0.55;
+          vPanZ = clamp(drag.vPanZ, -16, 16) * 0.55;
+        } else {
+          vPanX = 0; vPanZ = 0;
         }
         return false;
       }
@@ -2555,13 +2653,17 @@
 
     function updateInertia(dt) {
       if (drag.active || pinch3.active) return;
-      if (!vTheta && !vPhi) return;
+      if (!vTheta && !vPhi && !vPanX && !vPanZ) return;
       cam3.theta += vTheta * dt;
       cam3.phi = clamp(cam3.phi + vPhi * dt, 0.16, 1.32);
+      cam3.tTarget.x = clampPan(cam3.tTarget.x + vPanX * dt);
+      cam3.tTarget.z = clampPan(cam3.tTarget.z + vPanZ * dt);
       var d = Math.pow(0.035, dt);
-      vTheta *= d; vPhi *= d;
+      vTheta *= d; vPhi *= d; vPanX *= d; vPanZ *= d;
       if (Math.abs(vTheta) < 0.004) vTheta = 0;
       if (Math.abs(vPhi) < 0.004) vPhi = 0;
+      if (Math.abs(vPanX) < 0.02) vPanX = 0;
+      if (Math.abs(vPanZ) < 0.02) vPanZ = 0;
     }
 
     function wheel(delta, x, y) {
@@ -2569,7 +2671,18 @@
     }
 
     function zoom(f) { cam3.zoomK = clamp(cam3.zoomK / f, MIN_Z, MAX_Z); }
-    function fit() { cam3.tTarget.set(0, 0.25, 0); cam3.zoomK = 1.0; cam3.theta = 0.18; cam3.phi = 0.72; }
+    function fit() {
+      cam3.tTarget.set(0, 0.25, 0); cam3.zoomK = 1.0; cam3.theta = 0.18; cam3.phi = 0.72;
+      vTheta = 0; vPhi = 0; vPanX = 0; vPanZ = 0;
+    }
+    /* 시점 3단계: 낮게(수평에 가깝게) / 보통 / 위에서(내려다보기) */
+    function setTiltStep(i) {
+      var n = clamp(i | 0, 0, TILT_STEPS.length - 1);
+      cam3.phi = clamp(TILT_STEPS[n], 0.16, 1.32);
+      vPhi = 0;
+      applyCamera(true);
+      return { step: n, phi: cam3.phi };
+    }
     function focus(gx, gy) {
       cam3.tTarget.set(clamp(gx - HALF, -(HALF - 1.2), HALF - 1.2), 0.2, clamp(gy - HALF, -(HALF - 1.2), HALF - 1.2));
       cam3.zoomK = 0.42;
@@ -2593,6 +2706,7 @@
         mode: "3d", glVersion: support.version, triangles: renderer.info.render.triangles,
         calls: renderer.info.render.calls, zoomK: cam3.zoomK, radius: cam3.radius,
         theta: cam3.theta, phi: cam3.phi, frames: frameCount, dpr: DPR,
+        targetX: cam3.tTarget.x, targetZ: cam3.tTarget.z, dragMode: dragMode,
         quality: qLevel, shadows: sunLight.castShadow,
         citizens: Object.keys(citNodes).length, structures: getCity() ? getCity().structures.length : 0
       };
@@ -2605,6 +2719,7 @@
       frame: frame, resize: resize, pick: pick,
       pointerDown: pointerDown, pointerMove: pointerMove, pointerUp: pointerUp, wheel: wheel,
       zoom: zoom, fit: fit, focus: focus, view: view, setCam: setCam,
+      setDragMode: setDragMode, getDragMode: getDragMode, setTiltStep: setTiltStep, panStep: panStep,
       setSelected: setSelected, setHover: setHover,
       stats: stats,
       quality: function (k) {

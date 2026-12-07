@@ -33,6 +33,12 @@
         <canvas id="miniCanvas" width="208" height="208" aria-label="무인도 미니맵"></canvas>
       </div>
       <div class="hud">
+        <button class="cam-pill" id="btnCamMode" hidden title="위아래 드래그: 앞뒤 이동 / 각도 조절">🧭 앞뒤</button>
+        <div class="cam-presets" id="camPresets" hidden>
+          <button data-phi-step="0">낮게</button>
+          <button data-phi-step="1">보통</button>
+          <button data-phi-step="2">위에서</button>
+        </div>
         <button class="hud-btn" id="btnZoomIn" aria-label="확대">＋</button>
         <button class="hud-btn" id="btnZoomOut" aria-label="축소">－</button>
         <button class="hud-btn wide-hud" id="btnFitWorld" aria-label="섬 전체 보기">🏝️</button>
