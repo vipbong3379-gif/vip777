@@ -1541,6 +1541,7 @@
     /* 정적 소품(나무·자연물·건축물)을 하나로 굽는다 */
     var scenerySig = "", sceneryMesh = null;
     var fireNodes = [], windowNodes = [], floatNodes = [], looseNodes = [];
+    var windowIM = null, windowMat = null;
     var fireGlow = null;
 
     /* 불티 후광 — 모든 모닥불을 점 하나로 그린다(draw call 1) */
@@ -1575,6 +1576,7 @@
         if (f.light && f.light.parent) f.light.parent.remove(f.light);
       });
       windowNodes.forEach(function (w) { if (w.obj && w.obj.parent) w.obj.parent.remove(w.obj); });
+      if (windowIM) { disposeMesh(windowIM); windowIM = null; windowMat = null; }
       floatNodes.forEach(function (f) { disposeMesh(f.mesh); if (f.grp && f.grp.parent) f.grp.parent.remove(f.grp); });
       looseNodes.forEach(function (o) { disposeMesh(o); });
       fireNodes.length = 0; windowNodes.length = 0; floatNodes.length = 0; looseNodes.length = 0;
@@ -1648,6 +1650,24 @@
           looseNodes.push(o);
         }
       });
+
+      /* 창문 불빛 — 집마다 따로 그리지 않고 한 번에 InstancedMesh 로 그린다 */
+      if (windowNodes.length) {
+        windowMat = new T.MeshStandardMaterial({ color: 0xffe6a8, emissive: 0xffb347, emissiveIntensity: 1.1, roughness: 0.5, side: T.DoubleSide });
+        var wgeo = new T.PlaneGeometry(1, 1);
+        windowIM = new T.InstancedMesh(wgeo, windowMat, windowNodes.length);
+        var wm4 = new T.Matrix4();
+        for (var wn = 0; wn < windowNodes.length; wn++) {
+          var wo = windowNodes[wn].obj;
+          wm4.compose(wo.position, wo.quaternion, wo.scale);
+          windowIM.setMatrixAt(wn, wm4);
+          if (wo.parent) wo.parent.remove(wo);
+        }
+        windowIM.instanceMatrix.needsUpdate = true;
+        windowIM.frustumCulled = false;
+        windowIM.renderOrder = 2;
+        world.add(windowIM);
+      }
 
       sceneryMesh = partsMesh(parts, { cast: true, receive: true });
       if (sceneryMesh) world.add(sceneryMesh);
@@ -2354,9 +2374,7 @@
         fireGlow.material.opacity = 0.3 + 0.34 * lamp;
         fireGlow.visible = lamp > 0.1;
       }
-      for (var wi = 0; wi < windowNodes.length; wi++) {
-        windowNodes[wi].obj.material.emissiveIntensity = 0.15 + lamp * 1.9;
-      }
+      if (windowMat) windowMat.emissiveIntensity = 0.15 + lamp * 1.9;
       for (var bi = 0; bi < floatNodes.length; bi++) {
         var fo = floatNodes[bi];
         fo.grp.position.y = fo.baseY + 0.03 + Math.sin(t * 1.5 + fo.seed * 4) * 0.035;
