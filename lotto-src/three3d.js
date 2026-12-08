@@ -2465,27 +2465,39 @@ var LottoUniverse = (function () {
     return STYLES[3];
   }
 
-  /* 목성 판 — 줄무늬와 대적점 */
+  /* 목성 판 — 줄무늬와 대적점 (둥근 행성으로 보이게 원형으로 잘라낸다) */
   var _jupiterTex = null;
   function jupiterTexture() {
     if (_jupiterTex) return _jupiterTex;
-    var c = K.canvas2d(160, 96), g = c.getContext("2d");
+    var S = 128;
+    var c = K.canvas2d(S, S), g = c.getContext("2d");
+    g.clearRect(0, 0, S, S);
+    g.save();
+    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); g.clip();
     var bands = ["#e3b184", "#c98a52", "#f0d2ab", "#b9764a", "#e8c39a", "#c07f4c", "#ddab7c"];
-    var bh = 96 / bands.length;
+    var bh = S / bands.length;
     for (var i = 0; i < bands.length; i++) {
       g.fillStyle = bands[i];
-      g.fillRect(0, i * bh, 160, bh + 1);
+      g.fillRect(0, i * bh, S, bh + 1);
     }
     g.globalAlpha = 0.28;
     g.fillStyle = "#fff4de";
-    for (var k = 0; k < 4; k++) g.fillRect(0, 10 + k * 22, 160, 3);
+    for (var k = 0; k < 4; k++) g.fillRect(0, 14 + k * 28, S, 4);
     g.globalAlpha = 1;
-    var spot = g.createRadialGradient(112, 62, 1, 112, 62, 17);
+    var spot = g.createRadialGradient(86, 82, 1, 86, 82, 20);
     spot.addColorStop(0, "#d8553a");
     spot.addColorStop(0.7, "#b8412c");
     spot.addColorStop(1, "rgba(184,65,44,0)");
     g.fillStyle = spot;
-    g.beginPath(); g.ellipse(112, 62, 18, 10, -0.12, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(86, 82, 21, 12, -0.12, 0, Math.PI * 2); g.fill();
+    /* 가장자리 어둡게 — 입체감 */
+    var rim = g.createRadialGradient(S * 0.36, S * 0.34, S * 0.18, S / 2, S / 2, S / 2);
+    rim.addColorStop(0, "rgba(255,255,255,0.10)");
+    rim.addColorStop(0.62, "rgba(255,255,255,0)");
+    rim.addColorStop(1, "rgba(60,26,10,0.55)");
+    g.fillStyle = rim;
+    g.fillRect(0, 0, S, S);
+    g.restore();
     _jupiterTex = new THREE.CanvasTexture(c);
     _jupiterTex.colorSpace = THREE.SRGBColorSpace;
     return _jupiterTex;
@@ -2703,7 +2715,7 @@ var LottoUniverse = (function () {
     var pWaveDummy = new THREE.Object3D();
     var planetTint = new THREE.Color();
     var planetGeo = new THREE.SphereGeometry(1, 20, 14);
-    var planetMesh = new THREE.InstancedMesh(planetGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), Math.max(1, SOLAR.length));
+    var planetMesh = new THREE.InstancedMesh(planetGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, SOLAR.length));
     planetMesh.frustumCulled = false;
     for (var spi = 0; spi < SOLAR.length; spi++) {
       planetTint.set(SOLAR[spi].color);
@@ -2723,7 +2735,7 @@ var LottoUniverse = (function () {
       map: K.glowTexture("solarSun", "rgba(255,248,210,1)", "rgba(255,170,52,0.55)"),
       transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending
     }));
-    sunCorona.scale.set(3.1, 3.1, 1);
+    sunCorona.scale.set(2.8, 2.8, 1);
     solarGroup.add(sunCorona);
 
     /* 목성 — 줄무늬와 대적점이 보이는 판 (드는 콜 1) */
@@ -3034,7 +3046,7 @@ var LottoUniverse = (function () {
           planetDummy.updateMatrix();
           planetMesh.setMatrixAt(si, planetDummy.matrix);
           sunMesh.scale.setScalar(1 + 0.05 * Math.sin(time * 1.6) + (hot ? 0.18 : 0));
-          sunCorona.scale.setScalar(3.1 + (hot ? 1.5 : 0) + 0.24 * Math.sin(time * sp2.pulse * 2.1));
+          sunCorona.scale.setScalar(2.8 + (hot ? 1.3 : 0) + 0.22 * Math.sin(time * sp2.pulse * 2.1));
           sunCorona.material.opacity = (hot ? 1 : 0.82) + 0.12 * Math.sin(time * 1.1);
         } else {
           var scl = sp2.size * (hot ? 1.5 + 0.16 * Math.sin(time * 5) : 1) * (1 + 0.05 * Math.sin(time * sp2.pulse * 2.4 + si));
