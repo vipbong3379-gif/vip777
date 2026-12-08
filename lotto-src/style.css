@@ -126,6 +126,9 @@ b { font-weight: 800; }
   border: 1px solid rgba(120, 200, 155, 0.12);
   min-height: 232px;
 }
+/* v16 🪐 작은 태양계 — 주파수 무대를 시원하게 키운다 (모바일 368px, 넓은 화면 470px) */
+.stage.solar { min-height: 368px; }
+@media (min-width: 720px) { .stage.solar { min-height: 470px; } }
 #stageCanvas { display: block; width: 100%; height: auto; touch-action: manipulation; }
 .stage-status { display: flex; align-items: center; gap: 6px; padding: 6px 13px 0; min-height: 20px; }
 .stage-status:empty { display: none; }
@@ -190,6 +193,32 @@ b { font-weight: 800; }
 }
 .hz.sound.no-audio { opacity: .6; }
 
+/* v16 🪐 행성 고유주파수 줄 — 기본 7종 줄과 나란히, 천체 색으로 구분 */
+.hz-row.planets {
+  gap: 4px; margin: 5px 0 4px; padding-top: 6px;
+  border-top: 1px dashed rgba(150, 200, 255, 0.16);
+}
+.hz-row-title {
+  flex: 0 0 100%; font-size: 9px; font-weight: 800; letter-spacing: .2px;
+  color: #9fc0e8; opacity: .92; margin-bottom: 1px;
+}
+.hz.planet {
+  font-size: 10.5px; font-weight: 800; padding: 4px 7px; border-radius: 9px;
+  color: var(--pc, #cfe6ff);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--pc, #7cc4ff);
+}
+.hz.planet small { font-size: 8.5px; font-weight: 700; opacity: .82; margin-left: 1px; }
+.hz.planet.on {
+  color: #07131e;
+  background: var(--pc, #ffd66b);
+  border-color: #fff;
+  box-shadow: 0 0 18px var(--pc, #ffd66b);
+}
+.hz.planet.on small { opacity: .9; }
+.pl-gain { font-style: normal; color: #9fc0e8; font-size: 9.5px; }
+.planet-line b { color: #9fdcff; }
+
 /* 📊 주파수별 공명 결과표 */
 .freq-board {
   border-radius: var(--radius); border: 1px solid rgba(140, 200, 255, 0.18);
@@ -240,6 +269,10 @@ b { font-weight: 800; }
 }
 .fb-row.on { border-color: rgba(124, 196, 255, 0.32); background: rgba(124, 196, 255, 0.07); }
 .fb-row .fb-label { font-size: 10px; font-weight: 800; color: #cfe6f5; min-width: 54px; }
+/* v16: 행성 줄은 이모지·이름·고유 Hz 를 함께 - 조금 더 넓게 */
+.fb-row.planet { background: rgba(120, 180, 255, 0.05); border-color: rgba(120, 180, 255, 0.14); }
+.fb-row .fb-label.planet { min-width: 92px; display: inline-flex; flex-direction: column; gap: 1px; line-height: 1.15; }
+.fb-row .fb-label.planet .fb-hz { font-style: normal; font-size: 8.5px; font-weight: 700; color: #93b7d6; letter-spacing: .1px; }
 .fb-row .fb-count { font-size: 9px; color: #7f9f8d; margin-left: auto; }
 .fb-row .balls { gap: 4px; }
 .fb-row .ball { width: 23px; height: 23px; font-size: 10.5px; animation: none; position: relative; }

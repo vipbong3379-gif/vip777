@@ -120,6 +120,20 @@
           <button type="button" id="btnSound" class="hz sound" aria-pressed="false">🔊 소리 켜기</button>
           <span class="hz-note" id="hzNote">파동을 고르고 발급을 누르세요</span>
         </div>
+        <!-- v16 🪐 행성 고유주파수 10줄 — 작은 태양계의 천체마다 자기 음이 있다 -->
+        <div class="hz-row planets" id="hzPlanetRow" hidden>
+          <span class="hz-row-title">🪐 행성 고유주파수</span>
+          <button type="button" data-hz="126.22" class="hz planet" style="--pc:#ffcf4d">☀️ 태양 <small>126.22Hz</small></button>
+          <button type="button" data-hz="141.27" class="hz planet" style="--pc:#c9c2b6">☿️ 수성 <small>141.27Hz</small></button>
+          <button type="button" data-hz="221.23" class="hz planet" style="--pc:#f4c96b">♀️ 금성 <small>221.23Hz</small></button>
+          <button type="button" data-hz="136.1" class="hz planet earth" style="--pc:#4ea8de">🌍 지구 <small>136.10·7.83Hz</small></button>
+          <button type="button" data-hz="210.42" class="hz planet" style="--pc:#d8dfe9">🌙 달 <small>210.42Hz</small></button>
+          <button type="button" data-hz="144.72" class="hz planet" style="--pc:#e2694b">♂️ 화성 <small>144.72Hz</small></button>
+          <button type="button" data-hz="183.58" class="hz planet" style="--pc:#d9a066">♃ 목성 <small>183.58Hz</small></button>
+          <button type="button" data-hz="147.85" class="hz planet" style="--pc:#e6cf8a">♄ 토성 <small>147.85Hz</small></button>
+          <button type="button" data-hz="207.36" class="hz planet" style="--pc:#7fe3d4">⛢ 천왕성 <small>207.36Hz</small></button>
+          <button type="button" data-hz="211.44" class="hz planet" style="--pc:#4a6fe0">♆ 해왕성 <small>211.44Hz</small></button>
+        </div>
         <div class="stage-caption" id="stageCaption">🌌 45개 후보가 단계별로 줄어들며 6자리가 남는 과정을 보여 줍니다.</div>
         <!-- v14: ⚛️ 1:1 공명 정밀 스캔 HUD — 무대 그림을 가리지 않게 캔버스 밖에 둔다 -->
         <div class="pair-hud" id="pairFoot" hidden>
