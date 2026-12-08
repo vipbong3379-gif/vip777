@@ -10359,10 +10359,10 @@ var LottoPair = (function () {
       if (lpl0.moonOf || !BADGE_IDS[lpl0.id]) { planetBadges.push(null); continue; }
       var lmat0 = new THREE.SpriteMaterial({
         map: K.labelTexture("pairplabel-" + lpl0.id, lpl0.emoji + " " + lpl0.name, lpl0.color),
-        transparent: true, opacity: 0.66, depthWrite: false, depthTest: true
+        transparent: true, opacity: 0.86, depthWrite: false, depthTest: false
       });
       var lspr0 = new THREE.Sprite(lmat0);
-      lspr0.scale.set(1.5, 0.37, 1);
+      lspr0.scale.set(2.0, 0.5, 1);
       lspr0.renderOrder = 4;
       solarGroup.add(lspr0);
       planetBadges.push({ pl: lpl0, sprite: lspr0, mat: lmat0 });
@@ -10483,7 +10483,7 @@ var LottoPair = (function () {
     }
     function partnerSlot(i) {
       var a = angleOf(i, MAX_SOURCES) + 0.03;
-      return { x: Math.cos(a) * 4.32, y: Math.sin(a) * 2.18, z: Math.sin(a + 1.2) * 0.6 };
+      return { x: Math.cos(a) * 4.02, y: Math.sin(a) * 2.3, z: Math.sin(a + 1.2) * 0.6 };
     }
 
     function applyResult(result) {
