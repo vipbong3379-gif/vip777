@@ -10244,9 +10244,11 @@ var LottoPair = (function () {
        천체(1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1) · 궤도선(1) · 달 궤도(1)
        · 행성 파문(1) · 이름 라벨 9 = 17장 (예산 96 안). */
     var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
-    var SOLAR_SCALE = 0.9;
+    var SOLAR_SCALE = 1.0;
     var solarGroup = new THREE.Group();
     solarGroup.name = "solarSystem";
+    /* 태양계는 공 12개 뒤쪽(z -2.6)에 깔린다 — 숫자 공이 항상 앞에서 읽힌다 */
+    solarGroup.position.set(0, 0, -2.6);
     scene.add(solarGroup);
     var planetDummy = new THREE.Object3D();
     var pWaveDummy = new THREE.Object3D();
@@ -10355,7 +10357,7 @@ var LottoPair = (function () {
       if (lpl0.moonOf || !BADGE_IDS[lpl0.id]) { planetBadges.push(null); continue; }
       var lmat0 = new THREE.SpriteMaterial({
         map: K.labelTexture("pairplabel-" + lpl0.id, lpl0.emoji + " " + lpl0.name, lpl0.color),
-        transparent: true, opacity: 0.66, depthWrite: false, depthTest: false
+        transparent: true, opacity: 0.66, depthWrite: false, depthTest: true
       });
       var lspr0 = new THREE.Sprite(lmat0);
       lspr0.scale.set(1.5, 0.37, 1);
