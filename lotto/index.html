@@ -10924,7 +10924,7 @@ var LottoPair = (function () {
     /* 🛰️ v17 2D 작은 태양계 — 3D 와 같은 10개 천체·궤도·박자·색을 캔버스로 그린다.
        궤도선 → 태양 → 천체(목성 줄무늬·토성 고리·지구본 포함) → 고유주파수 파문 → 이름 배지 순서. */
     var SOLAR2D = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
-    var SOLAR_SCALE2D = 0.42;
+    var SOLAR_SCALE2D = 0.8;
     var BADGE_IDS = { sun: 1, earth: 1, jupiter: 1, saturn: 1, neptune: 1 };
     function drawSolar2D(g, cx, cy, scale, time) {
       if (!SOLAR2D.length) return;
@@ -10951,7 +10951,7 @@ var LottoPair = (function () {
         g.stroke();
       }
       /* 태양 */
-      var sunR = Math.max(3.5, 0.46 * SOLAR_SCALE2D * scale);
+      var sunR = Math.max(3.5, 0.5 * SOLAR_SCALE2D * scale);
       var halo = g.createRadialGradient(cx, cy, 1, cx, cy, sunR * 3.6);
       halo.addColorStop(0, "rgba(255,248,214,0.9)");
       halo.addColorStop(0.3, "rgba(255,206,90,0.45)");
@@ -10967,14 +10967,14 @@ var LottoPair = (function () {
         var pos = (CORE && CORE.planetOrbitPos) ? CORE.planetOrbitPos(pl.id, time) : null;
         if (!pos) continue;
         var p2 = proj({ x: pos.x * SOLAR_SCALE2D, y: pos.y * SOLAR_SCALE2D, z: pos.z * SOLAR_SCALE2D });
-        var pr = Math.max(1.4, pl.size * SOLAR_SCALE2D * scale * p2.s);
+        var pr = Math.max(1.3, pl.size * SOLAR_SCALE2D * scale * p2.s);
         /* 고유주파수 박자 파문 */
         var life = ((time * pl.pulse * 0.5 + pi * 0.13) % 1 + 1) % 1;
         g.strokeStyle = K.hexRgba(pl.color, ((1 - life) * 0.32).toFixed(3));
         g.lineWidth = 1;
         g.beginPath(); g.arc(p2.x, p2.y, pr * (1.25 + life * 2.6), 0, Math.PI * 2); g.stroke();
         if (pl.id === "earth") {
-          drawEarth(p2.x, p2.y, 0.5 * scale, time);
+          drawEarth(p2.x, p2.y, 0.3 * SOLAR_SCALE2D * scale, time);
         } else if (pl.id === "jupiter") {
           var jg = g.createRadialGradient(p2.x - pr * 0.3, p2.y - pr * 0.35, 1, p2.x, p2.y, pr);
           jg.addColorStop(0, "#f4dcb8"); jg.addColorStop(0.55, "#d9a066"); jg.addColorStop(1, "#a0663a");
@@ -11020,7 +11020,7 @@ var LottoPair = (function () {
             lx = lp2.x; ly = lp2.y;
           }
           var up = (li % 2 === 0);
-          var off = lp.id === "sun" ? 0.46 * SOLAR_SCALE2D * scale + 8 : (lp.size * SOLAR_SCALE2D * scale + (up ? 8 : 12));
+          var off = lp.id === "sun" ? 0.5 * SOLAR_SCALE2D * scale + 8 : (lp.size * SOLAR_SCALE2D * scale + (up ? 8 : 12));
           g.globalAlpha = lp.id === "sun" ? 0.78 : 0.6;
           g.fillStyle = lp.color;
           g.textBaseline = "middle";
@@ -11076,7 +11076,7 @@ var LottoPair = (function () {
         ctx.beginPath(); ctx.ellipse(cx, cy, gr, gr * 0.45, 0.32, 0, Math.PI * 2); ctx.stroke();
       }
       /* 🛰️ v17 작은 태양계 — 지구본이 지구 궤도로 옮겨 앉고, 그 안쪽에서 10개 천체가 공전한다 */
-      drawSolar2D(ctx, cx, cy, Math.min(W, H) * 0.108, time);
+      drawSolar2D(ctx, cx, cy, Math.min(W, H) * 0.085, time);
 
       var n = state.pairs.length || 0;
       var srcList = n ? state.pairs.map(function (p) { return p.from; }) : (state.sources || []);
