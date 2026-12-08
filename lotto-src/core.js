@@ -1095,6 +1095,7 @@ var PAIR_PHASE_JITTER = 1.25;  /* 발급마다 흔들리는 위상 폭(rad) */
 var PAIR_TIMING = { intro: 0.8, scan: 1.25, lock: 0.65 };  /* 한 짝당 차분한 스캔·락온 박자(초) */
 var PAIR_CEILING = 0.78;       /* 공명도 100% 로 보는 이론 상한 — v15 프랙탈 지수 실측 최고점 기준 */
 var PAIR_SOURCES = 6;          /* 직전 회차 당첨번호 6개가 발신원 */
+var PAIR_CANDIDATE_MAX = LOTTO_MAX - 1;  /* v15.1: 자기 자신만 빼고 44후보 — 이월수(직전 당첨번호)도 짝이 될 수 있다 */
 
 /* 단순 음정 비 — 1(같은 음) · 2(옥타브) · 3/2(완전5도) · 4/3(완전4도) · 5/4·6/5(3도) … */
 var PAIR_CHORDS = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75, 1.25, 0.8, 5 / 3, 0.6, 3, 1 / 3];
@@ -1268,18 +1269,17 @@ function runPair(opts) {
   var seedText = opts.seed == null ? (Math.random() + "") : opts.seed;
   var seed = hashSeed(seedText);
   var ph = pairPhases(seedText);
-  var sourceSet = {};
   var i;
-  for (i = 0; i < sources.length; i++) sourceSet[sources[i]] = 1;
   var reserved = {};
   for (i = 0; i < sel.fixed.length; i++) reserved[sel.fixed[i]] = 1;
 
-  /* 후보 — 제외수·직전 회차 발신 6개·고정수는 뺀다. 발신한 공은 서로의 짝이 되지 않고
-     새 번호만 불러낸다(같은 공끼리 1:1 로 묶이면 짝의 의미가 사라진다). */
+  /* v15.1 후보 — 제외수·고정수만 빼고 1~45 전체를 연다. 직전 당첨번호도 '다른 발신번호의
+     짝'으로는 공명할 수 있다(이월수 허용). 오직 자기 자신(w === n)만 짝이 될 수 없고,
+     이미 앞선 짝이 데려간 번호는 중복 선택하지 않는다. 6개 발신원 모두 후보였을 때
+     44후보 × 360스텝이 첫 스캔의 탐색 범위다. */
   var pool = [];
   for (var n = LOTTO_MIN; n <= LOTTO_MAX; n++) {
     if (sel.excluded.indexOf(n) >= 0) continue;
-    if (sourceSet[n]) continue;
     if (reserved[n]) continue;
     pool.push(n);
   }
@@ -1301,7 +1301,8 @@ function runPair(opts) {
     var seenCands = [];
     for (var pi = 0; pi < pool.length; pi++) {
       var cand = pool[pi];
-      if (taken[cand]) continue;
+      if (cand === w) continue;          /* 자기 자신은 자기 짝이 될 수 없다 */
+      if (taken[cand]) continue;         /* 앞선 짝·고정수가 이미 가져간 번호 */
       var r = pairResonance(w, cand, ph, PAIR_STEPS, PAIR_SPAN, { stats: stats, echo: echoMap });
       scanned++;
       fSum.micro += r.fractal.micro; fSum.mid += r.fractal.mid; fSum.macro += r.fractal.macro; fCount++;
@@ -1357,7 +1358,7 @@ function runPair(opts) {
     round: lastNo, roundDate: latest.date || "",
     steps: PAIR_STEPS, span: PAIR_SPAN, minSteps: PAIR_MIN_STEPS,
     scan: {
-      steps: PAIR_STEPS, span: PAIR_SPAN, candidates: pool.length,
+      steps: PAIR_STEPS, span: PAIR_SPAN, candidates: Math.max(0, pool.length - 1),
       scanned: scanned, locks: pairs.length,
       points: scanned * PAIR_STEPS
     },
@@ -1375,8 +1376,8 @@ function runPair(opts) {
     },
     fractalPhase: fractalPhase(seedText),
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
-    note: "직전 " + lastNo + "회 당첨 " + sources.join("·") + " — 각 번호마다 후보 " + pool.length +
-      "개를 " + PAIR_STEPS + "스텝으로 정밀 스캔해 가장 강하게 공명한 짝 " + pairs.length +
+    note: "직전 " + lastNo + "회 당첨 " + sources.join("·") + " — 각 번호마다 자기 자신만 빼고 후보 " +
+      Math.max(0, pool.length - 1) + "개(이월수 허용)를 " + PAIR_STEPS + "스텝으로 정밀 스캔해 가장 강하게 공명한 짝 " + pairs.length +
       "쌍을 락온했습니다" + (sel.fixed.length ? " (🔒 고정수 " + sel.fixed.length + "개가 먼저 자리를 잡음)" : "") +
       " · 🌀 프랙탈 대주기·중주기·미시(1:" + PHI.toFixed(3) + ":" + (PHI * PHI).toFixed(3) + ") 합산"
   };
@@ -3414,7 +3415,6 @@ function applyTune(brief, parsed) {
     var excluded = (brief.excluded || []).slice();
     var sources = (brief.sources || []).slice();
     var forbidden = {};
-    for (var s = 0; s < sources.length; s++) forbidden[sources[s]] = 1;
     for (var f = 0; f < fixed.length; f++) forbidden[fixed[f]] = 1;
     var used = {};
     for (var u = 0; u < fixed.length; u++) used[fixed[u]] = 1;
@@ -3426,6 +3426,7 @@ function applyTune(brief, parsed) {
       var to = Math.floor(Number(item.to != null ? item.to : item.n));
       if (!from || sources.indexOf(from) < 0) continue;
       if (!(to >= LOTTO_MIN && to <= LOTTO_MAX)) continue;
+      if (to === from) continue;        /* 자기 자신은 짝이 될 수 없다 */
       if (forbidden[to] || excluded.indexOf(to) >= 0 || used[to]) continue;
       wanted[from] = { to: to, why: String(item.why || item.reason || "").slice(0, 60) };
       used[to] = 1;
@@ -4532,6 +4533,7 @@ var LottoCore = {
   echoInfo: echoInfo, toadEchoWeights: toadEchoWeights,
   PAIR_STEPS: PAIR_STEPS, PAIR_MIN_STEPS: PAIR_MIN_STEPS, PAIR_SPAN: PAIR_SPAN,
   PAIR_CEILING: PAIR_CEILING, PAIR_SOURCES: PAIR_SOURCES, PAIR_PHASE_JITTER: PAIR_PHASE_JITTER,
+  PAIR_CANDIDATE_MAX: PAIR_CANDIDATE_MAX,
   PAIR_TIMING: PAIR_TIMING,
   PHI: PHI, GOLDEN_ANGLE_DEG: GOLDEN_ANGLE_DEG, GOLDEN_ANGLE_RAD: GOLDEN_ANGLE_RAD,
   FRACTAL_SCALES: FRACTAL_SCALES, FRACTAL_MICRO_COUNT: FRACTAL_MICRO_COUNT, FRACTAL_GAIN: FRACTAL_GAIN,

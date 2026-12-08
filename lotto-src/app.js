@@ -373,7 +373,7 @@
       /* 발급 전에도 직전 회차 6개 공이 둘레에 기다리게 한다 */
       var latestPair = C.pairLatest();
       if (pu && latestPair && pu.setSources) pu.setSources(C.cleanResultNumbers(latestPair.nums));
-      $("#stageCounter").innerHTML = "정밀 스캔 <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
+      $("#stageCounter").innerHTML = "<b>" + C.PAIR_CANDIDATE_MAX + "</b>후보 × <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
     } else {
       setCaption(defaultCaption(id));
       $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
@@ -418,14 +418,14 @@
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
     if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
-    if (id === "pair") return "⚛️ 은하 1,420.4MHz + 지구 7.83Hz 바탕 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 냅니다. 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
+    if (id === "pair") return "⚛️ 은하 1,420.4MHz + 지구 7.83Hz 바탕 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 냅니다. 자기 자신만 빼고 44후보(이월수 허용)를 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
     return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
   }
   function resetCounterForMode() {
     if (S.mode === "multi") $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
     if (S.mode === "anomaly") $("#stageCounter").innerHTML = "역대 <b>" + C.defaultStats().N.toLocaleString() + "</b>회 역추적";
     if (S.mode === "freq") $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> " + hzFamily(S.hz) + " 공명 대기";
-    if (S.mode === "pair") $("#stageCounter").innerHTML = "정밀 스캔 <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
+    if (S.mode === "pair") $("#stageCounter").innerHTML = "<b>" + C.PAIR_CANDIDATE_MAX + "</b>후보 × <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
     if (S.mode === "committee") {
       var st = C.committeeStatus(S.committee);
       $("#stageCounter").innerHTML = "위원 <b>" + st.count + "</b>명 · " + (st.demo ? "체험" : "AI");
@@ -1330,9 +1330,9 @@
 
   function pairHudReset() {
     var st = $("#pairStep");
-    if (st) st.textContent = "⚛️ 대기 — 발급을 누르면 6개를 하나씩 정밀 스캔합니다";
+    if (st) st.textContent = "⚛️ 대기 — 발급을 누르면 44후보(이월수 허용)를 6개씩 정밀 스캔합니다";
     var pct = $("#pairPct");
-    if (pct) pct.textContent = C.PAIR_STEPS + "스텝";
+    if (pct) pct.textContent = C.PAIR_CANDIDATE_MAX + "후보 × " + C.PAIR_STEPS + "스텝";
     var bar = $("#pairBar");
     if (bar) { bar.classList.remove("run"); bar.style.width = "0%"; }
   }

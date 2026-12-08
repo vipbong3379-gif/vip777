@@ -163,6 +163,48 @@ test('v15 1:1: 발신번호마다 상위 후보 4개와 프랙탈 층이 담긴�
   assert.ok(r.note.includes('프랙탈'), r.note);
 });
 
+/* v15.1 ── 1:1 공명 후보 범위: 자기 자신만 빼고 44후보 (이월수 허용) ── */
+
+test('v15.1 1:1: 자기 자신만 빼고 44후보 — 직전 당첨번호도 다른 번호의 짝이 될 수 있다', () => {
+  assert.equal(C.PAIR_CANDIDATE_MAX, 44);
+  const r = C.runPair({ stats: STATS, seed: 'carry-44' });
+  assert.equal(r.scan.candidates, 44, '첫 스캔 44후보');
+  assert.equal(r.scan.scanned, (44 + 43 + 42 + 41 + 40 + 39), '6번 모두 후보를 하나도 빼먹지 않는다');
+  assert.ok(r.note.includes('44개') && r.note.includes('이월수'), r.note);
+
+  const sources = new Set(r.sources);
+  let carry = 0, self = 0;
+  r.candidatesBySource.forEach((sb) => sb.candidates.forEach((c) => {
+    if (sources.has(c.to)) carry++;
+    if (c.to === sb.from) self++;
+  }));
+  assert.equal(self, 0, '자기 자신은 후보가 아니다');
+  if (!carry) {
+    /* 이번 씨앗의 상위 4개에 이월수가 없으면 다른 씨앗으로 확인한다 */
+    for (let i = 0; i < 12 && !carry; i++) {
+      const rr = C.runPair({ stats: STATS, seed: 'carry-44-' + i });
+      const ss = new Set(rr.sources);
+      rr.candidatesBySource.forEach((sb) => sb.candidates.forEach((c) => { if (ss.has(c.to)) carry++; }));
+    }
+  }
+  assert.ok(carry >= 1, '다른 발신번호가 후보로 들어온 횟수 ' + carry);
+  r.pairs.forEach((p) => assert.notEqual(p.to, p.from, '자기 자신 금지'));
+  assert.equal(new Set(r.pairs.map((p) => p.to)).size, 6, '짝 6개 중복 없음');
+});
+
+test('v15.1 1:1 AI 조율: 다른 발신번호를 짝으로 고른 응답도 받아들인다', () => {
+  const p = C.runPair({ stats: STATS, seed: 'carry-ai' });
+  const brief = C.buildTuneBrief('pair', p, { stats: STATS });
+  const from = brief.sources[0];
+  const to = brief.sources[1];
+  const parsed = C.parseTuneText(JSON.stringify({ pairs: [{ from, to, why: '이월수 공명' }], report: '이월수도 짝이 된다' }), brief);
+  assert.equal(parsed.ok, true);
+  const applied = C.applyTune(brief, parsed);
+  assert.ok(applied.pairs.some((x) => x.from === from && x.to === to), '발신번호 → 다른 발신번호 짝 유지');
+  applied.pairs.forEach((x) => assert.notEqual(x.to, x.from));
+  assert.equal(applied.pairs.length, 6);
+});
+
 /* ───────────── 4. AI 브리프·프롬프트 ───────────── */
 
 test('v15 AI 브리프: 위상·층별 에너지·후보를 그대로 싣고 JSON 만 요구한다', () => {
@@ -291,7 +333,7 @@ test('v15 AI 조율: 1:1 공명은 발신번호마다 짝을 직접 고르고 �
   assert.ok(tuned.pairs[0].pct > 0);
   const tos = tuned.pairs.map((x) => x.to);
   assert.equal(new Set(tos).size, 6, '짝 중복 없음');
-  src.forEach((w) => assert.ok(tos.indexOf(w) < 0, '발신번호는 짝이 되지 않는다'));
+  tuned.pairs.forEach((x) => assert.notEqual(x.to, x.from, '자기 자신은 짝이 될 수 없다'));
   assert.equal(tuned.numbers.length, 6);
   tos.forEach((n) => assert.ok(tuned.numbers.indexOf(n) >= 0, '짝이 번호에 들어간다'));
   /* 잘못된 from(99)·발신번호로 가는 짝(src[1]→src[2])은 무시되고 내장 후보로 채워진다 */
