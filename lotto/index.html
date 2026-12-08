@@ -10241,7 +10241,7 @@ var LottoPair = (function () {
        천체(1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1) · 궤도선(1) · 달 궤도(1)
        · 행성 파문(1) · 이름 라벨 9 = 17장 (예산 96 안). */
     var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
-    var SOLAR_SCALE = 0.72;
+    var SOLAR_SCALE = 0.46;
     var solarGroup = new THREE.Group();
     solarGroup.name = "solarSystem";
     scene.add(solarGroup);
@@ -10353,7 +10353,7 @@ var LottoPair = (function () {
         transparent: true, opacity: 0.62, depthWrite: false, depthTest: false
       });
       var lspr0 = new THREE.Sprite(lmat0);
-      lspr0.scale.set(1.3, 0.325, 1);
+      lspr0.scale.set(1.05, 0.26, 1);
       lspr0.renderOrder = 4;
       solarGroup.add(lspr0);
       planetBadges.push({ pl: lpl0, sprite: lspr0, mat: lmat0 });
@@ -10720,7 +10720,7 @@ var LottoPair = (function () {
           if (planetMesh.setColorAt) planetMesh.setColorAt(si5, planetTint);
           if (sp5.id === "jupiter") {
             jupiterSprite.position.set(px5, py5, pz5);
-            var js5 = sp5.size * SOLAR_SCALE * 2.4;
+            var js5 = sp5.size * SOLAR_SCALE * 2.15;
             jupiterSprite.scale.set(js5, js5, 1);
           }
           if (sp5.id === "saturn") {
