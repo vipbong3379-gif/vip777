@@ -298,7 +298,10 @@
     $("#hzRow").hidden = id !== "freq";
     if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = id !== "freq";
     /* v16 🪐 주파수 무대는 작은 태양계가 들어가도록 더 높게 / v17 🛰️ 1:1 공명 무대도 같은 태양계를 품는다 */
-    if ($("#stage")) $("#stage").classList.toggle("solar", id === "freq" || id === "pair");
+    if ($("#stage")) {
+      $("#stage").classList.toggle("solar", id === "freq" || id === "pair");
+      $("#stage").classList.toggle("pair", id === "pair");
+    }
     $("#freqBoard").hidden = id !== "freq";
     if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";

@@ -446,7 +446,7 @@ test('v13 두꺼비 무대: 3D 몸 전체에 코드 띠·빛가루가 흐르고 
 
 test('v13 배포: sw.js 캐시가 v28 로 올라가고 v13 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v31';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
   assert.match(sw, /v28: '🍀 AI 로또 발급기' v13/);
   assert.match(sw, /v27: '🍀 AI 로또 발급기' v12/, '이전 이력도 남는다');
   assert.ok(sw.includes('4중 공명'));

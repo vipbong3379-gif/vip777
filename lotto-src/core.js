@@ -1975,6 +1975,21 @@ function modeResultSnapshot(mode, res) {
       });
     }
     if (game.sources && game.sources.length) row.sources = cleanResultNumbers(game.sources);
+    /* v17 🛰️ 1:1 공명 뒤의 작은 태양계 — 탭을 오갔다 돌아와도 배경파 줄이 남는다 */
+    if (game.planets && game.planets.list && game.planets.list.length) {
+      row.planets = {
+        gain: Number(game.planets.gain) || 0, active: !!game.planets.active,
+        epoch: Number(game.planets.epoch) || 0,
+        list: game.planets.list.slice(0, 12).map(function (pl) {
+          pl = pl || {};
+          return {
+            id: String(pl.id || ""), name: String(pl.name || ""), emoji: String(pl.emoji || ""),
+            hz: Number(pl.hz) || 0, color: String(pl.color || "#ffffff"), kind: String(pl.kind || ""),
+            moonOf: pl.moonOf ? String(pl.moonOf) : null
+          };
+        })
+      };
+    }
     if (game.round) row.round = Number(game.round) || 0;
     if (game.steps) row.steps = Number(game.steps) || 0;
     if (game.scan && typeof game.scan === "object") {

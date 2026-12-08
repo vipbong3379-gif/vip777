@@ -297,7 +297,7 @@ test('v10 배치: 표는 최근 한 줄·공통은 전체 누적이라는 안내
 
 test('v10 배포: sw.js 캐시가 v25 로 올라가고 v10 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v31';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
   assert.match(sw, /v25: '🍀 AI 로또 발급기'가 주파수 메뉴의 '🌟 공통 번호'를 마지막 한 바퀴/);
   assert.match(sw, /v24: '🍀 AI 로또 발급기'가 Gemini 무료 한도\(quota\) 초과를 만나도 멈추지 않습니다/, '이전 버전 이력도 남는다');
 });

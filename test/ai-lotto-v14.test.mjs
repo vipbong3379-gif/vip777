@@ -451,7 +451,7 @@ test('v14 무대: 2D 폴백도 6쌍의 공명도 % 와 차분한 스캔 박자�
 
 test('v14 배포: sw.js 캐시가 v29 로 올라가고 v14 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v31';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
   assert.match(sw, /v29: '🍀 AI 로또 발급기' v14/);
   assert.match(sw, /v28: '🍀 AI 로또 발급기' v13/, '이전 이력도 남는다');
   assert.ok(sw.includes('1:1 공명'));
