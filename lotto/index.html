@@ -10235,7 +10235,7 @@ var LottoPair = (function () {
     /* ── 🌀 v15: 프랙탈 우주 필드 — 은하 나선팔 · 황금각 소용돌이 · 45개 후보 파문 (4 드로우콜) ── */
     var fractal = K.fractalField(scene, {
       camera: camera, color: "#ffd66b", macroY: -2.6, macroRadius: 2.0,
-      midY: 0.2, midRadius: 1.7, lineRadius: 1.3, ringRadius: 4.4, ringY: 0.05, ringBase: 0.19
+      midY: 0.2, midRadius: 1.7, lineRadius: 1.3, ringRadius: 4.4, ringY: 0.05, ringBase: 0.15
     });
 
     /* ── 🛰️ v17: 작은 태양계 — 1:1 공명 무대 안쪽에 10개 천체가 자기 고유주파수로 공전한다.
@@ -10244,7 +10244,7 @@ var LottoPair = (function () {
        천체(1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1) · 궤도선(1) · 달 궤도(1)
        · 행성 파문(1) · 이름 라벨 9 = 17장 (예산 96 안). */
     var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
-    var SOLAR_SCALE = 1.0;
+    var SOLAR_SCALE = 0.8;
     var solarGroup = new THREE.Group();
     solarGroup.name = "solarSystem";
     /* 태양계는 공 12개 뒤쪽(z -2.6)에 깔리고, 궤도면을 30° 기울여
@@ -10270,13 +10270,13 @@ var LottoPair = (function () {
     solarGroup.add(planetMesh);
 
     /* 태양 — 무대 한가운데 작은 항성 + 코로나 */
-    var sunMesh = new THREE.Mesh(new THREE.SphereGeometry(0.46, 22, 14), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
+    var sunMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 22, 14), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
     solarGroup.add(sunMesh);
     var sunCorona = new THREE.Sprite(new THREE.SpriteMaterial({
       map: K.glowTexture("pairSun", "rgba(255,248,210,1)", "rgba(255,176,58,0.5)"),
       transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending
     }));
-    sunCorona.scale.set(1.5, 1.5, 1);
+    sunCorona.scale.set(1.7, 1.7, 1);
     solarGroup.add(sunCorona);
 
     /* 목성 줄무늬·대적점 판 + 토성 고리 */
@@ -10369,7 +10369,7 @@ var LottoPair = (function () {
     }
 
     /* 🌍 지구는 무대의 지구본 그대로 지구 궤도로 옮겨 앉힌다 (반지름 0.34) */
-    var EARTH_GLOBE_SCALE = 0.34 / EARTH_R;
+    var EARTH_GLOBE_SCALE = 0.3 / EARTH_R;
     earthGroup.scale.setScalar(EARTH_GLOBE_SCALE);
     var earthOrbitVec = new THREE.Vector3(0, 0, 0);
 
@@ -10707,7 +10707,7 @@ var LottoPair = (function () {
           planetDummy.updateMatrix();
           planetMesh.setMatrixAt(si5, planetDummy.matrix);
           sunMesh.scale.setScalar(1 + 0.04 * Math.sin(time * 1.6) + (scanning ? 0.12 : 0));
-          sunCorona.scale.setScalar(1.5 + 0.12 * Math.sin(time * sp5.pulse * 2.1) + (scanning ? 0.22 : 0));
+          sunCorona.scale.setScalar(1.7 + 0.14 * Math.sin(time * sp5.pulse * 2.1) + (scanning ? 0.24 : 0));
           sunCorona.material.opacity = 0.72 + 0.14 * Math.sin(time * 1.1);
         } else if (sp5.id === "earth") {
           /* 지구본이 지구 자리를 대신한다 — 인스턴스는 숨긴다 */
@@ -10729,7 +10729,7 @@ var LottoPair = (function () {
           if (planetMesh.setColorAt) planetMesh.setColorAt(si5, planetTint);
           if (sp5.id === "jupiter") {
             jupiterSprite.position.set(px5, py5, pz5);
-            var js5 = sp5.size * SOLAR_SCALE * 2.15;
+            var js5 = sp5.size * SOLAR_SCALE * 1.9;
             jupiterSprite.scale.set(js5, js5, 1);
           }
           if (sp5.id === "saturn") {
