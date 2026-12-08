@@ -10241,7 +10241,7 @@ var LottoPair = (function () {
        천체(1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1) · 궤도선(1) · 달 궤도(1)
        · 행성 파문(1) · 이름 라벨 9 = 17장 (예산 96 안). */
     var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
-    var SOLAR_SCALE = 0.42;
+    var SOLAR_SCALE = 0.72;
     var solarGroup = new THREE.Group();
     solarGroup.name = "solarSystem";
     scene.add(solarGroup);
@@ -10353,14 +10353,14 @@ var LottoPair = (function () {
         transparent: true, opacity: 0.62, depthWrite: false, depthTest: false
       });
       var lspr0 = new THREE.Sprite(lmat0);
-      lspr0.scale.set(1.5, 0.375, 1);
+      lspr0.scale.set(1.3, 0.325, 1);
       lspr0.renderOrder = 4;
       solarGroup.add(lspr0);
       planetBadges.push({ pl: lpl0, sprite: lspr0, mat: lmat0 });
     }
 
-    /* 🌍 지구는 무대의 지구본 그대로 지구 궤도로 옮겨 앉힌다 (반지름 0.5) */
-    var EARTH_GLOBE_SCALE = 0.5 / EARTH_R;
+    /* 🌍 지구는 무대의 지구본 그대로 지구 궤도로 옮겨 앉힌다 (반지름 0.34) */
+    var EARTH_GLOBE_SCALE = 0.34 / EARTH_R;
     earthGroup.scale.setScalar(EARTH_GLOBE_SCALE);
     var earthOrbitVec = new THREE.Vector3(0, 0, 0);
 
