@@ -2762,7 +2762,7 @@ var LottoUniverse = (function () {
       map: K.glowTexture("solarSun", "rgba(255,248,210,1)", "rgba(255,170,52,0.55)"),
       transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending
     }));
-    sunCorona.scale.set(2.8, 2.8, 1);
+    sunCorona.scale.set(1.8, 1.8, 1);
     solarGroup.add(sunCorona);
 
     /* 목성 — 줄무늬와 대적점이 보이는 판 (드는 콜 1) */
@@ -3089,7 +3089,7 @@ var LottoUniverse = (function () {
           planetDummy.updateMatrix();
           planetMesh.setMatrixAt(si, planetDummy.matrix);
           sunMesh.scale.setScalar(1 + 0.05 * Math.sin(time * 1.6) + (hot ? 0.18 : 0));
-          sunCorona.scale.setScalar(2.8 + (hot ? 1.3 : 0) + 0.22 * Math.sin(time * sp2.pulse * 2.1));
+          sunCorona.scale.setScalar(1.8 + (hot ? 0.9 : 0) + 0.16 * Math.sin(time * sp2.pulse * 2.1));
           sunCorona.material.opacity = (hot ? 1 : 0.82) + 0.12 * Math.sin(time * 1.1);
         } else {
           var scl = sp2.size * (hot ? 1.5 + 0.16 * Math.sin(time * 5) : 1) * (1 + 0.05 * Math.sin(time * sp2.pulse * 2.4 + si));
