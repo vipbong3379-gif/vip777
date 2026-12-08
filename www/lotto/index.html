@@ -9075,7 +9075,7 @@ var LottoUniverse = (function () {
     /* ── 🌀 v15: 프랙탈 우주 필드 — 은하 나선팔 · 황금각 소용돌이 · 45개 공 파문 (4 드로우콜) ── */
     var fractal = K.fractalField(scene, {
       camera: camera, color: "#ffd66b", macroY: -3.4, macroRadius: 2.2,
-      midY: 0.35, midRadius: 2.0, lineRadius: 1.5, ringRadius: 6.2, ringY: 0.1, ringBase: 0.20
+      midY: 0.35, midRadius: 2.0, lineRadius: 1.5, ringRadius: 6.2, ringY: 0.1, ringBase: 0.16
     });
 
     /* ── 🪐 v16: 작은 태양계 — 10개 천체가 자기 고유주파수로 공전한다 ──
@@ -9194,7 +9194,7 @@ var LottoUniverse = (function () {
         transparent: true, opacity: 0.72, depthWrite: false, depthTest: false
       });
       var lspr = new THREE.Sprite(lmat2);
-      lspr.scale.set(2.5, 0.62, 1);
+      lspr.scale.set(2.2, 0.55, 1);
       lspr.renderOrder = 4;
       solarGroup.add(lspr);
       planetLabels2.push({ pl: lpl, sprite: lspr, mat: lmat2 });
@@ -9377,7 +9377,7 @@ var LottoUniverse = (function () {
           nd.sprite.position.set(pos.x, pos.y, pos.z);
           var dim = state.playing && alignP > 0.2 ? 0.22 : 0.96;
           nd.mat.opacity = dim;
-          nd.sprite.scale.setScalar(0.88 + e * 0.55 + (state.playing ? 0 : Math.sin(time * 1.4 + nd.n) * 0.04));
+          nd.sprite.scale.setScalar(0.76 + e * 0.5 + (state.playing ? 0 : Math.sin(time * 1.4 + nd.n) * 0.035));
         }
       }
 
@@ -9478,8 +9478,8 @@ var LottoUniverse = (function () {
         if (lab) {
           lab.sprite.position.set(pos2.x, pos2.y + (sp2.id === "sun" ? 0.95 : sp2.size * 1.9 + 0.18), pos2.z);
           var ls = hot ? 1.35 : 1;
-          lab.sprite.scale.set(2.5 * ls, 0.62 * ls, 1);
-          lab.mat.opacity = hot ? 1 : 0.78;
+          lab.sprite.scale.set(2.2 * ls, 0.55 * ls, 1);
+          lab.mat.opacity = hot ? 1 : 0.85;
         }
       }
       if (earthPos) {
