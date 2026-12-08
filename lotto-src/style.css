@@ -501,6 +501,8 @@ b { font-weight: 800; }
 .tc-golden { margin-left: auto; font-size: 8.5px; color: #c9b7ff; }
 .tc-energy { font-size: 8.5px; color: #8fb0cf; margin-top: 4px; }
 .tc-energy b { color: #cfe6ff; }
+.tc-tuned { font-size: 8.5px; color: #c9b7ff; margin-top: 4px; }
+.tc-tuned b { color: #ffe7ab; }
 .tc-report { font-size: 10.5px; line-height: 1.5; color: #e2f2ea; margin-top: 6px; white-space: pre-wrap; }
 .tc-picks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .tc-pick {

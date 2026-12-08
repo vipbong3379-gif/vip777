@@ -3538,6 +3538,7 @@ function tuneSnapshot(t) {
       return { n: Number(p.n) || 0, layer: String(p.layer || ""), why: String(p.why || "").slice(0, 80), hz: Number(p.hz) || 0 };
     }),
     weights: t.weights ? { micro: Number(t.weights.micro) || 0, mid: Number(t.weights.mid) || 0, macro: Number(t.weights.macro) || 0 } : null,
+    tuned: t.tuned ? { layer: String(t.tuned.layer || ""), phase: Number(t.tuned.phase) || 0 } : null,
     energies: t.energies ? { micro: Number(t.energies.micro) || 0, mid: Number(t.energies.mid) || 0, macro: Number(t.energies.macro) || 0 } : null,
     ms: Number(t.ms) || 0, at: Number(t.at) || 0
   };
