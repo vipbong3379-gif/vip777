@@ -7005,10 +7005,29 @@ var Lotto3DKit = (function () {
     return { x: Math.cos(a) * r, y: Math.sin(t * 0.6 + n) * 0.6 + (n % 5) * 0.3 - 0.6, z: Math.sin(a) * r };
   }
 
+  /* v16 🪐 행성 이름 라벨 — 작은 태양계의 천체를 한눈에 알아보게 */
+  var labelCache = {};
+  function labelTexture(key, text, color) {
+    if (labelCache[key]) return labelCache[key];
+    var c = canvas2d(256, 64), g = c.getContext("2d");
+    g.clearRect(0, 0, 256, 64);
+    g.font = "800 34px -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.shadowColor = "rgba(0,0,0,0.92)";
+    g.shadowBlur = 12;
+    g.fillStyle = color || "#eaf6ff";
+    g.fillText(text, 128, 34);
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    labelCache[key] = t;
+    return t;
+  }
+
   return {
     detectWebGL: detectWebGL, rand: rand, clamp: clamp, ease: ease, easeOut: easeOut, lerp: lerp,
     canvas2d: canvas2d, ballTexture: ballTexture, glowTexture: glowTexture, nebulaTexture: nebulaTexture,
-    earthTexture: earthTexture, cloudTexture: cloudTexture,
+    earthTexture: earthTexture, cloudTexture: cloudTexture, labelTexture: labelTexture,
     nodeTexture: nodeTexture, starField: starField, addInstanced: addInstanced, attachOrbit: attachOrbit,
     fractalField: fractalField, drawFractal2D: drawFractal2D, fractalSpecFallback: fractalSpecFallback,
     toadPhases: toadPhases, orbitPos: orbitPos, makeEnv: makeEnv, hexRgba: hexRgba,
@@ -9060,8 +9079,8 @@ var LottoUniverse = (function () {
     });
 
     /* ── 🪐 v16: 작은 태양계 — 10개 천체가 자기 고유주파수로 공전한다 ──
-       드로우콜 8장으로 묶는다: 천체(InstancedMesh 1) · 태양(1) · 코로나(1) · 목성 줄무늬(1)
-       · 토성 고리(1) · 궤도선(LineSegments 1) · 달 궤도(1) · 행성 파문(InstancedMesh 1).
+       천체(InstancedMesh 1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1)
+       · 궤도선(LineSegments 1) · 달 궤도(1) · 행성 파문(InstancedMesh 1) · 이름 라벨 9 = 17장.
        실제 AU 를 압축해 수성 1.71 ~ 해왕성 5.15 — 45개 번호 공(3.1~7.4) 사이에 들어간다. */
     var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
     var solarGroup = new THREE.Group();
@@ -9164,6 +9183,22 @@ var LottoUniverse = (function () {
     }
     if (planetWaves.instanceColor) planetWaves.instanceColor.needsUpdate = true;
     solarGroup.add(planetWaves);
+
+    /* 행성 이름 라벨 — 숫자 공과 달리 작고 은은하게 (달은 지구 옆이라 생략) */
+    var planetLabels2 = [];
+    for (var lbl = 0; lbl < SOLAR.length; lbl++) {
+      var lpl = SOLAR[lbl];
+      if (lpl.moonOf) { planetLabels2.push(null); continue; }
+      var lmat2 = new THREE.SpriteMaterial({
+        map: K.labelTexture("plabel-" + lpl.id, lpl.emoji + " " + lpl.name, lpl.color),
+        transparent: true, opacity: 0.72, depthWrite: false, depthTest: false
+      });
+      var lspr = new THREE.Sprite(lmat2);
+      lspr.scale.set(1.15, 0.29, 1);
+      lspr.renderOrder = 4;
+      solarGroup.add(lspr);
+      planetLabels2.push({ pl: lpl, sprite: lspr, mat: lmat2 });
+    }
 
     var earthNow = new THREE.Vector3(0, 0, 0);
     var EARTH_GLOBE_SCALE = (SOLAR.length ? (planetSpecById("earth") || { size: 0.26 }).size : 0.26) / EARTH_R;
@@ -9438,6 +9473,14 @@ var LottoUniverse = (function () {
         pWaveDummy.scale.set(wScale, wScale, 1);
         pWaveDummy.updateMatrix();
         planetWaves.setMatrixAt(si, pWaveDummy.matrix);
+        /* 이름 라벨을 천체 위에 */
+        var lab = planetLabels2[si];
+        if (lab) {
+          lab.sprite.position.set(pos2.x, pos2.y + (sp2.id === "sun" ? 0.95 : sp2.size * 1.9 + 0.18), pos2.z);
+          var ls = hot ? 1.35 : 1;
+          lab.sprite.scale.set(1.15 * ls, 0.29 * ls, 1);
+          lab.mat.opacity = hot ? 1 : 0.6;
+        }
       }
       if (earthPos) {
         moonOrbit.position.set(earthPos.x, earthPos.y, earthPos.z);
@@ -9526,9 +9569,9 @@ var LottoUniverse = (function () {
       mode: "3d", scene: scene, camera: camera, renderer: renderer, state: state,
       echo: { info: echoInfo, numbers: echoItems.map(function (c) { return c.n; }), rings: !!echoRings },
       fractal: { spec: fractal.spec, rings: fractal.ringCount, calls: fractal.calls, field: fractal },
-      /* 🪐 v16 작은 태양계 — 천체 10개·궤도선·행성 파문 (8 드로우콜) */
+      /* 🪐 v16 작은 태양계 — 천체 10개·궤도선·행성 파문·이름 라벨 (17 드로우콜) */
       solar: {
-        bodies: SOLAR.length, calls: 8, spec: SOLAR, group: solarGroup,
+        bodies: SOLAR.length, calls: 17, spec: SOLAR, group: solarGroup,
         orbitLines: orbitLines, waves: planetWaves, ring: saturnRing, jupiter: jupiterSprite,
         planet: function () { return state.planet; }
       },
