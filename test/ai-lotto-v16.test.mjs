@@ -502,7 +502,7 @@ test('v16 화면: 행성 결과는 저장돼 탭을 오가도 되살아난다', 
 
 test('v16 배포: sw.js 캐시 v31 · v16 안내 · 이전 이력 유지', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
   assert.match(sw, /v31: '🍀 AI 로또 발급기' v16/);
   assert.match(sw, /v30: '🍀 AI 로또 발급기' v15/, '이전 이력도 남는다');
   assert.ok(sw.includes('작은 태양계'));

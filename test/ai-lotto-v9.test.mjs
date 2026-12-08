@@ -15,7 +15,7 @@ import path from 'node:path';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const HTML_PATH = path.join(REPO_ROOT, 'www', 'lotto', 'index.html');
 const html = fs.readFileSync(HTML_PATH, 'utf8');
-const FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
+const FALLBACKS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-3.5-flash-lite'];
 
 function loadCore() {
   const a = html.indexOf('/* @@LOTTO_CORE_START@@ */');
@@ -68,24 +68,27 @@ const committeeJson = (nums) => JSON.stringify({ numbers: nums, reason: '통계 
 
 /* ───────────── 1. 기본 모델·드롭다운 ───────────── */
 
-test('v9 기본: Gemini 기본은 gemini-3.6-flash 그대로, 무료 예비 모델 5개가 우회 목록 순서대로 준비돼 있다', () => {
-  assert.equal(C.PROVIDERS.gemini.model, 'gemini-3.6-flash');
+test('v9 기본(v18 갱신): Gemini 기본은 빠른 gemini-2.5-flash-lite, 무료 예비 모델 5개가 우회 목록 순서대로 준비돼 있다', () => {
+  assert.equal(C.PROVIDERS.gemini.model, 'gemini-2.5-flash-lite');
   assert.deepEqual(Array.from(C.GEMINI_FALLBACK_MODELS), FALLBACKS);
   assert.deepEqual(Array.from(C.GEMINI_FALLBACK_STATUS), [429, 503, 404]);
   assert.deepEqual(Array.from(C.AI_FALLBACK_MODELS.gemini), FALLBACKS, 'callAI 가 실제로 쓰는 목록도 같다');
+  /* 기본 모델 자신만 빼고 나머지 예비 모델이 이어진다 */
+  assert.deepEqual(Array.from(C.aiFallbackModels('gemini', 'gemini-2.5-flash-lite')), FALLBACKS.slice(1));
   assert.deepEqual(Array.from(C.aiFallbackModels('gemini', 'gemini-3.6-flash')), FALLBACKS);
 });
 
-test('v9 드롭다운: 실기기에서 통과한 gemini-3.5-flash-lite 와 무료 예비 모델을 설정에서 바로 고를 수 있다', () => {
+test('v9 드롭다운: 무료 예비 모델과 예전 기본 gemini-3.6-flash 를 설정에서 바로 고를 수 있다', () => {
   const models = Array.from(C.PROVIDERS.gemini.models);
   assert.ok(models.includes('gemini-3.5-flash-lite'));
   FALLBACKS.forEach((m) => assert.ok(models.includes(m), m + ' 는 드롭다운에 있다'));
-  assert.equal(models[1], 'gemini-3.5-flash-lite', '기본 다음에 바로 고를 수 있다');
+  assert.equal(models[0], 'gemini-2.5-flash-lite', '빠른 기본 모델이 맨 앞');
+  assert.ok(models.includes('gemini-3.6-flash'), '예전 기본도 남아 있다');
 });
 
 /* ───────────── 2. quota 초과 자동 우회 (해설·위원회 공통 callAI) ───────────── */
 
-test('v9 우회: gemini-3.6-flash 가 429 "quota exceeded" 면 gemini-3.5-flash-lite 로 넘어가 성공한다', async () => {
+test('v9 우회: gemini-3.6-flash 가 429 "quota exceeded" 면 gemini-2.5-flash-lite 로 넘어가 성공한다', async () => {
   const env = loadCoreWithCtx();
   const calls = [];
   env.ctx.fetch = (url) => {
@@ -96,10 +99,10 @@ test('v9 우회: gemini-3.6-flash 가 429 "quota exceeded" 면 gemini-3.5-flash-
   };
   const out = await env.C.callAI('gemini', 'AIzaSyTEST-KEY', 'gemini-3.6-flash', '해설해줘', { maxTokens: 520 });
   assert.equal(out.text, '짧은 해설입니다');
-  assert.equal(out.model, 'gemini-3.5-flash-lite');
+  assert.equal(out.model, 'gemini-2.5-flash-lite');
   assert.equal(out.fallback, true);
-  assert.deepEqual(calls, ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
-  assert.deepEqual(Array.from(out.tried), ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+  assert.deepEqual(calls, ['gemini-3.6-flash', 'gemini-2.5-flash-lite']);
+  assert.deepEqual(Array.from(out.tried), ['gemini-3.6-flash', 'gemini-2.5-flash-lite']);
 });
 
 test('v9 우회: 상태 코드가 429 가 아니어도 RESOURCE_EXHAUSTED 문구면 다음 모델로 넘어간다', async () => {
@@ -131,7 +134,7 @@ test('v9 우회: 혼잡(503)·모델 없음(404)·quota 문구가 섞인 400 도
       return Promise.resolve(geminiOk('ok:' + model));
     };
     const out = await env.C.callAI('gemini', 'AIzaSyTEST-KEY', 'gemini-3.6-flash', '질문', {});
-    assert.equal(out.text, 'ok:gemini-3.5-flash-lite', 'status ' + status + ' 에서도 우회');
+    assert.equal(out.text, 'ok:gemini-2.5-flash-lite', 'status ' + status + ' 에서도 우회');
     assert.equal(calls.length, 2);
   }
 });
@@ -207,7 +210,7 @@ test('v9 위원회: 1번 Gemini 가 quota 초과면 gemini-3.5-flash-lite 로 �
   assert.equal(r.ok, true);
   assert.equal(r.members.length, 3);
   assert.ok(r.members.every((m) => m.ai), '3인 모두 AI 답변');
-  assert.equal(r.members[0].model, 'gemini-3.5-flash-lite');
+  assert.equal(r.members[0].model, 'gemini-2.5-flash-lite');
   assert.match(r.members[0].note, /자동 우회/);
   assert.deepEqual(plain(r.members[0].numbers), [3, 7, 11, 19, 28, 44]);
   assert.deepEqual(plain(r.members[1].numbers), [1, 9, 17, 26, 33, 41]);
@@ -215,7 +218,7 @@ test('v9 위원회: 1번 Gemini 가 quota 초과면 gemini-3.5-flash-lite 로 �
   assert.match(r.note, /3인 위원회 · AI 3명/);
   /* 세 위원은 동시에 불립니다 — 순서 대신 "무엇이 몇 번 불렸는지"로 확인합니다 */
   assert.equal(calls.length, 4);
-  assert.deepEqual(calls.map((c) => c.model).sort(), ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'openai/gpt-oss-20b', 'openrouter/auto'].sort());
+  assert.deepEqual(calls.map((c) => c.model).sort(), ['gemini-2.5-flash-lite', 'gemini-3.6-flash', 'openai/gpt-oss-20b', 'openrouter/auto'].sort());
 });
 
 test('v9 위원회: Gemini 키가 틀리면 다른 모델로 재시도하지 않고 슬롯 번호를 붙여 알린다 (내장 엔진 대체)', async () => {
@@ -271,7 +274,7 @@ test('v9 연결 테스트: Gemini quota 초과면 자동 우회해서 성공 모
   };
   const r = await env.C.testAIKey('gemini', 'AIzaSyTEST', 'gemini-3.6-flash');
   assert.equal(r.ok, true);
-  assert.equal(r.model, 'gemini-3.5-flash-lite');
+  assert.equal(r.model, 'gemini-2.5-flash-lite');
   assert.equal(r.fallback, true);
 });
 
@@ -448,7 +451,7 @@ test('v9 화면: 해설이 quota 우회로 성공하면 해설 아래에 쓴 모
 
 test('v9 배포: sw.js 캐시가 v25 로 올라가 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
   assert.match(sw, /v24: '🍀 AI 로또 발급기'가 Gemini 무료 한도\(quota\) 초과를 만나도 멈추지 않습니다/);
 });
 

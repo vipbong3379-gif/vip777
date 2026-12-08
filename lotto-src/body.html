@@ -139,13 +139,17 @@
         <div class="pair-hud" id="pairFoot" hidden>
           <span class="pair-step" id="pairStep">⚛️ 대기 — 발급을 누르면 44후보(이월수 허용)를 6개씩 정밀 스캔합니다</span>
           <span class="pair-pct-hud" id="pairPct">44후보 × 360스텝</span>
+          <!-- v18 ⚛️ 1:1 공명에도 주파수 탭과 같은 공명 사운드 스위치 -->
+          <button type="button" id="btnSoundPair" class="pair-sound" aria-pressed="false">🔊 공명 소리</button>
           <div class="pair-bar"><i id="pairBar"></i></div>
         </div>
-        <!-- v15: 🤖 프랙탈 실시간 조율 HUD — AI가 추출 과정 자체에 개입하는 동안 -->
+        <!-- v15: 🤖 프랙탈 실시간 조율 HUD — AI가 추출 과정 자체에 개입하는 동안
+             v18: 아래 한 줄에 실제 조율 경로(제공사·모델·키 출처) 또는 키별 실패 사유 -->
         <div class="tune-hud" id="tuneHud" hidden>
           <span class="tune-ico" aria-hidden="true">🌀</span>
           <span class="tune-text" id="tuneHudText">🤖 AI가 프랙탈 우주 파동을 실시간 조율 중…</span>
           <span class="tune-meta" id="tuneHudMeta">φ 1.618 · 137.5°</span>
+          <span class="tune-route" id="tuneHudRoute" hidden></span>
         </div>
       </div>
     </section>
@@ -165,6 +169,8 @@
         <h3>🏛️ AI 위원회 결과표</h3>
         <span id="committeeMeta">아직 소집 전</span>
       </div>
+      <!-- v18: 누가 진짜 AI 로 답했고 누가 내장으로 대체됐는지 상단 요약 -->
+      <div class="committee-status" id="committeeStatus" hidden></div>
       <div class="committee-picked" id="committeePicked" hidden></div>
       <div class="committee-table" id="committeeTable" role="table" aria-label="AI 위원회 결과표">
         <div class="cm-empty">🏛️ 아래 <b>🗳️ 위원회 소집</b>을 누르면 위원들이 각자 6개를 뽑고,<br>표 맨 아래에 <b>공통 번호 체크사항</b>이 모입니다.</div>

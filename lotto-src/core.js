@@ -1930,6 +1930,8 @@ function modeResultSnapshot(mode, res) {
         model: String(mem.model || ""),
         demo: !!mem.demo, ai: !!mem.ai,
         reason: String(mem.reason || ""), note: String(mem.note || ""),
+        /* v18 — 복원해도 “누가 실패했고 왜”가 남아 있게 */
+        failReason: String(mem.failReason || ""),
         numbers: nums
       });
     }
@@ -2384,6 +2386,22 @@ var AUDIO_PLANS = {
   "cosmic": { key: "cosmic", hz: EARTH_SCHUMANN_HZ, mode: "am", carrier: CARRIER_LOW, lfo: EARTH_SCHUMANN_HZ,
               partials: [{ mult: 2, gain: 0.08 }, { mult: 3, gain: 0.04 }], level: 0.075 }
 };
+/* v18 — ⚛️ 1:1 공명 소리: 발신 번호의 고유 코드(3~27Hz)를 가청 대역 파동음으로 옮긴다.
+   스캔 중에는 낮게 깔리고, 락온(짝꿍 결정) 순간에는 그 짝의 배음이 겹친 밝은 한 방이 울린다. */
+function pairAudioPlan(srcNum, pair) {
+  var code = numberCode(srcNum);
+  var toCode = pair && pair.to ? numberCode(pair.to) : null;
+  var carrier = Math.round((110 + (code.n % 45) * 4) * 100) / 100;   /* 110~286Hz 가청 */
+  var partials = [{ mult: 2, gain: 0.10 }, { mult: 1.5, gain: 0.05 }];
+  if (toCode) partials.push({ mult: 1 + toCode.harmonic * 0.25, gain: 0.06 });
+  return {
+    key: "pair-" + code.n, hz: code.hz, mode: "am", carrier: carrier,
+    lfo: code.hz, partials: partials,
+    level: toCode ? 0.085 : 0.058,
+    code: code.n, pair: toCode ? toCode.n : 0
+  };
+}
+
 function audioPlan(hz) { return AUDIO_PLANS[freqBoardKey(hz)] || AUDIO_PLANS["3"]; }
 
 /* v16 🪐 행성 고유주파수 소리 — 126.22Hz ~ 221.23Hz 는 가청 대역이라 실제 음을 그대로 낸다.
@@ -3033,9 +3051,11 @@ function issueGames(mode, opts) {
 var PROVIDERS = {
   gemini: {
     id: "gemini", label: "Gemini", short: "G", color: "#8ab4f8", free: true,
-    model: "gemini-3.6-flash",
+    /* v18 — 실기기 LTE 에서 gemini-3.6-flash 가 12초 안에 답하지 못해 「연결 테스트 실패」가
+       났다. 기본은 빠르고 안정적인 2.5-flash-lite 로 두고, 3.6-flash 는 드롭다운에 그대로 남긴다. */
+    model: "gemini-2.5-flash-lite",
     /* 드롭다운 후보 — 자동 우회 목록(무료 예비 모델)을 그대로 고를 수 있게 둔다 */
-    models: ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-3.8-flash"],
+    models: ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"],
     signup: "https://aistudio.google.com/apikey",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models/",
     help: "Google AI Studio에서 무료 발급"
@@ -3163,6 +3183,28 @@ function totalAiPrompt(ctx) {
   return lines.join("\n");
 }
 
+/* v18 — Google 은 `AQ.` 로 시작하는 새 형식 키를 **AI Studio 키**와 **Vertex AI express 키**
+   두 가지로 발급한다. 꼬리표만 보고 aiplatform 으로 보내면 Studio 키가 401로 죽고,
+   반대로 Studio 로만 보내면 express 키가 죽는다. 그래서 AQ. 키는 두 주소를 모두 만들어 두고
+   인증이 막혔을 때만 다음 주소로 넘긴다(둘 다 contents[].role = "user" 를 꼭 넣는다). */
+var VERTEX_EXPRESS_ENDPOINT = "https://aiplatform.googleapis.com/v1/publishers/google/models/";
+function isGoogleAuthKey(key) { return /^AQ\./.test(String(key || "")); }
+function vertexExpressRequest(model, key, prompt, maxTokens) {
+  var mt = maxTokens || 500;
+  return {
+    url: VERTEX_EXPRESS_ENDPOINT + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(key),
+    host: "vertex",
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.95, topP: 0.95, maxOutputTokens: mt }
+      })
+    }
+  };
+}
+
 function providerRequest(providerId, model, key, prompt, maxTokens) {
   var p = PROVIDERS[providerId];
   var mt = maxTokens || 500;
@@ -3270,7 +3312,7 @@ function apiErrorMessage(status, raw) {
 /* Gemini 무료 모델 자동 우회 목록 — 실기기에서 잘 통과한 gemini-3.5-flash-lite 를 맨 앞에 둔다.
    무료 한도(quota) 초과(429 / RESOURCE_EXHAUSTED / You exceeded your current quota), 혼잡(503),
    모델 없음(404) 이면 이 순서로 즉시 다음 무료 모델을 부른다. */
-var GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"];
+var GEMINI_FALLBACK_MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-3.5-flash-lite"];
 var GEMINI_FALLBACK_STATUS = [429, 503, 404];
 var GEMINI_QUOTA_TEXT = /RESOURCE_EXHAUSTED|exceeded your current quota|exceeded the quota|quota|rate limit|too many requests/i;
 var AI_AUTH_TEXT = /API key not valid|API_KEY_INVALID|API_KEY_EXPIRED|API key expired|invalid api key|PERMISSION_DENIED|unregistered callers/i;
@@ -3301,12 +3343,23 @@ function aiQuotaExceeded(err) {
   if (err.status === 429) return true;
   return GEMINI_QUOTA_TEXT.test(String(err.detail || "") + " " + String(err.message || ""));
 }
-/* 같은 모델을 다시 부르지 않고, 빈 답변·모델 미지원·혼잡·무료 한도 초과일 때 다음 모델로 넘어간다 */
+/* 응답 시간 안에 답이 오지 않은 경우(AbortError → status 0 + "시간 초과" 문구)인지 */
+function aiTimeoutError(err) {
+  if (!err) return false;
+  if (err.timeout) return true;
+  if (err.name === "AbortError") return true;
+  if (err.status === 0 && /시간\s*초과|timeout|timed out|늦어/i.test(String(err.detail || "") + " " + String(err.message || ""))) return true;
+  return false;
+}
+/* 같은 모델을 다시 부르지 않고, 빈 답변·모델 미지원·혼잡·무료 한도 초과·시간 초과일 때 다음 모델로 넘어간다 */
 function aiShouldFallback(err, providerId) {
   if (!err) return false;
   if (aiAuthFailure(err)) return false;
   if (typeof err.name === "string" && err.name === "AbortError") return false;
   if (err.empty) return true;
+  /* v18 — 응답 시간 초과(status 0)도 예비 모델로 넘어간다.
+     전에는 12초에 끊기면 그 자리에서 바로 실패해, 다른 무료 모델은 한 번도 써 보지 못했다. */
+  if (aiTimeoutError(err)) return true;
   if (providerId === "gemini") {
     if (GEMINI_FALLBACK_STATUS.indexOf(err.status) >= 0) return true;
     if (aiQuotaExceeded(err)) return true;
@@ -3314,9 +3367,27 @@ function aiShouldFallback(err, providerId) {
   return err.status === 400 || err.status === 404 || err.status === 422;
 }
 
+/* 한 번 부를 때 실제로 시도할 주소 목록 — 보통 1개, AQ. Gemini 키만 AI Studio → Vertex express */
+function aiRequestVariants(providerId, model, clean, prompt, maxTokens) {
+  var first = providerRequest(providerId, model, clean, prompt, maxTokens);
+  first.host = providerId === "gemini" ? "studio" : providerId;
+  if (providerId === "gemini" && isGoogleAuthKey(clean)) {
+    return [first, vertexExpressRequest(model, clean, prompt, maxTokens)];
+  }
+  return [first];
+}
+/* 주소가 틀려 막힌 오류(401/403 · ACCESS_TOKEN_TYPE_UNSUPPORTED)만 다음 주소로 넘어간다.
+   할당량·시간 초과는 주소를 바꿔도 같으므로 여기서 재시도하지 않는다(모델 우회가 따로 처리). */
+function aiHostRetryable(err) {
+  if (!err) return false;
+  if (err.status === 401 || err.status === 403) return true;
+  return /ACCESS_TOKEN_TYPE_UNSUPPORTED|API_KEY_INVALID|API keys are not supported/i
+    .test(String(err.detail || "") + " " + String(err.message || ""));
+}
+
 function callAIOnce(providerId, model, clean, prompt, opts) {
   var p = PROVIDERS[providerId];
-  var req = providerRequest(providerId, model, clean, prompt, opts.maxTokens);
+  var variants = aiRequestVariants(providerId, model, clean, prompt, opts.maxTokens);
   var ms = opts.timeout || 25000;
   var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   var timer = null;
@@ -3324,29 +3395,51 @@ function callAIOnce(providerId, model, clean, prompt, opts) {
   if (opts.signal) {
     signal = opts.signal;
   }
-  var fetchInit = req.init;
-  fetchInit.signal = signal;
   if (timer === null && !opts.signal && ctrl) {
     timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms);
   }
-  return fetch(req.url, fetchInit).then(function (res) {
-    return res.text().then(function (raw) {
-      var data = {};
-      try { data = JSON.parse(raw); } catch (e) {}
-      if (!res.ok) throw apiError(res.status, apiErrorMessage(res.status, raw), p.label);
-      var text = extractAIText(providerId, data);
-      if (!text) {
-        var emptyErr = apiError(0, "AI가 빈 답변을 보냈습니다. 모델을 바꿔 보세요.", p.label);
-        emptyErr.empty = true;
-        throw emptyErr;
+  var vi = 0;
+  function run() {
+    var req = variants[vi++];
+    var fetchInit = {};
+    for (var k in req.init) if (Object.prototype.hasOwnProperty.call(req.init, k)) fetchInit[k] = req.init[k];
+    fetchInit.signal = signal;
+    return fetch(req.url, fetchInit).then(function (res) {
+      return res.text().then(function (raw) {
+        var data = {};
+        try { data = JSON.parse(raw); } catch (e) {}
+        if (!res.ok) {
+          var httpErr = apiError(res.status, apiErrorMessage(res.status, raw), p.label);
+          /* Google 은 왜 막혔는지를 error.details[].reason 에 담아 준다(예: ACCESS_TOKEN_TYPE_UNSUPPORTED).
+             이 문구까지 남겨야 AQ. 키가 "이 API 에 연결되지 않음"인지 구분해 안내할 수 있다. */
+          var reason = data && data.error && data.error.details && data.error.details[0] && data.error.details[0].reason;
+          if (reason) {
+            httpErr.reason = String(reason);
+            httpErr.detail = String(httpErr.detail || "") + " (" + String(reason) + ")";
+          }
+          throw httpErr;
+        }
+        var text = extractAIText(providerId, data);
+        if (!text) {
+          var emptyErr = apiError(0, "AI가 빈 답변을 보냈습니다. 모델을 바꿔 보세요.", p.label);
+          emptyErr.empty = true;
+          throw emptyErr;
+        }
+        return { text: text, model: model, provider: providerId, host: req.host || "" };
+      });
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") throw apiError(0, "AI 응답이 늦어 시간 초과했습니다. 다시 시도해 주세요.", p.label);
+      if (err && err.status !== undefined) {
+        if (vi < variants.length && aiHostRetryable(err)) return run();
+        throw err;
       }
-      return { text: text, model: model, provider: providerId };
+      /* 네트워크·CORS처럼 주소 문제인 경우도 다른 주소를 한 번 더 */
+      var netErr = apiError(0, (p.label + " 연결 실패 — " + (err && err.message ? err.message : "네트워크/CORS 차단")), p.label);
+      if (vi < variants.length) return run();
+      throw netErr;
     });
-  }).catch(function (err) {
-    if (err && err.name === "AbortError") throw apiError(0, "AI 응답이 늦어 시간 초과했습니다. 다시 시도해 주세요.", p.label);
-    if (err && err.status !== undefined) throw err;
-    throw apiError(0, (p.label + " 연결 실패 — " + (err && err.message ? err.message : "네트워크/CORS 차단")), p.label);
-  }).finally(function () {
+  }
+  return run().finally(function () {
     if (timer) clearTimeout(timer);
   });
 }
@@ -3363,11 +3456,22 @@ function callAI(providerId, key, model, prompt, opts) {
   var idx = 0;
   var lastErr = null;
   var tried = [];
+  /* v18 — 모델을 갈아타는 동안에도 전체 기다림을 묶어 둔다. 시간 초과로 예비 모델까지
+     넘어가게 되었으니, 상한이 없으면 느린 모델 다섯 개를 이어 부르며 몇 분씩 잡아먹는다. */
+  var t0 = Date.now();
+  var baseTimeout = Number(opts.timeout) || 25000;
+  var totalMs = Number(opts.totalTimeout) || Math.max(baseTimeout + 8000, baseTimeout * 2);
   function attempt() {
     if (idx >= chain.length) return Promise.reject(lastErr || apiError(0, p.label + " 응답이 비어 있습니다.", p.label));
+    var left = totalMs - (Date.now() - t0);
+    if (left < 1200) {
+      return Promise.reject(finishAIError(providerId, lastErr ||
+        apiError(0, p.label + " 응답이 늦어 시간 초과했습니다. 다시 시도해 주세요.", p.label), tried));
+    }
     var useModel = chain[idx++];
     tried.push(useModel);
-    return callAIOnce(providerId, useModel, clean, prompt, opts).then(function (out) {
+    var once = { timeout: Math.min(baseTimeout, left), maxTokens: opts.maxTokens, signal: opts.signal };
+    return callAIOnce(providerId, useModel, clean, prompt, once).then(function (out) {
       /* 예비 모델로 넘어가서 성공했으면 화면이 그 사실을 보여 줄 수 있게 남긴다 */
       if (out && tried.length > 1) { out.fallback = true; out.tried = tried.slice(); }
       return out;
@@ -3397,13 +3501,23 @@ function finishAIError(providerId, err, tried) {
 /* ═══════════ 🔌 연결 테스트 — 넣은 키·모델이 실제로 통하는지 바로 확인 ═══════════ */
 
 var AI_TEST_PROMPT = "연결 확인용 테스트입니다. 설명 없이 OK 두 글자만 답하세요.";
+/* v18 — 모바일 LTE 에서 12초는 짧았다(실기기 screenshot: 12초 timeout). 기본 18초로 늘리고,
+   예비 모델까지 고려해 전체는 그보다 조금 더 준다. */
+var AI_TEST_TIMEOUT_MS = 18000;
 
 function aiTestErrorText(providerId, err) {
   var p = PROVIDERS[providerId];
   var label = p ? p.label : "AI";
   if (!err) return "알 수 없는 오류가 났습니다.";
+  /* v18 — AQ. 새 형식 키가 이 API에 연결되지 않은 경우(ACCESS_TOKEN_TYPE_UNSUPPORTED)는
+     "키가 틀렸다"가 아니라 "새 키를 만들어 달라"로 정확히 안내한다. */
+  if (/ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(String(err.detail || "") + " " + String(err.message || ""))) {
+    return label + " AQ. 키가 이 API에 연결되지 않았습니다 — AI Studio(aistudio.google.com/apikey)에서 새 키를 만들어 다시 넣어 주세요.";
+  }
   if (aiAuthFailure(err)) return "키가 유효하지 않습니다 — " + label + " 키를 다시 복사해 붙여넣어 주세요.";
   if (aiQuotaExceeded(err)) return "무료 할당량(quota)이 찼습니다 — 잠시 뒤 다시 시도해 주세요.";
+  /* v18 — 느린 모델을 "네트워크 오류"로 오해하지 않게 따로 알린다 */
+  if (aiTimeoutError(err)) return label + " 응답이 제한 시간 안에 오지 않았습니다 — 잠시 뒤 다시 시도하거나 모델을 바꿔 주세요.";
   if (err.status === 404) return "모델을 찾지 못했습니다 — 설정에서 모델을 바꿔 주세요.";
   if (err.status >= 500) return "제공사 서버가 혼잡합니다 — 잠시 뒤 다시 시도해 주세요.";
   if (!err.status) return "네트워크 오류 — 인터넷 연결을 확인해 주세요. (" + (err.message || "연결 실패") + ")";
@@ -3425,8 +3539,13 @@ function testAIKey(providerId, key, model, opts) {
       message: label + " 키가 비어 있습니다 — 키를 먼저 넣어 주세요.", detail: "", tried: [], ms: 0
     });
   }
+  var timeoutMs = Number(opts.timeout) || AI_TEST_TIMEOUT_MS;
   return callAI(providerId, clean, model, opts.prompt || AI_TEST_PROMPT,
-    { timeout: opts.timeout || 12000, maxTokens: opts.maxTokens || 24 }).then(function (out) {
+    {
+      timeout: timeoutMs, maxTokens: opts.maxTokens || 24,
+      /* v18 — 한 모델이 느려 시간 초과하면 예비 모델까지 써 볼 수 있게 전체 여유를 둔다 */
+      totalTimeout: Number(opts.totalTimeout) || (timeoutMs + 12000)
+    }).then(function (out) {
     return {
       ok: true, provider: providerId, model: out.model, text: out.text,
       fallback: !!out.fallback, tried: out.tried || [out.model], ms: Date.now() - t0
@@ -3454,8 +3573,13 @@ function testAIKey(providerId, key, model, opts) {
      매끄럽게 폴백한다 — 결과에 「🤖 AI 실시간 조율」과 「🌀 내장 프랙탈 엔진」이 분명히 갈린다. */
 var TUNE_FREQ_CANDIDATES = 14;
 var TUNE_PAIR_CANDIDATES = 4;
-var TUNE_TIMEOUT_MS = 16000;
-var TUNE_MAX_TOKENS = 900;
+/* v18 — Gemini 무료 모델 자동 우회(최대 6개 모델)와 추론 모델(gpt-oss-20b 등)의
+   긴 응답이 중간에 잘리지 않도록 한 키에 주는 시간과 토큰을 넉넉히 늘렸다. */
+var TUNE_TIMEOUT_MS = 28000;
+var TUNE_MAX_TOKENS = 1400;
+/* 여러 키를 이어서 시도할 때의 전체 상한 · 다음 키를 시도할 최소 남은 시간 */
+var TUNE_TOTAL_BUDGET_MS = 60000;
+var TUNE_MIN_ATTEMPT_MS = 2500;
 
 function nowMs() { return (typeof Date !== "undefined" && Date.now) ? Date.now() : 0; }
 function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
@@ -3611,19 +3735,65 @@ function tunePrompt(brief) {
   return L.join("\n");
 }
 
+/* v18 — 추론 모델(reasoning / reasoning_content)이 JSON 앞뒤에 설명을 붙여도 건져 낸다.
+   v15 는 첫 '{' ~ 마지막 '}' 한 덩어리만 JSON.parse 해서, 추론 모델이 "…정리하면 {"a":1}
+   이런 식으로 말을 섞으면 통째로 실패했다. 이제는 중괄호 짝이 맞는 덩어리를 모두 모아
+   (문자열 안의 중괄호는 건너뛰고) numbers·pairs·report 가 있는 객체를 먼저 고른다. */
+function jsonObjectSpans(text) {
+  var out = [], depth = 0, start = -1, inStr = false, quote = "", esc = false;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === quote) inStr = false;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { inStr = true; quote = ch; continue; }
+    if (ch === "{") { if (depth === 0) start = i; depth++; continue; }
+    if (ch === "}" && depth > 0) {
+      depth--;
+      if (depth === 0 && start >= 0) { out.push(text.slice(start, i + 1)); start = -1; }
+    }
+  }
+  return out;
+}
+function parseJsonLoose(body) {
+  var s = String(body || "");
+  var noTrailing = s.replace(/,\s*([}\]])/g, "$1");
+  var squoted = noTrailing.replace(/'([^'\\\n]*)'\s*:/g, '"$1":').replace(/:\s*'([^'\\\n]*)'/g, ': "$1"');
+  var tries = [s, noTrailing, squoted];
+  for (var i = 0; i < tries.length; i++) {
+    try {
+      var o = JSON.parse(tries[i]);
+      if (o && typeof o === "object") return o;
+    } catch (e) { /* 다음 시도 */ }
+  }
+  return null;
+}
+function pickTuneJson(raw) {
+  var cands = [];
+  var a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+  if (a >= 0 && b > a) cands.push(raw.slice(a, b + 1));
+  var spans = jsonObjectSpans(raw);
+  /* 마지막 완결 객체부터 — 추론 모델은 보통 맨 끝에 JSON 을 놓는다 */
+  for (var i = spans.length - 1; i >= 0; i--) if (cands.indexOf(spans[i]) < 0) cands.push(spans[i]);
+  var loose = null;
+  for (var c = 0; c < cands.length; c++) {
+    var obj = parseJsonLoose(cands[c]);
+    if (!obj) continue;
+    if (Array.isArray(obj.numbers) || Array.isArray(obj.picks) || Array.isArray(obj.pairs) || obj.report != null || obj.comment != null) return obj;
+    if (!loose) loose = obj;
+  }
+  return loose;
+}
+
 /* AI 응답 해석 — JSON 한 줄을 우선, 깨졌으면 텍스트에서 6개 숫자를 건진다. */
 function parseTuneText(text, brief) {
   brief = brief || {};
   var raw = String(text == null ? "" : text).trim();
   if (!raw) return { ok: false, reason: "AI가 빈 답변을 보냈습니다", numbers: [], pairs: [], report: "", raw: "" };
-  var obj = null;
-  var a = raw.indexOf("{"), b = raw.lastIndexOf("}");
-  if (a >= 0 && b > a) {
-    var body = raw.slice(a, b + 1);
-    try { obj = JSON.parse(body); } catch (e) {
-      try { obj = JSON.parse(body.replace(/,\s*([}\]])/g, "$1").replace(/'/g, '"')); } catch (e2) { obj = null; }
-    }
-  }
+  var obj = pickTuneJson(raw);
   var numbers = [], pairs = [], report = "", tune = null;
   if (obj && typeof obj === "object") {
     if (Array.isArray(obj.numbers)) numbers = toNumArray(obj.numbers);
@@ -3650,6 +3820,14 @@ function parseTuneText(text, brief) {
     }
   }
   report = String(report || "").replace(/\s+/g, " ").trim().slice(0, 320);
+  /* v18 — 1:1 공명도 JSON 이 깨졌으면 "6 → 21" 짝 표기를 건진다 */
+  if (!pairs.length && brief.mode === "pair") {
+    var pairRe = /(\d{1,2})\s*번?\s*(?:→|->|=>|⇒|➜)\s*(\d{1,2})\s*번?/g, pm;
+    while ((pm = pairRe.exec(raw)) && pairs.length < 8) {
+      var pf = Number(pm[1]), pt = Number(pm[2]);
+      if (pf >= 1 && pf <= 45 && pt >= 1 && pt <= 45 && pf !== pt) pairs.push({ from: pf, to: pt, why: "" });
+    }
+  }
   var ok = brief.mode === "pair" ? pairs.length > 0 : numbers.length > 0;
   return {
     ok: ok, numbers: numbers, pairs: pairs, report: report, tune: tune,
@@ -3874,6 +4052,21 @@ function tuneSnapshot(t) {
     label: String(t.label || ""),
     model: String(t.model || ""), provider: String(t.provider || ""), providerLabel: String(t.providerLabel || ""),
     keySource: String(t.keySource || ""), fallbackModel: !!t.fallbackModel,
+    /* v18 — 어느 키로 성공했는지 · 앞서 막힌 키와 사유까지 되살린다 */
+    attempted: !!t.attempted,
+    keyInfo: t.keyInfo ? {
+      id: String(t.keyInfo.id || ""), model: String(t.keyInfo.model || ""),
+      source: String(t.keyInfo.source || ""), label: String(t.keyInfo.label || "")
+    } : null,
+    keyIndex: Number(t.keyIndex) || 0, keyTotal: Number(t.keyTotal) || 0,
+    failures: (t.failures || []).slice(0, 6).map(function (f) {
+      return {
+        id: String((f && f.id) || ""), label: String((f && f.label) || ""),
+        model: String((f && f.model) || ""), source: String((f && f.source) || ""),
+        reason: String((f && f.reason) || "")
+      };
+    }),
+    route: String(t.route || tuneRouteDetail(t) || "").slice(0, 240),
     report: String(t.report || "").slice(0, 600),
     error: String(t.error || "").slice(0, 200),
     picks: (t.picks || []).slice(0, 6).map(function (p) {
@@ -3886,6 +4079,133 @@ function tuneSnapshot(t) {
   };
 }
 
+/* ═══════════════ v18 🔌 키별 실패 사유 · 순차 자동 페일오버 ═══════════════
+   김규봉님 증상: "주파수·1:1 공명 AI 실시간 조율이 계속 AI 실패 → 내장 프랙탈 폴백".
+   원인은 두 가지였다 — ① 설정의 첫 키 하나만 부르고 그 키가 할당량(429)·키 오류·
+   시간 초과로 막히면 뒤의 다른 제공사 키·위원회 슬롯 키로 넘어가지 않았다.
+   ② 화면에는 언제나 "AI 실패 → 내장 프랙탈 폴백"만 떠서 왜 막혔는지 알 수 없었다.
+   이제 키를 앞에서부터 차례로 시도하고, 어느 키가 왜 막혔는지(할당량 초과 / API 키 오류 /
+   시간 초과 / 응답 해석 실패 / 연결 실패 …)를 짧게 모아 HUD·결과 카드에 그대로 보여 준다. */
+
+/* 실패 사유 한 마디 — 429 quota·401 키 오류·시간 초과를 사람이 읽는 짧은 말로 */
+function tuneErrorShort(providerId, err) {
+  if (!err) return "알 수 없는 오류";
+  var text = String(err.detail || "") + " " + String(err.message || "");
+  if (err.name === "AbortError" || /시간\s*초과|timeout|timed out|aborted/i.test(text)) return "시간 초과";
+  if (aiAuthFailure(err)) return "API 키 오류";
+  if (aiQuotaExceeded(err)) return "할당량 초과";
+  if (err.empty) return "빈 응답";
+  if (err.status === 404) return "모델 없음";
+  if (err.status === 400 || err.status === 422) return "요청 형식 오류";
+  if (err.status === 408) return "시간 초과";
+  if (err.status >= 500) return "서버 혼잡";
+  if (!err.status) return "연결 실패";
+  return "HTTP " + err.status;
+}
+
+/* 실패 한 줄 — { id, label, model, source, reason } */
+function tuneFailEntry(info, reason) {
+  var it = info || {};
+  var label = it.label || (PROVIDERS[it.id] && PROVIDERS[it.id].label) || it.id || "AI";
+  return {
+    id: String(it.id || ""), label: String(label),
+    model: String(it.model || ""), source: String(it.source || ""),
+    reason: String(reason || "오류")
+  };
+}
+
+/* 키별 실패 이유 요약 — "Gemini: 할당량 초과 / Groq: 응답 해석 실패" */
+function tuneFailureSummary(failures) {
+  var list = failures || [], out = [], seen = {};
+  for (var i = 0; i < list.length; i++) {
+    var f = list[i] || {};
+    var label = f.label || (PROVIDERS[f.id] && PROVIDERS[f.id].label) || f.id || "AI";
+    var line = label + ": " + (f.reason || "오류");
+    if (seen[line]) continue;
+    seen[line] = 1;
+    out.push(line);
+  }
+  return out.join(" / ");
+}
+
+/* 화면 한 줄 — 실제로 어느 제공사·모델·키 출처로 조율됐는지 (설정의 🔌 연결 테스트처럼) */
+function tuneRouteLine(t) {
+  if (!t || typeof t !== "object") return "";
+  var sec = t.ms ? (Number(t.ms) / 1000).toFixed(1) + "초" : "";
+  if (t.source === "ai") {
+    var label = t.providerLabel || (PROVIDERS[t.provider] && PROVIDERS[t.provider].label) || t.provider || "AI";
+    var bits = [label];
+    if (t.model) bits.push(String(t.model));
+    if (t.keySource) bits.push(String(t.keySource));
+    if (t.fallbackModel) bits.push("무료 한도 우회");
+    return "🔌 " + bits.join(" · ") + (sec ? " · " + sec : "");
+  }
+  var fails = t.failures || [];
+  if (fails.length) return "⚠️ " + tuneFailureSummary(fails) + (sec ? " · " + sec : "");
+  return "🌀 내장 프랙탈 엔진" + (sec ? " · " + sec : "");
+}
+
+/* 카드·HUD 상세 줄 — 앞선 키가 막혀 다음 키에서 성공했으면 그 사실까지 */
+function tuneRouteDetail(t) {
+  if (!t || typeof t !== "object") return "";
+  var head = tuneRouteLine(t);
+  var before = t.failedBefore || [];
+  if (t.source === "ai" && before.length) {
+    return head + " — 앞선 " + tuneFailureSummary(before) + " → 다음 키에서 성공";
+  }
+  if (t.source !== "ai" && (t.failures || []).length) {
+    return "🔌 AI 키 " + t.failures.length + "개를 차례로 시도: " + tuneFailureSummary(t.failures) + " → 🌀 내장 프랙탈 폴백";
+  }
+  return head;
+}
+
+/* 키 하나에 붙는 제한 시간 안에서 프롬프트를 보내고 응답을 해석한다.
+   성공 { ok:true, tuned } · 실패 { ok:false, reason, detail } 로만 끝난다(던지지 않는다). */
+function tuneAttempt(brief, attempt, timeoutMs) {
+  var keyInfo = (attempt && attempt.keyInfo) || null;
+  var providerId = keyInfo ? keyInfo.id : "";
+  var t0 = nowMs();
+  return new Promise(function (resolve) {
+    var settled = false, timer = null;
+    function finish(v) { if (settled) return; settled = true; if (timer) clearTimeout(timer); resolve(v); }
+    timer = setTimeout(function () {
+      finish({ ok: false, reason: "시간 초과", detail: "AI 응답 시간 초과", ms: nowMs() - t0 });
+    }, Math.max(300, Number(timeoutMs) || TUNE_TIMEOUT_MS));
+    var out;
+    try { out = attempt.call(tunePrompt(brief), brief); }
+    catch (err) {
+      finish({ ok: false, reason: tuneErrorShort(providerId, err), detail: (err && err.message) ? err.message : "AI 호출 오류", err: err, ms: nowMs() - t0 });
+      return;
+    }
+    Promise.resolve(out).then(function (res) {
+      var text = (res && typeof res.text === "string") ? res.text : (typeof res === "string" ? res : "");
+      var parsed = parseTuneText(text, brief);
+      if (!parsed.ok) {
+        finish({ ok: false, reason: "응답 해석 실패", detail: parsed.reason || "AI 응답을 해석하지 못했습니다", raw: parsed.raw || "", ms: nowMs() - t0 });
+        return;
+      }
+      var tuned = applyTune(brief, parsed);
+      tuned.source = "ai";
+      tuned.label = "🤖 AI 실시간 조율";
+      tuned.model = (res && res.model) || (keyInfo && keyInfo.model) || "";
+      tuned.provider = (res && res.provider) || providerId || "";
+      tuned.providerLabel = (PROVIDERS[tuned.provider] && PROVIDERS[tuned.provider].label) || "";
+      tuned.keySource = keyInfo ? String(keyInfo.source || "") : "";
+      tuned.keyInfo = keyInfo ? {
+        id: String(providerId), model: String(tuned.model || ""),
+        source: String(keyInfo.source || ""),
+        label: String(keyInfo.label || tuned.providerLabel || providerId || "AI")
+      } : null;
+      tuned.fallbackModel = !!(res && res.fallback);
+      tuned.ms = nowMs() - t0;
+      tuned.raw = parsed.raw || "";
+      finish({ ok: true, tuned: tuned, ms: tuned.ms });
+    }, function (err) {
+      finish({ ok: false, reason: tuneErrorShort(providerId, err), detail: (err && err.message) ? err.message : "AI 호출 실패", err: err, ms: nowMs() - t0 });
+    });
+  });
+}
+
 /* 실시간 조율 오케스트레이션 — AI 가 있으면 부르고, 없거나 실패하면 내장 엔진으로.
    어떤 경우에도 Promise 는 반드시 결과로 끝난다(화면이 멈추지 않는다). */
 function orchestrateTune(brief, opts) {
@@ -3894,48 +4214,90 @@ function orchestrateTune(brief, opts) {
   var fallback = builtinTune(brief);
   if (!brief || (brief.mode !== "freq" && brief.mode !== "pair")) { fallback.ms = nowMs() - started; return Promise.resolve(fallback); }
   if (typeof opts.call !== "function") { fallback.ms = nowMs() - started; return Promise.resolve(fallback); }
-  return new Promise(function (resolve) {
-    var settled = false, timer = null;
-    function finish(v) { if (settled) return; settled = true; if (timer) clearTimeout(timer); resolve(v); }
-    timer = setTimeout(function () {
-      var f = builtinTune(brief);
-      f.error = "AI 응답 시간 초과"; f.attempted = true; f.ms = nowMs() - started;
-      finish(f);
-    }, opts.timeout || TUNE_TIMEOUT_MS);
-    var out;
-    try { out = opts.call(tunePrompt(brief), brief); }
-    catch (err) {
-      var f0 = builtinTune(brief);
-      f0.error = (err && err.message) ? err.message : "AI 호출 오류"; f0.attempted = true; f0.ms = nowMs() - started;
-      finish(f0); return;
-    }
-    Promise.resolve(out).then(function (res) {
-      var text = (res && typeof res.text === "string") ? res.text : (typeof res === "string" ? res : "");
-      var parsed = parseTuneText(text, brief);
-      if (!parsed.ok) {
-        var f = builtinTune(brief);
-        f.error = parsed.reason || "AI 응답을 해석하지 못했습니다";
-        f.attempted = true; f.raw = parsed.raw || ""; f.ms = nowMs() - started;
-        finish(f); return;
-      }
-      var tuned = applyTune(brief, parsed);
-      tuned.source = "ai";
-      tuned.label = "🤖 AI 실시간 조율";
-      tuned.model = (res && res.model) || (opts.keyInfo && opts.keyInfo.model) || "";
-      tuned.provider = (res && res.provider) || (opts.keyInfo && opts.keyInfo.id) || "";
-      tuned.providerLabel = (PROVIDERS[tuned.provider] && PROVIDERS[tuned.provider].label) || "";
-      tuned.keySource = opts.keyInfo ? opts.keyInfo.source : "";
-      tuned.fallbackModel = !!(res && res.fallback);
-      tuned.ms = nowMs() - started;
-      tuned.raw = parsed.raw || "";
-      finish(tuned);
-    }, function (err) {
-      var f = builtinTune(brief);
-      f.error = (err && err.message) ? err.message : "AI 호출 실패";
-      f.attempted = true; f.ms = nowMs() - started;
-      finish(f);
-    });
+  return tuneAttempt(brief, { call: opts.call, keyInfo: opts.keyInfo }, opts.timeout || TUNE_TIMEOUT_MS).then(function (r) {
+    if (r && r.ok) { r.tuned.ms = nowMs() - started; return r.tuned; }
+    var f = builtinTune(brief);
+    f.error = (r && r.reason === "응답 해석 실패")
+      ? ((r && r.detail) || "AI 응답을 해석하지 못했습니다")
+      : ((r && r.detail) || (r && r.reason) || "AI 호출 실패");
+    f.attempted = true;
+    f.failures = [tuneFailEntry(opts.keyInfo, (r && r.reason) || "오류")];
+    f.raw = (r && r.raw) || "";
+    f.ms = nowMs() - started;
+    return f;
   });
+}
+
+/* v18 — 등록된 키 순차 자동 페일오버.
+   attempts: [{ keyInfo:{id,model,source,label,index}, call(prompt) }, …] 를 앞에서부터 시도한다.
+   · 하나가 실패(오류·시간 초과·응답 해석 실패)하면 곧바로 다음 키로 — 첫 키가 막혀도 멈추지 않는다.
+   · 성공하면 어느 키였는지(keyInfo·keyIndex/keyTotal)와 앞서 막힌 키들의 사유(failedBefore)를 남긴다.
+   · 모두 실패해야 내장 프랙탈 폴백으로 가고, tuned.error 에 "Gemini: 할당량 초과 / Groq: …" 요약을 남긴다.
+   · 전체 상한(TUNE_TOTAL_BUDGET_MS)을 넘겨 기다리게 만들지 않는다. */
+function orchestrateTuneMulti(brief, attempts, opts) {
+  opts = opts || {};
+  var started = nowMs();
+  var list = (attempts || []).filter(function (a) { return a && typeof a.call === "function"; });
+  if (!brief || (brief.mode !== "freq" && brief.mode !== "pair")) {
+    var nb = builtinTune(brief); nb.ms = nowMs() - started; return Promise.resolve(nb);
+  }
+  if (!list.length) {
+    /* 키가 하나도 없으면 'AI 실패'가 아니다 — 조용히 내장 엔진 (사유 표시 없음) */
+    var nk = builtinTune(brief); nk.ms = nowMs() - started; return Promise.resolve(nk);
+  }
+  var perTimeout = Number(opts.timeout) || TUNE_TIMEOUT_MS;
+  var budget = Number(opts.budget) || TUNE_TOTAL_BUDGET_MS;
+  var failures = [];
+  var idx = 0;
+  var stopNote = "";
+  function fallbackNow() {
+    var f = builtinTune(brief);
+    var sum = tuneFailureSummary(failures);
+    f.error = sum + (stopNote ? " · " + stopNote : "");
+    f.attempted = true;
+    f.failures = failures.slice();
+    f.ms = nowMs() - started;
+    return f;
+  }
+  function next() {
+    if (idx >= list.length) return Promise.resolve(fallbackNow());
+    var at = list[idx++];
+    var info = at.keyInfo || {};
+    var label = info.label || (PROVIDERS[info.id] && PROVIDERS[info.id].label) || info.id || "AI";
+    var left = budget - (nowMs() - started);
+    /* 첫 키는 언제나 시도한다 — 예산이 짧더라도 "아무 키도 안 불러 보고 폴백"은 없게.
+       두 번째 키부터는 남은 시간이 최소치보다 적으면 건너뛴다(전체 상한). */
+    if (idx > 1 && left < TUNE_MIN_ATTEMPT_MS) {
+      var skipped = list.length - idx + 1;
+      stopNote = "전체 " + Math.round(budget / 1000) + "초 상한을 넘겨 " + skipped + "개 키는 시도하지 못했습니다";
+      return Promise.resolve(fallbackNow());
+    }
+    if (typeof opts.onAttempt === "function") {
+      try {
+        opts.onAttempt({
+          id: String(info.id || ""), label: String(label), model: String(info.model || ""),
+          source: String(info.source || ""), index: idx, total: list.length
+        }, failures.slice());
+      } catch (e) { /* 화면 갱신 실패가 조율을 막지 않는다 */ }
+    }
+    return tuneAttempt(brief, at, Math.min(perTimeout, Math.max(300, left))).then(function (r) {
+      if (r && r.ok) {
+        var t = r.tuned;
+        t.attempted = true;
+        t.failures = failures.slice();
+        t.failedBefore = failures.slice();
+        t.keysTried = failures.length + 1;
+        t.keyIndex = idx;
+        t.keyTotal = list.length;
+        t.ms = nowMs() - started;
+        t.route = tuneRouteDetail(t).slice(0, 240);
+        return t;
+      }
+      failures.push(tuneFailEntry(info, (r && r.reason) || "오류"));
+      return next();
+    });
+  }
+  return next();
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -4326,13 +4688,55 @@ function committeeLocalReason(member, set, stats) {
   return "출현 상위 " + hottest + "번(" + stats.freq[hottest] + "회) 축에 최근 흐름을 더함";
 }
 
-function committeeMetaText(results) {  var list = results || [], ai = 0, demo = 0;
+function committeeMetaText(results) {
+  var list = results || [], ai = 0, demo = 0;
   for (var i = 0; i < list.length; i++) { if (list[i].ai) ai++; if (list[i].demo) demo++; }
   var t = list.length + "인 위원회";
   if (ai) t += " · AI " + ai + "명";
   if (demo) t += " · 체험 " + demo + "명";
   if (list.length - ai - demo > 0) t += " · 내장 " + (list.length - ai - demo) + "명";
   return t;
+}
+
+/* ═══════════════ v18 🏛️ 위원별 작동 상태 — 누가 진짜 AI 로 답했고 누가 내장으로 대체됐나 ═══════════════
+   김규봉님 요구: "어떤 위원이 실제 AI 로 정상 작동했고 어떤 위원이 실패/중단되어 내장 대체됐는지
+   한눈에, 위원 줄마다 ✅ 정상 vs ⚠️ 작동 안 함 · 사유(할당량 초과/키 오류/시간 초과)
+   → 내장 대체, 그리고 상단에 「3명 중 2명 AI 성공 · 1명 실패」 요약". */
+function committeeMemberStatus(m) {
+  if (!m) return { state: "none", badge: "", short: "", reason: "", provider: "" };
+  var label = m.providerLabel || (PROVIDERS[m.provider] && PROVIDERS[m.provider].label) || m.provider || "AI";
+  if (m.demo) {
+    return { state: "demo", badge: "🧪 체험 위원 · 내장 엔진", short: "체험", reason: "내장 엔진", provider: label };
+  }
+  if (m.ai) {
+    return { state: "ok", badge: "✅ " + label + " 정상", short: "AI 성공", reason: "", provider: label };
+  }
+  var why = m.failReason || (m.note ? "AI 실패" : "AI 실패");
+  return {
+    state: "fail",
+    badge: "⚠️ 작동 안 함 · " + why + " → 내장 대체",
+    short: "실패", reason: why, provider: label
+  };
+}
+
+/* 상단 요약 — "3명 중 2명 AI 성공 · 1명 실패(Gemini 할당량 초과)" */
+function committeeStatusSummary(members) {
+  var list = members || [], ok = 0, demo = 0, fails = [];
+  for (var i = 0; i < list.length; i++) {
+    var m = list[i] || {};
+    if (m.demo) demo++;
+    else if (m.ai) ok++;
+    else {
+      var st = committeeMemberStatus(m);
+      fails.push((st.provider || "AI") + (st.reason ? " " + st.reason : ""));
+    }
+  }
+  var fail = list.length - ok - demo;
+  var parts = [];
+  if (ok) parts.push("AI 성공 " + ok + "명");
+  if (fail) parts.push("실패 " + fail + "명" + (fails.length ? "(" + fails.join(", ") + ")" : ""));
+  if (demo) parts.push("체험 " + demo + "명");
+  return list.length + "명 중 " + (parts.length ? parts.join(" · ") : "0명");
 }
 
 /* 위원회 소집 — AI가 답하면 그 답을, 실패하면 같은 관점의 내장 엔진이 대신 뽑는다. */
@@ -4362,14 +4766,15 @@ function runCommittee(opts) {
   var callOne = opts.callAI || function (member, prompt) {
     return callAI(member.provider, member.key, member.model, prompt, { timeout: opts.timeout || 26000, maxTokens: 700 });
   };
-  function localResult(member, why, prompt, t0) {
+  function localResult(member, why, prompt, t0, failReason) {
     var nums = committeeLocalPick(member, ctx);
     return {
       index: member.index, slot: member.slot, name: member.name, emoji: member.emoji, tag: member.tag,
       perspective: member.perspective, provider: member.provider, providerLabel: member.providerLabel,
       providerColor: member.providerColor, model: member.model, demo: member.demo,
       numbers: nums, reason: committeeLocalReason(member, nums, stats),
-      ai: false, repaired: false, note: why || "", prompt: prompt || "", ms: Date.now() - t0
+      ai: false, repaired: false, note: why || "", prompt: prompt || "", ms: Date.now() - t0,
+      failReason: String(failReason || "")
     };
   }
   var jobs = members.map(function (member) {
@@ -4378,13 +4783,13 @@ function runCommittee(opts) {
     if (member.demo) return Promise.resolve(localResult(member, "체험 모드 · 내장 엔진", prompt, t0));
     /* 엉뚱한 슬롯의 키(다른 제공사 키·공백 섞임)는 API 를 부르지 않고 바로 알려 준다 */
     var shape = keyShapeIssue(member.provider, member.key);
-    if (shape) return Promise.resolve(localResult(member, shape, prompt, t0));
+    if (shape) return Promise.resolve(localResult(member, shape, prompt, t0, "키 형식 오류"));
     return Promise.resolve().then(function () {
       return callOne(member, prompt);
     }).then(function (out) {
       var text = out && typeof out === "object" ? out.text : out;
       var parsed = parseCommitteeReply(text, { fixed: sel.fixed, excluded: sel.excluded });
-      if (!parsed.ok) return localResult(member, "AI 응답을 해석하지 못해 내장 엔진으로 대신", prompt, t0);
+      if (!parsed.ok) return localResult(member, "AI 응답을 해석하지 못해 내장 엔진으로 대신", prompt, t0, "응답 해석 실패");
       return {
         index: member.index, slot: member.slot, name: member.name, emoji: member.emoji, tag: member.tag,
         perspective: member.perspective, provider: member.provider, providerLabel: member.providerLabel,
@@ -4397,7 +4802,7 @@ function runCommittee(opts) {
       };
     }).catch(function (err) {
       var msg = err && err.message ? friendlyAIError(member, String(err.message)) : "AI 호출 실패";
-      return localResult(member, msg.slice(0, 160), prompt, t0);
+      return localResult(member, msg.slice(0, 160), prompt, t0, tuneErrorShort(member.provider, err));
     });
   });
   return Promise.all(jobs).then(function (results) {
@@ -4548,7 +4953,7 @@ function formatDate(iso) {
 var DEFAULT_KEYS = {
   selected: "gemini",
   providers: {
-    gemini: { key: "", model: "gemini-3.6-flash" },
+    gemini: { key: "", model: "gemini-2.5-flash-lite" },
     chatgpt: { key: "", model: "gpt-6-luna" },
     claude: { key: "", model: "claude-sonnet-4-5" },
     groq: { key: "", model: "openai/gpt-oss-20b" },
@@ -4865,7 +5270,11 @@ var LottoCore = {
   AI_FALLBACK_MODELS: AI_FALLBACK_MODELS, aiFallbackModels: aiFallbackModels, aiShouldFallback: aiShouldFallback,
   GEMINI_FALLBACK_MODELS: GEMINI_FALLBACK_MODELS, GEMINI_FALLBACK_STATUS: GEMINI_FALLBACK_STATUS,
   aiAuthFailure: aiAuthFailure, aiQuotaExceeded: aiQuotaExceeded, finishAIError: finishAIError,
+  isGoogleAuthKey: isGoogleAuthKey, vertexExpressRequest: vertexExpressRequest,
+  aiRequestVariants: aiRequestVariants, aiHostRetryable: aiHostRetryable, aiTimeoutError: aiTimeoutError,
+  VERTEX_EXPRESS_ENDPOINT: VERTEX_EXPRESS_ENDPOINT,
   testAIKey: testAIKey, aiTestErrorText: aiTestErrorText, AI_TEST_PROMPT: AI_TEST_PROMPT,
+  AI_TEST_TIMEOUT_MS: AI_TEST_TIMEOUT_MS,
   storeGet: storeGet, storeSet: storeSet, storeRemove: storeRemove,
   historyList: historyList, historyAdd: historyAdd, historyRemove: historyRemove,
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
@@ -4893,9 +5302,13 @@ var LottoCore = {
   fractalResonance: fractalResonance, pairMacroMap: pairMacroMap,
   TUNE_FREQ_CANDIDATES: TUNE_FREQ_CANDIDATES, TUNE_PAIR_CANDIDATES: TUNE_PAIR_CANDIDATES,
   TUNE_TIMEOUT_MS: TUNE_TIMEOUT_MS, TUNE_MAX_TOKENS: TUNE_MAX_TOKENS,
+  TUNE_TOTAL_BUDGET_MS: TUNE_TOTAL_BUDGET_MS, TUNE_MIN_ATTEMPT_MS: TUNE_MIN_ATTEMPT_MS,
   tuneKeyProviders: tuneKeyProviders, buildTuneBrief: buildTuneBrief, tunePrompt: tunePrompt,
   parseTuneText: parseTuneText, tuneNumbers: tuneNumbers, builtinTune: builtinTune,
   applyTune: applyTune, tuneLabel: tuneLabel, tuneSnapshot: tuneSnapshot, orchestrateTune: orchestrateTune,
+  tuneErrorShort: tuneErrorShort, tuneFailEntry: tuneFailEntry, tuneFailureSummary: tuneFailureSummary,
+  tuneRouteLine: tuneRouteLine, tuneRouteDetail: tuneRouteDetail, tuneAttempt: tuneAttempt,
+  orchestrateTuneMulti: orchestrateTuneMulti,
   pairLatest: pairLatest, pairPhases: pairPhases, pairResonance: pairResonance,
   pairHarmonicAffinity: pairHarmonicAffinity, pairChordAffinity: pairChordAffinity,
   pairIntegrate: pairIntegrate, pairPercent: pairPercent, runPair: runPair,
@@ -4932,7 +5345,7 @@ var LottoCore = {
   MODE_AI_KEY: MODE_AI_KEY, MODE_AI_MODES: MODE_AI_MODES, emptyModeAI: emptyModeAI,
   loadModeAI: loadModeAI, saveModeAI: saveModeAI, modeAIGet: modeAIGet,
   modeAIPut: modeAIPut, modeAIClear: modeAIClear, totalAiPrompt: totalAiPrompt,
-  AUDIO_PLANS: AUDIO_PLANS, audioPlan: audioPlan, CARRIER_LOW: CARRIER_LOW, CARRIER_MID: CARRIER_MID,
+  AUDIO_PLANS: AUDIO_PLANS, audioPlan: audioPlan, pairAudioPlan: pairAudioPlan, CARRIER_LOW: CARRIER_LOW, CARRIER_MID: CARRIER_MID,
   INTERFERENCE: INTERFERENCE, interferenceWeights: interferenceWeights,
   backgroundWave: backgroundWave, cosmicHarmonic: cosmicHarmonic,
   pad2: pad2, formatDate: formatDate,
@@ -4944,7 +5357,8 @@ var LottoCore = {
   keyShapeIssue: keyShapeIssue, KEY_PREFIX: KEY_PREFIX,
   committeeCommon: committeeCommon, committeeLocalPick: committeeLocalPick, committeeLocalReason: committeeLocalReason,
   friendlyAIError: friendlyAIError,
-  committeeMetaText: committeeMetaText, runCommittee: runCommittee, PERSPECTIVES: PERSPECTIVES,
+  committeeMetaText: committeeMetaText, committeeMemberStatus: committeeMemberStatus,
+  committeeStatusSummary: committeeStatusSummary, runCommittee: runCommittee, PERSPECTIVES: PERSPECTIVES,
   COMMITTEE_KEY: COMMITTEE_KEY, COMMITTEE_SLOTS: COMMITTEE_SLOTS, COMMITTEE_MIN: COMMITTEE_MIN, COMMITTEE_MAX: COMMITTEE_MAX,
   defaultDraws: defaultDraws, defaultStats: defaultStats, invalidateStats: invalidateStats,
   addDraw: addDraw, dataBadge: dataBadge,

@@ -340,7 +340,7 @@ test('v17 화면: 결과 카드에 🛰️ 10행성 공전 배경파가 남는�
 
 test('v17 배포: sw.js 캐시 v32 · v17 안내 · 이전 이력 유지', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
   assert.match(sw, /v32: '🍀 AI 로또 발급기' v17/);
   assert.match(sw, /v31: '🍀 AI 로또 발급기' v16/, 'v16 이력도 남는다');
   assert.ok(sw.includes('1:1 공명'), sw.slice(0, 400));
