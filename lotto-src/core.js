@@ -1045,7 +1045,7 @@ var _planetSpecCache = null;
 function planetRadiusOf(au) {
   var a = Number(au) || 0;
   if (a <= 0) return 0;
-  return 1.15 + 4.0 * Math.pow(a / 30.07, 0.45);
+  return 1.35 + 4.0 * Math.pow(a / 30.07, 0.45);
 }
 
 /* 10개 천체의 무대 사양 — id·이름·Hz·색·반지름·각속도·박자·궤도 기울기 */
