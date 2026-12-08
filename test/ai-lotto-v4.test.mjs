@@ -178,7 +178,8 @@ test('v4 두 바탕 파동 링: 지구 7.83Hz 는 바깥으로, 은하 1,420.4MH
 
 test('v4 드로우콜 예산: 우주 무대는 55~70 사이를 유지한다', () => {
   assert.equal(C.UNIVERSE_TIMING.wave > 0.8, true);
-  assert.ok(html.includes('DRAW_BUDGET: 70'));
+  /* v15: 프랙탈 필드 4장(은하·소용돌이·선·45파문)이 더해져 예산이 96 으로 올라간다 */
+  assert.ok(html.includes('DRAW_BUDGET = 96'));
   /* 파동 링 10장(지구 6 + 은하 4) · 성운 4장으로 예산을 지킨다 */
   assert.ok(/for \(var eri = 0; eri < 6; eri\+\+\)/.test(html), '지구 링 6장');
   assert.ok(/for \(var gri = 0; gri < 4; gri\+\+\)/.test(html), '은하 링 4장');

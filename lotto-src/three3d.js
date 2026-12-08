@@ -306,6 +306,224 @@ var Lotto3DKit = (function () {
     return im;
   }
 
+  /* ═══════════════ v15 🌀 프랙탈 우주 필드 ═══════════════
+     같은 황금각(137.5°)·같은 φ(1.618) 배율의 모양이 세 층으로 겹친다.
+       · macro — 은하 나선팔 3줄 (Points 1장)
+       · mid   — 황금각 피보나치 소용돌이 3겹 (Points 1장)
+       · lines — φ 배로 커지는 연속 소용돌이 3가닥 (LineSegments 1장)
+       · rings — 45개 공 주변 자기유사 파문 고리 (InstancedMesh 1장)
+     드로우콜은 4장만 쓴다. 〰️ 주파수와 ⚛️ 1:1 공명 두 무대가 같은 필드를 공유한다. */
+  function fractalSpecFallback() {
+    return {
+      phi: 1.618033988749895, goldenAngleRad: 2.399963229728653, goldenAngleDeg: 137.50776405003785,
+      scales: [1, 1.618033988749895, 2.618033988749895], microCount: 45,
+      weights: { micro: 0.5, mid: 0.30901699437494745, macro: 0.19098300562505258 }
+    };
+  }
+
+  function fractalField(scene, opts) {
+    opts = opts || {};
+    var spec = (CORE && CORE.fractalSpec) ? CORE.fractalSpec() : fractalSpecFallback();
+    var phi = spec.phi, ga = spec.goldenAngleRad || spec.goldenAngleDeg * Math.PI / 180;
+    var baseColor = new THREE.Color(opts.color || "#ffd66b");
+    var group = new THREE.Group();
+    group.name = "fractalField";
+    scene.add(group);
+    var spin = new THREE.Group();
+    group.add(spin);
+
+    /* ── macro: 은하 나선팔 3줄 ── 반지름 φ^0~φ^4, 팔 간격 120° */
+    var macroCount = opts.macroCount || 1200;
+    var mPos = [], mCol = [], c = new THREE.Color();
+    var baseR = opts.macroRadius || 2.6;
+    var macroY = opts.macroY == null ? -3.0 : opts.macroY;
+    for (var i = 0; i < macroCount; i++) {
+      var arm = i % 3;
+      var t = i / macroCount;
+      var r = baseR * Math.pow(phi, t * 4);
+      var a = arm * (Math.PI * 2 / 3) + Math.log(r / baseR + 1) * 6.2;
+      mPos.push(Math.cos(a) * r, macroY + Math.sin(t * Math.PI * 2 + arm) * 0.5, Math.sin(a) * r);
+      c.copy(baseColor).multiplyScalar(0.18 + t * 0.5 + Math.random() * 0.22);
+      mCol.push(c.r, c.g, c.b);
+    }
+    var macroGeo = new THREE.BufferGeometry();
+    macroGeo.setAttribute("position", new THREE.Float32BufferAttribute(mPos, 3));
+    macroGeo.setAttribute("color", new THREE.Float32BufferAttribute(mCol, 3));
+    var macroMat = new THREE.PointsMaterial({
+      size: opts.macroSize || 0.09, vertexColors: true, transparent: true, opacity: 0.75,
+      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+      map: glowTexture("fractalmacro", "rgba(255,255,255,0.95)", "rgba(255,255,255,0.5)"), alphaTest: 0.01
+    });
+    var macro = new THREE.Points(macroGeo, macroMat);
+    spin.add(macro);
+
+    /* ── mid: 황금각 피보나치 소용돌이 3겹 ── 같은 모양을 φ 배로 키운 자기닮음 */
+    var midPer = opts.midPer || 90;
+    var midR = opts.midRadius || 1.5;
+    var dPos = [], dCol = [];
+    for (var L = 0; L < 3; L++) {
+      var rr = midR * Math.pow(phi, L);
+      for (var k = 0; k < midPer; k++) {
+        var pt = (CORE && CORE.goldenSpiralPoint) ? CORE.goldenSpiralPoint(k, { count: midPer, radius: rr, phase: L * 1.15 }) : null;
+        var px = pt ? pt.x : Math.cos(k * ga) * rr * Math.sqrt((k + 0.5) / midPer);
+        var py = pt ? pt.y : Math.sin(k * ga) * rr * Math.sqrt((k + 0.5) / midPer);
+        dPos.push(px, (opts.midY == null ? 0.2 : opts.midY) + py * 0.42, py * 0.28);
+        c.copy(baseColor).multiplyScalar(0.32 + L * 0.18 + (k / midPer) * 0.28);
+        dCol.push(c.r, c.g, c.b);
+      }
+    }
+    var midGeo = new THREE.BufferGeometry();
+    midGeo.setAttribute("position", new THREE.Float32BufferAttribute(dPos, 3));
+    midGeo.setAttribute("color", new THREE.Float32BufferAttribute(dCol, 3));
+    var midMat = new THREE.PointsMaterial({
+      size: opts.midSize || 0.075, vertexColors: true, transparent: true, opacity: 0.82,
+      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+      map: glowTexture("fractalmid", "rgba(255,255,255,0.95)", "rgba(180,230,255,0.45)"), alphaTest: 0.01
+    });
+    var mid = new THREE.Points(midGeo, midMat);
+    spin.add(mid);
+
+    /* ── lines: φ 배로 커지는 연속 황금 소용돌이 3가닥 ── */
+    var linePos = [];
+    var seg = opts.lineSegments || 78;
+    for (var L2 = 0; L2 < 3; L2++) {
+      var r0 = (opts.lineRadius || 1.0) * Math.pow(phi, L2);
+      var prev = null;
+      for (var s = 0; s <= seg; s++) {
+        var tt = s / seg;
+        var ang = tt * 6.2 + L2 * 1.15;
+        var rad = r0 * Math.pow(phi, tt);
+        var cur = [Math.cos(ang) * rad, (opts.midY == null ? 0.2 : opts.midY) + Math.sin(ang) * rad * 0.42, Math.sin(ang) * rad * 0.28];
+        if (prev) { linePos.push(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2]); }
+        prev = cur;
+      }
+    }
+    var lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(linePos, 3));
+    var lineMat = new THREE.LineBasicMaterial({
+      color: baseColor.clone(), transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    var lines = new THREE.LineSegments(lineGeo, lineMat);
+    spin.add(lines);
+
+    /* ── rings: 45개 공 주변 자기유사 파문 고리 (인스턴스 1장) ── */
+    var ringCount = opts.ringCount || spec.microCount || 45;
+    var ringGeo = new THREE.RingGeometry(0.78, 1.0, 26);
+    var ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    var rings = new THREE.InstancedMesh(ringGeo, ringMat, ringCount);
+    rings.frustumCulled = false;
+    var dummy = new THREE.Object3D();
+    var tint = new THREE.Color();
+    for (var ri = 0; ri < ringCount; ri++) {
+      tint.copy(baseColor).multiplyScalar(0.5 + (ri % 3) * 0.22);
+      if (rings.setColorAt) rings.setColorAt(ri, tint);
+      dummy.position.set(0, -999, 0);
+      dummy.scale.setScalar(0.001);
+      dummy.updateMatrix();
+      rings.setMatrixAt(ri, dummy.matrix);
+    }
+    if (rings.instanceColor) rings.instanceColor.needsUpdate = true;
+    group.add(rings);
+
+    function setColor(hex) {
+      baseColor.set(hex || "#ffd66b");
+      macroMat.color.setHex(0xffffff);
+      midMat.color.setHex(0xffffff);
+      lineMat.color.copy(baseColor);
+      ringMat.color.setHex(0xffffff);
+      var col = new THREE.Color();
+      for (var j = 0; j < ringCount; j++) {
+        col.copy(baseColor).multiplyScalar(0.5 + (j % 3) * 0.22);
+        if (rings.setColorAt) rings.setColorAt(j, col);
+      }
+      if (rings.instanceColor) rings.instanceColor.needsUpdate = true;
+    }
+
+    /* posFn(i) 가 돌려주는 자리(공·노드)에 파문을 걸고, 없으면 황금 소용돌이 위에 둔다.
+       고리 반지름은 층마다 φ 배 — 45개가 같은 모양으로 다른 크기다. */
+    function update(dt, time, posFn, camera) {
+      spin.rotation.y = time * 0.045;
+      spin.rotation.x = Math.sin(time * 0.07) * 0.05;
+      var diskR = opts.ringRadius || 4.6;
+      for (var i2 = 0; i2 < ringCount; i2++) {
+        var p = posFn ? posFn(i2) : null;
+        var x, y, z, extraScale;
+        if (p) {
+          x = p.x; y = p.y; z = p.z; extraScale = p.scale || 1;
+        } else {
+          var sp = (CORE && CORE.goldenSpiralPoint) ? CORE.goldenSpiralPoint(i2, { count: ringCount, radius: diskR, phase: time * 0.05 }) : null;
+          x = sp ? sp.x : Math.cos(i2 * ga) * diskR * Math.sqrt((i2 + 0.5) / ringCount);
+          var sy = sp ? sp.y : Math.sin(i2 * ga) * diskR * Math.sqrt((i2 + 0.5) / ringCount);
+          y = (opts.ringY == null ? -0.1 : opts.ringY) + sy * 0.42;
+          z = sy * 0.26;
+          extraScale = 1;
+        }
+        var tier = i2 % 3;
+        var pulse = 0.5 + 0.5 * Math.sin(time * 2.1 + i2 * ga);
+        var s2 = (opts.ringBase || 0.30) * Math.pow(phi, tier) * extraScale * (0.72 + 0.5 * pulse);
+        dummy.position.set(x, y, z);
+        if (camera) dummy.quaternion.copy(camera.quaternion);
+        dummy.scale.set(s2, s2, 1);
+        dummy.updateMatrix();
+        rings.setMatrixAt(i2, dummy.matrix);
+      }
+      rings.instanceMatrix.needsUpdate = true;
+      rings.material.opacity = 0.18 + 0.16 * Math.abs(Math.sin(time * 1.15));
+      macroMat.opacity = 0.6 + 0.18 * Math.abs(Math.sin(time * 0.6));
+      midMat.opacity = 0.72 + 0.16 * Math.abs(Math.sin(time * 0.9));
+    }
+
+    return {
+      group: group, macro: macro, mid: mid, lines: lines, rings: rings,
+      spec: spec, update: update, setColor: setColor, ringCount: ringCount,
+      calls: 4
+    };
+  }
+
+  /* 2D 폴백의 프랙탈 — 같은 황금각·같은 φ 배율을 캔버스로 그린다 */
+  function drawFractal2D(g, cx, cy, R, time, color, opts) {
+    opts = opts || {};
+    var spec = (CORE && CORE.fractalSpec) ? CORE.fractalSpec() : fractalSpecFallback();
+    var phi = spec.phi, ga = spec.goldenAngleRad || spec.goldenAngleDeg * Math.PI / 180;
+    g.save();
+    g.translate(cx, cy);
+    /* φ 배로 커지는 연속 소용돌이 3가닥 */
+    for (var L = 0; L < 3; L++) {
+      var base = R * Math.pow(phi, L - 1.1);
+      var rot = time * 0.05 * (L % 2 ? -1 : 1) + L * 1.15;
+      g.beginPath();
+      for (var i = 0; i < 100; i++) {
+        var tt = i / 99;
+        var rad = base * Math.pow(phi, tt);
+        var ang = rot + tt * 6.2;
+        var x = Math.cos(ang) * rad, y = Math.sin(ang) * rad * 0.42;
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.strokeStyle = hexRgba(color || "#ffd66b", (0.20 - L * 0.04).toFixed(3));
+      g.lineWidth = L === 2 ? 1.5 : 1.0;
+      g.stroke();
+    }
+    /* 45개 공 주변 자기유사 파문 — 황금각 소용돌이 위에 층마다 φ 배 고리 */
+    var count = opts.count || 45;
+    for (var k = 0; k < count; k++) {
+      var q = (CORE && CORE.goldenSpiralPoint) ? CORE.goldenSpiralPoint(k, { count: count, radius: R * 0.95, phase: time * 0.04 }) : null;
+      if (!q) break;
+      var qx = q.x, qy = q.y * 0.42;
+      var tier = k % 3;
+      var pulse = 0.5 + 0.5 * Math.sin(time * 1.9 + k * ga);
+      var rr = (2.0 + tier * 1.5) * (0.75 + pulse * 0.55);
+      g.strokeStyle = hexRgba(color || "#ffd66b", (0.32 - tier * 0.07).toFixed(3));
+      g.lineWidth = 0.8;
+      g.beginPath(); g.arc(qx, qy, rr, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = hexRgba(color || "#ffd66b", 0.55);
+      g.beginPath(); g.arc(qx, qy, 1.2, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+
   /* 한 손가락 회전 · 두 손가락 핀치 줌 · 휠 줌 */
   function attachOrbit(canvas, cam, updateCamera, opts) {
     opts = opts || {};
@@ -412,6 +630,7 @@ var Lotto3DKit = (function () {
     canvas2d: canvas2d, ballTexture: ballTexture, glowTexture: glowTexture, nebulaTexture: nebulaTexture,
     earthTexture: earthTexture, cloudTexture: cloudTexture,
     nodeTexture: nodeTexture, starField: starField, addInstanced: addInstanced, attachOrbit: attachOrbit,
+    fractalField: fractalField, drawFractal2D: drawFractal2D, fractalSpecFallback: fractalSpecFallback,
     toadPhases: toadPhases, orbitPos: orbitPos, makeEnv: makeEnv, hexRgba: hexRgba,
     ballColor: function (n) { return CORE ? CORE.ballColor(n) : "#ffd66b"; },
     ballTextColor: function (n) { return CORE ? CORE.ballTextColor(n) : "#3a2a00"; }
@@ -2193,6 +2412,7 @@ var LottoUniverse = (function () {
   var CORE = (typeof window !== "undefined" && window.LottoCore) ? window.LottoCore : null;
   var TIMING = (CORE && CORE.UNIVERSE_TIMING) || { wave: 1.7, align: 1.5, total: 3.6, waves: 3 };
   var GALAXY_ROT = 0.55;
+  var DRAW_BUDGET = 96;   /* v15: 프랙탈 필드 4장을 더해도 96 이하 */
 
   /* 주파수별 우주 색·속도 */
   var STYLES = {
@@ -2403,6 +2623,12 @@ var LottoUniverse = (function () {
       scene.add(echoRings);
     }
 
+    /* ── 🌀 v15: 프랙탈 우주 필드 — 은하 나선팔 · 황금각 소용돌이 · 45개 공 파문 (4 드로우콜) ── */
+    var fractal = K.fractalField(scene, {
+      camera: camera, color: "#ffd66b", macroY: -3.4, macroRadius: 2.2,
+      midY: 0.35, midRadius: 1.1, lineRadius: 0.9, ringRadius: 6.2, ringY: 0.1, ringBase: 0.26
+    });
+
     /* ── 카메라 ── */
     function updateCamera() {
       var x = cam.target.x + cam.dist * Math.sin(cam.theta) * Math.cos(cam.phi);
@@ -2531,6 +2757,7 @@ var LottoUniverse = (function () {
       ionoGlow.material.color.setHex(state.cosmic ? 0x8ff0d8 : st.hex);
       for (var er2 = 0; er2 < earthRings.length; er2++) earthRings[er2].mat.color.setHex(EARTH_RING_HEX);
       for (var gr2 = 0; gr2 < galaxyRings.length; gr2++) galaxyRings[gr2].mat.color.setHex(GALAXY_RING_HEX);
+      fractal.setColor(st.css);
     }
 
     function tick(dt, time) {
@@ -2612,6 +2839,17 @@ var LottoUniverse = (function () {
         echoRings.material.opacity = state.playing ? 0.5 : 0.72;
       }
 
+      /* 🌀 v15: 45개 공 주변 자기유사 파문 — 공을 따라다니며 φ 배로 맥동한다 */
+      fractal.update(dt, time, function (i3) {
+        var nd3 = nodes[i3];
+        if (!nd3) return null;
+        var sp3 = nd3.sprite;
+        return {
+          x: sp3.position.x, y: sp3.position.y, z: sp3.position.z,
+          scale: (state.playing && state.selected.indexOf(nd3.n) >= 0) ? 1.25 : 1
+        };
+      }, camera);
+
       /* 은하·성운 회전 + 🌍 지구 자전(구름은 조금 더 빨리) */
       galaxy.rotation.y = time * 0.035 * st.speed;
       galaxy.rotation.x = -1.15 + Math.sin(time * 0.07) * 0.03;
@@ -2677,10 +2915,12 @@ var LottoUniverse = (function () {
     return {
       mode: "3d", scene: scene, camera: camera, renderer: renderer, state: state,
       echo: { info: echoInfo, numbers: echoItems.map(function (c) { return c.n; }), rings: !!echoRings },
+      fractal: { spec: fractal.spec, rings: fractal.ringCount, calls: fractal.calls, field: fractal },
       play: play, idle: idle, setHz: setHz, burst: burst,
       pause: function () { state.active = false; last = 0; },
       resume: function () { state.active = true; last = 0; },
       setCamera: function (theta, phi, dist) { cam.theta = theta; cam.phi = phi; cam.dist = dist; updateCamera(); },
+      stats: function () { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, budget: DRAW_BUDGET }; },
       resize: resize,
       dispose: function () { if (raf) cancelAnimationFrame(raf); renderer.dispose(); }
     };
@@ -2862,6 +3102,8 @@ var LottoUniverse = (function () {
         ctx.lineWidth = 8; ctx.stroke();
       }
       ctx.restore();
+      /* 🌀 v15 프랙탈 — 황금각 137.5° 자기유사 소용돌이 3층 + 45개 공 주변 파문 */
+      K.drawFractal2D(ctx, cx, cy, Math.min(W2, H2) * 0.62, time, st.css, { count: 45 });
       /* 🌍 3D 지구본 대신 2D 로 그리는 푸른 지구 — 바다·대륙·구름·대기권 오라 */
       drawEarth(ctx, cx, cy, Math.min(W2, H2) * 0.135, time);
 
@@ -2988,6 +3230,7 @@ var LottoUniverse = (function () {
     return {
       mode: "2d", state: state, play: play, idle: idle, setHz: setHz,
       echo: { info: echo2d, numbers: echo2dCodes.map(function (c) { return c.n; }), rings: echo2dCodes.length > 0 },
+      fractal: { mode: "2d", spec: (CORE && CORE.fractalSpec) ? CORE.fractalSpec() : fractalSpecFallback(), rings: 45, calls: 0 },
       pause: function () { state.active = false; lastT = 0; },
       resume: function () { state.active = true; lastT = 0; },
       setCamera: function () {}, resize: resize,
@@ -3012,7 +3255,7 @@ var LottoUniverse = (function () {
     return r;
   }
 
-  return { create: create, STYLES: STYLES, styleFor: styleFor, TIMING: TIMING, DRAW_BUDGET: 70 };
+  return { create: create, STYLES: STYLES, styleFor: styleFor, TIMING: TIMING, DRAW_BUDGET: DRAW_BUDGET };
 })();
 
 if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
@@ -3120,6 +3363,12 @@ var LottoPair = (function () {
     }));
     iono.scale.set(4.4, 4.4, 1);
     scene.add(iono);
+
+    /* ── 🌀 v15: 프랙탈 우주 필드 — 은하 나선팔 · 황금각 소용돌이 · 45개 후보 파문 (4 드로우콜) ── */
+    var fractal = K.fractalField(scene, {
+      camera: camera, color: "#ffd66b", macroY: -2.6, macroRadius: 2.0,
+      midY: 0.2, midRadius: 1.0, lineRadius: 0.85, ringRadius: 4.9, ringY: 0.05, ringBase: 0.27
+    });
 
     /* 발신 공 6 · 짝꿍 공 6 (스프라이트 — 숫자가 읽힌다) */
     var texCache = {};
@@ -3427,9 +3676,22 @@ var LottoPair = (function () {
         sweepMat.opacity = 0.46 + 0.24 * Math.abs(Math.sin(time * 5.2));
       }
 
+      /* 🌀 v15: 프랙탈 — 45개 후보가 황금각 소용돌이 위에서 φ 배 파문으로 맥동하고,
+         락온된 짝꿍 공 자리는 더 큰 파문으로 빛난다 */
+      fractal.update(dt, time, function (i4) {
+        for (var q4 = 0; q4 < state.pairs.length; q4++) {
+          if (state.pairs[q4].to === (i4 + 1)) {
+            var pp4 = partners[q4];
+            if (pp4 && pp4.sprite.visible) {
+              return { x: pp4.sprite.position.x, y: pp4.sprite.position.y, z: pp4.sprite.position.z, scale: 1.6 };
+            }
+          }
+        }
+        return null;
+      }, camera);
+
       /* 지구·별·성운은 천천히 숨 쉰다 */
-      earthMesh.rotation.y += dt * (state.playing ? 0.14 : 0.06);
-      cloudMesh.rotation.y += dt * (state.playing ? 0.2 : 0.09);
+      earthMesh.rotation.y += dt * (state.playing ? 0.14 : 0.06);      cloudMesh.rotation.y += dt * (state.playing ? 0.2 : 0.09);
       iono.scale.setScalar(4.4 + Math.sin(time * 1.1) * 0.22 + (scanning ? 0.5 : 0));
       iono.material.opacity = 0.34 + 0.1 * Math.abs(Math.sin(time * 0.9));
       nebula.material.opacity = 0.38 + 0.06 * Math.sin(time * 0.3);
@@ -3465,6 +3727,7 @@ var LottoPair = (function () {
 
     return {
       mode: "3d", scene: scene, camera: camera, renderer: renderer, state: state,
+      fractal: { spec: fractal.spec, rings: fractal.ringCount, calls: fractal.calls, field: fractal },
       play: play, idle: idle, setSources: setSources, resize: resize,
       pause: function () { state.active = false; last = 0; },
       resume: function () { state.active = true; last = 0; },
@@ -3573,6 +3836,8 @@ var LottoPair = (function () {
         ctx.strokeStyle = "rgba(150,190,255,0.10)"; ctx.lineWidth = 7; ctx.stroke();
       }
       ctx.restore();
+      /* 🌀 v15 프랙탈 — 황금각 137.5° 자기유사 소용돌이 3층 + 45개 후보 파문 */
+      K.drawFractal2D(ctx, cx, cy, Math.min(W, H) * 0.55, time, "#ffd66b", { count: 45 });
       /* 지구 슈만(에메랄드)·은하(보라) 바탕 파동 */
       for (var e = 0; e < 3; e++) {
         var el = ((time * 0.5 + e / 3) % 1);
@@ -3695,6 +3960,7 @@ var LottoPair = (function () {
 
     return {
       mode: "2d", state: state, ctx2d: ctx,
+      fractal: { mode: "2d", spec: (CORE && CORE.fractalSpec) ? CORE.fractalSpec() : fractalSpecFallback(), rings: 45, calls: 0 },
       play: function (result, doneCb) {
         state.pairs = (result && result.pairs ? result.pairs : []).slice();
         state.sources = (result && result.sources ? result.sources : []).slice();

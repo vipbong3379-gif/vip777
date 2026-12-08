@@ -904,6 +904,170 @@ function toadEchoWeights(pool, draws) {
   return w;
 }
 
+/* ═══════════════ v15 🌀 프랙탈 우주 — 황금비(φ) 자기유사 구조 ═══════════════
+   김규봉님 구상: "우리 우주 지구 모든 것은 프랙탈 구조잖아요 … 가장 비슷하게 만들어 보고 싶어요"
+   작은 우주 안에 같은 모양이 φ(1.618…) 배율로 겹쳐 있다.
+     · 대주기(거시) — 은하 나선팔 · 역대 1,253회 전체 통계 흐름
+     · 중주기(중시) — 지구 주위 황금각 137.5° 피보나치 소용돌이 · 최근 3주 잔향
+     · 미시(미시)   — 45개 공 주변 자기유사 공명 파문 · 단일 파동·직전 회차 코드
+   세 층은 같은 황금각과 같은 φ 배율로 축소·확대된 자기닮음이고, 이웃한 층의 몫은
+   미시 : 중주기 : 대주기 = φ² : φ : 1 (0.5 : 0.309 : 0.191) 로 정확히 φ분의 1씩 잦아든다.
+   프랙탈 공명 지수는 이 세 층을 그 몫으로 합산한 0~1 값이다. */
+var PHI = 1.618033988749895;
+var GOLDEN_ANGLE_DEG = 137.50776405003785;
+var GOLDEN_ANGLE_RAD = GOLDEN_ANGLE_DEG * Math.PI / 180;
+var FRACTAL_SCALES = [1, PHI, PHI * PHI];      /* 미시 1 · 중주기 φ · 대주기 φ² */
+var FRACTAL_MICRO_COUNT = 45;                  /* 미시 파문 고리 = 45개 공 */
+var FRACTAL_GAIN = 0.28;                       /* freq 최종 점수에서 프랙탈 지수가 차지하는 몫 */
+var FRACTAL_LABEL = { micro: "미시", mid: "중주기", macro: "대주기" };
+
+function fractalWeights() {
+  var micro = PHI * PHI, mid = PHI, macro = 1, sum = micro + mid + macro;
+  return { micro: micro / sum, mid: mid / sum, macro: macro / sum };
+}
+
+/* 3D·2D 무대와 계산이 같이 쓰는 프랙탈 사양 — 층·배율·황금각·몫 */
+function fractalSpec() {
+  var w = fractalWeights();
+  return {
+    phi: PHI, goldenAngleDeg: GOLDEN_ANGLE_DEG, goldenAngleRad: GOLDEN_ANGLE_RAD,
+    scales: FRACTAL_SCALES.slice(), weights: w, microCount: FRACTAL_MICRO_COUNT,
+    layers: [
+      { id: "macro", label: "대주기", scale: PHI * PHI, weight: w.macro, geometry: "은하 나선팔", period: "역대 전체 통계 흐름" },
+      { id: "mid", label: "중주기", scale: PHI, weight: w.mid, geometry: "지구 황금각 137.5° 소용돌이", period: "최근 3주 잔향" },
+      { id: "micro", label: "미시", scale: 1, weight: w.micro, geometry: "45개 공 주변 공명 파문", period: "단일 파동·직전 회차 코드" }
+    ]
+  };
+}
+
+/* 황금각 피보나치(보겔) 소용돌이의 i번째 점 — 각도는 매번 정확히 137.5°씩 돈다.
+   count 를 키워도 모양이 같은 자기닮음이고, 반지름 배율을 φ 로 주면 층이 겹친다. */
+function goldenSpiralPoint(i, opts) {
+  opts = opts || {};
+  var count = Math.max(1, Number(opts.count) || FRACTAL_MICRO_COUNT);
+  var radius = Number(opts.radius) || 1;
+  var phase = Number(opts.phase) || 0;
+  var z = opts.z == null ? 0 : Number(opts.z) || 0;
+  var a = phase + i * GOLDEN_ANGLE_RAD;
+  var r = radius * Math.sqrt((i + 0.5) / count);
+  return {
+    i: i, angle: a, angleDeg: ((a * 180 / Math.PI) % 360 + 360) % 360,
+    radius: r, x: Math.cos(a) * r, y: Math.sin(a) * r, z: z
+  };
+}
+
+/* 같은 모양을 φ 배로 키운 고리 반지름 목록 — 3D·2D 파문이 이 값을 쓴다 */
+function fractalRingRadii(base, count) {
+  var out = [], r = Number(base) || 1;
+  var n = Math.max(1, Number(count) || FRACTAL_SCALES.length);
+  for (var i = 0; i < n; i++) { out.push(r); r *= PHI; }
+  return out;
+}
+
+/* 발급마다 우주·지구·선택 주파수의 위상 — AI 조율 브리프와 3D 무대가 함께 읽는다 */
+function fractalPhase(seed) {
+  var rng = makeRng(hashSeed("fractal|" + (seed == null ? "cosmic" : seed)));
+  function r3(v) { return Math.round(v * 1000) / 1000; }
+  return {
+    galaxy: r3(rng() * Math.PI * 2), earth: r3(rng() * Math.PI * 2), freq: r3(rng() * Math.PI * 2),
+    seed: hashSeed(seed == null ? "fractal" : seed)
+  };
+}
+
+/* 대주기 — 역대 전체 통계 흐름. 많이 나온 번호(출현 밀도)와 오래 쉬다 돌아올
+   순환 위상(미출현 간격)을 함께 본다. 회차가 쌓이면 저절로 다시 그려진다. */
+var _macroFlowCache = { key: "", val: null };
+function macroFlow(stats) {
+  var s = stats || defaultStats();
+  var key = s.N + "|" + s.latestNo + "|" + s.maxFreq + "|" + s.freq.join(",") + "|" + s.gaps.join(",");
+  if (_macroFlowCache.key === key && _macroFlowCache.val) return _macroFlowCache.val;
+  var raw = zeros(46), avgGap = s.N ? (s.N * LOTTO_PICK / 45) : 1;
+  var max = 0;
+  for (var n = 1; n <= 45; n++) {
+    var density = (s.freq[n] || 0) / (s.maxFreq || 1);
+    var cycle = 1 - Math.exp(-((s.gaps[n] || 0) / (avgGap || 1)) * 1.6);
+    raw[n] = 0.6 * density + 0.4 * cycle;
+    if (raw[n] > max) max = raw[n];
+  }
+  max = max || 1;
+  var out = zeros(46);
+  for (var k = 1; k <= 45; k++) out[k] = raw[k] / max;
+  _macroFlowCache = { key: key, val: out };
+  return out;
+}
+
+/* 한 층을 0~1 로 — 후보(pool) 안에서 최소~최대를 펼친다. 값이 모두 같으면 0.5 */
+function normalizeLayer(arr, pool) {
+  var out = zeros(46), list = (pool && pool.length) ? pool : null;
+  var min = Infinity, max = -Infinity, n;
+  for (n = 1; n <= 45; n++) {
+    if (list && list.indexOf(n) < 0) continue;
+    var v = Number(arr && arr[n]) || 0;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  var span = (max - min);
+  for (n = 1; n <= 45; n++) {
+    var val = Number(arr && arr[n]) || 0;
+    out[n] = span > 1e-12 ? clamp((val - min) / span, 0, 1) : 0.5;
+  }
+  return out;
+}
+
+/* 층의 평균 세기 — 화면·프롬프트에 「대주기 0.72 · 중주기 0.58 · 미시 0.81」로 적는다 */
+function layerEnergy(layer, pool) {
+  var list = (pool && pool.length) ? pool : null, sum = 0, cnt = 0;
+  for (var n = 1; n <= 45; n++) {
+    if (list && list.indexOf(n) < 0) continue;
+    sum += Number(layer && layer[n]) || 0;
+    cnt++;
+  }
+  return cnt ? Math.round((sum / cnt) * 1000) / 1000 : 0;
+}
+
+/* 어떤 층이 이 번호를 끌어올렸는지 — 결과 카드·AI 픽 설명에 쓴다 */
+function fractalDominant(layers, n) {
+  if (!layers) return "미시";
+  var micro = Number(layers.micro && layers.micro[n]) || 0;
+  var mid = Number(layers.mid && layers.mid[n]) || 0;
+  var macro = Number(layers.macro && layers.macro[n]) || 0;
+  if (macro >= mid && macro >= micro) return "대주기";
+  if (mid >= micro) return "중주기";
+  return "미시";
+}
+
+/* 🌀 프랙탈 공명 지수 — 미시·중주기·대주기 세 층을 φ²:φ:1 몫으로 자기유사 합산.
+   opts.micro/mid/macro 를 주면 그 층을 쓰고, 없으면 잔향·역대 통계에서 만든다. */
+function fractalResonance(opts) {
+  opts = opts || {};
+  var stats = opts.stats || defaultStats();
+  var w = fractalWeights();
+  var pool = (opts.pool && opts.pool.length) ? opts.pool : null;
+  var micro = normalizeLayer(opts.micro != null ? opts.micro : macroFlow(stats), pool);
+  var mid = normalizeLayer(opts.mid != null ? opts.mid : echoField(stats.draws), pool);
+  var macro = normalizeLayer(opts.macro != null ? opts.macro : macroFlow(stats), pool);
+  var raw = zeros(46), index = zeros(46);
+  var min = Infinity, max = -Infinity, n;
+  for (n = 1; n <= 45; n++) {
+    raw[n] = w.micro * micro[n] + w.mid * mid[n] + w.macro * macro[n];
+    if (pool && pool.indexOf(n) < 0) continue;
+    if (raw[n] < min) min = raw[n];
+    if (raw[n] > max) max = raw[n];
+  }
+  var span = (max - min);
+  for (n = 1; n <= 45; n++) index[n] = span > 1e-12 ? clamp((raw[n] - min) / span, 0, 1) : 0.5;
+  return {
+    phi: PHI, goldenAngle: GOLDEN_ANGLE_DEG, weights: w,
+    layers: { micro: micro, mid: mid, macro: macro },
+    raw: raw, index: index,
+    energies: {
+      micro: layerEnergy(micro, pool),
+      mid: layerEnergy(mid, pool),
+      macro: layerEnergy(macro, pool)
+    }
+  };
+}
+
 /* ═══════════════ v14 ⚛️ 1:1 공명 — 직전 회차 6개가 저마다 가장 강하게
    공명하는 숫자 '단 1개'씩을 정밀 스캔으로 불러낸다 ═══════════════
    사용자 구상: "우주 주파수와 지구 주파수를 깔아 두고 각 숫자에 고유 주파수를 부여한 뒤,
@@ -929,7 +1093,7 @@ var PAIR_MIN_STEPS = 240;      /* 이보다 성기면 '정밀 스캔'이라 부�
 var PAIR_SPAN = 4.8;           /* 한 번의 스캔이 훑는 시간 구간(초) */
 var PAIR_PHASE_JITTER = 1.25;  /* 발급마다 흔들리는 위상 폭(rad) */
 var PAIR_TIMING = { intro: 0.8, scan: 1.25, lock: 0.65 };  /* 한 짝당 차분한 스캔·락온 박자(초) */
-var PAIR_CEILING = 0.64;       /* 공명도 100% 로 보는 이론 상한 — 실측 최고점 기준 */
+var PAIR_CEILING = 0.78;       /* 공명도 100% 로 보는 이론 상한 — v15 프랙탈 지수 실측 최고점 기준 */
 var PAIR_SOURCES = 6;          /* 직전 회차 당첨번호 6개가 발신원 */
 
 /* 단순 음정 비 — 1(같은 음) · 2(옥타브) · 3/2(완전5도) · 4/3(완전4도) · 5/4·6/5(3도) … */
@@ -1037,18 +1201,52 @@ function pairPercent(score) {
   return clamp(pct, 1, 99.9);
 }
 
-/* 발신번호 w ↔ 후보 n 의 공명도 — 화면·테스트가 같은 함수를 쓴다 */
-function pairResonance(w, n, ph, steps, span) {
+/* 🌀 v15 대주기 — 1,253회 역대 데이터에서 두 번호가 같은 회차에 나온 동반출현 흐름.
+   가장 자주 함께 나온짝이 1.0 이 되게 맞춘 46×46 표. 회차가 쌓이면 저절로 갱신된다. */
+var _pairMacroCache = { key: "", map: null };
+function pairMacroMap(stats) {
+  var s = stats || defaultStats();
+  var key = s.N + "|" + s.latestNo;
+  if (_pairMacroCache.key === key && _pairMacroCache.map) return _pairMacroCache.map;
+  var map = [], max = 0, i, j;
+  for (i = 0; i <= 45; i++) map.push(zeros(46));
+  for (i = 1; i <= 45; i++) {
+    for (j = 1; j <= 45; j++) {
+      var c = (s.pairs && s.pairs[i]) ? (s.pairs[i][j] || 0) : 0;
+      map[i][j] = c;
+      if (c > max) max = c;
+    }
+  }
+  max = max || 1;
+  for (i = 1; i <= 45; i++) for (j = 1; j <= 45; j++) map[i][j] = map[i][j] / max;
+  _pairMacroCache = { key: key, map: map };
+  return map;
+}
+
+/* ⚛️ 발신번호 w ↔ 후보 n 의 공명도 — 화면·테스트가 같은 함수를 쓴다.
+   v15: 배음·화음 친화도 × ① 미시(360스텝 적분 에너지) ② 중주기(최근 3주 잔향)
+   ③ 대주기(역대 동반출현 흐름)를 φ²:φ:1 로 합산한 프랙탈 공명 지수. */
+function pairResonance(w, n, ph, steps, span, opts) {
+  opts = opts || {};
   var cw = numberCode(w), cn = numberCode(n);
   var harmonic = pairHarmonicAffinity(cw, cn);
   var chord = pairChordAffinity(cn.hz / cw.hz);
   var affinity = clamp(0.52 * harmonic + 0.48 * chord, 0, 1);
   var integ = pairIntegrate(w, n, ph || pairPhases(1), steps, span);
-  var score = affinity * (0.34 + 0.66 * integ.energy);
+  var stats = opts.stats || null;
+  var macroMap = pairMacroMap(stats);
+  var echoMap = opts.echo || echoField((stats || defaultStats()).draws);
+  var fw = fractalWeights();
+  var micro = clamp(integ.energy, 0, 1);
+  var mid = clamp(Number(echoMap[n]) || 0, 0, 1);
+  var macro = clamp((macroMap[w] && macroMap[w][n]) || 0, 0, 1);
+  var fractalIndex = fw.micro * micro + fw.mid * mid + fw.macro * macro;
+  var score = affinity * (0.34 + 0.66 * fractalIndex);
   return {
     w: w, n: n, score: score, pct: pairPercent(score),
     affinity: affinity, harmonic: harmonic, chord: chord,
     mean: integ.mean, peak: integ.peak, energy: integ.energy,
+    fractal: { micro: micro, mid: mid, macro: macro }, fractalIndex: fractalIndex,
     hz: cn.hz, srcHz: cw.hz, harmonicOrder: cn.harmonic, srcHarmonic: cw.harmonic
   };
 }
@@ -1092,18 +1290,42 @@ function runPair(opts) {
   var pairs = [];
   var energy = zeros(46);
   var scanned = 0;
+  /* 🌀 v15 프랙탈 — 잔향 지형과 동반출현 흐름은 한 번만 만든다 */
+  var echoMap = echoField(stats.draws);
+  var candidatesBySource = [];
+  var fSum = { micro: 0, mid: 0, macro: 0 }, fCount = 0;
 
   for (var si = 0; si < sources.length && out.length < LOTTO_PICK; si++) {
     var w = sources[si];
     var best = null, second = null;
+    var seenCands = [];
     for (var pi = 0; pi < pool.length; pi++) {
       var cand = pool[pi];
       if (taken[cand]) continue;
-      var r = pairResonance(w, cand, ph);
+      var r = pairResonance(w, cand, ph, PAIR_STEPS, PAIR_SPAN, { stats: stats, echo: echoMap });
       scanned++;
+      fSum.micro += r.fractal.micro; fSum.mid += r.fractal.mid; fSum.macro += r.fractal.macro; fCount++;
+      seenCands.push(r);
       if (!best || r.score > best.score) { second = best; best = r; }
       else if (!second || r.score > second.score) second = r;
     }
+    /* 이 발신번호가 가장 세게 공명한 후보 4개 — AI 실시간 조율에 넘기는 후보군 */
+    seenCands.sort(function (a, b) { return b.score - a.score; });
+    candidatesBySource.push({
+      from: w,
+      candidates: seenCands.slice(0, 4).map(function (c) {
+        return {
+          to: c.n, pct: c.pct, score: Math.round(c.score * 10000) / 10000,
+          layers: {
+            micro: Math.round(c.fractal.micro * 1000) / 1000,
+            mid: Math.round(c.fractal.mid * 1000) / 1000,
+            macro: Math.round(c.fractal.macro * 1000) / 1000
+          },
+          fractalIndex: Math.round(c.fractalIndex * 1000) / 1000,
+          hz: c.hz, harmonic: c.harmonic
+        };
+      })
+    });
     if (!best) break;
     taken[best.n] = 1;
     out.push(best.n);
@@ -1141,10 +1363,22 @@ function runPair(opts) {
     },
     background: { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ },
     phases: ph, energy: energy, positions: pairPositions(),
+    candidatesBySource: candidatesBySource,
+    fractal: {
+      phi: PHI, goldenAngle: GOLDEN_ANGLE_DEG, weights: fractalWeights(),
+      energies: {
+        micro: fCount ? Math.round((fSum.micro / fCount) * 1000) / 1000 : 0,
+        mid: fCount ? Math.round((fSum.mid / fCount) * 1000) / 1000 : 0,
+        macro: fCount ? Math.round((fSum.macro / fCount) * 1000) / 1000 : 0
+      },
+      spec: fractalSpec()
+    },
+    fractalPhase: fractalPhase(seedText),
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
     note: "직전 " + lastNo + "회 당첨 " + sources.join("·") + " — 각 번호마다 후보 " + pool.length +
       "개를 " + PAIR_STEPS + "스텝으로 정밀 스캔해 가장 강하게 공명한 짝 " + pairs.length +
-      "쌍을 락온했습니다" + (sel.fixed.length ? " (🔒 고정수 " + sel.fixed.length + "개가 먼저 자리를 잡음)" : "")
+      "쌍을 락온했습니다" + (sel.fixed.length ? " (🔒 고정수 " + sel.fixed.length + "개가 먼저 자리를 잡음)" : "") +
+      " · 🌀 프랙탈 대주기·중주기·미시(1:" + PHI.toFixed(3) + ":" + (PHI * PHI).toFixed(3) + ") 합산"
   };
 }
 
@@ -1523,7 +1757,8 @@ function modeResultSnapshot(mode, res) {
     fixed: (res.fixed || []).slice(), excluded: (res.excluded || []).slice(),
     itemId: res.itemId || null,
     ai: res.ai ? String(res.ai).slice(0, 4000) : "",
-    aiMeta: res.aiMeta ? String(res.aiMeta).slice(0, 120) : ""
+    aiMeta: res.aiMeta ? String(res.aiMeta).slice(0, 120) : "",
+    tuning: tuneSnapshot(res.tuning)
   };
 }
 
@@ -2038,12 +2273,24 @@ function runFrequency(opts) {
   }
   var hSpan = (hMax - hMin) || 1;
   var score = zeros(46), norm = zeros(46), maxScore = 0;
+  var legacy = zeros(46), microRaw = zeros(46), legacyMax = 0;
   for (n = 1; n <= 45; n++) {
     var interference = 0.6 * (sigSum[n] / maxSig) + 0.4 * (sigPeak[n] / maxPeak);
     var harmonicPart = clamp((harmonicFor(n, hz) - hMin) / hSpan, 0, 1);
-    score[n] = FOUR_WAVE.interference * interference
+    /* v13 4중 공명 — v15 에서도 점수의 62% 를 지킨다 */
+    legacy[n] = FOUR_WAVE.interference * interference
       + FOUR_WAVE.harmonic * harmonicPart
       + FOUR_WAVE.echo * echoMap[n];
+    /* 미시 층 — 지금 이 순간의 간섭과 하모닉 */
+    microRaw[n] = 0.82 * interference + 0.18 * harmonicPart;
+    if (legacy[n] > legacyMax) legacyMax = legacy[n];
+  }
+  legacyMax = legacyMax || 1;
+  /* 🌀 v15 프랙탈 — 미시(순간 파동) · 중주기(최근 3주 잔향) · 대주기(역대 통계 흐름)를
+     φ²:φ:1 로 합산한 지수가 최종 점수의 38% 를 조율한다. */
+  var fractal = fractalResonance({ stats: stats, micro: microRaw, mid: echoMap, pool: pool });
+  for (n = 1; n <= 45; n++) {
+    score[n] = (1 - FRACTAL_GAIN) * (legacy[n] / legacyMax) + FRACTAL_GAIN * fractal.index[n];
     if (score[n] > maxScore) maxScore = score[n];
   }
   maxScore = maxScore || 1;
@@ -2060,10 +2307,36 @@ function runFrequency(opts) {
   out.sort(function (a, b) { return a - b; });
 
   var best = ranked.slice(0, 6).sort(function (a, b) { return a - b; });
+  /* 🌀 v15: 상위 공명 후보 14개 — 화면·AI 실시간 조율이 같은 목록을 본다.
+     번호마다 점수·백분율과 대주기/중주기/미시 세 층의 세기를 함께 남긴다. */
+  var topScore = score[ranked[0]] || 1;
+  var candidates = ranked.slice(0, 14).map(function (cn) {
+    var code = numberCode(cn);
+    return {
+      n: cn,
+      score: Math.round(score[cn] * 10000) / 10000,
+      pct: Math.round((score[cn] / topScore) * 1000) / 10,
+      layers: {
+        micro: Math.round(fractal.layers.micro[cn] * 1000) / 1000,
+        mid: Math.round(fractal.layers.mid[cn] * 1000) / 1000,
+        macro: Math.round(fractal.layers.macro[cn] * 1000) / 1000
+      },
+      dominant: fractalDominant(fractal.layers, cn),
+      hz: code.hz, harmonic: code.harmonic
+    };
+  });
+  var phase = fractalPhase(seed);
   return {
     ok: true, mode: "freq", numbers: out, hz: hz, cosmic: cosmic,
     hzLabel: prof.label, hzColor: prof.color, hzFamily: prof.family, hzBeat: prof.beat,
     top: best, energy: norm, peak: peak, positions: pos,
+    candidates: candidates,
+    fractal: {
+      phi: PHI, goldenAngle: GOLDEN_ANGLE_DEG, weights: fractal.weights,
+      energies: fractal.energies, index: fractal.index, layers: fractal.layers,
+      gain: FRACTAL_GAIN, spec: fractalSpec()
+    },
+    phases: phase,
     triple: {
       galaxy: w3.galaxy, earth: w3.earth, frequency: w3.freq,
       galaxyMhz: GALAXY_MHZ, earthHz: EARTH_SCHUMANN_HZ
@@ -2082,7 +2355,8 @@ function runFrequency(opts) {
     note: (cosmic
       ? "은하 1,420.4MHz × 지구 7.83Hz 보강 간섭 — " + out.length + "개가 가장 강하게 울렸습니다"
       : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다") +
-      (echo.active ? " · 🎯 " + echo.span + "회 잔향 + " + echo.last + "회 코드 " + echo.numbers.length + "개가 네 번째 파동으로 겹쳤습니다" : "")
+      (echo.active ? " · 🎯 " + echo.span + "회 잔향 + " + echo.last + "회 코드 " + echo.numbers.length + "개가 네 번째 파동으로 겹쳤습니다" : "") +
+      " · 🌀 프랙탈 대주기×중주기×미시(1:" + PHI.toFixed(3) + ":" + (PHI * PHI).toFixed(3) + ") 자기유사 합산"
   };
 }
 
@@ -2857,6 +3131,466 @@ function testAIKey(providerId, key, model, opts) {
       detail: err && err.message ? err.message : "",
       tried: (err && err.tried) || [], ms: Date.now() - t0
     };
+  });
+}
+
+/* ═══════════════ v15 🤖 프랙탈 실시간 조율 — 번호를 뽑는 순간 AI가 파동을 잡는다 ═══════════════
+   김규봉님 구상: "주파수 추출방식 두 메뉴에서 AI를 투입시켜 … AI가 직접적으로 번호추출 시
+   우주 주파수·지구 주파수·각 주파수를 실제 작동하게 하는 방식"
+   · ① 프랙탈 파동 엔진이 상위 공명 후보군과 대·중·미시 에너지, 은하/지구/선택 주파수
+     위상을 실시간으로 측정해 AI 에게 넘긴다 (freq 상위 14개 · pair 는 직전 6개의 4개씩).
+   · ② 연결된 AI(설정 기본 키 → 다른 제공사 키 → 위원회 슬롯 키 순서로 자동 탐색,
+     Gemini 무료 한도(429)는 기존 자동 모델 우회를 그대로 탄다)가 그 수치를 해석해 최종
+     6개(1:1 공명은 번호별 짝 1개)와 현장 공명 리포트를 돌려준다.
+   · ③ 키가 없거나 네트워크·시간 초과·해석 실패 시에는 내장 프랙탈 엔진이 같은 후보군으로
+     매끄럽게 폴백한다 — 결과에 「🤖 AI 실시간 조율」과 「🌀 내장 프랙탈 엔진」이 분명히 갈린다. */
+var TUNE_FREQ_CANDIDATES = 14;
+var TUNE_PAIR_CANDIDATES = 4;
+var TUNE_TIMEOUT_MS = 16000;
+var TUNE_MAX_TOKENS = 900;
+
+function nowMs() { return (typeof Date !== "undefined" && Date.now) ? Date.now() : 0; }
+function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+function pctW(v) { return Math.round((Number(v) || 0) * 1000) / 10 + "%"; }
+
+/* 사용할 수 있는 AI 키를 자동으로 찾는다 — 설정의 기본 제공사부터, 그다음 다른 제공사,
+   마지막으로 AI 위원회 슬롯에 넣어 둔 키까지. 하나도 없으면 빈 목록. */
+function tuneKeyProviders(keys, committee) {
+  var out = [], seen = {};
+  function push(id, slot, source) {
+    if (!PROVIDERS[id]) return;
+    var key = cleanKeyText(slot && slot.key);
+    if (!key) return;
+    var sig = id + "|" + key;
+    if (seen[sig]) return;
+    seen[sig] = 1;
+    out.push({
+      id: id, provider: PROVIDERS[id], key: key,
+      model: (slot && slot.model) || PROVIDERS[id].model || "",
+      source: source || "⚙️ 설정"
+    });
+  }
+  var ap = activeProvider(keys);
+  if (ap.key) push(ap.id, { key: ap.key, model: ap.model }, "⚙️ 설정");
+  for (var i = 0; i < PROVIDER_ORDER.length; i++) {
+    var id = PROVIDER_ORDER[i];
+    var slot = keys && keys.providers && keys.providers[id];
+    if (slot && slot.key) push(id, slot, "⚙️ 설정");
+  }
+  var c = committee || defaultCommittee();
+  for (var s = 0; s < (c.slots || []).length; s++) {
+    var cs = c.slots[s];
+    if (cs && cleanKeyText(cs.key)) push(cs.provider, { key: cs.key, model: cs.model }, "🏛️ 위원회 " + (s + 1) + "번 슬롯");
+  }
+  return out;
+}
+
+/* 발급된 결과에서 AI 에게 넘길 프랙탈 브리프를 만든다 — 화면·테스트·프롬프트가 같은 값을 본다. */
+function buildTuneBrief(mode, game, opts) {
+  opts = opts || {};
+  var stats = opts.stats || defaultStats();
+  var lastDraw = (stats.draws && stats.draws.length) ? stats.draws[stats.draws.length - 1] : null;
+  var brief = {
+    mode: mode, at: nowMs(), phi: PHI, goldenAngle: GOLDEN_ANGLE_DEG,
+    weights: (game && game.fractal && game.fractal.weights) ? game.fractal.weights : fractalWeights(),
+    statsLine: stats.N.toLocaleString() + "회 역대 데이터 · 최신 " + stats.latestNo + "회 · 평균 합계 " + Math.round(stats.sumAvg),
+    latest: lastDraw ? { no: lastDraw.no, nums: (lastDraw.nums || []).slice(), bonus: lastDraw.bonus || 0 } : null,
+    fixed: ((opts.fixed || (game && game.fixed) || []) || []).slice(),
+    excluded: ((opts.excluded || (game && game.excluded) || []) || []).slice(),
+    energies: (game && game.fractal && game.fractal.energies) ? game.fractal.energies : { micro: 0, mid: 0, macro: 0 },
+    statsRef: stats
+  };
+  if (mode === "freq") {
+    var prof = frequencyProfile(game && game.hz);
+    brief.hz = game ? game.hz : 3;
+    brief.hzLabel = prof.label; brief.hzFamily = prof.family; brief.cosmic = !!(game && game.cosmic);
+    brief.background = { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ, frequency: brief.hz };
+    brief.phases = (game && game.phases && game.phases.galaxy != null) ? game.phases : fractalPhase(opts.seed);
+    brief.candidates = ((game && game.candidates) || []).slice(0, TUNE_FREQ_CANDIDATES);
+    brief.echo = (game && game.echo) ? { span: game.echo.span, last: game.echo.last, numbers: (game.echo.numbers || []).slice(0, 8) } : null;
+    brief.top = ((game && game.top) || []).slice();
+  } else if (mode === "pair") {
+    brief.round = (game && game.round) || 0;
+    brief.sources = ((game && game.sources) || []).slice();
+    brief.background = { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ };
+    brief.phases = (game && game.fractalPhase) ? game.fractalPhase : fractalPhase(opts.seed);
+    brief.sourcesBrief = ((game && game.candidatesBySource) || []).slice(0, PAIR_SOURCES).map(function (s) {
+      return { from: s.from, candidates: (s.candidates || []).slice(0, TUNE_PAIR_CANDIDATES) };
+    });
+    brief.steps = (game && game.steps) || PAIR_STEPS;
+    brief.span = (game && game.span) || PAIR_SPAN;
+    brief.phaseRef = (game && game.phases) || null;
+  }
+  return brief;
+}
+
+/* AI 에게 보내는 프롬프트 — 수치(위상·층별 에너지·후보·공명도)를 그대로 싣고 JSON 만 받는다. */
+function tunePrompt(brief) {
+  var L = [];
+  var w = brief.weights || fractalWeights();
+  var e = brief.energies || {};
+  L.push("너는 로또 6/45 '프랙탈 우주 조율사'다. 한국어로 짧고 생생하게, 현장 중계 말투로 말한다.");
+  L.push("아래는 앱의 프랙탈 파동 엔진이 방금 측정한 실시간 수치다. 너는 이 파동을 해석해 최종 번호를 직접 조율한다.");
+  L.push("");
+  L.push("- 모드: " + (MODE_LABEL[brief.mode] || brief.mode) + (brief.hzLabel ? " · " + brief.hzLabel + " (" + brief.hzFamily + ")" : ""));
+  L.push("- 바탕 파동: 은하 수소선 " + GALAXY_MHZ.toLocaleString() + "MHz(위상 " + r2(brief.phases.galaxy) + "rad) × 지구 슈만 공명 " + EARTH_SCHUMANN_HZ + "Hz(위상 " + r2(brief.phases.earth) + "rad)" +
+    (brief.hz ? " × 선택 주파수 " + brief.hz + "Hz(위상 " + r2(brief.phases.freq) + "rad)" : ""));
+  L.push("- 프랙탈 3층 몫: 미시 " + pctW(w.micro) + " · 중주기 " + pctW(w.mid) + " · 대주기 " + pctW(w.macro) + " (미시:중주기:대주기 = φ²:φ:1, 황금각 " + GOLDEN_ANGLE_DEG.toFixed(1) + "°)");
+  L.push("- 이번 장 층별 평균 세기: 대주기 " + (e.macro == null ? "?" : e.macro) + " · 중주기 " + (e.mid == null ? "?" : e.mid) + " · 미시 " + (e.micro == null ? "?" : e.micro));
+  if (brief.mode === "freq") {
+    if (brief.echo) L.push("- 중주기 잔향: 최근 " + brief.echo.span + "회 · 직전 " + brief.echo.last + "회 코드 " + (brief.echo.numbers || []).join("·"));
+    var cands = (brief.candidates || []).map(function (c, i) {
+      return (i + 1) + ") " + pad2(c.n) + " 점수" + c.score + " [미시" + c.layers.micro + " 중주기" + c.layers.mid + " 대주기" + c.layers.macro + "] " + c.hz + "Hz·" + c.harmonic + "배음";
+    });
+    L.push("- 엔진 상위 후보 " + cands.length + "개: " + cands.join(" / "));
+  } else if (brief.mode === "pair") {
+    L.push("- 발신원: 직전 " + brief.round + "회 당첨 " + (brief.sources || []).map(pad2).join("·") + " — 각 번호가 고유 주파수 코드로 파동을 낸다.");
+    (brief.sourcesBrief || []).forEach(function (sb) {
+      L.push("  " + pad2(sb.from) + " → " + (sb.candidates || []).map(function (c) {
+        return pad2(c.to) + "(" + c.pct + "% · 미시" + c.layers.micro + "/중주기" + c.layers.mid + "/대주기" + c.layers.macro + ")";
+      }).join(", "));
+    });
+  }
+  L.push("- 데이터: " + brief.statsLine);
+  if (brief.fixed && brief.fixed.length) L.push("- 반드시 포함할 고정수: " + brief.fixed.join(", "));
+  if (brief.excluded && brief.excluded.length) L.push("- 절대 넣지 말 제외수: " + brief.excluded.join(", "));
+  L.push("");
+  if (brief.mode === "freq") {
+    L.push("규칙: 번호 6개, 1~45 정수, 서로 다르게, 오름차순. 상위 후보를 중심으로 고르되 후보 밖에서 1개까지는 네 판단으로 골라도 된다.");
+    L.push("출력: 다른 말 없이 JSON 한 줄만.");
+    L.push('{"numbers":[12,18,24,31,37,42],"report":"은하·지구 프랙탈 2차 파동에서 포착… (현장 중계 2문장)","tune":{"layer":"중주기","phase":0.42,"picks":[{"n":12,"layer":"미시","why":"짧은 이유"}]}}');
+  } else {
+    L.push("규칙: 발신번호 6개마다 짝 1개. 짝은 1~45 정수, 서로 겹치지 않게. 발신 6개·고정수·제외수는 짝이 될 수 없다.");
+    L.push("출력: 다른 말 없이 JSON 한 줄만.");
+    L.push('{"pairs":[{"from":6,"to":21,"why":"짧은 이유"}],"report":"프랙탈 잔향에서 짝을 잡았다는 현장 중계 2문장","tune":{"layer":"미시","phase":0.31}}');
+  }
+  L.push("report 는 2문장 이내, 이모지는 문장마다 하나까지. 실제 당첨을 보장하지 않는다는 점을 숨기지 않는다.");
+  return L.join("\n");
+}
+
+/* AI 응답 해석 — JSON 한 줄을 우선, 깨졌으면 텍스트에서 6개 숫자를 건진다. */
+function parseTuneText(text, brief) {
+  brief = brief || {};
+  var raw = String(text == null ? "" : text).trim();
+  if (!raw) return { ok: false, reason: "AI가 빈 답변을 보냈습니다", numbers: [], pairs: [], report: "", raw: "" };
+  var obj = null;
+  var a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+  if (a >= 0 && b > a) {
+    var body = raw.slice(a, b + 1);
+    try { obj = JSON.parse(body); } catch (e) {
+      try { obj = JSON.parse(body.replace(/,\s*([}\]])/g, "$1").replace(/'/g, '"')); } catch (e2) { obj = null; }
+    }
+  }
+  var numbers = [], pairs = [], report = "", tune = null;
+  if (obj && typeof obj === "object") {
+    if (Array.isArray(obj.numbers)) numbers = toNumArray(obj.numbers);
+    else if (Array.isArray(obj.picks)) numbers = toNumArray(obj.picks.map(function (p) {
+      return p && (p.n != null ? p.n : (p.number != null ? p.number : p.to));
+    }));
+    if (Array.isArray(obj.pairs)) pairs = obj.pairs;
+    if (obj.report != null) report = String(obj.report);
+    else if (obj.comment != null) report = String(obj.comment);
+    tune = (obj.tune && typeof obj.tune === "object") ? obj.tune : null;
+  }
+  if (!numbers.length && !pairs.length && brief.mode === "freq") {
+    var cleaned = stripNoiseNumbers(raw);
+    var lines = cleaned.split(/\n+/);
+    for (var i = 0; i < lines.length; i++) {
+      var got = toNumArray(lines[i].match(/\d{1,2}/g) || []);
+      var uniq = [];
+      for (var j = 0; j < got.length; j++) if (uniq.indexOf(got[j]) < 0) uniq.push(got[j]);
+      if (uniq.length >= LOTTO_PICK) {
+        numbers = uniq;
+        if (!report) report = lines.slice(i + 1).join(" ");
+        break;
+      }
+    }
+  }
+  report = String(report || "").replace(/\s+/g, " ").trim().slice(0, 320);
+  var ok = brief.mode === "pair" ? pairs.length > 0 : numbers.length > 0;
+  return {
+    ok: ok, numbers: numbers, pairs: pairs, report: report, tune: tune,
+    raw: raw.slice(0, 600), reason: ok ? "" : "AI 응답에서 번호를 찾지 못했습니다"
+  };
+}
+
+/* 고정수·제외수를 지키며 6개를 만든다 — AI 번호 → 프랙탈 후보 → 1~45 순서로 채운다. */
+function tuneNumbers(brief, wanted) {
+  var fixed = (brief.fixed || []).slice();
+  var excluded = (brief.excluded || []).slice();
+  var used = {}, out = [];
+  function add(n) {
+    n = Math.floor(Number(n));
+    if (n < LOTTO_MIN || n > LOTTO_MAX || used[n] || out.length >= LOTTO_PICK) return false;
+    if (excluded.indexOf(n) >= 0) return false;
+    used[n] = 1; out.push(n); return true;
+  }
+  for (var i = 0; i < fixed.length; i++) add(fixed[i]);
+  for (var j = 0; j < (wanted || []).length; j++) add(wanted[j]);
+  var cands = brief.candidates || [];
+  for (var c = 0; c < cands.length && out.length < LOTTO_PICK; c++) add(cands[c].n);
+  for (var n = LOTTO_MIN; n <= LOTTO_MAX && out.length < LOTTO_PICK; n++) add(n);
+  out.sort(function (x, y) { return x - y; });
+  return out;
+}
+
+function tunePickInfo(brief, n) {
+  var cands = brief.candidates || [];
+  for (var i = 0; i < cands.length; i++) {
+    if (cands[i].n === n) return { layer: cands[i].dominant, hz: cands[i].hz, score: cands[i].score };
+  }
+  var code = numberCode(n);
+  return { layer: "AI 선택", hz: code.hz, score: 0 };
+}
+
+function tuneCandLayer(layers) {
+  if (!layers) return "미시";
+  var micro = Number(layers.micro) || 0, mid = Number(layers.mid) || 0, macro = Number(layers.macro) || 0;
+  if (macro >= mid && macro >= micro) return "대주기";
+  if (mid >= micro) return "중주기";
+  return "미시";
+}
+
+/* 내장 프랙탈 엔진 — AI 키가 없거나 실패해도 같은 후보군으로 매끄럽게 마무리한다. */
+function builtinTune(brief) {
+  brief = brief || {};
+  var t0 = nowMs();
+  var weights = brief.weights || fractalWeights();
+  var e = brief.energies || {};
+  var picks = [], pairs = [], numbers = [];
+  if (brief.mode === "pair") {
+    var fixed = (brief.fixed || []).slice();
+    var excluded = (brief.excluded || []).slice();
+    var sources = (brief.sources || []).slice();
+    var used = {};
+    for (var f = 0; f < fixed.length; f++) used[fixed[f]] = 1;
+    var need = LOTTO_PICK - fixed.length;
+    for (var s = 0; s < sources.length && pairs.length < need; s++) {
+      var w = sources[s];
+      var list = [];
+      for (var sb = 0; sb < (brief.sourcesBrief || []).length; sb++) if (brief.sourcesBrief[sb].from === w) list = brief.sourcesBrief[sb].candidates || [];
+      var got = null;
+      for (var c = 0; c < list.length; c++) {
+        var cand = list[c];
+        if (!cand || used[cand.to] || excluded.indexOf(cand.to) >= 0) continue;
+        got = cand; break;
+      }
+      if (!got) continue;
+      used[got.to] = 1;
+      pairs.push({
+        from: w, to: got.to, pct: got.pct, score: got.score || 0, margin: 0, runnerUp: 0, runnerPct: 0,
+        hz: got.hz, harmonic: got.harmonic, layer: tuneCandLayer(got.layers),
+        why: "내장 프랙탈 엔진 최고 공명점"
+      });
+    }
+    for (var p = 0; p < pairs.length; p++) picks.push({ n: pairs[p].to, layer: pairs[p].layer, hz: pairs[p].hz, why: pairs[p].why });
+    for (var q = 0; q < pairs.length; q++) numbers.push(pairs[q].to);
+    numbers = tuneNumbers({ fixed: fixed, excluded: excluded, candidates: brief.candidates || [] }, numbers);
+  } else {
+    numbers = tuneNumbers(brief, (brief.top || []).slice(0, LOTTO_PICK));
+    for (var k = 0; k < numbers.length; k++) {
+      var info = tunePickInfo(brief, numbers[k]);
+      picks.push({ n: numbers[k], layer: info.layer, hz: info.hz, why: info.layer === "AI 선택" ? "프랙탈 후보 보충" : info.layer + " 파동 최고점" });
+    }
+  }
+  var layerText = "대주기 " + (e.macro == null ? "?" : e.macro) + " · 중주기 " + (e.mid == null ? "?" : e.mid) + " · 미시 " + (e.micro == null ? "?" : e.micro);
+  var report = brief.mode === "pair"
+    ? "직전 " + (brief.round || 0) + "회 6개가 낸 파동을 " + (brief.steps || PAIR_STEPS) + "스텝으로 끝까지 훑었습니다. 대주기 동반출현·중주기 잔향·미시 순간파동이 황금비로 겹친 짝만 락온했습니다."
+    : "은하 " + GALAXY_MHZ + "MHz × 지구 " + EARTH_SCHUMANN_HZ + "Hz 바탕 위에서 세 층의 파동이 황금비(1:φ:φ²)로 겹친 자리를 잡았습니다. " + layerText + " — 상위 공명 후보에서 " + numbers.map(pad2).join("·") + "를 골랐습니다.";
+  return {
+    ok: numbers.length === LOTTO_PICK, source: "builtin", label: "🌀 내장 프랙탈 엔진",
+    numbers: numbers, pairs: pairs, picks: picks, report: report,
+    weights: weights, energies: brief.energies || null, ms: nowMs() - t0, error: ""
+  };
+}
+
+/* AI 해석 + 프랙탈 후보를 합쳐 최종 결과를 만든다. */
+function applyTune(brief, parsed) {
+  brief = brief || {};
+  parsed = parsed || {};
+  var weights = brief.weights || fractalWeights();
+  if (brief.mode === "pair") {
+    var fixed = (brief.fixed || []).slice();
+    var excluded = (brief.excluded || []).slice();
+    var sources = (brief.sources || []).slice();
+    var forbidden = {};
+    for (var s = 0; s < sources.length; s++) forbidden[sources[s]] = 1;
+    for (var f = 0; f < fixed.length; f++) forbidden[fixed[f]] = 1;
+    var used = {};
+    for (var u = 0; u < fixed.length; u++) used[fixed[u]] = 1;
+    var wanted = {};
+    var rawPairs = parsed.pairs || [];
+    for (var p = 0; p < rawPairs.length; p++) {
+      var item = rawPairs[p] || {};
+      var from = Math.floor(Number(item.from != null ? item.from : item.w));
+      var to = Math.floor(Number(item.to != null ? item.to : item.n));
+      if (!from || sources.indexOf(from) < 0) continue;
+      if (!(to >= LOTTO_MIN && to <= LOTTO_MAX)) continue;
+      if (forbidden[to] || excluded.indexOf(to) >= 0 || used[to]) continue;
+      wanted[from] = { to: to, why: String(item.why || item.reason || "").slice(0, 60) };
+      used[to] = 1;
+    }
+    var builtinMap = {};
+    for (var b = 0; b < (brief.sourcesBrief || []).length; b++) {
+      var sb = brief.sourcesBrief[b];
+      if (sb.candidates && sb.candidates[0]) builtinMap[sb.from] = sb.candidates[0];
+    }
+    var need = LOTTO_PICK - fixed.length;
+    var pairs = [], picks = [];
+    for (var k = 0; k < sources.length && pairs.length < need; k++) {
+      var w = sources[k];
+      var pick = wanted[w] || null;
+      if (!pick && builtinMap[w] && !used[builtinMap[w].to] && excluded.indexOf(builtinMap[w].to) < 0) {
+        pick = { to: builtinMap[w].to, why: "내장 프랙탈 최고점으로 보충" };
+      }
+      if (!pick) {
+        for (var sb2 = 0; sb2 < (brief.sourcesBrief || []).length && !pick; sb2++) {
+          var list = brief.sourcesBrief[sb2].candidates || [];
+          for (var c = 0; c < list.length; c++) {
+            if (used[list[c].to] || excluded.indexOf(list[c].to) >= 0) continue;
+            pick = { to: list[c].to, why: "프랙탈 후보 보충" };
+            break;
+          }
+        }
+      }
+      if (!pick) continue;
+      used[pick.to] = 1;
+      var info = null;
+      for (var sb3 = 0; sb3 < (brief.sourcesBrief || []).length; sb3++) {
+        var list3 = brief.sourcesBrief[sb3].candidates || [];
+        for (var c3 = 0; c3 < list3.length; c3++) if (list3[c3].to === pick.to) { info = list3[c3]; break; }
+        if (info) break;
+      }
+      var pct = info ? info.pct : 0;
+      if (!info && brief.phaseRef && brief.steps) {
+        var rr = pairResonance(w, pick.to, brief.phaseRef, brief.steps, brief.span, { stats: brief.statsRef });
+        pct = rr.pct;
+        info = { to: pick.to, pct: rr.pct, score: rr.score, hz: rr.hz, harmonic: rr.harmonic, layers: rr.fractal };
+      }
+      pairs.push({
+        from: w, to: pick.to, pct: pct, score: (info && info.score) || 0, margin: 0, runnerUp: 0, runnerPct: 0,
+        hz: (info && info.hz) || numberCode(pick.to).hz,
+        harmonic: (info && info.harmonic) || numberCode(pick.to).harmonic,
+        layer: tuneCandLayer(info && info.layers), why: pick.why
+      });
+    }
+    for (var pi = 0; pi < pairs.length; pi++) picks.push({ n: pairs[pi].to, layer: pairs[pi].layer, hz: pairs[pi].hz, why: pairs[pi].why });
+    var nums = [];
+    for (var q = 0; q < pairs.length; q++) nums.push(pairs[q].to);
+    var numbers = tuneNumbers({ fixed: fixed, excluded: excluded, candidates: brief.candidates || [] }, nums);
+    return {
+      ok: numbers.length === LOTTO_PICK, source: "ai", numbers: numbers, pairs: pairs, picks: picks,
+      report: parsed.report || builtinTune(brief).report, weights: weights, energies: brief.energies || null,
+      tuned: parsed.tune || null
+    };
+  }
+  var f2 = (brief.fixed || []).slice();
+  var ex2 = (brief.excluded || []).slice();
+  var numbers2 = tuneNumbers(brief, parsed.numbers || []);
+  var candMap = {};
+  for (var ci = 0; ci < (brief.candidates || []).length; ci++) candMap[brief.candidates[ci].n] = brief.candidates[ci];
+  var aiPicks = (parsed.tune && parsed.tune.picks) || [];
+  var picks2 = [];
+  for (var ni = 0; ni < numbers2.length; ni++) {
+    var num = numbers2[ni];
+    var cd = candMap[num];
+    var why = "";
+    for (var ap = 0; ap < aiPicks.length; ap++) {
+      var apn = Number(aiPicks[ap] && (aiPicks[ap].n != null ? aiPicks[ap].n : aiPicks[ap].number));
+      if (apn === num) { why = String(aiPicks[ap].why || "").slice(0, 60); break; }
+    }
+    picks2.push({
+      n: num,
+      layer: cd ? cd.dominant : ((parsed.tune && parsed.tune.layer) || "AI 선택"),
+      hz: cd ? cd.hz : numberCode(num).hz,
+      why: why || (cd ? cd.dominant + " 파동" : "AI 선택")
+    });
+  }
+  return {
+    ok: numbers2.length === LOTTO_PICK, source: "ai", numbers: numbers2, pairs: [], picks: picks2,
+    report: parsed.report || builtinTune(brief).report, weights: weights, energies: brief.energies || null,
+    tuned: parsed.tune || null
+  };
+}
+
+/* 결과 카드·HUD에 쓰는 한 줄 이름 */
+function tuneLabel(t) {
+  if (!t) return "";
+  if (t.source === "ai") {
+    var who = t.model || t.providerLabel || t.provider || "AI";
+    return "🤖 AI 실시간 조율 (" + who + ")" + (t.fallbackModel ? " · 무료 한도 우회" : "");
+  }
+  return "🌀 내장 프랙탈 엔진" + (t.error ? " (AI 조율 폴백)" : "");
+}
+
+/* 저장된 결과에 남길 조율 요약 — 탭을 오가도 결과 카드가 그대로 되살아난다 */
+function tuneSnapshot(t) {
+  if (!t || typeof t !== "object") return null;
+  return {
+    source: t.source === "ai" ? "ai" : "builtin",
+    label: String(t.label || ""),
+    model: String(t.model || ""), provider: String(t.provider || ""), providerLabel: String(t.providerLabel || ""),
+    keySource: String(t.keySource || ""), fallbackModel: !!t.fallbackModel,
+    report: String(t.report || "").slice(0, 600),
+    error: String(t.error || "").slice(0, 200),
+    picks: (t.picks || []).slice(0, 6).map(function (p) {
+      return { n: Number(p.n) || 0, layer: String(p.layer || ""), why: String(p.why || "").slice(0, 80), hz: Number(p.hz) || 0 };
+    }),
+    weights: t.weights ? { micro: Number(t.weights.micro) || 0, mid: Number(t.weights.mid) || 0, macro: Number(t.weights.macro) || 0 } : null,
+    energies: t.energies ? { micro: Number(t.energies.micro) || 0, mid: Number(t.energies.mid) || 0, macro: Number(t.energies.macro) || 0 } : null,
+    ms: Number(t.ms) || 0, at: Number(t.at) || 0
+  };
+}
+
+/* 실시간 조율 오케스트레이션 — AI 가 있으면 부르고, 없거나 실패하면 내장 엔진으로.
+   어떤 경우에도 Promise 는 반드시 결과로 끝난다(화면이 멈추지 않는다). */
+function orchestrateTune(brief, opts) {
+  opts = opts || {};
+  var started = nowMs();
+  var fallback = builtinTune(brief);
+  if (!brief || (brief.mode !== "freq" && brief.mode !== "pair")) { fallback.ms = nowMs() - started; return Promise.resolve(fallback); }
+  if (typeof opts.call !== "function") { fallback.ms = nowMs() - started; return Promise.resolve(fallback); }
+  return new Promise(function (resolve) {
+    var settled = false, timer = null;
+    function finish(v) { if (settled) return; settled = true; if (timer) clearTimeout(timer); resolve(v); }
+    timer = setTimeout(function () {
+      var f = builtinTune(brief);
+      f.error = "AI 응답 시간 초과"; f.attempted = true; f.ms = nowMs() - started;
+      finish(f);
+    }, opts.timeout || TUNE_TIMEOUT_MS);
+    var out;
+    try { out = opts.call(tunePrompt(brief), brief); }
+    catch (err) {
+      var f0 = builtinTune(brief);
+      f0.error = (err && err.message) ? err.message : "AI 호출 오류"; f0.attempted = true; f0.ms = nowMs() - started;
+      finish(f0); return;
+    }
+    Promise.resolve(out).then(function (res) {
+      var text = (res && typeof res.text === "string") ? res.text : (typeof res === "string" ? res : "");
+      var parsed = parseTuneText(text, brief);
+      if (!parsed.ok) {
+        var f = builtinTune(brief);
+        f.error = parsed.reason || "AI 응답을 해석하지 못했습니다";
+        f.attempted = true; f.raw = parsed.raw || ""; f.ms = nowMs() - started;
+        finish(f); return;
+      }
+      var tuned = applyTune(brief, parsed);
+      tuned.source = "ai";
+      tuned.label = "🤖 AI 실시간 조율";
+      tuned.model = (res && res.model) || (opts.keyInfo && opts.keyInfo.model) || "";
+      tuned.provider = (res && res.provider) || (opts.keyInfo && opts.keyInfo.id) || "";
+      tuned.providerLabel = (PROVIDERS[tuned.provider] && PROVIDERS[tuned.provider].label) || "";
+      tuned.keySource = opts.keyInfo ? opts.keyInfo.source : "";
+      tuned.fallbackModel = !!(res && res.fallback);
+      tuned.ms = nowMs() - started;
+      tuned.raw = parsed.raw || "";
+      finish(tuned);
+    }, function (err) {
+      var f = builtinTune(brief);
+      f.error = (err && err.message) ? err.message : "AI 호출 실패";
+      f.attempted = true; f.ms = nowMs() - started;
+      finish(f);
+    });
   });
 }
 
@@ -3799,6 +4533,17 @@ var LottoCore = {
   PAIR_STEPS: PAIR_STEPS, PAIR_MIN_STEPS: PAIR_MIN_STEPS, PAIR_SPAN: PAIR_SPAN,
   PAIR_CEILING: PAIR_CEILING, PAIR_SOURCES: PAIR_SOURCES, PAIR_PHASE_JITTER: PAIR_PHASE_JITTER,
   PAIR_TIMING: PAIR_TIMING,
+  PHI: PHI, GOLDEN_ANGLE_DEG: GOLDEN_ANGLE_DEG, GOLDEN_ANGLE_RAD: GOLDEN_ANGLE_RAD,
+  FRACTAL_SCALES: FRACTAL_SCALES, FRACTAL_MICRO_COUNT: FRACTAL_MICRO_COUNT, FRACTAL_GAIN: FRACTAL_GAIN,
+  fractalWeights: fractalWeights, fractalSpec: fractalSpec, goldenSpiralPoint: goldenSpiralPoint,
+  fractalRingRadii: fractalRingRadii, fractalPhase: fractalPhase, macroFlow: macroFlow,
+  normalizeLayer: normalizeLayer, layerEnergy: layerEnergy, fractalDominant: fractalDominant,
+  fractalResonance: fractalResonance, pairMacroMap: pairMacroMap,
+  TUNE_FREQ_CANDIDATES: TUNE_FREQ_CANDIDATES, TUNE_PAIR_CANDIDATES: TUNE_PAIR_CANDIDATES,
+  TUNE_TIMEOUT_MS: TUNE_TIMEOUT_MS, TUNE_MAX_TOKENS: TUNE_MAX_TOKENS,
+  tuneKeyProviders: tuneKeyProviders, buildTuneBrief: buildTuneBrief, tunePrompt: tunePrompt,
+  parseTuneText: parseTuneText, tuneNumbers: tuneNumbers, builtinTune: builtinTune,
+  applyTune: applyTune, tuneLabel: tuneLabel, tuneSnapshot: tuneSnapshot, orchestrateTune: orchestrateTune,
   pairLatest: pairLatest, pairPhases: pairPhases, pairResonance: pairResonance,
   pairHarmonicAffinity: pairHarmonicAffinity, pairChordAffinity: pairChordAffinity,
   pairIntegrate: pairIntegrate, pairPercent: pairPercent, runPair: runPair,

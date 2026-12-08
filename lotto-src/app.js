@@ -40,7 +40,9 @@
     pickedMember: 0,
     committeeResult: null,
     anim: null,
-    aiBusy: false
+    aiBusy: false,
+    tuneSeq: 0,
+    tuning: null
   };
   S.demoCount = S.committee.demoCount || 3;
   /* v7: 메뉴별 마지막 발급 결과 — 새로 열어도 그대로 복원한다 */
@@ -264,6 +266,8 @@
 
   function switchMode(id) {
     if (S.busy) { toast("발급 중입니다. 잠시만요!"); return; }
+    var th = $("#tuneHud");
+    if (th) th.hidden = true;
     stopAnim();
     if (S.toad && id !== "toad") S.toad.stop();
     if (id !== "freq") stopFreqSound();
@@ -2064,6 +2068,35 @@
   }
 
   /* ── 결과 카드 ── */
+  /* 🌀 v15 프랙탈 조율 카드 — AI(또는 내장 엔진)가 어느 층에서 어떤 숫자를 잡았는지 */
+  function tunePanelEl(t) {
+    var card = el("div", "tune-card " + (t.source === "ai" ? "ai" : "local"));
+    var w = t.weights || C.fractalWeights();
+    var e = t.energies || null;
+    var who = t.source === "ai" ? "🤖 AI 실시간 조율" : "🌀 내장 프랙탈 엔진";
+    var model = t.model || t.providerLabel || (t.source === "ai" ? "AI" : "프랙탈 파동 엔진");
+    var head = '<div class="tc-head"><span class="tc-title">' + who + '</span>' +
+      '<span class="tc-model">' + escapeHtml(model) + (t.fallbackModel ? " · 무료 한도 우회" : "") + '</span></div>';
+    var layers = '<div class="tc-layers">' +
+      '<span class="tc-layer micro"><b>미시</b><i>' + Math.round((w.micro || 0) * 100) + '%</i></span>' +
+      '<span class="tc-layer mid"><b>중주기</b><i>' + Math.round((w.mid || 0) * 100) + '%</i></span>' +
+      '<span class="tc-layer macro"><b>대주기</b><i>' + Math.round((w.macro || 0) * 100) + '%</i></span>' +
+      '<span class="tc-golden">1 : φ : φ² · 137.5°</span></div>';
+    var energy = e ? '<div class="tc-energy">이번 장 파동 세기 — 대주기 <b>' + Math.round((e.macro || 0) * 100) +
+      '</b>% · 중주기 <b>' + Math.round((e.mid || 0) * 100) + '</b>% · 미시 <b>' + Math.round((e.micro || 0) * 100) + '</b>%</div>' : "";
+    var report = t.report ? '<div class="tc-report">' + escapeHtml(t.report) + '</div>' : "";
+    var picks = "";
+    if (t.picks && t.picks.length) {
+      picks = '<div class="tc-picks">' + t.picks.map(function (p) {
+        return '<span class="tc-pick"><b>' + C.pad2(p.n) + '</b><i>' + escapeHtml(p.layer || "") +
+          (p.hz ? " · " + p.hz.toFixed(1) + "Hz" : "") + '</i></span>';
+      }).join("") + "</div>";
+    }
+    var err = t.error ? '<div class="tc-err">⚠️ ' + escapeHtml(t.error) + ' → 내장 프랙탈 엔진으로 매끄럽게 폴백했습니다.</div>' : "";
+    card.innerHTML = head + layers + energy + report + picks + err;
+    return card;
+  }
+
   /* ⚛️ 1:1 공명 매칭 카드 — 직전 회차 번호 → 끌어낸 짝번호 · 공명도 % · 2위와의 차이 */
   function pairCardEl(g, res) {
     var card = el("div", "pair-card");
@@ -2116,9 +2149,12 @@
       /* v14: ⚛️ 1:1 공명 — 직전 회차 각 번호가 어떤 짝을 끌어냈는지(공명도 %) */
       if (res.mode === "pair" && !mask && g.pairs && g.pairs.length) body.appendChild(pairCardEl(g, res));
     });
+    /* v15 🌀 프랙탈 실시간 조율 — 어느 층·어느 주파수에서 이 번호를 잡았는지 */
+    if (res.tuning && !mask) body.appendChild(tunePanelEl(res.tuning));
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
     if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
     if (res.mode === "pair") meta += " · " + (res.games[0].pairs || []).length + "쌍";
+    if (res.tuning) meta += " · " + (res.tuning.source === "ai" ? "🤖 AI 조율" : "🌀 내장 프랙탈");
     $("#resultMeta").textContent = mask
       ? (res.mode === "toad" ? "🐸 응가로 공개 중…" : "🔒 6쌍 정밀 스캔·락온 중…")
       : (meta + " · " + res.games.length + "게임");
@@ -2187,6 +2223,9 @@
     var opts = { fixed: sel.fixed, excluded: sel.excluded, games: S.games, stats: stats };
     if (S.mode === "freq") opts.hz = S.hz;
 
+    /* v15: 〰️ 주파수 · ⚛️ 1:1 공명은 번호를 뽑는 순간 AI가 프랙탈 파동을 조율한다 */
+    if (S.mode === "freq" || S.mode === "pair") { issueTuned(opts); return; }
+
     setTimeout(function () {
       var res = C.issueGames(S.mode, opts);
       if (!res.ok) {
@@ -2198,6 +2237,119 @@
       }
       finishIssue(res);
     }, 60);
+  }
+
+  /* ═══════════════ v15 🤖 프랙탈 실시간 조율 — 발급 과정에 AI가 직접 개입 ═══════════════
+     ① 엔진이 상위 공명 후보와 대·중·미시 에너지, 은하·지구·주파수 위상을 넘긴다
+     ② AI 가 해석해 최종 6개(1:1 는 6쌍)와 현장 리포트를 돌려준다
+     ③ 키·네트워크·시간 문제면 내장 프랙탈 엔진이 매끄럽게 폴백 — 결과에 출처가 갈린다 */
+  function endIssueBusy() {
+    S.busy = false;
+    var btn = $("#btnIssue");
+    if (!btn) return;
+    btn.classList.remove("busy");
+    btn.disabled = false;
+    btn.textContent = issueLabel();
+  }
+
+  function showTuneHud(key) {
+    var hud = $("#tuneHud");
+    if (!hud) return;
+    hud.hidden = false;
+    hud.className = "tune-hud " + (key ? "ai" : "local");
+    var text = $("#tuneHudText");
+    if (text) text.textContent = key
+      ? "🤖 AI가 프랙탈 우주 파동을 실시간 조율 중…"
+      : "🌀 내장 프랙탈 엔진이 프랙탈 파동을 조율 중…";
+    var meta = $("#tuneHudMeta");
+    if (meta) meta.textContent = key
+      ? (key.provider.label + " · " + key.source + " · φ 1.618")
+      : "φ 1.618 · 137.5° · 1 : φ : φ²";
+    var ovs = $("#ovStage");
+    if (ovs) ovs.textContent = key ? "🤖 AI 실시간 조율" : "🌀 프랙탈 조율";
+    var ovu = $("#ovUniverse");
+    if (ovu) ovu.textContent = "1 : φ : φ²";
+    setCaption(key
+      ? "🤖 " + key.provider.label + "가 은하·지구·선택 주파수 위상과 프랙탈 대주기·중주기·미시 수치를 해석해 최종 6개를 조율하는 중입니다…"
+      : "🌀 내장 프랙탈 엔진이 대주기·중주기·미시 파동을 황금비(1:φ:φ²)로 합산해 최종 번호를 조율하는 중입니다…");
+    var rm = $("#resultMeta");
+    if (rm) rm.textContent = key ? "🤖 AI 실시간 조율 중…" : "🌀 프랙탈 조율 중…";
+    var sc = $("#stageCounter");
+    if (sc) sc.innerHTML = "🌀 <b>대주기</b> × <b>중주기</b> × <b>미시</b>";
+  }
+
+  function tuneHudDone(tuned) {
+    var hud = $("#tuneHud");
+    if (!hud) return;
+    hud.hidden = false;
+    hud.className = "tune-hud " + (tuned && tuned.source === "ai" ? "ai done" : "local done");
+    var text = $("#tuneHudText");
+    if (text) text.textContent = C.tuneLabel(tuned);
+    var meta = $("#tuneHudMeta");
+    if (meta) meta.textContent = (tuned && tuned.error)
+      ? "AI 실패 → 내장 프랙탈 폴백"
+      : (tuned && tuned.ms ? (tuned.ms / 1000).toFixed(1) + "초 만에 조율 완료" : "조율 완료");
+  }
+
+  function applyTunedResult(base, tuned) {
+    base.tuning = tuned;
+    if (!base.games || !base.games.length || !tuned) return base;
+    var game = base.games[0];
+    if (tuned.numbers && tuned.numbers.length === 6) game.numbers = tuned.numbers.slice();
+    if (base.mode === "pair" && tuned.pairs && tuned.pairs.length) {
+      /* 같은 짝을 골랐으면 원래 정밀 스캔의 2위·마진까지 살린다 */
+      var orig = game.pairs || [];
+      game.pairs = tuned.pairs.map(function (p) {
+        for (var i = 0; i < orig.length; i++) {
+          if (orig[i].from === p.from && orig[i].to === p.to) {
+            return {
+              from: p.from, to: p.to, pct: p.pct || orig[i].pct, score: p.score || orig[i].score,
+              margin: orig[i].margin, runnerUp: orig[i].runnerUp, runnerPct: orig[i].runnerPct,
+              hz: p.hz || orig[i].hz, harmonic: p.harmonic || orig[i].harmonic,
+              layer: p.layer, why: p.why
+            };
+          }
+        }
+        return p;
+      });
+      if (game.scan) game.scan.locks = game.pairs.length;
+    }
+    return base;
+  }
+
+  function issueTuned(opts) {
+    var mode = S.mode;
+    var base;
+    try { base = C.issueGames(mode, opts); }
+    catch (err) { endIssueBusy(); toast(err && err.message ? err.message : "발급에 실패했습니다"); return; }
+    if (!base.ok) { endIssueBusy(); toast(base.message || "발급에 실패했습니다"); return; }
+    var game = base.games[0];
+    var brief = C.buildTuneBrief(mode, game, { stats: opts.stats, fixed: opts.fixed, excluded: opts.excluded, seed: opts.seed });
+    var found = C.tuneKeyProviders(S.keys, S.committee);
+    var key = found.length ? found[0] : null;
+    var seq = ++S.tuneSeq;
+    showTuneHud(key);
+    var call = null;
+    if (key) {
+      call = function (prompt) {
+        return C.callAI(key.id, key.key, key.model, prompt, { timeout: 15000, maxTokens: C.TUNE_MAX_TOKENS });
+      };
+    }
+    return C.orchestrateTune(brief, { call: call, timeout: 16000, keyInfo: key }).then(function (tuned) {
+      if (seq !== S.tuneSeq) return null;
+      applyTunedResult(base, tuned);
+      tuneHudDone(tuned);
+      finishIssue(base);
+      return base;
+    }, function (err) {
+      if (seq !== S.tuneSeq) return null;
+      var fallback = C.builtinTune(brief);
+      fallback.error = err && err.message ? err.message : "조율 실패";
+      applyTunedResult(base, fallback);
+      tuneHudDone(fallback);
+      finishIssue(base);
+      return base;
+    });
   }
 
   function finishIssue(res) {
@@ -2222,6 +2374,8 @@
     if (res.mode !== "toad") rememberModeHistory(res);
 
     var first = res.games[0];
+    /* v15: AI가 이미 조율 리포트를 남겼으면 해설 자동 호출은 생략한다(같은 AI를 두 번 부르지 않는다) */
+    var hasTune = !!(res.tuning && res.tuning.source === "ai");
     /* 두꺼비는 응가(poop)로 공이 나온 뒤에만 번호를 공개한다. 느린 기기에서도
        애니메이션이 도는 중에 안전장치가 먼저 터져 번호를 미리 흘리지 않도록,
        단계가 진행되는 동안에는 안전시간을 다시 채운다.
@@ -2236,7 +2390,7 @@
       revealed = true;
       renderResult(res);
       rememberModeHistory(res);
-      if (C.anyKeyReady(S.keys)) askAI(true);
+      if (C.anyKeyReady(S.keys) && !hasTune) askAI(true);
     };
     var armSafety = function () {
       if (safety) clearTimeout(safety);
@@ -2263,11 +2417,12 @@
     else if (res.mode === "pair") animatePair(first, done);
     else runToad(first, done);
 
-    /* AI 키가 있으면 자동으로 해설 요청 — 두꺼비는 번호가 공개된 뒤에 */
+    /* AI 키가 있으면 자동으로 해설 요청 — 두꺼비는 번호가 공개된 뒤에.
+       v15: 주파수·1:1 공명은 실시간 조율 리포트가 이미 AI 해설을 대신한다 */
     if (!C.anyKeyReady(S.keys)) {
-      $("#aiBody").innerHTML = '<div class="empty-state">⚙️ 에 API 키를 넣으면 AI가 이 번호를 직접 해설합니다. ' +
-        "지금은 내장 통계 엔진 결과만 보여 주는 중입니다.</div>";
-    } else if (res.mode !== "toad") {
+      $("#aiBody").innerHTML = '<div class="empty-state">⚙️ 에 API 키를 넣으면 AI가 프랙탈 파동을 실시간 조율하고 번호를 해설합니다. ' +
+        "지금은 내장 프랙탈 엔진 결과만 보여 주는 중입니다.</div>";
+    } else if (res.mode !== "toad" && !hasTune) {
       askAI(true);
     }
   }
@@ -3813,6 +3968,7 @@
     if (v === "4") S.mode = "freq";
     if (v === "6") S.mode = "toad";
     if (v === "14") S.mode = "pair";
+    if (v === "15") S.mode = "freq";
     buildModeTabs();
     buildPad();
     buildGames();
@@ -3838,6 +3994,9 @@
   window.LottoApp = {
     state: S,
     issue: issue,
+    issueTuned: issueTuned,
+    applyTunedResult: applyTunedResult,
+    tunePanelEl: tunePanelEl,
     switchMode: switchMode,
     toggleFavorite: toggleFavorite,
     removeFavorite: removeFavorite,
