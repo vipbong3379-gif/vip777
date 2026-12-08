@@ -386,9 +386,9 @@ test('v12 두꺼비: 몸통·배·볼·허벅지가 더 통통해졌다 (복스�
 
 /* ───────────── 7. 배포 ───────────── */
 
-test('v12 배포: sw.js 캐시가 v27 로 올라가고 v12 안내가 들어 있다', () => {
+test('v12 배포: sw.js 캐시가 v28 로 올라가고 v12 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v27';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v28';/);
   assert.match(sw, /v27: '🍀 AI 로또 발급기' v12/);
   assert.match(sw, /v26: '🍀 AI 로또 발급기'가 여섯 번째 탭을/, '이전 이력도 남는다');
 });

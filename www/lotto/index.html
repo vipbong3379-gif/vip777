@@ -185,6 +185,16 @@ b { font-weight: 800; }
   box-shadow: 0 0 14px rgba(120, 200, 230, 0.18);
 }
 .hz-note { font-size: 9.5px; color: #7f9f8d; margin-left: auto; text-align: right; }
+/* v13: 최근 회차 공명 배지 · 결과의 잔향 줄 */
+.bg-wave-badge.echo {
+  border-color: rgba(255, 214, 107, 0.5); color: #ffeec0;
+  background: linear-gradient(90deg, rgba(58, 32, 0, 0.78), rgba(6, 40, 36, 0.78));
+  box-shadow: 0 0 16px rgba(255, 214, 107, 0.22);
+  max-width: 70%; white-space: normal; line-height: 1.25; text-align: left;
+}
+.echo-line { color: #ffe3ae; }
+.echo-line b { color: #ffd66b; }
+.echo-sub { font-size: 10px; line-height: 1.4; color: #8fb8a2; margin: 3px 0 0 23px; }
 /* 🔊 주파수 소리 토글 */
 .hz.sound {
   background: rgba(255, 255, 255, 0.06); border-color: rgba(140, 220, 170, 0.3); color: #cfe9d8;
@@ -2032,7 +2042,10 @@ function cosmicHarmonic(n) {
   return clamp(0.5 * earth + 0.5 * galaxy, 0, 1);
 }
 
-/* 번호의 끝수(digit root)가 주파수의 하모닉에 얼마나 잘 맞는지 0~1 */
+/* 번호의 끝수(digit root)가 주파수의 하모닉에 얼마나 잘 맞는지 0~1
+   v13: 편차를 부드럽게 — 예전에는 0.13~1.0(약 7.7배)이라 6Hz·9Hz 에서 3·6·9 계열이
+   거의 전부를 차지했다. 이제 하한을 0.55 로 올려(0.55~1.0 · 1.8배) 각 주파수의
+   3·6·9 색깔은 남기되 다른 번호도 간섭으로 치고 올라올 수 있게 한다. */
 function harmonicFor(n, hz) {
   var p = frequencyProfile(hz);
   if (p.cosmic) return cosmicHarmonic(n);
@@ -2040,13 +2053,142 @@ function harmonicFor(n, hz) {
   if (r === 0) r = 9;
   if (!p.digits) {
     var base = naturalHarmonic(n);
-    return base === 3 ? 1 : (base === 6 ? 0.55 : 0.35);
+    return base === 3 ? 1 : (base === 6 ? 0.78 : 0.55);
   }
   var idx = p.digits.indexOf(r);
-  var affinity = idx === 0 ? 1 : (idx === 1 ? 0.72 : (idx === 2 ? 0.5 : 0.13));
+  var affinity = idx === 0 ? 1 : (idx === 1 ? 0.87 : (idx === 2 ? 0.72 : 0.55));
   /* 369Hz 는 3·6·9가 한 번 더 겹치는 번호(9·18·27…)에 조금 더 반응한다 */
-  if (p.hz === 369 && r === 9) affinity += 0.04;
+  if (p.hz === 369 && r === 9) affinity += 0.02;
   return clamp(affinity, 0, 1);
+}
+
+/* ═══════════════ v13 네 번째 공명 파동 — 최근 3회차 잔향 · 숫자 고유 주파수 코드 ═══════
+   ① 잔향(echo) — 최근 3회차의 당첨번호(6 + 보너스)가 저마다의 고유 주파수 코드로 우주에
+      파동을 새긴다. 직전 1회차 50% · 2회차 전 30% · 3회차 전 20% 로 잦아들고,
+      코드의 위상·배음이 대상 번호의 코드와 맞물리는 자리에 잔향이 세게 남는다.
+      (당첨번호 자신은 파동을 '보내는' 쪽이라 스스로는 울리지 않는다 — 잔향은 옆으로 번진다.)
+   ② 숫자 고유 주파수 코드 — 1~45 의 번호마다 진동수(3~27Hz)·배음(1~7차)·위상이 다르다.
+      직전 회차 7개 코드가 가장 강하게 겹치는 자리가 이번 주의 공명 지형이 된다.
+   고정된 상수가 아니라 매번 당첨 데이터에서 계산하므로, 새 회차(예: 1254회)가 들어오면
+   잔향 지형 자체가 저절로 달라진다. */
+var ECHO_ROUNDS = 3;
+var ECHO_WEIGHTS = [0.5, 0.3, 0.2];   /* 직전 1회차 50% · 2회차 전 30% · 3회차 전 20% */
+var ECHO_GAIN = 0.25;                 /* 4중 공명 장에서 잔향·코드 파동이 차지하는 몫 */
+var FOUR_WAVE = { interference: 0.6, harmonic: 0.15, echo: ECHO_GAIN };
+var TOAD_ECHO_BIAS = 0.9;             /* 두꺼비의 자유로운 뽑기에 스며드는 세기(최대 1.9배, 은은하게) */
+var ECHO_PALETTE = ["#ffd66b", "#6ee7c8", "#38f0a0"];  /* 금빛 · 청록 · 에메랄드 */
+var _echoCache = {};
+
+/* 숫자 n 고유의 주파수 코드 — 진동수·배음·위상이 1~45 모두 다르다 */
+function numberCode(n) {
+  var num = Math.round(Number(n) || 0);
+  return {
+    n: num,
+    hz: Math.round((3 + (((num * 47) % 89) / 89) * 24) * 100) / 100,  /* 3.00 ~ 26.97Hz */
+    harmonic: 1 + ((num * 5 + 3) % 7),                                 /* 1~7차 배음 */
+    phase: (((num * 137) % 360) / 360) * Math.PI * 2,                  /* 고유 위상 */
+    color: ECHO_PALETTE[num % ECHO_PALETTE.length]
+  };
+}
+
+/* 최근 회차 — 직전 1회차가 먼저 오도록 뒤집어 돌려준다 */
+function echoRecent(draws) {
+  var list = draws;
+  if (!list || !list.length) list = (typeof defaultStats === "function") ? defaultStats().draws : [];
+  list = list || [];
+  var out = [];
+  for (var i = Math.max(0, list.length - ECHO_ROUNDS); i < list.length; i++) {
+    var d = list[i];
+    if (d && d.nums && d.nums.length) out.push(d);
+  }
+  out.reverse();
+  return out;
+}
+
+/* 잔향 지형 — 번호마다 0~1 (가장 세게 울린 번호가 1) */
+function echoField(draws) {
+  var recent = echoRecent(draws);
+  var key = "";
+  for (var k = 0; k < recent.length; k++) key += recent[k].no + ":" + recent[k].nums.join(",") + "+" + (recent[k].bonus || 0) + "|";
+  if (!key) key = "empty";
+  if (_echoCache[key]) return _echoCache[key];
+  var pos = nodeLayout();
+  var raw = zeros(46);
+  for (var r = 0; r < recent.length; r++) {
+    var w = ECHO_WEIGHTS[r] || 0;
+    var d = recent[r];
+    var nums = (d.nums || []).slice();
+    if (d.bonus) nums.push(d.bonus);
+    for (var s = 0; s < nums.length; s++) {
+      var src = nums[s];
+      if (!pos[src]) continue;
+      var c = numberCode(src);
+      var p0 = pos[src];
+      for (var n = 1; n <= 45; n++) {
+        if (n === src) continue;
+        var cn = numberCode(n), pn = pos[n];
+        var dx = pn.x - p0.x, dy = pn.y - p0.y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        var spatial = Math.exp(-dist * 2.3);
+        var res = 0.5 + 0.5 * Math.cos((c.phase - cn.phase) + dist * (c.harmonic + cn.harmonic) * 2.4);
+        var kin = (c.harmonic % cn.harmonic === 0 || cn.harmonic % c.harmonic === 0) ? 0.32 : 0;
+        raw[n] += w * spatial * (0.28 + 0.72 * res) * (1 + kin);
+      }
+    }
+  }
+  var max = 0;
+  for (var n2 = 1; n2 <= 45; n2++) if (raw[n2] > max) max = raw[n2];
+  max = max || 1;
+  var norm = zeros(46);
+  for (var n3 = 1; n3 <= 45; n3++) norm[n3] = raw[n3] / max;
+  var keys = 0;
+  for (var kk in _echoCache) if (Object.prototype.hasOwnProperty.call(_echoCache, kk)) keys++;
+  if (keys > 24) _echoCache = {};
+  _echoCache[key] = norm;
+  return norm;
+}
+
+/* 화면·결과에 쓸 최근 회차 공명 요약 */
+function echoInfo(draws) {
+  var recent = echoRecent(draws);
+  if (!recent.length) {
+    return {
+      active: false, rounds: [], span: "", last: 0, lastDate: "", numbers: [], bonus: 0, codes: [],
+      weights: [], badge: "🌌 은하 1,420.4MHz · 🌍 지구 7.83Hz",
+      short: "최근 회차 없음",
+      text: "최근 회차 데이터가 없어 잔향 파동을 만들지 못했습니다"
+    };
+  }
+  var last = recent[0];
+  var numbers = (last.nums || []).slice();
+  if (last.bonus) numbers.push(last.bonus);
+  numbers.sort(function (a, b) { return a - b; });
+  var rounds = recent.map(function (d) { return d.no; }).sort(function (a, b) { return a - b; });
+  var span = rounds.length > 1 ? rounds[0] + "~" + rounds[rounds.length - 1] : String(rounds[0]);
+  return {
+    active: true,
+    rounds: rounds, span: span, last: last.no, lastDate: last.date || "",
+    numbers: numbers, bonus: last.bonus || 0,
+    weights: ECHO_WEIGHTS.slice(0, recent.length),
+    codes: numbers.map(function (n) { return numberCode(n); }),
+    badge: "🎯 " + span + "회 잔향 · " + last.no + "회 코드 공명",
+    short: "🎯 " + last.no + "회 코드 " + numbers.length + "개 + " + span + "회 잔향",
+    text: "최근 " + span + "회 잔향(직전 " + last.no + "회 50% · 2회차 전 30% · 3회차 전 20%) + " +
+      last.no + "회 당첨 6개＋보너스의 고유 주파수 코드 — " + numbers.length + "개 코드가 가장 강하게 겹칩니다"
+  };
+}
+
+/* 두꺼비 추첨 가중치 — 자유로운 랜덤(1.0)에 잔향 공명을 은은하게 얹는다.
+   잔향 장은 중간값이 높게 깔려(0.7~1.0) 그대로 쓰면 차이가 흐릿해지므로 네제곱으로
+   세워 "코드가 가장 세게 울린 번호"만 기운을 타게 한다 (최대 1.9배·최소 1.0배). */
+function toadEchoWeights(pool, draws) {
+  var field = echoField(draws);
+  var w = zeros(46);
+  for (var i = 0; i < pool.length; i++) {
+    var v = field[pool[i]] || 0;
+    w[pool[i]] = 1 + TOAD_ECHO_BIAS * v * v * v * v;
+  }
+  return w;
 }
 
 /* ═══════════════ v6 주파수별 공명 결과표 ═══════════════
@@ -2829,7 +2971,7 @@ function runFrequency(opts) {
   var stats = opts.stats;
   var pool = candidatesFor(sel);
   var pos = nodeLayout();
-  var phases = zeros(46), energy = zeros(46), peak = zeros(46);
+  var phases = zeros(46), sigSum = zeros(46), sigPeak = zeros(46), peak = zeros(46);
   var bgPhaseG = zeros(46), bgPhaseE = zeros(46);
   var n;
   for (n = 1; n <= 45; n++) {
@@ -2839,6 +2981,9 @@ function runFrequency(opts) {
   }
   var w3 = interferenceWeights(hz);
   var useBg = opts.background !== false;
+  /* v13: 네 번째 공명 파동 — 최근 3회차 잔향 + 직전 회차 숫자 고유 주파수 코드 */
+  var echoMap = echoField(stats && stats.draws ? stats.draws : null);
+  var echo = echoInfo(stats && stats.draws ? stats.draws : null);
 
   var emitters = [
     { x: 0.5, y: 0.5, phase: phases[1], spin: 0 },
@@ -2881,22 +3026,52 @@ function runFrequency(opts) {
       } else {
         signal = Math.abs(amp);
       }
-      var e = signal * resonance * flutter;
-      /* 실제 통계도 아주 약하게 섞는다 — 뜨거운 번호가 조금 더 잘 울린다 */
+      /* v13: 이번 장에서 이 번호 자리의 정상파 위상 — 발급할 때마다 달라져
+         같은 회차·같은 주파수라도 다른 6개가 나오고, 3·6·9 계열 밖의 번호도
+         간섭이 맞물리면 지형 위로 올라온다 */
+      var standing = 0.5 + 0.5 * Math.cos(phases[num]);
+      var wave3 = signal * flutter * (0.5 + 0.5 * standing);
       var statBoost = 1 + 0.10 * ((stats.freq[num] / stats.maxFreq) - 0.5);
-      energy[num] += e * statBoost;
-      if (e > peak[num]) peak[num] = e;
+      sigSum[num] += wave3 * statBoost;
+      if (wave3 > sigPeak[num]) sigPeak[num] = wave3;
+      var e3 = wave3 * resonance;
+      if (e3 > peak[num]) peak[num] = e3;
     }
   }
 
-  var maxE = 0;
-  for (n = 1; n <= 45; n++) if (energy[n] > maxE) maxE = energy[n];
-  maxE = maxE || 1;
-  var norm = zeros(46);
-  for (n = 1; n <= 45; n++) norm[n] = energy[n] / maxE;
+  /* ═══ v13: 네 파동의 합 — 4중 공명 장 ═══
+     ① 3중 간섭(선택 주파수 + 은하 1,420.4MHz + 지구 7.83Hz)  45%
+     ② 하모닉 공명(주파수의 3·6·9 색깔)                    30%
+     ③ 최근 3회차 잔향 + 직전 회차 숫자 고유 주파수 코드       25%
+     세 가지를 각자 0~1 로 맞춘 뒤 합친다. 그래서 하모닉이 높은 3·6·9 계열만
+     독식하지 않고, 간섭이 크게 맞물린 다른 번호도 지형 위로 치고 오른다. */
+  var maxSig = 0, maxPeak = 0;
+  for (n = 1; n <= 45; n++) {
+    if (sigSum[n] > maxSig) maxSig = sigSum[n];
+    if (sigPeak[n] > maxPeak) maxPeak = sigPeak[n];
+  }
+  maxSig = maxSig || 1; maxPeak = maxPeak || 1;
+  var hMin = 1, hMax = 0;
+  for (n = 1; n <= 45; n++) {
+    var hv = harmonicFor(n, hz);
+    if (hv < hMin) hMin = hv;
+    if (hv > hMax) hMax = hv;
+  }
+  var hSpan = (hMax - hMin) || 1;
+  var score = zeros(46), norm = zeros(46), maxScore = 0;
+  for (n = 1; n <= 45; n++) {
+    var interference = 0.6 * (sigSum[n] / maxSig) + 0.4 * (sigPeak[n] / maxPeak);
+    var harmonicPart = clamp((harmonicFor(n, hz) - hMin) / hSpan, 0, 1);
+    score[n] = FOUR_WAVE.interference * interference
+      + FOUR_WAVE.harmonic * harmonicPart
+      + FOUR_WAVE.echo * echoMap[n];
+    if (score[n] > maxScore) maxScore = score[n];
+  }
+  maxScore = maxScore || 1;
+  for (n = 1; n <= 45; n++) norm[n] = score[n] / maxScore;
 
   var ranked = pool.slice().sort(function (a, b) {
-    var d = norm[b] - norm[a];
+    var d = score[b] - score[a];
     return d !== 0 ? d : (rng() - 0.5);
   });
   var out = sel.fixed.slice();
@@ -2916,11 +3091,19 @@ function runFrequency(opts) {
     },
     background: { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ, active: useBg },
     emitters: emitters.map(function (e) { return { x: e.x, y: e.y }; }),
+    echo: echo,
+    fourFold: {
+      weights: { interference: FOUR_WAVE.interference, harmonic: FOUR_WAVE.harmonic, echo: FOUR_WAVE.echo },
+      echoRounds: ECHO_WEIGHTS.slice(0, echo.weights.length),
+      interference: FOUR_WAVE.interference, harmonic: FOUR_WAVE.harmonic, frequency: FOUR_WAVE.echo,
+      echo: FOUR_WAVE.echo
+    },
     stats: { resonant: out.map(function (x) { return harmonicFor(x, hz); }) },
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
-    note: cosmic
+    note: (cosmic
       ? "은하 1,420.4MHz × 지구 7.83Hz 보강 간섭 — " + out.length + "개가 가장 강하게 울렸습니다"
-      : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다"
+      : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다") +
+      (echo.active ? " · 🎯 " + echo.span + "회 잔향 + " + echo.last + "회 코드 " + echo.numbers.length + "개가 네 번째 파동으로 겹쳤습니다" : "")
   };
 }
 
@@ -3219,7 +3402,10 @@ function runToad(opts) {
   var rng = makeRng(seed);
   var stats = opts.stats;
   var pool = candidatesFor(sel);
-  var set = pickWeighted(pool, uniformWeights(pool), LOTTO_PICK, rng, sel.fixed);
+  /* v13: 직전 회차 고유 주파수 코드의 잔향을 은은하게 얹은 가중치 (자유로운 랜덤이 기본) */
+  var draws = stats && stats.draws ? stats.draws : null;
+  var echo = echoInfo(draws);
+  var set = pickWeighted(pool, toadEchoWeights(pool, draws), LOTTO_PICK, rng, sel.fixed);
   set = uniqSorted(set.concat(sel.fixed));
   var guard = 0;
   while (set.length < LOTTO_PICK && guard++ < 200) {
@@ -3232,7 +3418,9 @@ function runToad(opts) {
     ok: true, mode: "toad", numbers: set.slice(0, LOTTO_PICK),
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
     moods: moods,
-    note: "두꺼비가 " + LOTTO_PICK + "번 삼키고 " + LOTTO_PICK + "번 배출했습니다"
+    echo: echo,
+    note: "두꺼비가 " + LOTTO_PICK + "번 삼키고 " + LOTTO_PICK + "번 배출했습니다" +
+      (echo.active ? " · " + echo.short + "이 몸을 타고 흐르며 은은하게 섞였습니다" : "")
   };
 }
 
@@ -4624,6 +4812,9 @@ var LottoCore = {
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
   commonNumbers: commonNumbers, historyCommon: historyCommon,
   FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
+  ECHO_ROUNDS: ECHO_ROUNDS, ECHO_WEIGHTS: ECHO_WEIGHTS, ECHO_GAIN: ECHO_GAIN, TOAD_ECHO_BIAS: TOAD_ECHO_BIAS,
+  ECHO_PALETTE: ECHO_PALETTE, numberCode: numberCode, echoRecent: echoRecent, echoField: echoField,
+  echoInfo: echoInfo, toadEchoWeights: toadEchoWeights,
   GALAXY_MHZ: GALAXY_MHZ, EARTH_SCHUMANN_HZ: EARTH_SCHUMANN_HZ, COSMIC_HZ: COSMIC_HZ,
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
   FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,
@@ -5094,7 +5285,7 @@ var Lotto3DKit = (function () {
     canvas2d: canvas2d, ballTexture: ballTexture, glowTexture: glowTexture, nebulaTexture: nebulaTexture,
     earthTexture: earthTexture, cloudTexture: cloudTexture,
     nodeTexture: nodeTexture, starField: starField, addInstanced: addInstanced, attachOrbit: attachOrbit,
-    toadPhases: toadPhases, orbitPos: orbitPos, makeEnv: makeEnv,
+    toadPhases: toadPhases, orbitPos: orbitPos, makeEnv: makeEnv, hexRgba: hexRgba,
     ballColor: function (n) { return CORE ? CORE.ballColor(n) : "#ffd66b"; },
     ballTextColor: function (n) { return CORE ? CORE.ballTextColor(n) : "#3a2a00"; }
   };
@@ -5734,6 +5925,79 @@ var ToadStage = (function () {
     auraGlow.position.set(0.72, 0.28, 0.95);
     diorama.add(auraGlow);
 
+    /* ═══ v13: 직전 회차 고유 주파수가 두꺼비 몸 전체를 타고 흐른다 ═══
+       당첨 6개 + 보너스의 코드마다 「흐르는 띠(에너지 링)」 하나와 「몸을 스치는 빛가루」를
+       준다. 띠는 목덜미에서 발치까지 자기 속도로 오르내리며 몸통 둘레를 감고 돌고,
+       코드의 배음에 따라 기울기·박자가 달라 서로 엉키지 않는다. 금빛·청록·에메랄드
+       3색을 섞어 기존 황금 재질 위에 신비롭게 맥동한다. 드로우콜은 띠 1장(인스턴스)
+       + 빛가루 1장(Points) = 2장만 늘어난다. */
+    var echoInfo3D = (CORE && CORE.echoInfo) ? CORE.echoInfo() : null;
+    var echoCodes = (echoInfo3D && echoInfo3D.active) ? echoInfo3D.codes.slice() : [];
+    var echoBandDummy = new THREE.Object3D();
+    var echoBands = null, echoMotes = null, echoMoteData = [];
+    /* 몸통 단면 반지름 — 높이 y 에서 두꺼비 몸이 얼마나 넓은지 (타원체 근사) */
+    function bodyRadiusAt(y) {
+      if (y < 1.0) {
+        var dy = (y - 0.55) / 0.45;
+        return 0.95 + 0.32 * Math.max(0, 1 - dy * dy);
+      }
+      if (y < 1.62) {
+        var t2 = (y - 1.0) / 0.62;
+        return 1.27 - 0.22 * t2 * t2;
+      }
+      var t3 = Math.min(1, (y - 1.62) / 0.42);
+      return 1.05 - 0.34 * t3;
+    }
+    if (echoCodes.length) {
+      var bandGeo = new THREE.TorusGeometry(1, 0.038, 6, 72);
+      var bandMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false,
+        blending: THREE.NormalBlending, side: THREE.DoubleSide
+      });
+      echoBands = new THREE.InstancedMesh(bandGeo, bandMat, echoCodes.length);
+      echoBands.frustumCulled = false;
+      var bandTint = new THREE.Color();
+      for (var ecb = 0; ecb < echoCodes.length; ecb++) {
+        bandTint.set(echoCodes[ecb].color || "#ffd66b");
+        if (echoBands.setColorAt) echoBands.setColorAt(ecb, bandTint);
+        echoBands.setMatrixAt(ecb, echoBandDummy.matrix);
+      }
+      if (echoBands.instanceColor) echoBands.instanceColor.needsUpdate = true;
+      toad.add(echoBands);
+
+      /* 몸을 스치는 빛가루 — 코드마다 6알씩, 몸통 둘레를 나선으로 훑는다 */
+      var moteCount = echoCodes.length * 6;
+      var moteGeo = new THREE.BufferGeometry();
+      var motePos = new Float32Array(moteCount * 3);
+      var moteCol = new Float32Array(moteCount * 3);
+      var mc = new THREE.Color();
+      for (var emi = 0; emi < moteCount; emi++) {
+        var cod = echoCodes[Math.floor(emi / 6)];
+        mc.set(cod.color || "#ffd66b");
+        moteCol[emi * 3] = mc.r; moteCol[emi * 3 + 1] = mc.g; moteCol[emi * 3 + 2] = mc.b;
+        echoMoteData.push({
+          code: cod, sub: emi % 6,
+          y0: 0.45 + ((emi * 0.137) % 1) * 1.35,
+          speed: 0.10 + (cod.harmonic % 5) * 0.026 + (emi % 3) * 0.012,
+          ang: (emi * 0.61) % (Math.PI * 2),
+          spin: 0.5 + (cod.harmonic % 4) * 0.16
+        });
+      }
+      moteGeo.setAttribute("position", new THREE.Float32BufferAttribute(motePos, 3));
+      moteGeo.setAttribute("color", new THREE.Float32BufferAttribute(moteCol, 3));
+      echoMotes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
+        size: 0.15, vertexColors: true, transparent: true, opacity: 0.95,
+        depthWrite: false, blending: THREE.AdditiveBlending,
+        map: K.glowTexture("echomote", "rgba(255,255,255,0.95)", "rgba(255,230,160,0.35)"),
+        alphaTest: 0.01, sizeAttenuation: true
+      }));
+      echoMotes.frustumCulled = false;
+      toad.add(echoMotes);
+    }
+    /* 기존 황금 재질의 속삭임 — 몸이 코드를 받아 은은하게 맥동한다 */
+    var matGoldEmissive = matGold.emissive.clone();
+    var ECHO_EMISSIVE = new THREE.Color(0x0d5a44);
+
     /* 혀 */
     var tongueGroup = new THREE.Group();
     scene.add(tongueGroup);
@@ -6055,6 +6319,41 @@ var ToadStage = (function () {
       }
     }
 
+    function updateEchoFlow(dt, time) {
+      if (!echoBands || !echoCodes.length) return;
+      for (var i = 0; i < echoCodes.length; i++) {
+        var c = echoCodes[i];
+        var ph = ((time * (0.13 + (c.harmonic % 4) * 0.035) + i * 0.145) % 1 + 1) % 1;
+        var up = ph < 0.5 ? ph * 2 : (1 - ph) * 2;          /* 목덜미→발치 왕복 */
+        var y = 0.48 + up * 1.05;                 /* 배 → 목덜미 (얼굴은 감싸지 않는다) */
+        var rad = bodyRadiusAt(y) * (1.075 + 0.04 * Math.sin(time * 1.7 + i));
+        var tilt = Math.sin(time * (0.5 + (c.harmonic % 3) * 0.16) + i) * 0.42;
+        echoBandDummy.position.set(0, y, 0);
+        echoBandDummy.rotation.set(Math.PI / 2 + tilt * 0.55, 0, tilt);
+        echoBandDummy.scale.set(rad, rad, 1);
+        echoBandDummy.updateMatrix();
+        echoBands.setMatrixAt(i, echoBandDummy.matrix);
+      }
+      echoBands.instanceMatrix.needsUpdate = true;
+      echoBands.material.opacity = 0.62 + 0.22 * (0.5 + 0.5 * Math.sin(time * 1.3)) + (state.phase && state.phase !== "idle" ? 0.10 : 0);
+
+      var mp = echoMotes.geometry.getAttribute("position");
+      for (var m = 0; m < echoMoteData.length; m++) {
+        var d = echoMoteData[m];
+        var yy = 0.40 + ((d.y0 + time * d.speed) % 1) * 1.44;
+        var rr = bodyRadiusAt(yy) * (1.10 + 0.04 * Math.sin(time * 1.4 + m));
+        var aa = d.ang + time * d.spin * 0.7;
+        mp.setXYZ(m, Math.cos(aa) * rr, yy + Math.sin(aa * 2 + time) * 0.03, Math.sin(aa) * rr);
+      }
+      mp.needsUpdate = true;
+
+      /* 황금 몸이 코드를 받아 은은하게 맥동 — 금색은 그대로, 숨결만 청록으로 물든다 */
+      var pulse = 0.5 + 0.5 * Math.sin(time * 1.5);
+      matGold.emissive.copy(matGoldEmissive).lerp(ECHO_EMISSIVE, 0.16 + 0.34 * pulse);
+      matGold.emissiveIntensity = 0.26 + 0.24 * pulse;
+      matCream.emissive.copy(matGoldEmissive).lerp(ECHO_EMISSIVE, 0.10 + 0.22 * pulse);
+    }
+
     function updateTongue(reach) {
       if (!state.targetBall) { tongueGroup.visible = false; return; }
       var from = mouthWorld();
@@ -6099,6 +6398,7 @@ var ToadStage = (function () {
 
     function render(dt, time) {
       updateToad(dt, time);
+      updateEchoFlow(dt, time);
       updatePhysics(dt, state.running && state.phase !== "idle");
       updateShots(dt);
 
@@ -6185,6 +6485,7 @@ var ToadStage = (function () {
     return {
       mode: "3d",
       scene: scene, camera: camera, renderer: renderer,
+      echo: { info: echoInfo3D, numbers: echoCodes.map(function (c) { return c.n; }), bands: !!echoBands, motes: !!echoMotes },
       updateCamera: updateCamera,
       setCamera: function (theta, phi, dist) { cam.theta = theta; cam.phi = phi; cam.dist = dist; updateCamera(); },
       pickTarget: pickTarget,
@@ -6235,6 +6536,9 @@ var ToadStage = (function () {
 
     var jar = { cx: W * 0.66, cy: H * 0.46, r: Math.min(W * 0.21, H * 0.40), h: Math.min(H * 0.60, 160) };
     var balls = [];
+    /* v13: 직전 회차 고유 주파수 — 2D 두꺼비 몸에도 파동 링이 흐른다 */
+    var echo2dToad = (CORE && CORE.echoInfo) ? CORE.echoInfo() : null;
+    var echo2dCodes = (echo2dToad && echo2dToad.active) ? echo2dToad.codes.slice() : [];
     var colors = ["#fbc400", "#69c8f2", "#ff7272", "#aaaaaa", "#b0d840"];
     function colorFor(n) { return colors[n <= 10 ? 0 : n <= 20 ? 1 : n <= 30 ? 2 : n <= 40 ? 3 : 4]; }
     for (var i = 1; i <= 45; i++) {
@@ -6448,6 +6752,33 @@ var ToadStage = (function () {
       }
       ctx.strokeStyle = "#ffdf7a"; ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.ellipse(x + state.headTurn * 4, y - 40, 10, 3.5, 0, 0, Math.PI * 2); ctx.stroke();
+
+      /* ═══ v13: 직전 회차 고유 주파수가 두꺼비 몸 전체를 타고 흐른다 ═══
+         코드마다 링 하나 — 목덜미와 발치 사이를 오르내리며 몸통 둘레를 감고,
+         작은 빛가루가 몸 표면을 나선으로 스친다. */
+      if (echo2dCodes.length) {
+        ctx.save();
+        for (var ec = 0; ec < echo2dCodes.length; ec++) {
+          var code = echo2dCodes[ec];
+          var cph = ((time * (0.17 + (code.harmonic % 4) * 0.045) + ec * 0.143) % 1 + 1) % 1;
+          var cup = cph < 0.5 ? cph * 2 : (1 - cph) * 2;
+          var cy2 = y + 32 - cup * 50;
+          var cw = 1 - Math.abs(cup - 0.58) * 1.15;
+          var crx = (30 * belly + 5) * (0.72 + 0.40 * Math.sin(cup * Math.PI));
+          ctx.strokeStyle = K.hexRgba(code.color, (0.16 + 0.34 * Math.max(0, cw)).toFixed(3));
+          ctx.lineWidth = 1.7;
+          ctx.beginPath(); ctx.ellipse(x, cy2, crx, crx * 0.34, Math.sin(time * 0.6 + ec) * 0.16, 0, Math.PI * 2); ctx.stroke();
+          /* 몸을 스치는 빛가루 2알 */
+          for (var em = 0; em < 2; em++) {
+            var ma = time * (0.7 + (code.harmonic % 3) * 0.2) + ec * 1.1 + em * Math.PI;
+            var my = y + 30 - ((time * (0.09 + (code.harmonic % 4) * 0.02) + ec * 0.13 + em * 0.5) % 1) * 52;
+            var mrx = 27 * belly + 6;
+            ctx.fillStyle = K.hexRgba(code.color, (0.42 + 0.30 * Math.sin(time * 2 + ec)).toFixed(3));
+            ctx.beginPath(); ctx.arc(x + Math.cos(ma) * mrx, my, 1.7, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
     }
 
     function draw(time) {
@@ -6495,6 +6826,7 @@ var ToadStage = (function () {
 
     return {
       mode: "2d",
+      echo: { info: echo2dToad, numbers: echo2dCodes.map(function (c) { return c.n; }), bands: echo2dCodes.length > 0, motes: echo2dCodes.length > 0 },
       pickTarget: function (number) { state.target = balls[number - 1]; },
       ejectBall: function (number, idx) {
         ejected.push({
@@ -6919,6 +7251,31 @@ var LottoUniverse = (function () {
     }
     var wavePool = earthRings.concat(galaxyRings);
 
+    /* ── 🎯 v13: 직전 회차 당첨번호 자리의 잔향 링 ──
+       당첨 6개＋보너스가 떠 있는 자리마다 고유 주파수 코드의 링이 은은하게 번진다.
+       인스턴스 1장으로 묶어 드로우콜은 1장만 는다. */
+    var echoInfo = (CORE && CORE.echoInfo) ? CORE.echoInfo() : null;
+    var echoItems = (echoInfo && echoInfo.active) ? echoInfo.codes.slice() : [];
+    var echoDummy = new THREE.Object3D();
+    var echoRings = null;
+    if (echoItems.length) {
+      var echoRingGeo = new THREE.RingGeometry(0.84, 1.0, 42);
+      var echoRingMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0.6, side: THREE.DoubleSide,
+        depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      echoRings = new THREE.InstancedMesh(echoRingGeo, echoRingMat, echoItems.length);
+      echoRings.frustumCulled = false;
+      var echoTint = new THREE.Color();
+      for (var ei2 = 0; ei2 < echoItems.length; ei2++) {
+        echoTint.set(echoItems[ei2].color || "#ffd66b");
+        if (echoRings.setColorAt) echoRings.setColorAt(ei2, echoTint);
+        echoRings.setMatrixAt(ei2, echoDummy.matrix);
+      }
+      if (echoRings.instanceColor) echoRings.instanceColor.needsUpdate = true;
+      scene.add(echoRings);
+    }
+
     /* ── 카메라 ── */
     function updateCamera() {
       var x = cam.target.x + cam.dist * Math.sin(cam.theta) * Math.cos(cam.phi);
@@ -7110,6 +7467,24 @@ var LottoUniverse = (function () {
         }
       }
 
+      /* 🎯 v13: 잔향 링 — 당첨번호가 떠 있는 자리에서 코드 빛으로 번진다 */
+      if (echoRings) {
+        for (var eq = 0; eq < echoItems.length; eq++) {
+          var eit = echoItems[eq];
+          var end = nodes[eit.n - 1];
+          if (!end) continue;
+          var life = ((time * (0.22 + (eit.harmonic % 4) * 0.05) + eq * 0.137) % 1 + 1) % 1;
+          var er3 = 0.20 + life * 0.52;   /* 당첨 공을 감싸며 조금씩 번지는 잔향 링 */
+          echoDummy.position.copy(end.sprite.position);
+          echoDummy.quaternion.copy(camera.quaternion);
+          echoDummy.scale.set(er3, er3, 1);
+          echoDummy.updateMatrix();
+          echoRings.setMatrixAt(eq, echoDummy.matrix);
+        }
+        echoRings.instanceMatrix.needsUpdate = true;
+        echoRings.material.opacity = state.playing ? 0.5 : 0.72;
+      }
+
       /* 은하·성운 회전 + 🌍 지구 자전(구름은 조금 더 빨리) */
       galaxy.rotation.y = time * 0.035 * st.speed;
       galaxy.rotation.x = -1.15 + Math.sin(time * 0.07) * 0.03;
@@ -7174,6 +7549,7 @@ var LottoUniverse = (function () {
 
     return {
       mode: "3d", scene: scene, camera: camera, renderer: renderer, state: state,
+      echo: { info: echoInfo, numbers: echoItems.map(function (c) { return c.n; }), rings: !!echoRings },
       play: play, idle: idle, setHz: setHz, burst: burst,
       pause: function () { state.active = false; last = 0; },
       resume: function () { state.active = true; last = 0; },
@@ -7201,6 +7577,9 @@ var LottoUniverse = (function () {
     var startPos = {};
     var formation = [];
     var waves = [];
+    /* 🎯 v13: 직전 회차 잔향 링을 그릴 당첨번호 코드 */
+    var echo2d = (CORE && CORE.echoInfo) ? CORE.echoInfo() : null;
+    var echo2dCodes = (echo2d && echo2d.active) ? echo2d.codes.slice() : [];
 
     /* 🌍 2D 지구본 — 자전하는 대륙과 구름, 전리층 오라 */
     var LANDS = [
@@ -7394,6 +7773,18 @@ var LottoUniverse = (function () {
       /* 번호 행성 */
       var scale = Math.min(W2, H2) / 12.5;
       var alignP = state.playing ? Math.max(0, Math.min(1, (state.t - TIMING.wave * 0.75) / TIMING.align)) : 0;
+      /* 🎯 v13: 잔향 링 — 직전 회차 당첨번호 자리에서 코드 빛이 번진다 */
+      for (var en2 = 0; en2 < echo2dCodes.length; en2++) {
+        var ec = echo2dCodes[en2];
+        var ep = project(ec.n, time, state.hz, scale, cx, cy);
+        for (var er4 = 0; er4 < 2; er4++) {
+          var elife4 = ((time * (0.26 + (ec.harmonic % 4) * 0.06) + en2 * 0.11 + er4 * 0.5) % 1 + 1) % 1;
+          var erad4 = ep.r * (0.9 + elife4 * 2.6);
+          ctx.strokeStyle = K.hexRgba(ec.color || "#ffd66b", ((1 - elife4) * 0.5).toFixed(3));
+          ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(ep.x, ep.y, erad4, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
       for (var n = 1; n <= 45; n++) {
         var sel = state.playing && state.selected.indexOf(n) >= 0;
         var pos = project(n, time, state.hz, scale, cx, cy);
@@ -7469,6 +7860,7 @@ var LottoUniverse = (function () {
 
     return {
       mode: "2d", state: state, play: play, idle: idle, setHz: setHz,
+      echo: { info: echo2d, numbers: echo2dCodes.map(function (c) { return c.n; }), rings: echo2dCodes.length > 0 },
       pause: function () { state.active = false; lastT = 0; },
       resume: function () { state.active = true; lastT = 0; },
       setCamera: function () {}, resize: resize,
@@ -8530,10 +8922,13 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
         u.resize();
         $("#viewBadge2").textContent = S.universeMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
       }
-      $("#stageSub").textContent = S.universeMode === "3d" ? "3D 우주 공명" : "2D 우주 폴백";
+      $("#stageSub").textContent = S.universeMode === "3d" ? "3D 우주 공명 · 4중" : "2D 우주 폴백";
       setCaption(defaultCaption("freq"));
       var fc0 = $("#freqCaption");
       if (fc0) fc0.textContent = "🌌 45개 번호 행성이 궤도를 따라 뒤섞이는 중입니다";
+      updateEchoBadge();
+      var eInfo = C.echoInfo();
+      $("#hzNote").textContent = eInfo.active ? "4중 공명 · " + eInfo.short : "파동을 고르고 발급을 누르세요";
       $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> 공명 대기";
     } else {
       setCaption(defaultCaption(id));
@@ -8575,9 +8970,9 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
 
   function defaultCaption(id) {
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
-    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹쳐 3중 간섭을 만들고, 가장 크게 울린 6개가 카메라 앞에 정렬합니다. 🌍🌌 은하×지구는 두 바탕 파동만으로 순수 공명을 측정합니다.";
+    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
-    return "🐸 황금 두꺼비가 공을 삼키고 💩와 함께 하나씩 배출합니다.";
+    return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
   }
   function resetCounterForMode() {
     if (S.mode === "multi") $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
@@ -9431,7 +9826,7 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
 
   /* ── 우주 주파수 무대 ── */
   function ensureUniverse() {
-    if (S.universe) return S.universe;
+    if (S.universe) { updateEchoBadge(); return S.universe; }
     if (!window.LottoUniverse) return null;
     var canvas = $("#freqCanvas");
     try {
@@ -9452,11 +9847,24 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
       b.classList.toggle("fallback", S.universeMode !== "3d");
       b.title = S.universeMode === "3d" ? "3D 우주 무대 · 손가락으로 돌리고 두 손가락으로 줌"
         : "2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.";
+      updateEchoBadge();
     } catch (e) {
       S.universe = null;
       $("#freqCaption").textContent = "무대를 만들지 못했습니다: " + (e && e.message ? e.message : e);
     }
     return S.universe;
+  }
+
+  /* ═══════════════ v13: 최근 회차 공명 배지 ═══════════════
+     우주 무대 위에 「🎯 1251~1253회 잔향 · 1253회 코드 공명」을 띄워, 지금 네 번째
+     파동이 어느 회차에서 왔는지 바로 보이게 한다. */
+  function updateEchoBadge() {
+    var badge = $("#bgWaveBadge");
+    if (!badge) return;
+    var info = C.echoInfo();
+    badge.textContent = info.badge;
+    badge.classList.toggle("echo", !!info.active);
+    badge.title = info.text;
   }
 
   /* ═══════════════ 🏛️ AI 원탁 우주 회의장 (v12) ═══════════════ */
@@ -10175,6 +10583,23 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
         : fp.label + " " + fp.family + "에 공명한 번호 — ") +
         res.games[0].numbers.join(", ") + "</span>";
       body.appendChild(note2);
+    }
+    /* v13: 네 번째 파동 — 이번 공명에 반영된 최근 회차 정보 */
+    var echoNow = res.echo || C.echoInfo();
+    if ((res.mode === "freq" || res.mode === "toad") && echoNow.active) {
+      var echoLine = el("div", "anomaly-line echo-line");
+      echoLine.innerHTML = '<span class="ico">🎯</span><span><b>' + echoNow.span + '회 잔향</b> + <b>' +
+        echoNow.last + '회 코드 ' + echoNow.numbers.length + '개</b> — ' +
+        echoNow.numbers.map(function (n) {
+          var code = C.numberCode(n);
+          return n + "(" + code.hz.toFixed(1) + "Hz·" + code.harmonic + "배음)";
+        }).join(" · ") + "</span>";
+      body.appendChild(echoLine);
+      var echoSub = el("div", "echo-sub");
+      echoSub.innerHTML = res.mode === "toad"
+        ? "🐸 두꺼비의 몸을 타고 이 코드들이 흐르며, 자유로운 뽑기에 은은하게 섞였습니다 (50·30·20%)"
+        : "〰️ 선택 주파수·은하·지구 3중 간섭 위에 네 번째 파동으로 겹쳤습니다 (직전 50% · 2회차 전 30% · 3회차 전 20%)";
+      body.appendChild(echoSub);
     }
   }
 
