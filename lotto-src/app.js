@@ -297,8 +297,8 @@
     }
     $("#hzRow").hidden = id !== "freq";
     if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = id !== "freq";
-    /* v16 🪐 주파수 무대는 작은 태양계가 들어가도록 더 높게 */
-    if ($("#stage")) $("#stage").classList.toggle("solar", id === "freq");
+    /* v16 🪐 주파수 무대는 작은 태양계가 들어가도록 더 높게 / v17 🛰️ 1:1 공명 무대도 같은 태양계를 품는다 */
+    if ($("#stage")) $("#stage").classList.toggle("solar", id === "freq" || id === "pair");
     $("#freqBoard").hidden = id !== "freq";
     if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";
@@ -370,7 +370,7 @@
         pu.resize();
         $("#viewBadge4").textContent = S.pairMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
       }
-      $("#stageSub").textContent = S.pairMode === "3d" ? "3D 우주 · 1:1 정밀 스캔" : "2D 우주 폴백";
+      $("#stageSub").textContent = S.pairMode === "3d" ? "3D 우주 · 태양계 1:1 정밀 스캔" : "2D 우주 폴백 · 태양계";
       setCaption(defaultCaption("pair"));
       updatePairBadge();
       pairHudReset();
@@ -422,7 +422,7 @@
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
     if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가운데 작은 태양계에서는 ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 제 고유주파수(126.22~221.23Hz)로 공전하며, 아래 행성 칩을 고르면 그 천체가 빛나며 음이 실제로 울립니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
-    if (id === "pair") return "⚛️ 은하 1,420.4MHz + 지구 7.83Hz 바탕 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 냅니다. 자기 자신만 빼고 44후보(이월수 허용)를 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
+    if (id === "pair") return "🛰️ 무대 한가운데 작은 태양계가 돌아갑니다 — ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 각자의 고유주파수(126.22~221.23Hz)로 궤도를 그리고, 🌍 지구는 136.10Hz + 슈만 7.83Hz 로 맥동합니다. 그 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 내고, 자기 자신만 뺀 44후보(이월수 허용)를 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
     return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
   }
   function resetCounterForMode() {
@@ -2127,10 +2127,23 @@
         "</div>";
     });
     var srcs = (g.sources && g.sources.length) ? g.sources : (res && res.sources) || [];
+    /* 🛰️ v17 — 이 6쌍 뒤에 깔린 작은 태양계 10개 천체 */
+    var solarLine = "";
+    var pl = g.planets;
+    if (pl && pl.active && pl.list && pl.list.length) {
+      solarLine = '<div class="pair-solar">' +
+        '<span class="ps-label">🛰️ 10행성 공전 배경파</span>' +
+        '<span class="ps-gain">' + Math.round((Number(pl.gain) || 0) * 100) + '%</span>' +
+        '<span class="ps-bodies">' + pl.list.map(function (p) {
+          return '<i title="' + escapeHtml(p.emoji + " " + p.name + " " + Number(p.hz).toFixed(2) + "Hz") + '" style="color:' + p.color + '">' + p.emoji + '</i>';
+        }).join("") + '</span>' +
+        '<span class="ps-meta">직전 ' + ((pl.epoch || g.round) ? (pl.epoch || g.round) + '회' : '') +
+        ' 시점 궤도 위상이 후보 공명도에 은은하게 겹쳤습니다</span></div>';
+    }
     var foot = '<div class="pair-foot">' + (g.round ? '직전 <b>' + g.round + '회</b> 당첨 ' : "") +
       srcs.map(C.pad2).join(" · ") + ' → <b>' + (g.pairs || []).length + '쌍</b> 락온 · 고유 주파수로 가장 강하게 공명한 번호만' +
       ((res && res.fixed && res.fixed.length) ? ' · 🔒 고정수 ' + res.fixed.length + '개 제외' : "") + "</div>";
-    card.innerHTML = head + '<div class="pair-rows">' + rows + "</div>" + foot;
+    card.innerHTML = head + solarLine + '<div class="pair-rows">' + rows + "</div>" + foot;
     return card;
   }
 
@@ -2327,6 +2340,7 @@
             return {
               from: p.from, to: p.to, pct: p.pct || orig[i].pct, score: p.score || orig[i].score,
               margin: orig[i].margin, runnerUp: orig[i].runnerUp, runnerPct: orig[i].runnerPct,
+              planet: orig[i].planet,
               hz: p.hz || orig[i].hz, harmonic: p.harmonic || orig[i].harmonic,
               layer: p.layer, why: p.why
             };
@@ -3999,6 +4013,7 @@
     if (v === "14") S.mode = "pair";
     if (v === "15") S.mode = "freq";
     if (v === "16") S.mode = "freq";
+    if (v === "17") S.mode = "pair";
     buildModeTabs();
     buildPad();
     buildGames();

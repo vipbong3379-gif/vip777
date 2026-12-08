@@ -78,7 +78,7 @@ test('v14 정밀: 각 당첨번호의 짝은 45개 후보 중 진짜 최고 공�
     for (let n = 1; n <= 45; n++) {
       if (n === p.from) continue;
       if (taken.has(n)) continue;                   /* 앞선 짝이 데려간 번호 */
-      const s = C.pairResonance(p.from, n, r.phases).score;
+      const s = C.pairResonance(p.from, n, r.phases, C.PAIR_STEPS, C.PAIR_SPAN, { stats: STATS, planet: r.planets.index }).score;
       if (s > best) { best = s; bestN = n; }
     }
     assert.equal(p.to, bestN, (i + 1) + '번째 짝 ' + p.from + ' → ' + p.to);

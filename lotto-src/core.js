@@ -1271,6 +1271,10 @@ var PAIR_TIMING = { intro: 0.8, scan: 1.25, lock: 0.65 };  /* 한 짝당 차분�
 var PAIR_CEILING = 0.78;       /* 공명도 100% 로 보는 이론 상한 — v15 프랙탈 지수 실측 최고점 기준 */
 var PAIR_SOURCES = 6;          /* 직전 회차 당첨번호 6개가 발신원 */
 var PAIR_CANDIDATE_MAX = LOTTO_MAX - 1;  /* v15.1: 자기 자신만 빼고 44후보 — 이월수(직전 당첨번호)도 짝이 될 수 있다 */
+/* 🛰️ v17 1:1 공명에도 작은 태양계의 10개 천체가 배경파로 깔린다.
+   공명도는 ×(1 - 0.06 + 0.06 × 행성장) — 6% 만 은은하게 흔들어
+   44후보 정밀 스캔의 순서와 짝의 성격(배음·화음·프랙탈)을 거의 그대로 지킨다. */
+var PAIR_PLANET_GAIN = 0.06;
 
 /* 단순 음정 비 — 1(같은 음) · 2(옥타브) · 3/2(완전5도) · 4/3(완전4도) · 5/4·6/5(3도) … */
 var PAIR_CHORDS = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75, 1.25, 0.8, 5 / 3, 0.6, 3, 1 / 3];
@@ -1279,6 +1283,21 @@ var _pairPos = null;
 function pairPositions() {
   if (!_pairPos) _pairPos = nodeLayout();
   return _pairPos;
+}
+
+/* 🛰️ v17 — 1:1 공명의 열 번째 발신원은 작은 태양계다.
+   10개 천체가 직전 회차 시점(epoch)에 서 있는 공전 위상으로 45개 번호마다 0~1 의
+   배경장을 만든다. 주파수 메뉴의 planetField() 와 같은 함수라 두 무대가 같은 우주를 쓴다. */
+var _pairPlanetCache = { key: "", field: null };
+function pairPlanetField(stats) {
+  var s = stats || defaultStats();
+  var lastNo = (s && s.draws && s.draws.length) ? (Number(s.draws[s.draws.length - 1].no) || 0) : 0;
+  var key = "pair|" + (s ? s.N : 0) + "|" + lastNo;
+  if (_pairPlanetCache.key === key && _pairPlanetCache.field) return _pairPlanetCache.field;
+  var field = planetField({ epoch: lastNo || PLANET_EPOCH });
+  field.key = key;
+  _pairPlanetCache = { key: key, field: field };
+  return field;
 }
 
 /* 직전 회차 — 보너스를 뺀 당첨번호 6개만 쓴다(사용자 구상: 1 2 3 4 5 6 이었다면 그 6개) */
@@ -1417,12 +1436,18 @@ function pairResonance(w, n, ph, steps, span, opts) {
   var mid = clamp(Number(echoMap[n]) || 0, 0, 1);
   var macro = clamp((macroMap[w] && macroMap[w][n]) || 0, 0, 1);
   var fractalIndex = fw.micro * micro + fw.mid * mid + fw.macro * macro;
-  var score = affinity * (0.34 + 0.66 * fractalIndex);
+  var base = affinity * (0.34 + 0.66 * fractalIndex);
+  /* 🛰️ v17: 10행성 공전 배경파 — 후보 번호 자리에 지금 어느 천체의 위상이 얹혔는지 8% 만 반영 */
+  var planet = (opts.planet && opts.planet[n] != null) ? clamp(Number(opts.planet[n]), 0, 1) : null;
+  var planetScale = planet == null ? 1 : (1 - PAIR_PLANET_GAIN + PAIR_PLANET_GAIN * planet);
+  var score = base * planetScale;
   return {
-    w: w, n: n, score: score, pct: pairPercent(score),
+    w: w, n: n, score: score, baseScore: base, pct: pairPercent(score),
     affinity: affinity, harmonic: harmonic, chord: chord,
     mean: integ.mean, peak: integ.peak, energy: integ.energy,
     fractal: { micro: micro, mid: mid, macro: macro }, fractalIndex: fractalIndex,
+    planet: planet == null ? null : Math.round(planet * 1000) / 1000,
+    planetScale: Math.round(planetScale * 10000) / 10000,
     hz: cn.hz, srcHz: cw.hz, harmonicOrder: cn.harmonic, srcHarmonic: cw.harmonic
   };
 }
@@ -1469,6 +1494,11 @@ function runPair(opts) {
   var echoMap = echoField(stats.draws);
   var candidatesBySource = [];
   var fSum = { micro: 0, mid: 0, macro: 0 }, fCount = 0;
+  /* 🛰️ v17 — 작은 태양계 10개 천체의 공전 배경파 (직전 회차 시점 위상) */
+  var planetUse = opts.planets !== false;
+  var planetMap = planetUse ? pairPlanetField(stats) : null;
+  var planetLayer = planetMap ? planetMap.index : null;
+  var pSum = 0, pCount = 0;
 
   for (var si = 0; si < sources.length && out.length < LOTTO_PICK; si++) {
     var w = sources[si];
@@ -1478,9 +1508,10 @@ function runPair(opts) {
       var cand = pool[pi];
       if (cand === w) continue;          /* 자기 자신은 자기 짝이 될 수 없다 */
       if (taken[cand]) continue;         /* 앞선 짝·고정수가 이미 가져간 번호 */
-      var r = pairResonance(w, cand, ph, PAIR_STEPS, PAIR_SPAN, { stats: stats, echo: echoMap });
+      var r = pairResonance(w, cand, ph, PAIR_STEPS, PAIR_SPAN, { stats: stats, echo: echoMap, planet: planetLayer });
       scanned++;
       fSum.micro += r.fractal.micro; fSum.mid += r.fractal.mid; fSum.macro += r.fractal.macro; fCount++;
+      if (r.planet != null) { pSum += r.planet; pCount++; }
       seenCands.push(r);
       if (!best || r.score > best.score) { second = best; best = r; }
       else if (!second || r.score > second.score) second = r;
@@ -1498,7 +1529,7 @@ function runPair(opts) {
             macro: Math.round(c.fractal.macro * 1000) / 1000
           },
           fractalIndex: Math.round(c.fractalIndex * 1000) / 1000,
-          hz: c.hz, harmonic: c.harmonic
+          planet: c.planet, hz: c.hz, harmonic: c.harmonic
         };
       })
     });
@@ -1511,6 +1542,7 @@ function runPair(opts) {
       margin: second ? Math.round((best.pct - second.pct) * 10) / 10 : 0,
       runnerUp: second ? second.n : 0,
       runnerPct: second ? second.pct : 0,
+      planet: best.planet,
       hz: best.hz, harmonic: best.harmonic, chord: best.chord,
       srcHz: best.srcHz, srcHarmonic: best.srcHarmonic
     });
@@ -1540,6 +1572,20 @@ function runPair(opts) {
     background: { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ },
     phases: ph, energy: energy, positions: pairPositions(),
     candidatesBySource: candidatesBySource,
+    /* 🛰️ v17 — 1:1 공명 뒤에 깔린 작은 태양계의 10개 천체와 그 공전 위상 */
+    planets: {
+      gain: PAIR_PLANET_GAIN, active: !!planetMap,
+      epoch: planetMap ? planetMap.epoch : 0,
+      energy: pCount ? Math.round((pSum / pCount) * 1000) / 1000 : 0,
+      index: planetLayer,
+      angles: planetMap ? planetMap.angles.map(function (a) {
+        var turn = Math.PI * 2;
+        return Math.round((((a % turn) + turn) % turn) * 1000) / 1000;
+      }) : [],
+      list: PLANET_FREQUENCIES.map(function (pl2) {
+        return { id: pl2.id, name: pl2.name, emoji: pl2.emoji, hz: pl2.hz, color: pl2.color, kind: pl2.kind, moonOf: pl2.moonOf || null };
+      })
+    },
     fractal: {
       phi: PHI, goldenAngle: GOLDEN_ANGLE_DEG, weights: fractalWeights(),
       energies: {
@@ -1554,6 +1600,9 @@ function runPair(opts) {
     note: "직전 " + lastNo + "회 당첨 " + sources.join("·") + " — 각 번호마다 자기 자신만 빼고 후보 " +
       Math.max(0, pool.length - 1) + "개(이월수 허용)를 " + PAIR_STEPS + "스텝으로 정밀 스캔해 가장 강하게 공명한 짝 " + pairs.length +
       "쌍을 락온했습니다" + (sel.fixed.length ? " (🔒 고정수 " + sel.fixed.length + "개가 먼저 자리를 잡음)" : "") +
+      (planetMap
+        ? " · 🛰️ 10행성 공전 배경파 " + Math.round(PAIR_PLANET_GAIN * 100) + "% 합산 (직전 " + lastNo + "회 시점 공전 위상)"
+        : " · 🛰️ 10행성 공전 배경파 끔") +
       " · 🌀 프랙탈 대주기·중주기·미시(1:" + PHI.toFixed(3) + ":" + (PHI * PHI).toFixed(3) + ") 합산"
   };
 }
@@ -3465,6 +3514,21 @@ function buildTuneBrief(mode, game, opts) {
     brief.sources = ((game && game.sources) || []).slice();
     brief.background = { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ };
     brief.phases = (game && game.fractalPhase) ? game.fractalPhase : fractalPhase(opts.seed);
+    /* 🛰️ v17 — 1:1 공명 뒤의 작은 태양계 10천체를 AI 에게도 그대로 보낸다 */
+    brief.planetGain = (game && game.planets && game.planets.gain != null) ? game.planets.gain : PAIR_PLANET_GAIN;
+    brief.planets = (game && game.planets) ? {
+      active: !!game.planets.active, epoch: Number(game.planets.epoch) || 0,
+      energy: Number(game.planets.energy) || 0,
+      list: (game.planets.list || []).map(function (pl) {
+        return { id: pl.id, name: pl.name, emoji: pl.emoji, hz: pl.hz, kind: pl.kind, moonOf: pl.moonOf || null };
+      }),
+      angles: (game.planets.angles || []).map(function (a) { return Math.round(Number(a) * 100) / 100; })    } : {
+      active: false, epoch: 0, energy: 0,
+      list: PLANET_FREQUENCIES.map(function (pl) {
+        return { id: pl.id, name: pl.name, emoji: pl.emoji, hz: pl.hz, kind: pl.kind, moonOf: pl.moonOf || null };
+      }),
+      angles: []
+    };
     brief.sourcesBrief = ((game && game.candidatesBySource) || []).slice(0, PAIR_SOURCES).map(function (s) {
       return { from: s.from, candidates: (s.candidates || []).slice(0, TUNE_PAIR_CANDIDATES) };
     });
@@ -3502,9 +3566,16 @@ function tunePrompt(brief) {
     L.push("- 엔진 상위 후보 " + cands.length + "개: " + cands.join(" / "));
   } else if (brief.mode === "pair") {
     L.push("- 발신원: 직전 " + brief.round + "회 당첨 " + (brief.sources || []).map(pad2).join("·") + " — 각 번호가 고유 주파수 코드로 파동을 낸다.");
+    L.push("- 🛰️ 10행성 공전 배경파: " + (brief.planets && brief.planets.list ? brief.planets.list.map(function (pl, i) {
+      var a = (brief.planets.angles && brief.planets.angles[i] != null) ? brief.planets.angles[i] : null;
+      return pl.emoji + " " + pl.name + " " + pl.hz.toFixed(2) + "Hz" + (a == null ? "" : "(위상 " + a + "rad)");
+    }).join(" · ") : "10개 천체") +
+      " — 이 천체들이 직전 " + (brief.planets && brief.planets.epoch ? brief.planets.epoch : brief.round) + "회 시점 궤도에 서서 후보 번호의 공명도에 " +
+      Math.round((brief.planetGain == null ? PAIR_PLANET_GAIN : brief.planetGain) * 100) + "% 를 은은하게 더한다.");
     (brief.sourcesBrief || []).forEach(function (sb) {
       L.push("  " + pad2(sb.from) + " → " + (sb.candidates || []).map(function (c) {
-        return pad2(c.to) + "(" + c.pct + "% · 미시" + c.layers.micro + "/중주기" + c.layers.mid + "/대주기" + c.layers.macro + ")";
+        return pad2(c.to) + "(" + c.pct + "% · 미시" + c.layers.micro + "/중주기" + c.layers.mid + "/대주기" + c.layers.macro +
+          (c.planet != null ? " · 🛰️" + c.planet : "") + ")";
       }).join(", "));
     });
   }
@@ -4797,6 +4868,7 @@ var LottoCore = {
   PAIR_STEPS: PAIR_STEPS, PAIR_MIN_STEPS: PAIR_MIN_STEPS, PAIR_SPAN: PAIR_SPAN,
   PAIR_CEILING: PAIR_CEILING, PAIR_SOURCES: PAIR_SOURCES, PAIR_PHASE_JITTER: PAIR_PHASE_JITTER,
   PAIR_CANDIDATE_MAX: PAIR_CANDIDATE_MAX,
+  PAIR_PLANET_GAIN: PAIR_PLANET_GAIN, pairPlanetField: pairPlanetField,
   PAIR_TIMING: PAIR_TIMING,
   PHI: PHI, GOLDEN_ANGLE_DEG: GOLDEN_ANGLE_DEG, GOLDEN_ANGLE_RAD: GOLDEN_ANGLE_RAD,
   FRACTAL_SCALES: FRACTAL_SCALES, FRACTAL_MICRO_COUNT: FRACTAL_MICRO_COUNT, FRACTAL_GAIN: FRACTAL_GAIN,
