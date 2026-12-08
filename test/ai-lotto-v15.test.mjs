@@ -577,7 +577,7 @@ test('v15 무대: 두 2D 폴백 모두 황금각 소용돌이를 그린다', () 
 
 test('v15 배포: sw.js 캐시 v30 · v15 안내 · 이전 이력 유지', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v31';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
   assert.match(sw, /v30: '🍀 AI 로또 발급기' v15/);
   assert.match(sw, /v29: '🍀 AI 로또 발급기' v14/, '이전 이력도 남는다');
   assert.ok(sw.includes('프랙탈'));

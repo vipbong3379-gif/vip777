@@ -129,6 +129,9 @@ b { font-weight: 800; }
 /* v16 🪐 작은 태양계 — 주파수 무대를 시원하게 키운다 (모바일 368px, 넓은 화면 470px) */
 .stage.solar { min-height: 368px; }
 @media (min-width: 720px) { .stage.solar { min-height: 470px; } }
+/* v17 🛰️ 1:1 공명 무대는 태양계 + 발신·짝꿍 공 12개가 함께 서도록 한 칸 더 높다 */
+.stage.solar.pair { min-height: 400px; }
+@media (min-width: 720px) { .stage.solar.pair { min-height: 500px; } }
 #stageCanvas { display: block; width: 100%; height: auto; touch-action: manipulation; }
 .stage-status { display: flex; align-items: center; gap: 6px; padding: 6px 13px 0; min-height: 20px; }
 .stage-status:empty { display: none; }
