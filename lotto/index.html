@@ -10185,7 +10185,7 @@ var LottoPair = (function () {
     scene.background = null;
     scene.fog = new THREE.FogExp2(0x030614, 0.014);
     var camera = new THREE.PerspectiveCamera(46, 1, 0.1, 200);
-    var cam = { theta: 0, phi: 0.14, dist: 10.6, target: new THREE.Vector3(0, 0.02, 0) };
+    var cam = { theta: 0, phi: 0.17, dist: 13.2, target: new THREE.Vector3(0, 0.03, 0) };
     scene.add(new THREE.AmbientLight(0x9fb8ff, 0.7));
     var key = new THREE.PointLight(0xffd66b, 34, 40);
     key.position.set(2.6, 4.4, 6);
@@ -10244,13 +10244,9 @@ var LottoPair = (function () {
        천체(1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1) · 궤도선(1) · 달 궤도(1)
        · 행성 파문(1) · 이름 라벨 9 = 17장 (예산 96 안). */
     var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
-    var SOLAR_SCALE = 0.62;
+    var SOLAR_SCALE = 0.9;
     var solarGroup = new THREE.Group();
     solarGroup.name = "solarSystem";
-    /* 무대 카메라가 낮게(phi 0.14) 떠 있어 궤도면을 살짝 기울이고,
-       공 12개 뒤쪽으로 살짝 물려 태양계가 배경 판처럼 깔린다 */
-    solarGroup.rotation.x = 0.34;
-    solarGroup.position.set(0, -0.5, -2.0);
     scene.add(solarGroup);
     var planetDummy = new THREE.Object3D();
     var pWaveDummy = new THREE.Object3D();
@@ -10362,14 +10358,14 @@ var LottoPair = (function () {
         transparent: true, opacity: 0.66, depthWrite: false, depthTest: false
       });
       var lspr0 = new THREE.Sprite(lmat0);
-      lspr0.scale.set(1.25, 0.31, 1);
+      lspr0.scale.set(1.5, 0.37, 1);
       lspr0.renderOrder = 4;
       solarGroup.add(lspr0);
       planetBadges.push({ pl: lpl0, sprite: lspr0, mat: lmat0 });
     }
 
     /* 🌍 지구는 무대의 지구본 그대로 지구 궤도로 옮겨 앉힌다 (반지름 0.34) */
-    var EARTH_GLOBE_SCALE = 0.3 / EARTH_R;
+    var EARTH_GLOBE_SCALE = 0.34 / EARTH_R;
     earthGroup.scale.setScalar(EARTH_GLOBE_SCALE);
     var earthOrbitVec = new THREE.Vector3(0, 0, 0);
 
@@ -10385,13 +10381,13 @@ var LottoPair = (function () {
     for (var i = 0; i < MAX_SOURCES; i++) {
       var sm = new THREE.SpriteMaterial({ map: texFor(i + 1, false), transparent: true, opacity: 0.95, depthWrite: false });
       var ss = new THREE.Sprite(sm);
-      ss.scale.set(1.14, 1.14, 1);
+      ss.scale.set(1.3, 1.3, 1);
       ss.visible = false;
       scene.add(ss);
       sources.push({ sprite: ss, mat: sm, n: 0, base: { x: 0, y: 0, z: 0 } });
       var pm = new THREE.SpriteMaterial({ map: texFor(i + 1, true), transparent: true, opacity: 0, depthWrite: false });
       var ps = new THREE.Sprite(pm);
-      ps.scale.set(1.14, 1.14, 1);
+      ps.scale.set(1.3, 1.3, 1);
       ps.visible = false;
       scene.add(ps);
       partners.push({ sprite: ps, mat: pm, n: 0, base: { x: 0, y: 0, z: 0 } });
@@ -10475,7 +10471,7 @@ var LottoPair = (function () {
       camera.lookAt(cam.target);
     }
     updateCamera();
-    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 7.2, maxDist: 22, minPhi: -0.45, maxPhi: 1.0 });
+    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 8.6, maxDist: 26, minPhi: -0.45, maxPhi: 1.1 });
 
     function sourceSlot(i) {
       var a = angleOf(i, MAX_SOURCES);
@@ -10539,7 +10535,7 @@ var LottoPair = (function () {
       state.playing = true; state.done = false; state.t = 0;
       state.firedScan = -1; state.firedLock = -1; state.index = -1; state.lockP = 0; state.progress = 0;
       state.onDone = doneCb || null;
-      if (!orbit.isDragging()) { cam.dist = 10.6; cam.theta = 0; cam.phi = 0.14; updateCamera(); }
+      if (!orbit.isDragging()) { cam.dist = 13.2; cam.theta = 0; cam.phi = 0.17; updateCamera(); }
     }
 
     function idle() {
