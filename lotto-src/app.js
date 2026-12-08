@@ -340,10 +340,13 @@
         u.resize();
         $("#viewBadge2").textContent = S.universeMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
       }
-      $("#stageSub").textContent = S.universeMode === "3d" ? "3D 우주 공명" : "2D 우주 폴백";
+      $("#stageSub").textContent = S.universeMode === "3d" ? "3D 우주 공명 · 4중" : "2D 우주 폴백";
       setCaption(defaultCaption("freq"));
       var fc0 = $("#freqCaption");
       if (fc0) fc0.textContent = "🌌 45개 번호 행성이 궤도를 따라 뒤섞이는 중입니다";
+      updateEchoBadge();
+      var eInfo = C.echoInfo();
+      $("#hzNote").textContent = eInfo.active ? "4중 공명 · " + eInfo.short : "파동을 고르고 발급을 누르세요";
       $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> 공명 대기";
     } else {
       setCaption(defaultCaption(id));
@@ -385,9 +388,9 @@
 
   function defaultCaption(id) {
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
-    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹쳐 3중 간섭을 만들고, 가장 크게 울린 6개가 카메라 앞에 정렬합니다. 🌍🌌 은하×지구는 두 바탕 파동만으로 순수 공명을 측정합니다.";
+    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
-    return "🐸 황금 두꺼비가 공을 삼키고 💩와 함께 하나씩 배출합니다.";
+    return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
   }
   function resetCounterForMode() {
     if (S.mode === "multi") $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
@@ -1241,7 +1244,7 @@
 
   /* ── 우주 주파수 무대 ── */
   function ensureUniverse() {
-    if (S.universe) return S.universe;
+    if (S.universe) { updateEchoBadge(); return S.universe; }
     if (!window.LottoUniverse) return null;
     var canvas = $("#freqCanvas");
     try {
@@ -1262,11 +1265,24 @@
       b.classList.toggle("fallback", S.universeMode !== "3d");
       b.title = S.universeMode === "3d" ? "3D 우주 무대 · 손가락으로 돌리고 두 손가락으로 줌"
         : "2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.";
+      updateEchoBadge();
     } catch (e) {
       S.universe = null;
       $("#freqCaption").textContent = "무대를 만들지 못했습니다: " + (e && e.message ? e.message : e);
     }
     return S.universe;
+  }
+
+  /* ═══════════════ v13: 최근 회차 공명 배지 ═══════════════
+     우주 무대 위에 「🎯 1251~1253회 잔향 · 1253회 코드 공명」을 띄워, 지금 네 번째
+     파동이 어느 회차에서 왔는지 바로 보이게 한다. */
+  function updateEchoBadge() {
+    var badge = $("#bgWaveBadge");
+    if (!badge) return;
+    var info = C.echoInfo();
+    badge.textContent = info.badge;
+    badge.classList.toggle("echo", !!info.active);
+    badge.title = info.text;
   }
 
   /* ═══════════════ 🏛️ AI 원탁 우주 회의장 (v12) ═══════════════ */
@@ -1985,6 +2001,23 @@
         : fp.label + " " + fp.family + "에 공명한 번호 — ") +
         res.games[0].numbers.join(", ") + "</span>";
       body.appendChild(note2);
+    }
+    /* v13: 네 번째 파동 — 이번 공명에 반영된 최근 회차 정보 */
+    var echoNow = res.echo || C.echoInfo();
+    if ((res.mode === "freq" || res.mode === "toad") && echoNow.active) {
+      var echoLine = el("div", "anomaly-line echo-line");
+      echoLine.innerHTML = '<span class="ico">🎯</span><span><b>' + echoNow.span + '회 잔향</b> + <b>' +
+        echoNow.last + '회 코드 ' + echoNow.numbers.length + '개</b> — ' +
+        echoNow.numbers.map(function (n) {
+          var code = C.numberCode(n);
+          return n + "(" + code.hz.toFixed(1) + "Hz·" + code.harmonic + "배음)";
+        }).join(" · ") + "</span>";
+      body.appendChild(echoLine);
+      var echoSub = el("div", "echo-sub");
+      echoSub.innerHTML = res.mode === "toad"
+        ? "🐸 두꺼비의 몸을 타고 이 코드들이 흐르며, 자유로운 뽑기에 은은하게 섞였습니다 (50·30·20%)"
+        : "〰️ 선택 주파수·은하·지구 3중 간섭 위에 네 번째 파동으로 겹쳤습니다 (직전 50% · 2회차 전 30% · 3회차 전 20%)";
+      body.appendChild(echoSub);
     }
   }
 

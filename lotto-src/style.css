@@ -168,6 +168,16 @@ b { font-weight: 800; }
   box-shadow: 0 0 14px rgba(120, 200, 230, 0.18);
 }
 .hz-note { font-size: 9.5px; color: #7f9f8d; margin-left: auto; text-align: right; }
+/* v13: 최근 회차 공명 배지 · 결과의 잔향 줄 */
+.bg-wave-badge.echo {
+  border-color: rgba(255, 214, 107, 0.5); color: #ffeec0;
+  background: linear-gradient(90deg, rgba(58, 32, 0, 0.78), rgba(6, 40, 36, 0.78));
+  box-shadow: 0 0 16px rgba(255, 214, 107, 0.22);
+  max-width: 70%; white-space: normal; line-height: 1.25; text-align: left;
+}
+.echo-line { color: #ffe3ae; }
+.echo-line b { color: #ffd66b; }
+.echo-sub { font-size: 10px; line-height: 1.4; color: #8fb8a2; margin: 3px 0 0 23px; }
 /* 🔊 주파수 소리 토글 */
 .hz.sound {
   background: rgba(255, 255, 255, 0.06); border-color: rgba(140, 220, 170, 0.3); color: #cfe9d8;

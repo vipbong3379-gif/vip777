@@ -448,7 +448,7 @@ test('v9 화면: 해설이 quota 우회로 성공하면 해설 아래에 쓴 모
 
 test('v9 배포: sw.js 캐시가 v25 로 올라가 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v27';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v28';/);
   assert.match(sw, /v24: '🍀 AI 로또 발급기'가 Gemini 무료 한도\(quota\) 초과를 만나도 멈추지 않습니다/);
 });
 

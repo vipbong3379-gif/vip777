@@ -753,7 +753,10 @@ function cosmicHarmonic(n) {
   return clamp(0.5 * earth + 0.5 * galaxy, 0, 1);
 }
 
-/* 번호의 끝수(digit root)가 주파수의 하모닉에 얼마나 잘 맞는지 0~1 */
+/* 번호의 끝수(digit root)가 주파수의 하모닉에 얼마나 잘 맞는지 0~1
+   v13: 편차를 부드럽게 — 예전에는 0.13~1.0(약 7.7배)이라 6Hz·9Hz 에서 3·6·9 계열이
+   거의 전부를 차지했다. 이제 하한을 0.55 로 올려(0.55~1.0 · 1.8배) 각 주파수의
+   3·6·9 색깔은 남기되 다른 번호도 간섭으로 치고 올라올 수 있게 한다. */
 function harmonicFor(n, hz) {
   var p = frequencyProfile(hz);
   if (p.cosmic) return cosmicHarmonic(n);
@@ -761,13 +764,142 @@ function harmonicFor(n, hz) {
   if (r === 0) r = 9;
   if (!p.digits) {
     var base = naturalHarmonic(n);
-    return base === 3 ? 1 : (base === 6 ? 0.55 : 0.35);
+    return base === 3 ? 1 : (base === 6 ? 0.78 : 0.55);
   }
   var idx = p.digits.indexOf(r);
-  var affinity = idx === 0 ? 1 : (idx === 1 ? 0.72 : (idx === 2 ? 0.5 : 0.13));
+  var affinity = idx === 0 ? 1 : (idx === 1 ? 0.87 : (idx === 2 ? 0.72 : 0.55));
   /* 369Hz 는 3·6·9가 한 번 더 겹치는 번호(9·18·27…)에 조금 더 반응한다 */
-  if (p.hz === 369 && r === 9) affinity += 0.04;
+  if (p.hz === 369 && r === 9) affinity += 0.02;
   return clamp(affinity, 0, 1);
+}
+
+/* ═══════════════ v13 네 번째 공명 파동 — 최근 3회차 잔향 · 숫자 고유 주파수 코드 ═══════
+   ① 잔향(echo) — 최근 3회차의 당첨번호(6 + 보너스)가 저마다의 고유 주파수 코드로 우주에
+      파동을 새긴다. 직전 1회차 50% · 2회차 전 30% · 3회차 전 20% 로 잦아들고,
+      코드의 위상·배음이 대상 번호의 코드와 맞물리는 자리에 잔향이 세게 남는다.
+      (당첨번호 자신은 파동을 '보내는' 쪽이라 스스로는 울리지 않는다 — 잔향은 옆으로 번진다.)
+   ② 숫자 고유 주파수 코드 — 1~45 의 번호마다 진동수(3~27Hz)·배음(1~7차)·위상이 다르다.
+      직전 회차 7개 코드가 가장 강하게 겹치는 자리가 이번 주의 공명 지형이 된다.
+   고정된 상수가 아니라 매번 당첨 데이터에서 계산하므로, 새 회차(예: 1254회)가 들어오면
+   잔향 지형 자체가 저절로 달라진다. */
+var ECHO_ROUNDS = 3;
+var ECHO_WEIGHTS = [0.5, 0.3, 0.2];   /* 직전 1회차 50% · 2회차 전 30% · 3회차 전 20% */
+var ECHO_GAIN = 0.25;                 /* 4중 공명 장에서 잔향·코드 파동이 차지하는 몫 */
+var FOUR_WAVE = { interference: 0.6, harmonic: 0.15, echo: ECHO_GAIN };
+var TOAD_ECHO_BIAS = 0.9;             /* 두꺼비의 자유로운 뽑기에 스며드는 세기(최대 1.9배, 은은하게) */
+var ECHO_PALETTE = ["#ffd66b", "#6ee7c8", "#38f0a0"];  /* 금빛 · 청록 · 에메랄드 */
+var _echoCache = {};
+
+/* 숫자 n 고유의 주파수 코드 — 진동수·배음·위상이 1~45 모두 다르다 */
+function numberCode(n) {
+  var num = Math.round(Number(n) || 0);
+  return {
+    n: num,
+    hz: Math.round((3 + (((num * 47) % 89) / 89) * 24) * 100) / 100,  /* 3.00 ~ 26.97Hz */
+    harmonic: 1 + ((num * 5 + 3) % 7),                                 /* 1~7차 배음 */
+    phase: (((num * 137) % 360) / 360) * Math.PI * 2,                  /* 고유 위상 */
+    color: ECHO_PALETTE[num % ECHO_PALETTE.length]
+  };
+}
+
+/* 최근 회차 — 직전 1회차가 먼저 오도록 뒤집어 돌려준다 */
+function echoRecent(draws) {
+  var list = draws;
+  if (!list || !list.length) list = (typeof defaultStats === "function") ? defaultStats().draws : [];
+  list = list || [];
+  var out = [];
+  for (var i = Math.max(0, list.length - ECHO_ROUNDS); i < list.length; i++) {
+    var d = list[i];
+    if (d && d.nums && d.nums.length) out.push(d);
+  }
+  out.reverse();
+  return out;
+}
+
+/* 잔향 지형 — 번호마다 0~1 (가장 세게 울린 번호가 1) */
+function echoField(draws) {
+  var recent = echoRecent(draws);
+  var key = "";
+  for (var k = 0; k < recent.length; k++) key += recent[k].no + ":" + recent[k].nums.join(",") + "+" + (recent[k].bonus || 0) + "|";
+  if (!key) key = "empty";
+  if (_echoCache[key]) return _echoCache[key];
+  var pos = nodeLayout();
+  var raw = zeros(46);
+  for (var r = 0; r < recent.length; r++) {
+    var w = ECHO_WEIGHTS[r] || 0;
+    var d = recent[r];
+    var nums = (d.nums || []).slice();
+    if (d.bonus) nums.push(d.bonus);
+    for (var s = 0; s < nums.length; s++) {
+      var src = nums[s];
+      if (!pos[src]) continue;
+      var c = numberCode(src);
+      var p0 = pos[src];
+      for (var n = 1; n <= 45; n++) {
+        if (n === src) continue;
+        var cn = numberCode(n), pn = pos[n];
+        var dx = pn.x - p0.x, dy = pn.y - p0.y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        var spatial = Math.exp(-dist * 2.3);
+        var res = 0.5 + 0.5 * Math.cos((c.phase - cn.phase) + dist * (c.harmonic + cn.harmonic) * 2.4);
+        var kin = (c.harmonic % cn.harmonic === 0 || cn.harmonic % c.harmonic === 0) ? 0.32 : 0;
+        raw[n] += w * spatial * (0.28 + 0.72 * res) * (1 + kin);
+      }
+    }
+  }
+  var max = 0;
+  for (var n2 = 1; n2 <= 45; n2++) if (raw[n2] > max) max = raw[n2];
+  max = max || 1;
+  var norm = zeros(46);
+  for (var n3 = 1; n3 <= 45; n3++) norm[n3] = raw[n3] / max;
+  var keys = 0;
+  for (var kk in _echoCache) if (Object.prototype.hasOwnProperty.call(_echoCache, kk)) keys++;
+  if (keys > 24) _echoCache = {};
+  _echoCache[key] = norm;
+  return norm;
+}
+
+/* 화면·결과에 쓸 최근 회차 공명 요약 */
+function echoInfo(draws) {
+  var recent = echoRecent(draws);
+  if (!recent.length) {
+    return {
+      active: false, rounds: [], span: "", last: 0, lastDate: "", numbers: [], bonus: 0, codes: [],
+      weights: [], badge: "🌌 은하 1,420.4MHz · 🌍 지구 7.83Hz",
+      short: "최근 회차 없음",
+      text: "최근 회차 데이터가 없어 잔향 파동을 만들지 못했습니다"
+    };
+  }
+  var last = recent[0];
+  var numbers = (last.nums || []).slice();
+  if (last.bonus) numbers.push(last.bonus);
+  numbers.sort(function (a, b) { return a - b; });
+  var rounds = recent.map(function (d) { return d.no; }).sort(function (a, b) { return a - b; });
+  var span = rounds.length > 1 ? rounds[0] + "~" + rounds[rounds.length - 1] : String(rounds[0]);
+  return {
+    active: true,
+    rounds: rounds, span: span, last: last.no, lastDate: last.date || "",
+    numbers: numbers, bonus: last.bonus || 0,
+    weights: ECHO_WEIGHTS.slice(0, recent.length),
+    codes: numbers.map(function (n) { return numberCode(n); }),
+    badge: "🎯 " + span + "회 잔향 · " + last.no + "회 코드 공명",
+    short: "🎯 " + last.no + "회 코드 " + numbers.length + "개 + " + span + "회 잔향",
+    text: "최근 " + span + "회 잔향(직전 " + last.no + "회 50% · 2회차 전 30% · 3회차 전 20%) + " +
+      last.no + "회 당첨 6개＋보너스의 고유 주파수 코드 — " + numbers.length + "개 코드가 가장 강하게 겹칩니다"
+  };
+}
+
+/* 두꺼비 추첨 가중치 — 자유로운 랜덤(1.0)에 잔향 공명을 은은하게 얹는다.
+   잔향 장은 중간값이 높게 깔려(0.7~1.0) 그대로 쓰면 차이가 흐릿해지므로 네제곱으로
+   세워 "코드가 가장 세게 울린 번호"만 기운을 타게 한다 (최대 1.9배·최소 1.0배). */
+function toadEchoWeights(pool, draws) {
+  var field = echoField(draws);
+  var w = zeros(46);
+  for (var i = 0; i < pool.length; i++) {
+    var v = field[pool[i]] || 0;
+    w[pool[i]] = 1 + TOAD_ECHO_BIAS * v * v * v * v;
+  }
+  return w;
 }
 
 /* ═══════════════ v6 주파수별 공명 결과표 ═══════════════
@@ -1550,7 +1682,7 @@ function runFrequency(opts) {
   var stats = opts.stats;
   var pool = candidatesFor(sel);
   var pos = nodeLayout();
-  var phases = zeros(46), energy = zeros(46), peak = zeros(46);
+  var phases = zeros(46), sigSum = zeros(46), sigPeak = zeros(46), peak = zeros(46);
   var bgPhaseG = zeros(46), bgPhaseE = zeros(46);
   var n;
   for (n = 1; n <= 45; n++) {
@@ -1560,6 +1692,9 @@ function runFrequency(opts) {
   }
   var w3 = interferenceWeights(hz);
   var useBg = opts.background !== false;
+  /* v13: 네 번째 공명 파동 — 최근 3회차 잔향 + 직전 회차 숫자 고유 주파수 코드 */
+  var echoMap = echoField(stats && stats.draws ? stats.draws : null);
+  var echo = echoInfo(stats && stats.draws ? stats.draws : null);
 
   var emitters = [
     { x: 0.5, y: 0.5, phase: phases[1], spin: 0 },
@@ -1602,22 +1737,52 @@ function runFrequency(opts) {
       } else {
         signal = Math.abs(amp);
       }
-      var e = signal * resonance * flutter;
-      /* 실제 통계도 아주 약하게 섞는다 — 뜨거운 번호가 조금 더 잘 울린다 */
+      /* v13: 이번 장에서 이 번호 자리의 정상파 위상 — 발급할 때마다 달라져
+         같은 회차·같은 주파수라도 다른 6개가 나오고, 3·6·9 계열 밖의 번호도
+         간섭이 맞물리면 지형 위로 올라온다 */
+      var standing = 0.5 + 0.5 * Math.cos(phases[num]);
+      var wave3 = signal * flutter * (0.5 + 0.5 * standing);
       var statBoost = 1 + 0.10 * ((stats.freq[num] / stats.maxFreq) - 0.5);
-      energy[num] += e * statBoost;
-      if (e > peak[num]) peak[num] = e;
+      sigSum[num] += wave3 * statBoost;
+      if (wave3 > sigPeak[num]) sigPeak[num] = wave3;
+      var e3 = wave3 * resonance;
+      if (e3 > peak[num]) peak[num] = e3;
     }
   }
 
-  var maxE = 0;
-  for (n = 1; n <= 45; n++) if (energy[n] > maxE) maxE = energy[n];
-  maxE = maxE || 1;
-  var norm = zeros(46);
-  for (n = 1; n <= 45; n++) norm[n] = energy[n] / maxE;
+  /* ═══ v13: 네 파동의 합 — 4중 공명 장 ═══
+     ① 3중 간섭(선택 주파수 + 은하 1,420.4MHz + 지구 7.83Hz)  45%
+     ② 하모닉 공명(주파수의 3·6·9 색깔)                    30%
+     ③ 최근 3회차 잔향 + 직전 회차 숫자 고유 주파수 코드       25%
+     세 가지를 각자 0~1 로 맞춘 뒤 합친다. 그래서 하모닉이 높은 3·6·9 계열만
+     독식하지 않고, 간섭이 크게 맞물린 다른 번호도 지형 위로 치고 오른다. */
+  var maxSig = 0, maxPeak = 0;
+  for (n = 1; n <= 45; n++) {
+    if (sigSum[n] > maxSig) maxSig = sigSum[n];
+    if (sigPeak[n] > maxPeak) maxPeak = sigPeak[n];
+  }
+  maxSig = maxSig || 1; maxPeak = maxPeak || 1;
+  var hMin = 1, hMax = 0;
+  for (n = 1; n <= 45; n++) {
+    var hv = harmonicFor(n, hz);
+    if (hv < hMin) hMin = hv;
+    if (hv > hMax) hMax = hv;
+  }
+  var hSpan = (hMax - hMin) || 1;
+  var score = zeros(46), norm = zeros(46), maxScore = 0;
+  for (n = 1; n <= 45; n++) {
+    var interference = 0.6 * (sigSum[n] / maxSig) + 0.4 * (sigPeak[n] / maxPeak);
+    var harmonicPart = clamp((harmonicFor(n, hz) - hMin) / hSpan, 0, 1);
+    score[n] = FOUR_WAVE.interference * interference
+      + FOUR_WAVE.harmonic * harmonicPart
+      + FOUR_WAVE.echo * echoMap[n];
+    if (score[n] > maxScore) maxScore = score[n];
+  }
+  maxScore = maxScore || 1;
+  for (n = 1; n <= 45; n++) norm[n] = score[n] / maxScore;
 
   var ranked = pool.slice().sort(function (a, b) {
-    var d = norm[b] - norm[a];
+    var d = score[b] - score[a];
     return d !== 0 ? d : (rng() - 0.5);
   });
   var out = sel.fixed.slice();
@@ -1637,11 +1802,19 @@ function runFrequency(opts) {
     },
     background: { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ, active: useBg },
     emitters: emitters.map(function (e) { return { x: e.x, y: e.y }; }),
+    echo: echo,
+    fourFold: {
+      weights: { interference: FOUR_WAVE.interference, harmonic: FOUR_WAVE.harmonic, echo: FOUR_WAVE.echo },
+      echoRounds: ECHO_WEIGHTS.slice(0, echo.weights.length),
+      interference: FOUR_WAVE.interference, harmonic: FOUR_WAVE.harmonic, frequency: FOUR_WAVE.echo,
+      echo: FOUR_WAVE.echo
+    },
     stats: { resonant: out.map(function (x) { return harmonicFor(x, hz); }) },
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
-    note: cosmic
+    note: (cosmic
       ? "은하 1,420.4MHz × 지구 7.83Hz 보강 간섭 — " + out.length + "개가 가장 강하게 울렸습니다"
-      : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다"
+      : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다") +
+      (echo.active ? " · 🎯 " + echo.span + "회 잔향 + " + echo.last + "회 코드 " + echo.numbers.length + "개가 네 번째 파동으로 겹쳤습니다" : "")
   };
 }
 
@@ -1940,7 +2113,10 @@ function runToad(opts) {
   var rng = makeRng(seed);
   var stats = opts.stats;
   var pool = candidatesFor(sel);
-  var set = pickWeighted(pool, uniformWeights(pool), LOTTO_PICK, rng, sel.fixed);
+  /* v13: 직전 회차 고유 주파수 코드의 잔향을 은은하게 얹은 가중치 (자유로운 랜덤이 기본) */
+  var draws = stats && stats.draws ? stats.draws : null;
+  var echo = echoInfo(draws);
+  var set = pickWeighted(pool, toadEchoWeights(pool, draws), LOTTO_PICK, rng, sel.fixed);
   set = uniqSorted(set.concat(sel.fixed));
   var guard = 0;
   while (set.length < LOTTO_PICK && guard++ < 200) {
@@ -1953,7 +2129,9 @@ function runToad(opts) {
     ok: true, mode: "toad", numbers: set.slice(0, LOTTO_PICK),
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
     moods: moods,
-    note: "두꺼비가 " + LOTTO_PICK + "번 삼키고 " + LOTTO_PICK + "번 배출했습니다"
+    echo: echo,
+    note: "두꺼비가 " + LOTTO_PICK + "번 삼키고 " + LOTTO_PICK + "번 배출했습니다" +
+      (echo.active ? " · " + echo.short + "이 몸을 타고 흐르며 은은하게 섞였습니다" : "")
   };
 }
 
@@ -3345,6 +3523,9 @@ var LottoCore = {
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
   commonNumbers: commonNumbers, historyCommon: historyCommon,
   FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
+  ECHO_ROUNDS: ECHO_ROUNDS, ECHO_WEIGHTS: ECHO_WEIGHTS, ECHO_GAIN: ECHO_GAIN, TOAD_ECHO_BIAS: TOAD_ECHO_BIAS,
+  ECHO_PALETTE: ECHO_PALETTE, numberCode: numberCode, echoRecent: echoRecent, echoField: echoField,
+  echoInfo: echoInfo, toadEchoWeights: toadEchoWeights,
   GALAXY_MHZ: GALAXY_MHZ, EARTH_SCHUMANN_HZ: EARTH_SCHUMANN_HZ, COSMIC_HZ: COSMIC_HZ,
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
   FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,
