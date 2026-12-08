@@ -587,7 +587,7 @@ test('v8 위원회 키: 슬롯 키가 앞뒤 공백·줄바꿈·Bearer 없이 �
   assert.equal(members.length, 1);
   assert.equal(members[0].key, 'AIzaSyTESTKEY123', '위원에게도 다듬은 키');
   assert.equal(members[0].provider, 'gemini');
-  assert.equal(members[0].model, 'gemini-3.6-flash', '해설과 같은 기본 모델');
+  assert.equal(members[0].model, 'gemini-2.5-flash-lite', '해설과 같은 기본 모델');
   C.storeRemove(C.COMMITTEE_KEY);
 });
 
@@ -635,7 +635,7 @@ test('v8 위원회 키: 올바른 Gemini 키는 해설과 같은 URL·모델로 
   comm.slots[0].key = '  AIzaSyREALKEY  ';
   const r = await env.C.runCommittee({ stats: env.C.defaultStats(), committee: comm, demo: false, seed: 'k2' });
   assert.equal(calls.length, 1);
-  assert.ok(calls[0].url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=AIzaSyREALKEY'), calls[0].url);
+  assert.ok(calls[0].url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=AIzaSyREALKEY'), calls[0].url);
   assert.ok(!calls[0].url.includes('%20') && !calls[0].url.includes(' '), '공백이 URL 에 섞이지 않는다');
   assert.equal(r.members[0].ai, true);
   assert.deepEqual(plain(r.members[0].numbers), [3, 7, 11, 19, 28, 44]);
@@ -856,7 +856,7 @@ test('v8 보존: 메뉴별 마지막 결과·주파수 결과표·내역·위원
     'runToad', 'runCommittee', 'LottoToad', 'LottoUniverse', 'manifest.json', 'sw.js']) {
     assert.ok(html.includes(part), part);
   }
-  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v32'));
+  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v33'));
 });
 
 test('v8 배포: ?v=8 파라미터로 열어도 동작하고 downloads/ai-lotto.html 이 www/lotto/index.html 과 같다', () => {

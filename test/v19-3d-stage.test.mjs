@@ -157,7 +157,7 @@ test('v19 CSS: 단톡방 무대 얼굴 위에 옛 몸통 광택 액자가 그려
 
 test('v19 서비스 워커: 캐시 v19 + Three.js 사전 캐시', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
   assert.ok(sw.indexOf("'./vendor/three.min.js'") > 0, 'vendor 가 셸 파일 목록에 있다');
   assert.match(sw, /v19: '🎪 AI 놀이터'가 진짜 3D\(Three\.js WebGL\) 무대로 바뀌었습니다/);
 });

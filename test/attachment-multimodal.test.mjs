@@ -514,7 +514,7 @@ test('사용자 말풍선: 사진은 썸네일, 파일은 이름·크기 배지�
 
 test('서비스 워커 캐시가 v12이다 (설치된 앱에도 무대 연출이 반영되도록)', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v32';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
 });
 
 test('다른 사본(downloads/ai-meeting-room-v4.html)에도 첨부 코드가 같다', (t) => {

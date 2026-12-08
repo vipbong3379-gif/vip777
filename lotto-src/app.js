@@ -393,7 +393,7 @@
     /* v12: 원탁장도 다른 탭으로 가면 쉰다 — 두 개의 3D 루프가 같이 돌지 않게 */
     if (S.council) S.council.pause();
     /* v14: 1:1 공명 우주 무대도 다른 탭으로 가면 쉰다 */
-    if (S.pair && id !== "pair") S.pair.pause();
+    if (S.pair && id !== "pair") { S.pair.pause(); stopPairSound(); }
     if (id !== "freq") resetCounterForMode();
     resetStatus();
     /* v7: 이 메뉴에서 뽑았던 번호가 있으면 결과 카드에 그대로 되살린다.
@@ -1353,6 +1353,8 @@
         onEvent: function (ev) {
           if (!ev) return;
           if (ev.type === "scan") {
+            /* v18 — 스캔마다 그 발신 번호의 공명음이 은은하게 깔린다 */
+            playPairScanSound(ev.from);
             $("#ovStage").textContent = "1:1 정밀 스캔";
             $("#ovUniverse").textContent = (ev.index + 1) + "/" + ev.total;
             var st = $("#pairStep");
@@ -1364,6 +1366,8 @@
             setCaption("🔎 " + (ev.index + 1) + "번째 — 직전 " + C.pad2(ev.from) + "번이 낸 파동과 후보 " +
               ev.candidates + "개의 공명을 " + ev.steps + "스텝씩 끝까지 훑는 중입니다… (서두르지 않고 가장 강한 1개를 찾습니다)");
           } else if (ev.type === "lock") {
+            /* v18 — 짝이 정해지는 순간, 그 짝의 배음이 겹친 밝은 한 방 */
+            playPairLockSound(ev.from, ev.to);
             $("#ovStage").textContent = "🔒 락온";
             $("#ovUniverse").textContent = (ev.index + 1) + "/" + ev.total + " 락온";
             var st2 = $("#pairStep");
@@ -1374,6 +1378,8 @@
               "% (2위 " + C.pad2(ev.runnerUp) + "번 " + ev.runnerPct.toFixed(1) + "%보다 " + ev.margin.toFixed(1) + "%p 강함)");
           } else if (ev.type === "done") {
             $("#ovUniverse").textContent = "6쌍 락온";
+            /* 스캔이 끝나면 마지막 울림도 깔끔히 걷어 낸다 */
+            stopPairSound();
             setCaption("✅ 6쌍 모두 락온 — 아래 발급 결과에서 번호별 1:1 공명도(%)를 확인하세요.");
           }
         }
@@ -1401,6 +1407,7 @@
     $("#pairWrap").hidden = false;
     $("#stageCanvas").style.display = "none";
     pairHudReset();
+    stopPairSound();
     setTimeout(function () {
       pair.resize();
       pair.play(result, function () { done && done(); });
@@ -1688,7 +1695,8 @@
 
   function committeeRowHtml(m, common) {
     var picked = S.pickedMember === m.index || (S.picked.length === 6 && sameSet(S.picked, m.numbers));
-    var ai = m.demo ? "체험 · 내장 엔진" : (m.ai ? m.providerLabel + " · " + m.model : m.providerLabel + " " + m.model + " · 내장 대체");
+    var st = C.committeeMemberStatus(m);
+    var modelLine = m.demo ? "내장 엔진" : ((m.providerLabel || "") + (m.model ? " · " + m.model : ""));
     var nums = m.numbers.map(function (n) {
       var cnt = (common.counts && common.counts[n]) || 0;
       var on = S.picked.indexOf(n) >= 0;
@@ -1701,7 +1709,9 @@
       '<div class="cm-top">' +
       '<span class="cm-no">' + m.index + "</span>" +
       '<span class="cm-persp">' + m.emoji + " " + escapeHtml(m.name) + "</span>" +
-      '<span class="cm-ai"><i style="background:' + m.providerColor + '"></i>' + escapeHtml(ai) + "</span>" +
+      /* v18 — 이 위원이 진짜 AI 로 답했는지(✅) / 실패해 내장으로 대체됐는지(⚠️ + 사유) */
+      '<span class="cm-status ' + st.state + '" title="' + escapeHtml(st.badge) + '">' + escapeHtml(st.badge) + '</span>' +
+      '<span class="cm-ai"><i style="background:' + m.providerColor + '"></i>' + escapeHtml(modelLine) + "</span>" +
       '<button type="button" class="cm-check' + (picked ? " on" : "") + '" data-pickmember="' + m.index + '">' +
       (picked ? "✓ 골랐음" : "이 조합 체크") + "</button>" +
       favBtnHtml("committee", m.numbers, { label: m.index + "번 " + m.name, kind: "icon", cls: "cm-fav" }) + "</div>" +
@@ -1982,10 +1992,19 @@
     renderAIForMode(id);
   }
 
+  function setCommitteeStatusLine(text, state) {
+    var el2 = $("#committeeStatus");
+    if (!el2) return;
+    el2.hidden = !text;
+    el2.textContent = text || "";
+    el2.className = "committee-status" + (state ? " " + state : "");
+  }
+
   function showCommitteeEmpty() {
     S.committeeResult = null;
     $("#committeeCard").hidden = false;
     $("#committeeMeta").textContent = "아직 소집 전";
+    setCommitteeStatusLine("", "");
     $("#committeePicked").hidden = true;
     $("#committeeCommon").hidden = true;
     $("#committeeTable").innerHTML = '<div class="cm-empty">🏛️ 아직 이 메뉴에서 발급한 번호가 없어요 —<br>아래 <b>🗳️ 위원회 소집</b>을 눌러 위원들을 불러 보세요.</div>';
@@ -2017,7 +2036,11 @@
     bindCommitteeTable();
     renderPicked();
     renderCommitteeCommon(res);
-    $("#resultMeta").textContent = res.note;
+    /* v18 — “3명 중 2명 AI 성공 · 1명 실패(Gemini 할당량 초과)” 요약 */
+    var sum = C.committeeStatusSummary(res.members);
+    var anyFail = res.members.some(function (m) { return !m.demo && !m.ai; });
+    setCommitteeStatusLine(sum, anyFail ? "warn" : "ok");
+    $("#resultMeta").textContent = res.note + " · " + sum;
     $("#aiProviderLabel").textContent = "위원회";
   }
 
@@ -2037,8 +2060,15 @@
     $("#committeeMeta").textContent = members.length + "인 위원회 소집 중…";
     $("#committeePicked").hidden = true;
     $("#committeeCommon").hidden = true;
-    $("#committeeTable").innerHTML = '<div class="cm-wait">🏛️ ' + members.map(function (m) { return m.emoji; }).join(" ") +
-      " " + members.length + "인 위원회가 각자 6개를 고르는 중입니다…</div>";
+    $("#committeeTable").innerHTML = members.map(function (m) {
+      /* v18 — 실행 도중에도 누가 아직 호출 중인지 한눈에 */
+      return '<div class="cm-row" data-member="' + m.index + '">' +
+        '<div class="cm-top"><span class="cm-no">' + m.index + '</span>' +
+        '<span class="cm-persp">' + m.emoji + ' ' + escapeHtml(m.name) + '</span>' +
+        '<span class="cm-status waiting">⏳ ' + escapeHtml(m.providerLabel || "AI") + ' 호출 중…</span></div>' +
+        '<div class="cm-balls"><span class="cm-wait-ball">···</span></div></div>';
+    }).join("");
+    setCommitteeStatusLine(members.length + "명 위원 호출 중… 끝나면 위원별 ✅ 정상 / ⚠️ 내장 대체가 표시됩니다", "busy");
     $("#stageCounter").innerHTML = "위원 <b>" + members.length + "</b>명 소집";
     setCaption("🏛️ " + members.length + "인 위원회가 각자 관점으로 6개를 뽑고 있습니다…");
     /* v12: 소집이 시작되면 3D 원탁장이 먼저 빨라지고 코어로 광선을 뻗는다 */
@@ -2051,6 +2081,7 @@
       S.busy = false;
       btn.classList.remove("busy"); btn.disabled = false; btn.textContent = issueLabel();
       $("#committeeTable").innerHTML = '<div class="cm-wait">⚠️ ' + escapeHtml(msg || "위원회 소집에 실패했습니다") + "</div>";
+      setCommitteeStatusLine("⚠️ " + (msg || "위원회 소집 실패"), "warn");
       if (summonRoom) summonRoom.idle();
       toast(msg || "위원회 소집에 실패했습니다");
     };
@@ -2082,7 +2113,11 @@
     var who = t.source === "ai" ? "🤖 AI 실시간 조율" : "🌀 내장 프랙탈 엔진";
     var model = t.model || t.providerLabel || (t.source === "ai" ? "AI" : "프랙탈 파동 엔진");
     var head = '<div class="tc-head"><span class="tc-title">' + who + ((res && res.games && res.games.length > 1) ? ' <i class="tc-multi">1게임</i>' : '') + '</span>' +
-      '<span class="tc-model">' + escapeHtml(model) + (t.fallbackModel ? " · 무료 한도 우회" : "") + '</span></div>';
+      '<span class="tc-model">' + escapeHtml(model) + (t.keySource ? " · " + escapeHtml(t.keySource) : "") + (t.fallbackModel ? " · 무료 한도 우회" : "") + '</span></div>';
+    /* v18 — 어느 제공사·모델·키로 조율됐는지(실패면 키별 사유) 카드 맨 위에 한 줄 */
+    var routeText = String(t.route || C.tuneRouteDetail(t) || "");
+    var route = routeText ? '<div class="tc-route ' + (t.source === "ai" ? "ok" : "fail") + '">' +
+      escapeHtml(routeText) + '</div>' : "";
     var layers = '<div class="tc-layers">' +
       '<span class="tc-layer micro"><b>미시</b><i>' + Math.round((w.micro || 0) * 100) + '%</i></span>' +
       '<span class="tc-layer mid"><b>중주기</b><i>' + Math.round((w.mid || 0) * 100) + '%</i></span>' +
@@ -2101,7 +2136,7 @@
       }).join("") + "</div>";
     }
     var err = t.error ? '<div class="tc-err">⚠️ ' + escapeHtml(t.error) + ' → 내장 프랙탈 엔진으로 매끄럽게 폴백했습니다.</div>' : "";
-    card.innerHTML = head + layers + energy + tunedLine + report + picks + err;
+    card.innerHTML = head + route + layers + energy + tunedLine + report + picks + err;
     return card;
   }
 
@@ -2175,7 +2210,12 @@
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
     if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
     if (res.mode === "pair") meta += " · " + (res.games[0].pairs || []).length + "쌍";
-    if (res.tuning) meta += " · " + (res.tuning.source === "ai" ? "🤖 AI 조율" : "🌀 내장 프랙탈");
+    if (res.tuning) {
+      var tn = res.tuning;
+      meta += " · " + (tn.source === "ai"
+        ? "🤖 AI 조율" + (tn.model ? " (" + tn.model + ")" : "")
+        : "🌀 내장 프랙탈" + (tn.error ? " · AI 실패" : ""));
+    }
     $("#resultMeta").textContent = mask
       ? (res.mode === "toad" ? "🐸 응가로 공개 중…" : "🔒 6쌍 정밀 스캔·락온 중…")
       : (meta + " · " + res.games.length + "게임");
@@ -2290,7 +2330,31 @@
     btn.textContent = issueLabel();
   }
 
-  function showTuneHud(key) {
+  /* v18 — HUD 아래 한 줄에 실제 조율 경로(어느 제공사·모델·키 출처) 또는 키별 실패 사유를 남긴다.
+     설정의 🔌 연결 테스트처럼 "지금 어떤 AI 가 잡았는지"가 한눈에 보이게. */
+  function tuneHudRouteSet(text, ok) {
+    var route = $("#tuneHudRoute");
+    if (!route) return;
+    route.hidden = !text;
+    route.textContent = text || "";
+    route.className = "tune-route" + (text ? (ok ? " ok" : " fail") : "");
+  }
+  function tuneHudRouteReset() { tuneHudRouteSet("", true); }
+
+  /* v18 — 앞선 키가 할당량·키 오류로 막혀 다음 키로 넘어갈 때, 화면에도 그 사실을 보여 준다 */
+  function tuneHudRetry(info, failures) {
+    var hud = $("#tuneHud");
+    if (hud) { hud.hidden = false; hud.className = "tune-hud ai retry"; }
+    var text = $("#tuneHudText");
+    if (text) text.textContent = "🔌 " + info.label + " 키로 다시 조율 중… (" + info.index + "/" + info.total + ")";
+    var meta = $("#tuneHudMeta");
+    if (meta) meta.textContent = "앞선 키 " + failures.length + "개 실패 · 자동 전환";
+    tuneHudRouteSet(failures.length ? "⚠️ " + C.tuneFailureSummary(failures) : "", false);
+    setCaption("🔌 " + info.label + (info.model ? " · " + info.model : "") +
+      " 로 다시 조율합니다 — 앞선 AI 키가 막혀 다음 키로 자동 전환했습니다.");
+  }
+
+  function showTuneHud(key, total) {
     var hud = $("#tuneHud");
     if (!hud) return;
     hud.hidden = false;
@@ -2301,8 +2365,10 @@
       : "🌀 내장 프랙탈 엔진이 프랙탈 파동을 조율 중…";
     var meta = $("#tuneHudMeta");
     if (meta) meta.textContent = key
-      ? (key.provider.label + " · " + key.source + " · φ 1.618")
+      ? ((key.provider ? key.provider.label : key.id) + " · " + key.source + (total > 1 ? " · 키 " + total + "개 순차 대기" : "") + " · φ 1.618")
       : "φ 1.618 · 137.5° · 1 : φ : φ²";
+    /* v18 — 이전 결과의 🔌 경로 줄은 새 조율을 시작할 때 비운다 */
+    tuneHudRouteReset();
     var ovs = $("#ovStage");
     if (ovs) ovs.textContent = key ? "🤖 AI 실시간 조율" : "🌀 프랙탈 조율";
     var ovu = $("#ovUniverse");
@@ -2320,13 +2386,16 @@
     var hud = $("#tuneHud");
     if (!hud) return;
     hud.hidden = false;
-    hud.className = "tune-hud " + (tuned && tuned.source === "ai" ? "ai done" : "local done");
+    var isAI = !!(tuned && tuned.source === "ai");
+    hud.className = "tune-hud " + (isAI ? "ai" : "local") + " done" + ((tuned && tuned.error) ? " fail" : "");
     var text = $("#tuneHudText");
     if (text) text.textContent = C.tuneLabel(tuned);
     var meta = $("#tuneHudMeta");
     if (meta) meta.textContent = (tuned && tuned.error)
       ? "AI 실패 → 내장 프랙탈 폴백"
       : (tuned && tuned.ms ? (tuned.ms / 1000).toFixed(1) + "초 만에 조율 완료" : "조율 완료");
+    /* v18 — 성공·실패와 무관하게 실제 제공사·모델·키 출처를. 모두 실패면 키별 사유를 그대로 */
+    tuneHudRouteSet(C.tuneRouteDetail(tuned), isAI);
   }
 
   function applyTunedResult(base, tuned) {
@@ -2365,16 +2434,39 @@
     var game = base.games[0];
     var brief = C.buildTuneBrief(mode, game, { stats: opts.stats, fixed: opts.fixed, excluded: opts.excluded, seed: opts.seed });
     var found = C.tuneKeyProviders(S.keys, S.committee);
-    var key = found.length ? found[0] : null;
     var seq = ++S.tuneSeq;
-    showTuneHud(key);
-    var call = null;
-    if (key) {
-      call = function (prompt) {
-        return C.callAI(key.id, key.key, key.model, prompt, { timeout: 15000, maxTokens: C.TUNE_MAX_TOKENS });
+    showTuneHud(found.length ? found[0] : null, found.length);
+    /* v18 — 설정 키 → 다른 제공사 키 → 위원회 슬롯 키를 **앞에서부터 차례로** 시도한다.
+       첫 키가 할당량(429)·키 오류·시간 초과·응답 해석 실패로 막혀도 다음 키로 자동 전환하고,
+       모두 막혔을 때만 내장 프랙탈로 폴백하며 키별 사유를 결과에 남긴다. */
+    var attempts = found.map(function (k, i) {
+      var info = {
+        id: k.id, model: k.model, source: k.source,
+        label: (k.provider && k.provider.label) || k.id, index: i + 1
       };
-    }
-    return C.orchestrateTune(brief, { call: call, timeout: 16000, keyInfo: key }).then(function (tuned) {
+      return {
+        keyInfo: info,
+        call: function (prompt) {
+          /* 한 키가 조율 전체를 잡아먹지 않게 — 제한 시간에 맞춰 이 키의 요청을 끊고 다음 키로 */
+          var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+          var ms = Math.max(2000, C.TUNE_TIMEOUT_MS - 800);
+          var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms) : null;
+          var stop = function () { if (timer) clearTimeout(timer); };
+          return C.callAI(k.id, k.key, k.model, prompt, {
+            timeout: ms, maxTokens: C.TUNE_MAX_TOKENS,
+            signal: ctrl ? ctrl.signal : undefined
+          }).then(function (r) { stop(); return r; }, function (e) { stop(); throw e; });
+        }
+      };
+    });
+    return C.orchestrateTuneMulti(brief, attempts, {
+      timeout: C.TUNE_TIMEOUT_MS,
+      keyInfo: found[0] || null,
+      onAttempt: function (info, failures) {
+        if (seq !== S.tuneSeq) return;
+        if (info.index > 1) tuneHudRetry(info, failures);
+      }
+    }).then(function (tuned) {
       if (seq !== S.tuneSeq) return null;
       applyTunedResult(base, tuned);
       tuneHudDone(tuned);
@@ -2415,8 +2507,10 @@
     if (res.mode === "freq" && res.games[0]) rememberFreqResult(res.games[0]);
 
     var first = res.games[0];
-    /* v15: AI가 이미 조율 리포트를 남겼으면 해설 자동 호출은 생략한다(같은 AI를 두 번 부르지 않는다) */
-    var hasTune = !!(res.tuning && res.tuning.source === "ai");
+    /* v15: AI가 이미 조율 리포트를 남겼으면 해설 자동 호출은 생략한다(같은 AI를 두 번 부르지 않는다)
+       v18: 조율을 시도했다가 실패한 경우(attempted)도 생략 — 같은 키로 또 실패하며 기다리게 하지 않고
+       사유는 조율 카드·HUD가 그대로 보여 준다. */
+    var hasTune = !!(res.tuning && (res.tuning.source === "ai" || res.tuning.attempted));
     /* 두꺼비는 응가(poop)로 공이 나온 뒤에만 번호를 공개한다. 느린 기기에서도
        애니메이션이 도는 중에 안전장치가 먼저 터져 번호를 미리 흘리지 않도록,
        단계가 진행되는 동안에는 안전시간을 다시 채운다.
@@ -3123,11 +3217,11 @@
     } catch (e) {}
   }
 
-  function playFreqSound(hz) {
-    if (!AUD.on) return;
+  /* 파동음 하나를 낸다. release(초)를 주면 그 시간 뒤 스스로 스르르 사라진다(스캔·락온 한 방). */
+  function playPlan(plan, release) {
+    if (!AUD.on || !plan) return;
     var ctx = ensureAudio();
     if (!ctx) return;
-    var plan = C.audioPlan(hz);
     dropVoice(0.3);
     if (AUD.tail) { clearTimeout(AUD.tail); AUD.tail = 0; }
     var t = ctx.currentTime;
@@ -3164,7 +3258,34 @@
     var peak = Math.max(0.03, Math.min(0.12, plan.level * 1.2));
     out.gain.linearRampToValueAtTime(peak, t + 0.7);
     AUD.voice = { out: out, oscs: oscs, amGain: amGain };
-    AUD.hz = hz;
+    AUD.hz = plan.hz;
+    if (release) {
+      AUD.tail = setTimeout(function () {
+        AUD.tail = 0;
+        dropVoice(Math.max(0.18, Math.min(0.5, release * 0.8)));
+      }, Math.max(140, release * 1000));
+    }
+  }
+
+  function playFreqSound(hz) {
+    if (!AUD.on) return;
+    playPlan(C.audioPlan(hz));
+  }
+
+  /* ══════════ v18 ⚛️ 1:1 공명 소리 — 주파수 탭과 같은 스위치를 쓴다 ══════════
+     스캔: 발신 번호의 고유 코드(3~27Hz)가 가청 파동(110~286Hz)으로 낮게 깔린다.
+     락온: 짝꿍 번호의 배음이 겹친 밝은 한 방 — “이 짝으로 정해졌다”가 귀로도 보인다. */
+  function playPairScanSound(from) {
+    if (!AUD.on) return;
+    playPlan(C.pairAudioPlan(from, null), 0.95);
+  }
+  function playPairLockSound(from, to) {
+    if (!AUD.on) return;
+    playPlan(C.pairAudioPlan(from, { to: to }), 0.55);
+  }
+  function stopPairSound() {
+    if (AUD.tail) { clearTimeout(AUD.tail); AUD.tail = 0; }
+    dropVoice(0.3);
   }
 
   function stopFreqSound() {
@@ -3174,24 +3295,41 @@
 
   function paintSoundButton() {
     var b = $("#btnSound");
-    if (!b) return;
+    var bp = $("#btnSoundPair");
     var ok = !!audioCtor();
-    b.classList.toggle("on", AUD.on);
-    b.classList.toggle("no-audio", !ok);
-    b.setAttribute("aria-pressed", AUD.on ? "true" : "false");
-    b.textContent = !ok ? "🔇 소리 없음" : (AUD.on ? "🔇 소리 끄기" : "🔊 소리 켜기");
-    b.title = ok ? "주파수 파동음을 켜고 끕니다" : "이 브라우저는 Web Audio 를 지원하지 않습니다";
+    if (b) {
+      b.classList.toggle("on", AUD.on);
+      b.classList.toggle("no-audio", !ok);
+      b.setAttribute("aria-pressed", AUD.on ? "true" : "false");
+      b.textContent = !ok ? "🔇 소리 없음" : (AUD.on ? "🔇 소리 끄기" : "🔊 소리 켜기");
+      b.title = ok ? "주파수 파동음을 켜고 끕니다" : "이 브라우저는 Web Audio 를 지원하지 않습니다";
+    }
+    /* v18 — ⚛️ 1:1 공명 무대의 소리 스위치도 같은 상태를 보여 준다 */
+    if (bp) {
+      bp.classList.toggle("on", AUD.on);
+      bp.classList.toggle("no-audio", !ok);
+      bp.setAttribute("aria-pressed", AUD.on ? "true" : "false");
+      bp.textContent = !ok ? "🔇 소리 없음" : (AUD.on ? "🔇 소리 끄기" : "🔊 공명 소리");
+      bp.title = ok ? "1:1 정밀 스캔·락온 공명음을 켜고 끕니다" : "이 브라우저는 Web Audio 를 지원하지 않습니다";
+    }
   }
 
   function toggleFreqSound() {
     if (!audioCtor()) { toast("이 브라우저는 소리를 지원하지 않습니다"); return; }
     AUD.on = !AUD.on;
-    if (!AUD.on) { stopFreqSound(); toast("🔇 주파수 소리를 껐습니다"); }
+    if (!AUD.on) { stopFreqSound(); toast("🔇 공명 소리를 껐습니다"); }
     else {
       ensureAudio();
-      playFreqSound(S.hz);
-      var plan = C.audioPlan(S.hz);
-      toast("🔊 " + (plan.mode === "am" ? plan.lfo + "Hz 맥동 · " + Math.round(plan.carrier) + "Hz 바탕" : plan.hz + "Hz 파동음"));
+      if (S.mode === "pair") {
+        var latest = C.pairLatest();
+        var src = latest && latest.nums && latest.nums.length ? latest.nums[0] : 7;
+        playPairLockSound(src, src + 6 > 45 ? src - 6 : src + 6);
+        toast("🔊 1:1 공명 소리 — 스캔은 낮게, 락온은 짝의 배음으로 울립니다");
+      } else {
+        playFreqSound(S.hz);
+        var plan = C.audioPlan(S.hz);
+        toast("🔊 " + (plan.mode === "am" ? plan.lfo + "Hz 맥동 · " + Math.round(plan.carrier) + "Hz 바탕" : plan.hz + "Hz 파동음"));
+      }
     }
     paintSoundButton();
   }
@@ -3466,6 +3604,8 @@
         S.committee.slots[i].provider = id;
         S.committee.slots[i].model = C.PROVIDERS[id].model;
         C.saveCommittee(S.committee);
+        /* v18 — 제공사를 바꾸면 지난 제공사의 테스트 결과는 지운다 */
+        clearTestBadge(document.querySelector('[data-ctestbadge="' + i + '"]'));
         renderSettings();
       });
     });
@@ -3474,6 +3614,7 @@
         var i = Number(sel.getAttribute("data-cmodel"));
         S.committee.slots[i].model = sel.value;
         C.saveCommittee(S.committee);
+        clearTestBadge(document.querySelector('[data-ctestbadge="' + i + '"]'));
       });
     });
     $$("[data-cpersp]").forEach(function (sel) {
@@ -3491,6 +3632,8 @@
         if (v === null) return;
         S.committee.slots[i].key = v;
         C.saveCommittee(S.committee);
+        /* v18 — 키를 비우거나 바꾸면 지난 연결 테스트 배지도 같이 지운다 */
+        clearTestBadge(document.querySelector('[data-ctestbadge="' + i + '"]'));
         updateCommitteeSummaryDom();
         var node = $('[data-cslot="' + i + '"]');
         if (node) {
@@ -3550,6 +3693,14 @@
     if (!badge) return;
     badge.className = "test-badge " + cls;
     badge.textContent = text;
+  }
+
+  /* v18 — 키를 비우거나 바꾸면 지난 연결 테스트 결과(❌ 네트워크 오류 …)는 이미 다른 키의 것이다.
+     빈 슬롯에 옛 실패 배지가 남아 있으면 키를 넣지도 않은 위원이 실패한 것처럼 보인다. */
+  function clearTestBadge(badge) {
+    if (!badge) return;
+    badge.className = "test-badge";
+    badge.textContent = "";
   }
 
   function runKeyTest(btn, badge, providerId, key, model) {
@@ -3658,6 +3809,8 @@
         if (v === null) return;
         keys.providers[id].key = v;
         C.saveKeys(keys);
+        /* v18 — 키를 비우거나 바꾸면 지난 연결 테스트 배지도 같이 지운다 */
+        clearTestBadge(document.querySelector('[data-testbadge="' + id + '"]'));
         $("#aiBadge").textContent = C.anyKeyReady(keys) ? "AI 연결됨" : "체험 모드";
         $("#aiBadge").classList.toggle("on", C.anyKeyReady(keys));
         $("#aiProviderLabel").textContent = providerLabel();
@@ -3668,6 +3821,7 @@
         var id = sel2.getAttribute("data-model");
         keys.providers[id].model = sel2.value;
         C.saveKeys(keys);
+        clearTestBadge(document.querySelector('[data-testbadge="' + id + '"]'));
       });
     });
     $$("[data-copyurl]").forEach(function (b) {
@@ -3945,6 +4099,9 @@
     });
     $("#speedToggle").addEventListener("click", toggleToadSpeed);
     $("#btnSound").addEventListener("click", toggleFreqSound);
+    /* v18 — ⚛️ 1:1 공명 무대의 소리 스위치도 같은 토글 */
+    var bsp = $("#btnSoundPair");
+    if (bsp) bsp.addEventListener("click", toggleFreqSound);
     $("#btnFreqReset").addEventListener("click", resetFreqBoard);
     if ($("#btnAccumReset")) $("#btnAccumReset").addEventListener("click", resetModeAccum);
     if ($("#btnTotalCopyTop")) $("#btnTotalCopyTop").addEventListener("click", copyTotalTop);
@@ -4017,6 +4174,7 @@
     if (v === "15") S.mode = "freq";
     if (v === "16") S.mode = "freq";
     if (v === "17") S.mode = "pair";
+    if (v === "18") S.mode = "freq";
     buildModeTabs();
     buildPad();
     buildGames();

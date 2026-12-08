@@ -314,6 +314,14 @@ b { font-weight: 800; }
   background: rgba(8, 20, 40, 0.72); border: 1px solid rgba(140, 190, 255, 0.24);
 }
 .pair-hud[hidden] { display: none; }
+/* v18 — ⚛️ 1:1 공명 무대의 공명 사운드 스위치 */
+.pair-sound {
+  flex: 0 0 auto; margin-left: auto; font-size: 8.5px; font-weight: 800; padding: 3px 8px;
+  border-radius: 999px; border: 1px solid rgba(140, 200, 255, 0.35);
+  background: rgba(140, 200, 255, 0.1); color: #cfe6ff;
+}
+.pair-sound.on { border-color: rgba(255, 214, 107, 0.55); background: rgba(255, 214, 107, 0.16); color: #fff2cf; }
+.pair-sound.no-audio { opacity: 0.6; }
 .pair-hud .pair-step { font-size: 9.5px; font-weight: 700; color: #cfe6ff; }
 .pair-hud .pair-pct-hud {
   font-size: 9.5px; font-weight: 800; color: #ffe7ab; margin-left: auto;
@@ -511,7 +519,7 @@ b { font-weight: 800; }
 
 /* v15: 🌀 프랙탈 실시간 조율 HUD + 결과 카드 */
 .tune-hud {
-  display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 6px 9px; border-radius: 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding: 6px 9px; border-radius: 10px;
   background: linear-gradient(90deg, rgba(40, 26, 80, 0.72), rgba(8, 36, 40, 0.72));
   border: 1px solid rgba(169, 140, 255, 0.38); font-size: 9.5px; color: #dcf3ff;
 }
@@ -525,6 +533,19 @@ b { font-weight: 800; }
 .tune-hud.done .tune-ico { animation: none; }
 .tune-hud .tune-text { flex: 1 1 auto; line-height: 1.35; font-weight: 700; }
 .tune-hud .tune-meta { flex: 0 0 auto; font-size: 8.5px; color: #9fc7c0; text-align: right; }
+/* v18 — 실제 조율 경로(제공사·모델·키 출처) 또는 키별 실패 사유 한 줄 */
+.tune-hud .tune-route {
+  flex: 1 1 100%; font-size: 8.5px; line-height: 1.42; color: #b8e6d8;
+  padding-top: 3px; border-top: 1px dashed rgba(169, 140, 255, 0.25); word-break: break-all;
+}
+.tune-hud .tune-route[hidden] { display: none; }
+.tune-hud .tune-route.ok { color: #c7f2c9; }
+.tune-hud .tune-route.fail { color: #ffc9a8; }
+.tune-hud.fail {
+  border-color: rgba(255, 160, 120, 0.55);
+  background: linear-gradient(90deg, rgba(60, 26, 18, 0.8), rgba(10, 36, 40, 0.8));
+}
+.tune-hud.retry { border-color: rgba(255, 214, 107, 0.7); }
 @keyframes tuneSpin { to { transform: rotate(360deg); } }
 .tune-card {
   margin-top: 9px; padding: 8px 9px 8px; border-radius: 11px;
@@ -564,6 +585,10 @@ b { font-weight: 800; }
 .tc-pick b { font-size: 10px; }
 .tc-pick i { font-style: normal; color: #b9d6cc; }
 .tc-err { font-size: 8.5px; color: #ffc9a8; margin-top: 5px; line-height: 1.4; }
+/* v18 — 어느 제공사·모델·키로 조율됐는지(실패면 키별 사유) */
+.tc-route { font-size: 8.5px; line-height: 1.45; margin-top: 4px; color: #b8e6d8; word-break: break-all; }
+.tc-route.ok { color: #c7f2c9; }
+.tc-route.fail { color: #ffc9a8; }
 .anomaly-line { display: flex; gap: 7px; font-size: 11px; line-height: 1.45; color: #c3ddcf; }
 .anomaly-line .ico { flex: 0 0 auto; }
 .anomaly-line b { color: #ffe0a3; }
@@ -868,6 +893,24 @@ b { font-weight: 800; }
 .cm-row:first-child { border-top: 0; }
 .cm-row.chosen { background: linear-gradient(90deg, rgba(255, 214, 107, 0.09), transparent 78%); border-radius: 10px; padding-left: 5px; padding-right: 5px; }
 .cm-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+/* v18 — 위원별 작동 상태 배지 */
+.cm-status {
+  font-size: 8px; font-weight: 800; padding: 1px 5px; border-radius: 999px; border: 1px solid;
+  white-space: nowrap;
+}
+.cm-status.ok { color: #a8f0c6; border-color: rgba(110, 231, 168, 0.45); background: rgba(110, 231, 168, 0.12); }
+.cm-status.fail { color: #ffcfae; border-color: rgba(255, 160, 120, 0.5); background: rgba(255, 120, 80, 0.13); }
+.cm-status.demo { color: #cfe0ff; border-color: rgba(140, 180, 255, 0.4); background: rgba(140, 180, 255, 0.12); }
+.cm-status.waiting { color: #d6e9ff; border-color: rgba(140, 200, 255, 0.35); background: rgba(140, 200, 255, 0.1); }
+.cm-wait-ball { display: inline-block; font-size: 12px; color: #9fbcab; letter-spacing: 1px; }
+/* v18 — 위원회 상단 요약 줄 */
+.committee-status {
+  margin: 4px 0 2px; font-size: 9.5px; line-height: 1.45; padding: 5px 8px; border-radius: 8px;
+  background: rgba(110, 231, 168, 0.1); border: 1px solid rgba(110, 231, 168, 0.28); color: #d6f5e4;
+}
+.committee-status[hidden] { display: none; }
+.committee-status.warn { background: rgba(255, 170, 120, 0.12); border-color: rgba(255, 170, 120, 0.34); color: #ffd9b8; }
+.committee-status.busy { background: rgba(140, 200, 255, 0.1); border-color: rgba(140, 200, 255, 0.28); color: #d6e9ff; }
 .cm-no {
   width: 17px; height: 17px; flex: 0 0 auto; border-radius: 6px; display: grid; place-items: center;
   font-size: 9.5px; font-weight: 800; background: rgba(255, 214, 107, 0.2); color: #ffe7ab;
