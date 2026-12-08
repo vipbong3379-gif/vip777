@@ -1,7 +1,8 @@
 // test/ai-lotto-v14.test.mjs
 // ⚛️ AI 로또 v14 — 「1:1 공명」 메뉴
 //   ① 직전 회차 당첨번호 6개(w)가 저마다 가장 강하게 공명하는 숫자 '단 1개'씩을
-//      후보 전부(39개) × 360스텝 정밀 적분으로 찾아 6쌍을 만든다 — 진짜 최고점인지 검증
+//      후보 전부(자기 자신만 뺀 44개) × 360스텝 정밀 적분으로 찾아 6쌍을 만든다 — 진짜 최고점인지 검증
+//      (v15.1: 직전 당첨번호도 다른 발신번호의 짝이 될 수 있다 — 이월수 허용)
 //   ② 고정수/제외수 준수 · 중복 없음 · 같은 씨앗은 같은 결과 · 회차가 바뀌면 짝도 바뀐다
 //   ③ 탭 7개(추첨 엔진 6 + ⭐ 내 관심표) · 누적 기록 · ⭐ 관심표 연동
 //   ④ 차분한 1개씩 순차 스캔·락온 타임라인(한 짝당 scan 1.25초 → lock 0.65초)
@@ -55,12 +56,13 @@ test('v14 정밀: 한 짝을 360스텝(최소 240) × 후보 전부로 끝까지
   assert.equal(r.ok, true);
   assert.equal(r.steps, 360, '결과에 스텝 수가 남는다');
   assert.equal(r.scan.steps, 360);
-  assert.equal(r.scan.candidates, 45 - 6, '발신 6개를 뺀 39 후보 전부');
+  assert.equal(r.scan.candidates, C.PAIR_CANDIDATE_MAX, '자기 자신만 뺀 44 후보 전부');
+  assert.equal(C.PAIR_CANDIDATE_MAX, 44);
   /* 앞선 짝이 데려간 번호는 다음 스캔의 후보에서 빠진다 — 그래도 남은 후보는 하나도 빼먹지 않는다 */
   let expect = 0;
   for (let i = 0; i < r.scan.locks; i++) expect += r.scan.candidates - i;
   assert.equal(r.scan.scanned, expect, '직접 짝을 찾을 때까지 후보를 전부 스캔');
-  assert.ok(r.scan.points >= 240 * 39 * 6, '총 표본 ' + r.scan.points);
+  assert.ok(r.scan.points >= 240 * 44 * 5, '총 표본 ' + r.scan.points);
   assert.ok(r.note.includes('360스텝'), r.note);
   assert.ok(r.note.includes('정밀 스캔'), r.note);
 });
@@ -75,7 +77,6 @@ test('v14 정밀: 각 당첨번호의 짝은 45개 후보 중 진짜 최고 공�
     let best = -1, bestN = 0;
     for (let n = 1; n <= 45; n++) {
       if (n === p.from) continue;
-      if (r.sources.indexOf(n) >= 0) continue;      /* 발신한 공은 서로의 짝이 되지 않는다 */
       if (taken.has(n)) continue;                   /* 앞선 짝이 데려간 번호 */
       const s = C.pairResonance(p.from, n, r.phases).score;
       if (s > best) { best = s; bestN = n; }
@@ -380,7 +381,7 @@ test('v14 화면: 발급 결과에 「06 ➜ 21 · 91.2%」 1:1 매칭 카드가
   const view = text('#resultBody');
   assert.ok(view.includes('1:1 공명 매칭'), view.slice(0, 200));
   assert.ok(view.includes('360'), '스텝 수');
-  assert.ok(view.includes('39'), '후보 수');
+  assert.ok(view.includes('44'), '후보 수');
   r.pairs.forEach((p) => {
     assert.ok(view.includes(String(p.from)) && view.includes(String(p.to)), p.from + '→' + p.to);
     assert.ok(view.includes(p.pct.toFixed(1) + '%'), '공명도 ' + p.pct);
