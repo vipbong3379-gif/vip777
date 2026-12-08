@@ -811,7 +811,7 @@ var PLANET_TIE_SPAN = 0.0004;
    깔려 있어 천문학이 은하의 구조를 읽는 기준 주파수로 쓴다.
    7.83Hz 는 지구와 전리층 사이 공동(cavity)이 가장 낮게 울리는 '슈만 공명'으로,
    지구가 스스로 내는 지구의 심박이다.
-   이 둘을 바탕에 깔면 3·6·9·369·639·963Hz 는 그 위에서 '3중 간섭'을 일으킨다. */
+   이 둘을 바탕에 깔면 3·6·9Hz 와 솔페지오 9음(174~963Hz)이 그 위에서 간섭을 일으킨다. */
 var GALAXY_MHZ = 1420.4;
 var EARTH_SCHUMANN_HZ = 7.83;
 var COSMIC_HZ = "cosmic";
@@ -894,8 +894,6 @@ function harmonicFor(n, hz) {
   }
   var idx = p.digits.indexOf(r);
   var affinity = idx === 0 ? 1 : (idx === 1 ? 0.87 : (idx === 2 ? 0.72 : 0.55));
-  /* 369Hz 는 3·6·9가 한 번 더 겹치는 번호(9·18·27…)에 조금 더 반응한다 */
-  if (p.hz === 369 && r === 9) affinity += 0.02;
   return clamp(affinity, 0, 1);
 }
 
@@ -2137,7 +2135,7 @@ function modeEmptyState(mode) {
    순위를 만들고, 여섯 번째 메뉴 '🏆 오늘 총통계'는 오늘(로컬 YYYY-MM-DD) 다섯 메뉴 전체를
    합산한다. 저장 키는 lotto_mode_history_v1 이다. */
 var MODE_HISTORY_KEY = "lotto_mode_history_v1";
-/* v10: 주파수는 한 바퀴에 7줄(3·6·9·369·639·963·은하×지구)이라 10회만 돌려도 70회가 쌓인다.
+/* v10: 주파수는 한 바퀴에 14줄(v19: 3·6·9·은하×지구 + 행성 10)이라 10회만 돌려도 140회가 쌓인다.
    60 에서 자르면 '10회 전부'가 60회로 줄어들므로 200회까지 보관한다(5메뉴 ≈ 200KB). */
 var MODE_HISTORY_MAX = 200;     /* 메뉴마다 최근 200회까지 보관 */
 var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "두꺼비", committee: "위원회", pair: "1:1", total: "총통계" };
