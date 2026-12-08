@@ -9202,7 +9202,7 @@ var LottoUniverse = (function () {
         transparent: true, opacity: 0.72, depthWrite: false, depthTest: false
       });
       var lspr = new THREE.Sprite(lmat2);
-      lspr.scale.set(2.2, 0.55, 1);
+      lspr.scale.set(2.0, 0.5, 1);
       lspr.renderOrder = 4;
       solarGroup.add(lspr);
       planetLabels2.push({ pl: lpl, sprite: lspr, mat: lmat2 });
@@ -9484,10 +9484,10 @@ var LottoUniverse = (function () {
         /* 이름 라벨을 천체 위에 */
         var lab = planetLabels2[si];
         if (lab) {
-          lab.sprite.position.set(pos2.x, pos2.y + (sp2.id === "sun" ? 0.95 : sp2.size * 1.9 + 0.18), pos2.z);
+          lab.sprite.position.set(pos2.x, pos2.y + (sp2.id === "sun" ? 1.45 : sp2.size * 1.9 + 0.24), pos2.z);
           var ls = hot ? 1.35 : 1;
-          lab.sprite.scale.set(2.2 * ls, 0.55 * ls, 1);
-          lab.mat.opacity = hot ? 1 : 0.85;
+          lab.sprite.scale.set(2.0 * ls, 0.5 * ls, 1);
+          lab.mat.opacity = hot ? 1 : 0.9;
         }
       }
       if (earthPos) {
