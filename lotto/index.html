@@ -10200,7 +10200,7 @@ var LottoPair = (function () {
     scene.background = null;
     scene.fog = new THREE.FogExp2(0x030614, 0.014);
     var camera = new THREE.PerspectiveCamera(46, 1, 0.1, 200);
-    var cam = { theta: 0, phi: 0.17, dist: 13.2, target: new THREE.Vector3(0, 0.03, 0) };
+    var cam = { theta: 0, phi: 0.2, dist: 14.6, target: new THREE.Vector3(0, 0.05, 0) };
     scene.add(new THREE.AmbientLight(0x9fb8ff, 0.7));
     var key = new THREE.PointLight(0xffd66b, 34, 40);
     key.position.set(2.6, 4.4, 6);
@@ -10490,15 +10490,15 @@ var LottoPair = (function () {
       camera.lookAt(cam.target);
     }
     updateCamera();
-    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 8.6, maxDist: 26, minPhi: -0.45, maxPhi: 1.1 });
+    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 9.5, maxDist: 28, minPhi: -0.45, maxPhi: 1.1 });
 
     function sourceSlot(i) {
       var a = angleOf(i, MAX_SOURCES);
-      return { x: Math.cos(a) * 2.52, y: Math.sin(a) * 1.22, z: Math.sin(a + 0.6) * 0.35 };
+      return { x: Math.cos(a) * 3.12, y: Math.sin(a) * 1.62, z: Math.sin(a + 0.6) * 0.35 };
     }
     function partnerSlot(i) {
       var a = angleOf(i, MAX_SOURCES) + 0.03;
-      return { x: Math.cos(a) * 3.82, y: Math.sin(a) * 2.34, z: Math.sin(a + 1.2) * 0.6 };
+      return { x: Math.cos(a) * 4.5, y: Math.sin(a) * 2.62, z: Math.sin(a + 1.2) * 0.6 };
     }
 
     function applyResult(result) {
@@ -10554,7 +10554,7 @@ var LottoPair = (function () {
       state.playing = true; state.done = false; state.t = 0;
       state.firedScan = -1; state.firedLock = -1; state.index = -1; state.lockP = 0; state.progress = 0;
       state.onDone = doneCb || null;
-      if (!orbit.isDragging()) { cam.dist = 13.2; cam.theta = 0; cam.phi = 0.17; updateCamera(); }
+      if (!orbit.isDragging()) { cam.dist = 14.6; cam.theta = 0; cam.phi = 0.2; updateCamera(); }
     }
 
     function idle() {
