@@ -457,6 +457,59 @@ b { font-weight: 800; }
 .pair-row .pair-2nd { flex: 1 1 100%; font-size: 8.5px; color: #7e9cb8; padding-left: 2px; }
 .pair-foot { font-size: 9px; color: #8fb0cf; line-height: 1.45; margin-top: 5px; }
 .pair-foot b { color: #ffe0a3; }
+
+/* v15: 🌀 프랙탈 실시간 조율 HUD + 결과 카드 */
+.tune-hud {
+  display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 6px 9px; border-radius: 10px;
+  background: linear-gradient(90deg, rgba(40, 26, 80, 0.72), rgba(8, 36, 40, 0.72));
+  border: 1px solid rgba(169, 140, 255, 0.38); font-size: 9.5px; color: #dcf3ff;
+}
+.tune-hud[hidden] { display: none; }
+.tune-hud.ai {
+  border-color: rgba(255, 214, 107, 0.5);
+  background: linear-gradient(90deg, rgba(58, 36, 0, 0.78), rgba(10, 40, 44, 0.78)); color: #fff2cf;
+}
+.tune-hud.done { opacity: 0.95; }
+.tune-hud .tune-ico { flex: 0 0 auto; display: inline-block; animation: tuneSpin 2.6s linear infinite; }
+.tune-hud.done .tune-ico { animation: none; }
+.tune-hud .tune-text { flex: 1 1 auto; line-height: 1.35; font-weight: 700; }
+.tune-hud .tune-meta { flex: 0 0 auto; font-size: 8.5px; color: #9fc7c0; text-align: right; }
+@keyframes tuneSpin { to { transform: rotate(360deg); } }
+.tune-card {
+  margin-top: 9px; padding: 8px 9px 8px; border-radius: 11px;
+  background: linear-gradient(165deg, rgba(36, 26, 64, 0.72), rgba(8, 22, 30, 0.74));
+  border: 1px solid rgba(169, 140, 255, 0.28);
+}
+.tune-card.ai {
+  border-color: rgba(255, 214, 107, 0.32);
+  background: linear-gradient(165deg, rgba(46, 34, 8, 0.72), rgba(8, 26, 30, 0.74));
+}
+.tc-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.tc-title { font-size: 11px; font-weight: 800; color: #ffe9b8; }
+.tc-model { margin-left: auto; font-size: 8.5px; color: #9fb8cf; }
+.tc-layers { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+.tc-layer {
+  display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 6px; border-radius: 999px;
+  font-size: 8.5px; border: 1px solid rgba(140, 200, 255, 0.22);
+  background: rgba(120, 170, 230, 0.1); color: #cfe6ff;
+}
+.tc-layer b { font-size: 9px; font-weight: 800; }
+.tc-layer i { font-style: normal; color: #ffe7ab; font-weight: 800; }
+.tc-layer.mid { border-color: rgba(110, 231, 200, 0.28); background: rgba(110, 231, 200, 0.1); }
+.tc-layer.macro { border-color: rgba(169, 140, 255, 0.3); background: rgba(169, 140, 255, 0.12); }
+.tc-golden { margin-left: auto; font-size: 8.5px; color: #c9b7ff; }
+.tc-energy { font-size: 8.5px; color: #8fb0cf; margin-top: 4px; }
+.tc-energy b { color: #cfe6ff; }
+.tc-report { font-size: 10.5px; line-height: 1.5; color: #e2f2ea; margin-top: 6px; white-space: pre-wrap; }
+.tc-picks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.tc-pick {
+  display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 6px; border-radius: 8px;
+  background: rgba(255, 214, 107, 0.1); border: 1px solid rgba(255, 214, 107, 0.24);
+  font-size: 8.5px; color: #ffe7ab;
+}
+.tc-pick b { font-size: 10px; }
+.tc-pick i { font-style: normal; color: #b9d6cc; }
+.tc-err { font-size: 8.5px; color: #ffc9a8; margin-top: 5px; line-height: 1.4; }
 .anomaly-line { display: flex; gap: 7px; font-size: 11px; line-height: 1.45; color: #c3ddcf; }
 .anomaly-line .ico { flex: 0 0 auto; }
 .anomaly-line b { color: #ffe0a3; }
