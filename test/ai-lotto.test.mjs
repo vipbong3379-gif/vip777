@@ -327,10 +327,10 @@ test('단일 HTML: three.js 인라인 · 외부 스크립트 없음 · 2D 폴백
   assert.ok(html.includes('🖼 2D') || html.includes('2D 폴백'), '2D 배지');
 });
 
-test('5모드(기존 4 + AI 위원회)·45번호판·고정수/제외수·발급내역·면책 문구가 화면에 있다', () => {
-  assert.equal(C.MODES.length, 5);
-  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'freq', 'anomaly', 'toad', 'committee']);
-  for (const t of ['다중통계', '주파수', '이변번호', '황금두꺼비', 'AI 위원회']) {
+test('6모드(기존 5 + 1:1 공명)·45번호판·고정수/제외수·발급내역·면책 문구가 화면에 있다', () => {
+  assert.equal(C.MODES.length, 6);
+  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'freq', 'anomaly', 'toad', 'committee', 'pair']);
+  for (const t of ['다중통계', '주파수', '이변번호', '황금두꺼비', 'AI 위원회', '1:1 공명']) {
     assert.ok(html.includes(t), '모드 ' + t);
   }
   assert.ok(html.includes('data-mode="multi"') === false);

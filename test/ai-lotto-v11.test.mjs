@@ -356,8 +356,8 @@ function fillNotebook(app) {
 
 test('v11 탭: 여섯 번째 탭 이름이 ⭐ 내 관심표이고 무대·번호판을 숨긴다', () => {
   const { app, nodes } = openApp(makeStorage());
-  assert.equal(C.TABS[5].emoji, '⭐');
-  assert.equal(C.TABS[5].name, '내 관심표');
+  assert.equal(C.TABS[C.TABS.length - 1].emoji, '⭐');
+  assert.equal(C.TABS[C.TABS.length - 1].name, '내 관심표');
   assert.ok(C.MODE_LABEL.total.includes('내 관심표'));
   app.switchMode('total');
   assert.equal(nodes['#totalCard'].hidden, false);
@@ -374,7 +374,7 @@ test('v11 탭: 메뉴별 담은 조합이 섹션으로 나뉘고, 안 담은 메
   const sum = text('#favSummary');
   assert.ok(sum.includes('>10<'), '담은 조합 10개 (3 + 7)');
   assert.ok(sum.includes('담은 메뉴') && sum.includes('주파수 체크'));
-  assert.ok(sum.includes('>3<') && sum.includes('/4'), '메뉴 3/4');
+  assert.ok(sum.includes('>3<') && sum.includes('/5'), '메뉴 3/5');
 
   const menus = text('#favMenus');
   assert.ok(menus.includes('🌌 다중통계') && menus.includes('🐸 황금두꺼비') && menus.includes('🏛️ AI 위원회'));
@@ -469,7 +469,7 @@ test('v11 위원회: 위원 줄 ⭐ 와 내 6개 ⭐ 담기 버튼이 있고 6�
 
 test('v11 배포: sw.js 캐시가 v26 으로 올라가고 v11 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v28';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v29';/);
   assert.match(sw, /v26: '🍀 AI 로또 발급기'가 여섯 번째 탭을/);
   assert.match(sw, /v25: '🍀 AI 로또 발급기'가 주파수 메뉴의 '🌟 공통 번호'를/, '이전 버전 이력도 남는다');
 });

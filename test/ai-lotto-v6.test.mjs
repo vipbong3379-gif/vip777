@@ -71,10 +71,11 @@ test('v6 스포일러: 3D 무대도 번호를 먼저 말하지 않는 캡션 함
 });
 
 test('v6 스포일러: 두꺼비 결과 카드는 응가 전까지 "?"로 가려진다', () => {
-  assert.ok(html.includes('mask: res.mode === "toad"'));
+  assert.ok(html.includes('mask: staged'));
+  assert.ok(html.includes('var staged = res.mode === "toad" || res.mode === "pair"'));
   assert.ok(html.includes('class="ball mask"'));
   assert.ok(html.includes('.ball.mask'));
-  assert.ok(html.includes('revealed = res.mode !== "toad"'));
+  assert.ok(html.includes('revealed = !staged'));
   /* 응가가 끝나면 같은 결과를 가리지 않고 다시 그린다 */
   assert.match(html, /revealed = true;\s*renderResult\(res\);/);
 });

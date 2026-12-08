@@ -25,6 +25,8 @@
     universeMode: "3d",
     council: null,
     councilMode: "3d",
+    pair: null,
+    pairMode: "3d",
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
@@ -293,8 +295,11 @@
     if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";
     $("#universeWrap").hidden = id !== "freq";
+    /* v14 ⚛️ 1:1 공명 전용 우주 무대 */
+    if ($("#pairWrap")) $("#pairWrap").hidden = id !== "pair";
+    if ($("#pairFoot")) $("#pairFoot").hidden = id !== "pair";
     if ($("#councilWrap")) $("#councilWrap").hidden = true;
-    $("#stageCanvas").style.display = (id === "toad" || id === "freq") ? "none" : "block";
+    $("#stageCanvas").style.display = (id === "toad" || id === "freq" || id === "pair") ? "none" : "block";
     $("#committeeCard").hidden = id !== "committee";
     $("#resultCard").hidden = id === "committee";
     $("#aiCard").hidden = id === "committee";
@@ -348,6 +353,23 @@
       var eInfo = C.echoInfo();
       $("#hzNote").textContent = eInfo.active ? "4중 공명 · " + eInfo.short : "파동을 고르고 발급을 누르세요";
       $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> 공명 대기";
+    } else if (id === "pair") {
+      /* v14 ⚛️ 1:1 공명 — 직전 회차 6개가 저마다 가장 강하게 공명하는 짝 1개를 찾는 무대 */
+      var pu = ensurePair();
+      if (pu) {
+        pu.resume();
+        pu.idle();
+        pu.resize();
+        $("#viewBadge4").textContent = S.pairMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
+      }
+      $("#stageSub").textContent = S.pairMode === "3d" ? "3D 우주 · 1:1 정밀 스캔" : "2D 우주 폴백";
+      setCaption(defaultCaption("pair"));
+      updatePairBadge();
+      pairHudReset();
+      /* 발급 전에도 직전 회차 6개 공이 둘레에 기다리게 한다 */
+      var latestPair = C.pairLatest();
+      if (pu && latestPair && pu.setSources) pu.setSources(C.cleanResultNumbers(latestPair.nums));
+      $("#stageCounter").innerHTML = "정밀 스캔 <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
     } else {
       setCaption(defaultCaption(id));
       $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
@@ -359,6 +381,8 @@
     }
     /* v12: 원탁장도 다른 탭으로 가면 쉰다 — 두 개의 3D 루프가 같이 돌지 않게 */
     if (S.council) S.council.pause();
+    /* v14: 1:1 공명 우주 무대도 다른 탭으로 가면 쉰다 */
+    if (S.pair && id !== "pair") S.pair.pause();
     if (id !== "freq") resetCounterForMode();
     resetStatus();
     /* v7: 이 메뉴에서 뽑았던 번호가 있으면 결과 카드에 그대로 되살린다.
@@ -390,12 +414,14 @@
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
     if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
+    if (id === "pair") return "⚛️ 은하 1,420.4MHz + 지구 7.83Hz 바탕 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 냅니다. 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
     return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
   }
   function resetCounterForMode() {
     if (S.mode === "multi") $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
     if (S.mode === "anomaly") $("#stageCounter").innerHTML = "역대 <b>" + C.defaultStats().N.toLocaleString() + "</b>회 역추적";
     if (S.mode === "freq") $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> " + hzFamily(S.hz) + " 공명 대기";
+    if (S.mode === "pair") $("#stageCounter").innerHTML = "정밀 스캔 <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
     if (S.mode === "committee") {
       var st = C.committeeStatus(S.committee);
       $("#stageCounter").innerHTML = "위원 <b>" + st.count + "</b>명 · " + (st.demo ? "체험" : "AI");
@@ -1285,6 +1311,92 @@
     badge.title = info.text;
   }
 
+  /* ═══════════════ ⚛️ 1:1 공명 우주 무대 (v14) ═══════════════
+     직전 회차 6개 공이 우주 바탕 위에 뜨고, 한 번호씩 차분하게 후보를 정밀 스캔한 뒤
+     가장 강하게 공명한 공 1개에 빛줄기로 락온한다. WebGL 이 막히면 2D 로 같은 장면. */
+  function updatePairBadge() {
+    var badge = $("#pairBadge");
+    if (!badge) return;
+    var d = C.pairLatest();
+    if (!d) { badge.textContent = "직전 회차 없음"; return; }
+    var nums = C.cleanResultNumbers(d.nums);
+    badge.textContent = "🎯 " + d.no + "회 당첨 " + nums.map(C.pad2).join(" · ");
+    badge.title = "이 " + nums.length + "개가 저마다 고유 주파수로 파동을 냅니다 — 은하 1,420.4MHz × 지구 7.83Hz 바탕";
+  }
+
+  function pairHudReset() {
+    var st = $("#pairStep");
+    if (st) st.textContent = "⚛️ 대기 — 발급을 누르면 6개를 하나씩 정밀 스캔합니다";
+    var pct = $("#pairPct");
+    if (pct) pct.textContent = C.PAIR_STEPS + "스텝";
+    var bar = $("#pairBar");
+    if (bar) { bar.classList.remove("run"); bar.style.width = "0%"; }
+  }
+
+  function ensurePair() {
+    if (S.pair) { updatePairBadge(); return S.pair; }
+    if (!window.LottoPair) return null;
+    var canvas = $("#pairCanvas");
+    if (!canvas) return null;
+    try {
+      S.pair = window.LottoPair.create(canvas, {
+        onEvent: function (ev) {
+          if (!ev) return;
+          if (ev.type === "scan") {
+            $("#ovStage").textContent = "1:1 정밀 스캔";
+            $("#ovUniverse").textContent = (ev.index + 1) + "/" + ev.total;
+            var st = $("#pairStep");
+            if (st) st.textContent = "🔎 " + (ev.index + 1) + "/" + ev.total + " · 직전 " + C.pad2(ev.from) + "번의 짝 정밀 스캔";
+            var bar = $("#pairBar");
+            if (bar) { bar.classList.remove("run"); bar.style.width = "0%"; void bar.offsetWidth; bar.classList.add("run"); }
+            var pct = $("#pairPct");
+            if (pct) pct.textContent = ev.candidates + "후보 × " + ev.steps + "스텝";
+            setCaption("🔎 " + (ev.index + 1) + "번째 — 직전 " + C.pad2(ev.from) + "번이 낸 파동과 후보 " +
+              ev.candidates + "개의 공명을 " + ev.steps + "스텝씩 끝까지 훑는 중입니다… (서두르지 않고 가장 강한 1개를 찾습니다)");
+          } else if (ev.type === "lock") {
+            $("#ovStage").textContent = "🔒 락온";
+            $("#ovUniverse").textContent = (ev.index + 1) + "/" + ev.total + " 락온";
+            var st2 = $("#pairStep");
+            if (st2) st2.textContent = "🔒 " + (ev.index + 1) + "/" + ev.total + " · " + C.pad2(ev.from) + " → " + C.pad2(ev.to);
+            var pct2 = $("#pairPct");
+            if (pct2) pct2.textContent = ev.pct.toFixed(1) + "%";
+            setCaption("🔒 " + C.pad2(ev.from) + "번의 짝은 " + C.pad2(ev.to) + "번 — 공명도 " + ev.pct.toFixed(1) +
+              "% (2위 " + C.pad2(ev.runnerUp) + "번 " + ev.runnerPct.toFixed(1) + "%보다 " + ev.margin.toFixed(1) + "%p 강함)");
+          } else if (ev.type === "done") {
+            $("#ovUniverse").textContent = "6쌍 락온";
+            setCaption("✅ 6쌍 모두 락온 — 아래 발급 결과에서 번호별 1:1 공명도(%)를 확인하세요.");
+          }
+        }
+      });
+      S.pairMode = S.pair.mode;
+      var b = $("#viewBadge4");
+      if (b) {
+        b.textContent = S.pairMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
+        b.classList.toggle("fallback", S.pairMode !== "3d");
+        b.title = S.pairMode === "3d" ? "3D 우주 무대 · 손가락으로 돌리고 두 손가락으로 줌"
+          : "2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.";
+      }
+      updatePairBadge();
+    } catch (e) {
+      S.pair = null; S.pairMode = "2d";
+      var capE = $("#stageCaption");
+      if (capE) capE.textContent = "무대를 만들지 못해 2D로 그립니다: " + (e && e.message ? e.message : e);
+    }
+    return S.pair;
+  }
+
+  function animatePair(result, done) {
+    var pair = ensurePair();
+    if (!pair) { done && done(); return; }
+    $("#pairWrap").hidden = false;
+    $("#stageCanvas").style.display = "none";
+    pairHudReset();
+    setTimeout(function () {
+      pair.resize();
+      pair.play(result, function () { done && done(); });
+    }, 120);
+  }
+
   /* ═══════════════ 🏛️ AI 원탁 우주 회의장 (v12) ═══════════════ */
   function ensureCouncil() {
     if (S.council) return S.council;
@@ -1329,7 +1441,7 @@
 
   /* ═══════════════ 🏛️ AI 위원회 (v3) ═══════════════ */
 
-  function issueLabel() { return S.mode === "committee" ? "🗳️ 위원회 소집" : "🎰 번호 발급"; }
+  function issueLabel() { return S.mode === "committee" ? "🗳️ 위원회 소집" : (S.mode === "pair" ? "⚛️ 1:1 정밀 스캔" : "🎰 번호 발급"); }
 
   function committeeMembersNow() {
     return C.committeeMembers(S.committee, { demoCount: S.demoCount });
@@ -1952,6 +2064,38 @@
   }
 
   /* ── 결과 카드 ── */
+  /* ⚛️ 1:1 공명 매칭 카드 — 직전 회차 번호 → 끌어낸 짝번호 · 공명도 % · 2위와의 차이 */
+  function pairCardEl(g, res) {
+    var card = el("div", "pair-card");
+    var scan = g.scan || {};
+    var steps = scan.steps || g.steps || C.PAIR_STEPS;
+    var cands = scan.candidates || 0;
+    var samples = (scan.scanned || 0) * steps;
+    var head = '<div class="pair-card-head"><span class="pc-title">⚛️ 1:1 공명 매칭</span>' +
+      '<span class="pc-meta">정밀 스캔 <b>' + steps + '</b>스텝 × 후보 <b>' + cands + '</b>개' +
+      (samples ? ' · ' + samples.toLocaleString() + '표본' : "") + '</span></div>';
+    var rows = "";
+    (g.pairs || []).forEach(function (p, i) {
+      var pct = Number(p.pct) || 0;
+      var margin = Number(p.margin) || 0;
+      rows += '<div class="pair-row" data-pair="' + i + '">' +
+        '<span class="pair-from">' + C.pad2(p.from) + '</span>' +
+        '<span class="pair-arrow">➜</span>' +
+        '<span class="pair-to" style="background:' + C.ballColor(p.to) + ";color:" + C.ballTextColor(p.to) + '">' + p.to + '</span>' +
+        '<span class="pair-meter"><i style="width:' + Math.max(3, Math.min(100, pct)) + '%"></i></span>' +
+        '<span class="pair-pct">' + pct.toFixed(1) + '%</span>' +
+        (p.runnerUp ? '<span class="pair-2nd">2위 ' + C.pad2(p.runnerUp) + ' · ' + (Number(p.runnerPct) || 0).toFixed(1) + '%' +
+          (margin > 0 ? ' (+' + margin.toFixed(1) + ')' : "") + '</span>' : "") +
+        "</div>";
+    });
+    var srcs = (g.sources && g.sources.length) ? g.sources : (res && res.sources) || [];
+    var foot = '<div class="pair-foot">' + (g.round ? '직전 <b>' + g.round + '회</b> 당첨 ' : "") +
+      srcs.map(C.pad2).join(" · ") + ' → <b>' + (g.pairs || []).length + '쌍</b> 락온 · 고유 주파수로 가장 강하게 공명한 번호만' +
+      ((res && res.fixed && res.fixed.length) ? ' · 🔒 고정수 ' + res.fixed.length + '개 제외' : "") + "</div>";
+    card.innerHTML = head + '<div class="pair-rows">' + rows + "</div>" + foot;
+    return card;
+  }
+
   function renderResult(res, opts) {
     opts = opts || {};
     var mask = !!opts.mask;
@@ -1969,10 +2113,15 @@
       });
       row.innerHTML = '<span class="game-no">' + (i + 1) + "게임</span>" + '<div class="balls">' + balls + "</div>" + fav;
       body.appendChild(row);
+      /* v14: ⚛️ 1:1 공명 — 직전 회차 각 번호가 어떤 짝을 끌어냈는지(공명도 %) */
+      if (res.mode === "pair" && !mask && g.pairs && g.pairs.length) body.appendChild(pairCardEl(g, res));
     });
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
     if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
-    $("#resultMeta").textContent = mask ? "🐸 응가로 공개 중…" : (meta + " · " + res.games.length + "게임");
+    if (res.mode === "pair") meta += " · " + (res.games[0].pairs || []).length + "쌍";
+    $("#resultMeta").textContent = mask
+      ? (res.mode === "toad" ? "🐸 응가로 공개 중…" : "🔒 6쌍 정밀 스캔·락온 중…")
+      : (meta + " · " + res.games.length + "게임");
     $("#resultActions").hidden = false;
     $("#aiActions").hidden = false;
     $("#aiProviderLabel").textContent = providerLabel();
@@ -2053,8 +2202,9 @@
 
   function finishIssue(res) {
     S.last = res;
-    /* v6: 두꺼비 모드는 응가로 번호가 나오기 전까지 결과 카드를 "?"로 가린다 */
-    renderResult(res, { mask: res.mode === "toad" });
+    /* v6: 두꺼비는 응가로 번호가 나오기 전까지, v14: 1:1 공명은 6쌍 락온이 끝날 때까지 결과를 가린다 */
+    var staged = res.mode === "toad" || res.mode === "pair";
+    renderResult(res, { mask: staged });
     var item = C.historyAdd({
       mode: res.mode,
       games: res.games.map(function (g) { return { numbers: g.numbers }; }),
@@ -2074,9 +2224,11 @@
     var first = res.games[0];
     /* 두꺼비는 응가(poop)로 공이 나온 뒤에만 번호를 공개한다. 느린 기기에서도
        애니메이션이 도는 중에 안전장치가 먼저 터져 번호를 미리 흘리지 않도록,
-       단계가 진행되는 동안에는 안전시간을 다시 채운다. */
-    var guardMs = res.mode === "toad" ? Math.max(28000, C.toadBallSeconds(S.toadSpeed) * 6 * 1.25 + 8000) : 24000;
-    var revealed = res.mode !== "toad";
+       단계가 진행되는 동안에는 안전시간을 다시 채운다.
+       v14 1:1 공명도 6쌍 락온이 끝날 때까지 "?"로 가린다(스캔·락온은 무대에서 보인다). */
+    var guardMs = res.mode === "toad" ? Math.max(28000, C.toadBallSeconds(S.toadSpeed) * 6 * 1.25 + 8000)
+      : (res.mode === "pair" ? 34000 : 24000);
+    var revealed = !staged;
     var lastPhase = null;
     var safety = null;
     var revealToad = function () {
@@ -2108,6 +2260,7 @@
     if (res.mode === "multi") animateMulti(first, done);
     else if (res.mode === "freq") animateFrequency(first, done);
     else if (res.mode === "anomaly") animateAnomaly(first, done);
+    else if (res.mode === "pair") animatePair(first, done);
     else runToad(first, done);
 
     /* AI 키가 있으면 자동으로 해설 요청 — 두꺼비는 번호가 공개된 뒤에 */
@@ -2397,7 +2550,7 @@
      복권방에 들고 가서 이 화면만 보고 마킹하도록, 메뉴별로 담은 조합을 큰 공으로
      묶어 보여 주고 바로 아래에 주파수 체크 줄들과 '체크한 것 중 최다 출현 순위'를
      둔다. 오늘 전체 자동 집계(총통계)와 AI 총평은 맨 아래 접이식으로 남긴다. */
-  var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee"];
+  var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee", "pair"];
 
   function favRowHtml(it, size) {
     var hit = latestHit(it);
@@ -2467,7 +2620,7 @@
     var st = C.favoriteStats(freqItems);
     var best = st.list[0] || null;
     return '<div class="ts-cell"><span>담은 조합</span><b>' + total + '</b><i>개</i></div>' +
-      '<div class="ts-cell"><span>담은 메뉴</span><b>' + usedMenus + '</b><i>/4</i></div>' +
+      '<div class="ts-cell"><span>담은 메뉴</span><b>' + usedMenus + '</b><i>/' + FAV_MENU_ORDER.length + '</i></div>' +
       '<div class="ts-cell"><span>주파수 체크</span><b>' + freqItems.length + '</b><i>줄</i></div>' +
       '<div class="ts-cell"><span>주파수 최다</span><b>' + (best ? C.pad2(best.n) : "--") + '</b><i>' +
       (best ? best.count + "회" : "없음") + "</i></div>";
@@ -3551,7 +3704,7 @@
       drawIdle();
       toast("고정수·제외수를 지웠습니다");
     });
-    $("#btnIssue").addEventListener("click", issue);
+      $("#btnIssue").addEventListener("click", issue);
     $("#btnCopy").addEventListener("click", copyLast);
     $("#btnAgain").addEventListener("click", issue);
     $("#btnSave").addEventListener("click", function () { openSheet("history"); });
@@ -3576,6 +3729,13 @@
         toast("🧊 3D 우주 · 손가락으로 돌리고 두 손가락으로 줌");
       } else {
         toast("🖼 2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D 우주로 보입니다.");
+      }
+    });
+    if ($("#viewBadge4")) $("#viewBadge4").addEventListener("click", function () {
+      if (S.pairMode === "3d") {
+        toast("🧊 3D 1:1 공명 우주 · 손가락으로 돌리고 두 손가락으로 줌");
+      } else {
+        toast("🖼 2D 폴백 — 이 브라우저는 WebGL 이 막혀 있습니다. 크롬에서 열면 3D로 보입니다.");
       }
     });
     if ($("#viewBadge3")) $("#viewBadge3").addEventListener("click", function () {
@@ -3625,9 +3785,12 @@
         if (S.mode === "committee") {
           if (committeeCouncil()) S.council.resize();
           else drawCommitteeIdle();
+        } else if (S.mode === "pair") {
+          if (S.pair) S.pair.resize();
         } else if (S.mode !== "toad" && S.mode !== "freq") drawIdle();
         if (S.toad) S.toad.resize();
         if (S.universe) S.universe.resize();
+        if (S.pair) S.pair.resize();
       }, 180);
     });
   }
@@ -3649,6 +3812,7 @@
     if (v === "3") S.mode = "committee";
     if (v === "4") S.mode = "freq";
     if (v === "6") S.mode = "toad";
+    if (v === "14") S.mode = "pair";
     buildModeTabs();
     buildPad();
     buildGames();
@@ -3692,6 +3856,10 @@
     openSettings: openSettings,
     ensureToad: ensureToad,
     ensureUniverse: ensureUniverse,
+    ensurePair: ensurePair,
+    updatePairBadge: updatePairBadge,
+    pairCardEl: pairCardEl,
+    animatePair: animatePair,
     rememberModeResult: rememberModeResult,
     restoreModeResult: restoreModeResult,
     restoreCommitteeCard: restoreCommitteeCard,
