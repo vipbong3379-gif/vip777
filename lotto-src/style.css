@@ -177,7 +177,7 @@ b { font-weight: 800; }
   border-color: rgba(255, 214, 107, 0.5); color: #ffeec0;
   background: linear-gradient(90deg, rgba(58, 32, 0, 0.78), rgba(6, 40, 36, 0.78));
   box-shadow: 0 0 16px rgba(255, 214, 107, 0.22);
-  max-width: 70%; white-space: normal; line-height: 1.25; text-align: left;
+  max-width: calc(100% - 104px); white-space: normal; line-height: 1.25; text-align: left;
 }
 .echo-line { color: #ffe3ae; }
 .echo-line b { color: #ffd66b; }
