@@ -655,13 +655,21 @@ var Lotto3DKit = (function () {
     if (labelCache[key]) return labelCache[key];
     var c = canvas2d(320, 80), g = c.getContext("2d");
     g.clearRect(0, 0, 320, 80);
-    g.font = "800 44px -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif";
+    /* 어두운 알약 배지 — 숫자 공 위에 놓여도 읽힌다 */
+    g.beginPath();
+    if (g.roundRect) g.roundRect(10, 14, 300, 52, 26); else g.rect(10, 14, 300, 52);
+    g.fillStyle = "rgba(4,10,22,0.62)";
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = color || "#eaf6ff";
+    g.globalAlpha = 0.55;
+    g.stroke();
+    g.globalAlpha = 1;
+    g.font = "800 38px -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.shadowColor = "rgba(0,0,0,0.95)";
-    g.shadowBlur = 14;
     g.fillStyle = color || "#eaf6ff";
-    g.fillText(text, 160, 42);
+    g.fillText(text, 160, 41);
     var t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     labelCache[key] = t;
