@@ -10,6 +10,10 @@
 </style>
 </head>
 <body>
-<div class="wrap"><iframe src="../lotto/?v=19" title="AI 로또 v19 390x844"></iframe></div>
+<div class="wrap"><iframe id="f" src="../lotto/?v=19" title="AI 로또 v19 390x844"></iframe></div>
+<script>
+  /* ?gl=0 이면 2D 폴백 무대로 확인 */
+  if (/[?&]gl=0/.test(location.search)) document.getElementById('f').src = '../lotto/?v=19&gl=0';
+</script>
 </body>
 </html>
