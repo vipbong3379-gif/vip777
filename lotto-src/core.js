@@ -694,6 +694,65 @@ var FREQUENCIES = [
 var FREQ_BY_HZ = {};
 for (var _fi = 0; _fi < FREQUENCIES.length; _fi++) FREQ_BY_HZ[FREQUENCIES[_fi].hz] = FREQUENCIES[_fi];
 
+/* ═══════════════ v16 🪐 작은 태양계 — 10개 천체의 고유주파수 ═══════════════
+   행성마다 우주 옥타브(Cousto) 계열로 알려진 고유 음이 있다 — 태양 126.22Hz,
+   지구 136.10Hz + 슈만 공명 7.83Hz, 달 210.42Hz, 해왕성 211.44Hz …
+   이 값은 주파수 메뉴의 선택 칩이 되고, 3D 무대에서 각 천체가 자기 음의 리듬으로
+   맥동하며, 발급할 때 선택한 행성의 음이 실제 소리로 울린다.
+   · au(천문단위)·period(지구 공년=1) 는 실제 값 — 무대의 반지름은 압축해 그린다.
+   · moonOf 가 있으면 그 천체(지구) 주위를 돈다.
+   · alt 는 함께 울리는 두 번째 음(지구의 슈만 공명). */
+var PLANET_FREQUENCIES = [
+  { id: "sun",     name: "태양",   emoji: "☀️", hz: 126.22, color: "#ffcf4d", kind: "항성",
+    au: 0,     period: 0,       size: 0.62, ecc: 0,    digits: [1, 2, 6],
+    desc: "태양의 낮은 도 — 항성의 심장이 내는 126.22Hz" },
+  { id: "mercury", name: "수성",   emoji: "☿️", hz: 141.27, color: "#c9c2b6", kind: "행성",
+    au: 0.387, period: 0.2408,  size: 0.13, ecc: 0.09, digits: [1, 4, 7],
+    desc: "가장 빠른 행성 — 141.27Hz로 88일에 한 바퀴" },
+  { id: "venus",   name: "금성",   emoji: "♀️", hz: 221.23, color: "#f4c96b", kind: "행성",
+    au: 0.723, period: 0.6152,  size: 0.21, ecc: 0.03, digits: [2, 1, 3],
+    desc: "샛별 금성 — 221.23Hz, 열의 행성" },
+  { id: "earth",   name: "지구",   emoji: "🌍", hz: 136.10, color: "#4ea8de", kind: "행성",
+    au: 1.0,   period: 1.0,     size: 0.23, ecc: 0.017, digits: [1, 3, 6], alt: 7.83,
+    desc: "공전 한 해의 음 136.10Hz × 지구의 심박 슈만 공명 7.83Hz" },
+  { id: "moon",    name: "달",     emoji: "🌙", hz: 210.42, color: "#d8dfe9", kind: "위성", moonOf: "earth",
+    au: 1.0,   period: 0.0748,  size: 0.09, ecc: 0.055, digits: [2, 1, 4],
+    desc: "지구를 도는 달 — 210.42Hz, 27.3일의 삭망" },
+  { id: "mars",    name: "화성",   emoji: "♂️", hz: 144.72, color: "#e2694b", kind: "행성",
+    au: 1.524, period: 1.8808,  size: 0.16, ecc: 0.093, digits: [1, 4, 7],
+    desc: "붉은 행성 — 144.72Hz, 687일의 공전" },
+  { id: "jupiter", name: "목성",   emoji: "♃",  hz: 183.58, color: "#d9a066", kind: "행성",
+    au: 5.203, period: 11.862,  size: 0.40, ecc: 0.049, digits: [1, 8, 5],
+    desc: "줄무늬와 대적점의 거인 — 183.58Hz, 11.9년의 공전" },
+  { id: "saturn",  name: "토성",   emoji: "♄",  hz: 147.85, color: "#e6cf8a", kind: "행성", ring: true,
+    au: 9.537, period: 29.457,  size: 0.34, ecc: 0.056, digits: [1, 4, 7],
+    desc: "고리를 두른 행성 — 147.85Hz, 29.5년의 공전" },
+  { id: "uranus",  name: "천왕성", emoji: "⛢",  hz: 207.36, color: "#7fe3d4", kind: "행성",
+    au: 19.19, period: 84.011,  size: 0.24, ecc: 0.047, digits: [2, 3, 6],
+    desc: "청록빛 얼음 거인 — 207.36Hz, 84년의 공전" },
+  { id: "neptune", name: "해왕성", emoji: "♆",  hz: 211.44, color: "#4a6fe0", kind: "행성",
+    au: 30.07, period: 164.79,  size: 0.23, ecc: 0.009, digits: [2, 1, 4],
+    desc: "가장 먼 짙푸른 행성 — 211.44Hz, 165년의 공전" }
+];
+var PLANET_BY_HZ = {}, PLANET_BY_ID = {};
+for (var _pi = 0; _pi < PLANET_FREQUENCIES.length; _pi++) {
+  var _pl = PLANET_FREQUENCIES[_pi];
+  PLANET_BY_HZ[String(_pl.hz)] = _pl;
+  PLANET_BY_ID[_pl.id] = _pl;
+  var _pb = 0.55 + ((_pl.hz - 126.22) / (221.23 - 126.22)) * 1.45;   /* 천체마다 다른 파동 박자 */
+  _pl.beat = Math.round(_pb * 1000) / 1000;
+  _pl.family = "행성 " + _pl.hz.toFixed(2) + "Hz";
+  _pl.planet = true;
+  _pl.label = _pl.emoji + " " + _pl.name;
+}
+/* 행성대 공명이 프랙탈 몫 안에서 차지하는 비중 — 10개 행성이 늘 은은하게 깔린다 */
+var PLANET_GAIN = 0.16;
+/* 행성을 고르지 않은 주파수에서 행성 공명이 순서를 가르는 범위 —
+   최종 점수의 0.05% 눈금 안에서만 움직여 v13 의 3·6·9 균형 지형을 그대로 지킨다.
+   (행성을 고르면 아래 runFrequency 에서 PLANET_GAIN 16% 로 지형을 직접 끌어올린다) */
+var PLANET_TIE_GRID = 0.0005;
+var PLANET_TIE_SPAN = 0.0004;
+
 /* ═══════════════ v4 바탕 파동 — 은하 수소선 · 지구 슈만 공명 ═══════════════
    1,420.4MHz 는 우주 수소가 21cm 파장으로 내는 '은하 수소선'이다. 우주 어디에나
    깔려 있어 천문학이 은하의 구조를 읽는 기준 주파수로 쓴다.
@@ -733,8 +792,17 @@ function frequencyProfile(hz) {
   if (hz === COSMIC_HZ) return COSMIC_PROFILE;
   var num = Number(hz);
   if (num === GALAXY_MHZ) return COSMIC_PROFILE;
+  /* v16 🪐 행성 고유주파수 — 126.22Hz(태양) ~ 221.23Hz(금성) */
+  var planet = PLANET_BY_HZ[String(num)] || (typeof hz === "string" ? PLANET_BY_HZ[hz] : null);
+  if (planet) return planet;
   return FREQ_BY_HZ[num] || FREQ_BY_HZ[3];
 }
+/* 행성 주파수인지 · 행성 정보 하나 꺼내기 */
+function planetProfile(hz) {
+  var p = frequencyProfile(hz);
+  return (p && p.planet) ? p : null;
+}
+function isPlanetHz(hz) { return !!planetProfile(hz); }
 
 /* 바탕 파동 두 겹의 순간 진폭 (-1~1) — 3D 와 2D 가 같은 파동을 그린다 */
 function backgroundWave(t) {
@@ -962,6 +1030,113 @@ function fractalRingRadii(base, count) {
   var n = Math.max(1, Number(count) || FRACTAL_SCALES.length);
   for (var i = 0; i < n; i++) { out.push(r); r *= PHI; }
   return out;
+}
+
+/* ═══════════════ v16 🪐 작은 태양계 기하 ═══════════════
+   실제 천문단위(AU)와 공전 주기를 그대로 쓰되, 무대에서는 반지름을 압축하고
+   각속도를 주기의 0.62제곱으로 눌러 11.9초(수성) ~ 11분(해왕성) 사이로 시각화한다.
+   같은 함수가 3D(three3d.js)와 2D 폴백, 테스트에 함께 쓰인다. */
+var PLANET_SPEED_BASE = 0.22;     /* 지구(1년)의 각속도 rad/s */
+var PLANET_SPEED_EXP = 0.62;      /* 주기가 길수록 느려지는 정도(압축) */
+var PLANET_MOON_GAP = 0.24;       /* 지구 지름 밖 달 궤도 반지름 */
+var _planetSpecCache = null;
+
+/* AU → 무대 반지름 (수성 1.72 … 해왕성 5.13, 태양 0) */
+function planetRadiusOf(au) {
+  var a = Number(au) || 0;
+  if (a <= 0) return 0;
+  return 1.15 + 4.0 * Math.pow(a / 30.07, 0.45);
+}
+
+/* 10개 천체의 무대 사양 — id·이름·Hz·색·반지름·각속도·박자·궤도 기울기 */
+function planetSpec() {
+  if (_planetSpecCache) return _planetSpecCache;
+  var out = [];
+  for (var i = 0; i < PLANET_FREQUENCIES.length; i++) {
+    var p = PLANET_FREQUENCIES[i];
+    var speed = p.period > 0 ? PLANET_SPEED_BASE / Math.pow(p.period, PLANET_SPEED_EXP) : 0;
+    var radius = p.moonOf ? PLANET_MOON_GAP : planetRadiusOf(p.au);
+    out.push({
+      id: p.id, name: p.name, emoji: p.emoji, hz: p.hz, color: p.color, kind: p.kind,
+      au: p.au, period: p.period, size: p.size, ecc: p.ecc, digits: p.digits.slice(),
+      alt: p.alt == null ? null : p.alt, ring: !!p.ring, moonOf: p.moonOf || null,
+      radius: Math.round(radius * 1e4) / 1e4,
+      speed: Math.round(speed * 1e6) / 1e6,
+      pulse: Math.round(p.beat * 1000) / 1000,
+      phase0: Math.round((i * GOLDEN_ANGLE_RAD) * 1e6) / 1e6,
+      incl: Math.round((0.012 + (i % 4) * 0.014) * 1e4) / 1e4
+    });
+  }
+  _planetSpecCache = out;
+  return out;
+}
+function planetSpecOne(id) {
+  var spec = planetSpec();
+  for (var i = 0; i < spec.length; i++) if (spec[i].id === id) return spec[i];
+  return null;
+}
+
+/* 천체의 궤도 위 자리 — t(초). 달은 지구 자리에 더해진다. */
+function planetOrbitPos(id, t) {
+  var pl = (typeof id === "string") ? planetSpecOne(id) : planetSpec()[Number(id)];
+  if (!pl) return null;
+  if (!pl.radius) return { x: 0, y: 0, z: 0, angle: 0, radius: 0, id: pl.id };
+  var ang = pl.phase0 + pl.speed * (Number(t) || 0);
+  var r = pl.radius * (1 - pl.ecc * Math.cos(ang));
+  var x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+  var y = z * Math.sin(pl.incl);
+  z = z * Math.cos(pl.incl);
+  if (pl.moonOf) {
+    var par = planetOrbitPos(pl.moonOf, t);
+    if (par) { x += par.x; y += par.y; z += par.z; }
+  }
+  return { x: x, y: y, z: z, angle: ang, radius: r, id: pl.id };
+}
+
+/* 행성대 공명장 — 45개 번호마다 0~1.
+   각 천체는 (① 무대 위 공전 각도와 번호 자리의 각도, ② 번호 고유 진동수와 행성 음의 박자)
+   두 위상으로 파동을 보낸다. 10개 천체의 몫을 가까운 행성일수록 크게 합산하고,
+   선택한 행성이 있으면 그 몫을 PLANET_FOCUS 배로 올려 지형에 뚜렷이 얹는다. */
+var PLANET_FOCUS = 3.2;
+var PLANET_EPOCH = 1253;          /* 기준 회차 — 행성 위상의 기준점 */
+function planetField(opts) {
+  opts = opts || {};
+  var spec = planetSpec();
+  var pos = nodeLayout();
+  var epoch = Number(opts.epoch) || PLANET_EPOCH;
+  var focus = opts.planetId || null;
+  var index = zeros(46), raw = zeros(46);
+  var min = Infinity, max = -Infinity;
+  var planetAngles = [];
+  for (var i = 0; i < spec.length; i++) {
+    var pl = spec[i];
+    var turns = pl.period > 0 ? (epoch / pl.period) : 0;
+    planetAngles.push(pl.phase0 + turns * Math.PI * 2);
+  }
+  for (var n = 1; n <= LOTTO_MAX; n++) {
+    var c = numberCode(n), p = pos[n] || { x: 0.5, y: 0.5 };
+    var angN = Math.atan2(p.y - 0.5, p.x - 0.5);
+    var sum = 0, wsum = 0;
+    for (var k = 0; k < spec.length; k++) {
+      var sp = spec[k];
+      var w = 1 / (0.8 + k * 0.5);
+      if (focus && focus === sp.id) w *= PLANET_FOCUS;
+      var orbitTerm = 0.5 + 0.5 * Math.cos(planetAngles[k] - angN * 1.6);
+      var beat = (c.hz * c.harmonic) / sp.hz;
+      var toneTerm = 0.5 + 0.5 * Math.cos(beat * Math.PI * 2 * 3 + planetAngles[k]);
+      sum += w * (0.55 * orbitTerm + 0.45 * toneTerm);
+      wsum += w;
+    }
+    raw[n] = wsum ? sum / wsum : 0.5;
+    if (raw[n] < min) min = raw[n];
+    if (raw[n] > max) max = raw[n];
+  }
+  var span = (max - min) || 1;
+  for (var m = 1; m <= LOTTO_MAX; m++) index[m] = clamp((raw[m] - min) / span, 0, 1);
+  return {
+    gain: PLANET_GAIN, focus: focus, epoch: epoch,
+    index: index, raw: raw, angles: planetAngles
+  };
 }
 
 /* 발급마다 우주·지구·선택 주파수의 위상 — AI 조율 브리프와 3D 무대가 함께 읽는다 */
@@ -1396,6 +1571,8 @@ function freqBoardOrder() {
   var out = [];
   for (var i = 0; i < FREQUENCIES.length; i++) out.push(String(FREQUENCIES[i].hz));
   out.push(COSMIC_HZ);
+  /* v16 🪐 행성 고유주파수 10줄 — 기본 7줄 아래에 태양 → 해왕성 순서로 쌓인다 */
+  for (var p = 0; p < PLANET_FREQUENCIES.length; p++) out.push(String(PLANET_FREQUENCIES[p].hz));
   return out;
 }
 function freqBoardPut(board, entry) {
@@ -1411,14 +1588,20 @@ function freqBoardPut(board, entry) {
     if (n >= LOTTO_MIN && n <= LOTTO_MAX && nums.indexOf(n) < 0) nums.push(n);
   }
   nums.sort(function (a, b) { return a - b; });
+  var prof = frequencyProfile(entry.hz);
   next[key] = {
     key: key,
     hz: entry.hz,
-    label: entry.label || frequencyProfile(entry.hz).label,
+    label: entry.label || prof.label,
     numbers: nums,
     at: entry.at || Date.now(),
     count: (prev ? prev.count || 0 : 0) + 1
   };
+  /* v16: 행성 줄은 이모지·고유 Hz 를 함께 남겨 표에서 바로 알아보게 한다 */
+  if (prof && prof.planet) {
+    next[key].planet = prof.id;
+    next[key].hzLabel = prof.hz.toFixed(2) + "Hz";
+  }
   return next;
 }
 function freqBoardRows(board) {
@@ -1484,6 +1667,7 @@ function loadFreqBoard() {
       key: order[i], hz: row.hz, label: row.label || frequencyProfile(row.hz).label,
       numbers: row.numbers.slice(0, LOTTO_PICK), at: row.at || 0, count: row.count || 1
     };
+    if (row.planet) { out[order[i]].planet = row.planet; out[order[i]].hzLabel = row.hzLabel || ""; }
   }
   return out;
 }
@@ -2138,6 +2322,20 @@ var AUDIO_PLANS = {
 };
 function audioPlan(hz) { return AUDIO_PLANS[freqBoardKey(hz)] || AUDIO_PLANS["3"]; }
 
+/* v16 🪐 행성 고유주파수 소리 — 126.22Hz ~ 221.23Hz 는 가청 대역이라 실제 음을 그대로 낸다.
+   사인파 + 옥타브·5도 배음을 은은하게 얹고, 지구는 슈만 공명 7.83Hz 의 진폭 변조를 더한다. */
+for (var _ai = 0; _ai < PLANET_FREQUENCIES.length; _ai++) {
+  var _ap = PLANET_FREQUENCIES[_ai];
+  var _earth = _ap.id === "earth";
+  AUDIO_PLANS[String(_ap.hz)] = {
+    key: String(_ap.hz), hz: _ap.hz, planet: _ap.id,
+    mode: _earth ? "am" : "tone",
+    carrier: _ap.hz, lfo: _earth ? EARTH_SCHUMANN_HZ : 0,
+    partials: [{ mult: 2, gain: 0.09 }, { mult: 1.5, gain: 0.05 }],
+    level: 0.058
+  };
+}
+
 /* ═══════════════ 3D 우주 궤도 (주파수 모드 v2) ═══════════════
    번호 node 가 가만히 서 있지 않고 우주 궤도를 따라 계속 공전·유영한다.
    위치는 '번호 + 시간'만으로 정해지는 결정적인 함수라 3D(three3d.js)와
@@ -2199,6 +2397,12 @@ function runFrequency(opts) {
   /* v13: 네 번째 공명 파동 — 최근 3회차 잔향 + 직전 회차 숫자 고유 주파수 코드 */
   var echoMap = echoField(stats && stats.draws ? stats.draws : null);
   var echo = echoInfo(stats && stats.draws ? stats.draws : null);
+  /* v16 🪐 행성대 공명 — 10개 천체가 늘 은은하게 깔리고,
+     선택한 주파수가 행성이면 그 천체가 지형을 끌어올린다. */
+  var planetInfo = prof.planet ? prof : null;
+  var planetUse = opts.planets !== false;
+  var lastDrawNo = (stats && stats.draws && stats.draws.length) ? stats.draws[stats.draws.length - 1].no : 0;
+  var planetMap = planetUse ? planetField({ planetId: planetInfo ? planetInfo.id : null, epoch: lastDrawNo || PLANET_EPOCH }) : null;
 
   var emitters = [
     { x: 0.5, y: 0.5, phase: phases[1], spin: 0 },
@@ -2290,15 +2494,34 @@ function runFrequency(opts) {
   /* 🌀 v15 프랙탈 — 미시(순간 파동) · 중주기(최근 3주 잔향) · 대주기(역대 통계 흐름)를
      φ²:φ:1 로 합산한 지수가 최종 점수의 38% 를 조율한다. */
   var fractal = fractalResonance({ stats: stats, micro: microRaw, mid: echoMap, pool: pool });
-  for (n = 1; n <= 45; n++) {
-    score[n] = (1 - FRACTAL_GAIN) * (legacy[n] / legacyMax) + FRACTAL_GAIN * fractal.index[n];
+  /* v16 🪐 행성대 공명의 두 가지 반영
+     ① 행성을 고르면(planetShaped) 그 천체의 음이 프랙탈 지형을 직접 끌어올린다 —
+        점수 = 기존 4중 공명 + 프랙탈(1-PLANET_GAIN) + 행성장×PLANET_GAIN.
+     ② 어떤 주파수를 골라도 10개 행성은 늘 은은하게 깔린다 — 다만 기존 3·6·9 균형
+        (v13 테스트의 45개 지형)을 건드리지 않도록, 최종 순위를 0.5% 눈금으로 묶어
+        같은 눈금 안에서만 행성 공명이 순서를 가른다(은은한 tie-break). */
+  var planetLayer = zeros(46);
+  var planetShaped = !!planetInfo;
+  for (n = 1; n <= LOTTO_MAX; n++) planetLayer[n] = planetMap ? planetMap.index[n] : 0.5;
+  var baseScore = zeros(46);
+  for (n = 1; n <= LOTTO_MAX; n++) {
+    baseScore[n] = (1 - FRACTAL_GAIN) * (legacy[n] / legacyMax) + FRACTAL_GAIN * fractal.index[n];
+  }
+  for (n = 1; n <= LOTTO_MAX; n++) {
+    score[n] = planetShaped
+      ? (1 - FRACTAL_GAIN) * (legacy[n] / legacyMax) + FRACTAL_GAIN * (fractal.index[n] * (1 - PLANET_GAIN) + planetLayer[n] * PLANET_GAIN)
+      : baseScore[n];
     if (score[n] > maxScore) maxScore = score[n];
   }
   maxScore = maxScore || 1;
   for (n = 1; n <= 45; n++) norm[n] = score[n] / maxScore;
 
+  function rankValue(n) {
+    if (planetShaped) return score[n];
+    return Math.round(baseScore[n] / PLANET_TIE_GRID) * PLANET_TIE_GRID + PLANET_TIE_SPAN * planetLayer[n];
+  }
   var ranked = pool.slice().sort(function (a, b) {
-    var d = score[b] - score[a];
+    var d = rankValue(b) - rankValue(a);
     return d !== 0 ? d : (rng() - 0.5);
   });
   var out = sel.fixed.slice();
@@ -2322,6 +2545,7 @@ function runFrequency(opts) {
         mid: Math.round(fractal.layers.mid[cn] * 1000) / 1000,
         macro: Math.round(fractal.layers.macro[cn] * 1000) / 1000
       },
+      planet: Math.round(planetLayer[cn] * 1000) / 1000,
       dominant: fractalDominant(fractal.layers, cn),
       hz: code.hz, harmonic: code.harmonic
     };
@@ -2332,6 +2556,20 @@ function runFrequency(opts) {
     hzLabel: prof.label, hzColor: prof.color, hzFamily: prof.family, hzBeat: prof.beat,
     top: best, energy: norm, peak: peak, positions: pos,
     candidates: candidates,
+    planet: planetInfo ? {
+      id: planetInfo.id, name: planetInfo.name, emoji: planetInfo.emoji,
+      hz: planetInfo.hz, color: planetInfo.color, kind: planetInfo.kind,
+      desc: planetInfo.desc, alt: planetInfo.alt == null ? null : planetInfo.alt,
+      label: planetInfo.label
+    } : null,
+    planets: {
+      gain: PLANET_GAIN, focus: planetInfo ? planetInfo.id : null,
+      epoch: planetMap ? planetMap.epoch : 0, active: !!planetMap,
+      list: PLANET_FREQUENCIES.map(function (p2) {
+        return { id: p2.id, name: p2.name, emoji: p2.emoji, hz: p2.hz, color: p2.color, kind: p2.kind };
+      }),
+      index: planetMap ? planetMap.index : null
+    },
     fractal: {
       phi: PHI, goldenAngle: GOLDEN_ANGLE_DEG, weights: fractal.weights,
       energies: fractal.energies, index: fractal.index, layers: fractal.layers,
@@ -2355,7 +2593,12 @@ function runFrequency(opts) {
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
     note: (cosmic
       ? "은하 1,420.4MHz × 지구 7.83Hz 보강 간섭 — " + out.length + "개가 가장 강하게 울렸습니다"
-      : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다") +
+      : (planetInfo
+        ? planetInfo.emoji + " " + planetInfo.name + " 고유주파수 " + planetInfo.hz.toFixed(2) + "Hz 공명 — " + out.length + "개가 가장 크게 울렸습니다"
+        : prof.label + " " + prof.family + " 공명 — " + out.length + "개가 가장 크게 울렸습니다")) +
+      (planetMap ? (planetShaped
+        ? " · 🪐 10행성 공전 배경파 " + Math.round(PLANET_GAIN * 100) + "% 합산"
+        : " · 🪐 10행성 공전 배경파가 은은하게 깔림") : "") +
       (echo.active ? " · 🎯 " + echo.span + "회 잔향 + " + echo.last + "회 코드 " + echo.numbers.length + "개가 네 번째 파동으로 겹쳤습니다" : "") +
       " · 🌀 프랙탈 대주기×중주기×미시(1:" + PHI.toFixed(3) + ":" + (PHI * PHI).toFixed(3) + ") 자기유사 합산"
   };
@@ -3205,6 +3448,13 @@ function buildTuneBrief(mode, game, opts) {
     var prof = frequencyProfile(game && game.hz);
     brief.hz = game ? game.hz : 3;
     brief.hzLabel = prof.label; brief.hzFamily = prof.family; brief.cosmic = !!(game && game.cosmic);
+    /* v16 🪐 선택한 행성의 이름·고유 Hz 를 그대로 넘긴다 */
+    brief.planet = (game && game.planet) ? {
+      id: game.planet.id, name: game.planet.name, emoji: game.planet.emoji,
+      hz: game.planet.hz, kind: game.planet.kind, alt: game.planet.alt == null ? null : game.planet.alt,
+      desc: game.planet.desc || ""
+    } : null;
+    brief.planetGain = (game && game.planets && game.planets.gain != null) ? game.planets.gain : PLANET_GAIN;
     brief.background = { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ, frequency: brief.hz };
     brief.phases = (game && game.phases && game.phases.galaxy != null) ? game.phases : fractalPhase(opts.seed);
     brief.candidates = ((game && game.candidates) || []).slice(0, TUNE_FREQ_CANDIDATES);
@@ -3237,6 +3487,12 @@ function tunePrompt(brief) {
   L.push("- 바탕 파동: 은하 수소선 " + GALAXY_MHZ.toLocaleString() + "MHz(위상 " + r2(brief.phases.galaxy) + "rad) × 지구 슈만 공명 " + EARTH_SCHUMANN_HZ + "Hz(위상 " + r2(brief.phases.earth) + "rad)" +
     (brief.hz ? " × 선택 주파수 " + brief.hz + "Hz(위상 " + r2(brief.phases.freq) + "rad)" : ""));
   L.push("- 프랙탈 3층 몫: 미시 " + pctW(w.micro) + " · 중주기 " + pctW(w.mid) + " · 대주기 " + pctW(w.macro) + " (미시:중주기:대주기 = φ²:φ:1, 황금각 " + GOLDEN_ANGLE_DEG.toFixed(1) + "°)");
+  if (brief.planet) {
+    L.push("- 🪐 선택 행성: " + brief.planet.emoji + " " + brief.planet.name + " " + brief.planet.hz.toFixed(2) + "Hz" +
+      (brief.planet.alt ? " + " + brief.planet.alt + "Hz(지구 슈만)" : "") + " — " + (brief.planet.desc || "") +
+      " · 열한 천체 중 이 행성의 음이 지형을 끌어올리는 중");
+  }
+  L.push("- 🪐 행성대 배경: " + PLANET_FREQUENCIES.length + "개 천체가 자기 고유주파수(126.22~221.23Hz)로 공전하며 최종 점수의 " + Math.round((brief.planetGain == null ? PLANET_GAIN : brief.planetGain) * 100) + "%를 은은하게 더한다");
   L.push("- 이번 장 층별 평균 세기: 대주기 " + (e.macro == null ? "?" : e.macro) + " · 중주기 " + (e.mid == null ? "?" : e.mid) + " · 미시 " + (e.micro == null ? "?" : e.micro));
   if (brief.mode === "freq") {
     if (brief.echo) L.push("- 중주기 잔향: 최근 " + brief.echo.span + "회 · 직전 " + brief.echo.last + "회 코드 " + (brief.echo.numbers || []).join("·"));
@@ -4529,6 +4785,12 @@ var LottoCore = {
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
   commonNumbers: commonNumbers, historyCommon: historyCommon,
   FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
+  /* v16 🪐 작은 태양계 — 10개 천체 고유주파수 */
+  PLANET_FREQUENCIES: PLANET_FREQUENCIES, PLANET_BY_HZ: PLANET_BY_HZ, PLANET_BY_ID: PLANET_BY_ID,
+  planetProfile: planetProfile, isPlanetHz: isPlanetHz, PLANET_GAIN: PLANET_GAIN, PLANET_FOCUS: PLANET_FOCUS,
+  PLANET_EPOCH: PLANET_EPOCH, planetSpec: planetSpec, planetSpecOne: planetSpecOne,
+  PLANET_MOON_GAP: PLANET_MOON_GAP, PLANET_SPEED_BASE: PLANET_SPEED_BASE, PLANET_SPEED_EXP: PLANET_SPEED_EXP,
+  planetOrbitPos: planetOrbitPos, planetRadiusOf: planetRadiusOf, planetField: planetField,
   ECHO_ROUNDS: ECHO_ROUNDS, ECHO_WEIGHTS: ECHO_WEIGHTS, ECHO_GAIN: ECHO_GAIN, TOAD_ECHO_BIAS: TOAD_ECHO_BIAS,
   ECHO_PALETTE: ECHO_PALETTE, numberCode: numberCode, echoRecent: echoRecent, echoField: echoField,
   echoInfo: echoInfo, toadEchoWeights: toadEchoWeights,

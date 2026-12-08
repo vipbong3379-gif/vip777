@@ -284,6 +284,7 @@
     $("#bottomBar").hidden = isTotal;
     if (isTotal) {
       $("#hzRow").hidden = true;
+      if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = true;
       $("#freqBoard").hidden = true;
       $("#committeeCard").hidden = true;
       $("#resultCard").hidden = true;
@@ -295,6 +296,9 @@
       return;
     }
     $("#hzRow").hidden = id !== "freq";
+    if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = id !== "freq";
+    /* v16 🪐 주파수 무대는 작은 태양계가 들어가도록 더 높게 */
+    if ($("#stage")) $("#stage").classList.toggle("solar", id === "freq");
     $("#freqBoard").hidden = id !== "freq";
     if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";
@@ -349,10 +353,10 @@
         u.resize();
         $("#viewBadge2").textContent = S.universeMode === "3d" ? "🧊 3D 우주" : "🖼 2D · 크롬에서 열면 3D";
       }
-      $("#stageSub").textContent = S.universeMode === "3d" ? "3D 우주 공명 · 4중" : "2D 우주 폴백";
+      $("#stageSub").textContent = S.universeMode === "3d" ? "3D 우주 · 작은 태양계" : "2D 우주 폴백";
       setCaption(defaultCaption("freq"));
       var fc0 = $("#freqCaption");
-      if (fc0) fc0.textContent = "🌌 45개 번호 행성이 궤도를 따라 뒤섞이는 중입니다";
+      if (fc0) fc0.textContent = "☀️ 태양 · 🪐 10개 천체가 126.22~221.23Hz로 공전 중 — 45개 번호가 그 사이를 유영합니다";
       updateEchoBadge();
       var eInfo = C.echoInfo();
       $("#hzNote").textContent = eInfo.active ? "4중 공명 · " + eInfo.short : "파동을 고르고 발급을 누르세요";
@@ -416,7 +420,7 @@
 
   function defaultCaption(id) {
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
-    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
+    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가운데 작은 태양계에서는 ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 제 고유주파수(126.22~221.23Hz)로 공전하며, 아래 행성 칩을 고르면 그 천체가 빛나며 음이 실제로 울립니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
     if (id === "pair") return "⚛️ 은하 1,420.4MHz + 지구 7.83Hz 바탕 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 냅니다. 자기 자신만 빼고 44후보(이월수 허용)를 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
     return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
@@ -1110,7 +1114,6 @@
       $("#hzNote").textContent = result.hzLabel + " 공명 완료";
       var fc2 = $("#freqCaption");
       if (fc2) fc2.textContent = "〰️ " + result.hzLabel + " " + result.hzFamily + " — " + result.numbers.join(" · ");
-      rememberFreqResult(result);
       if (AUD.on) AUD.tail = setTimeout(stopFreqSound, 2200);
       if (done) done();
     });
@@ -2183,11 +2186,28 @@
     if (res.mode === "freq") {
       var fp = C.frequencyProfile(res.games[0].hz);
       var note2 = el("div", "anomaly-line");
-      note2.innerHTML = '<span class="ico">🎚️</span><span>' + (fp.cosmic
-        ? "은하 수소선 <b>1,420.4MHz</b> × 지구 슈만 공명 <b>7.83Hz</b> 보강 간섭에 가장 강하게 울린 번호 — "
-        : fp.label + " " + fp.family + "에 공명한 번호 — ") +
-        res.games[0].numbers.join(", ") + "</span>";
+      var pl = res.planet || (res.games[0] && res.games[0].planet) || C.planetProfile(res.games[0].hz);
+      note2.innerHTML = '<span class="ico">' + (pl ? "🪐" : "🎚️") + '</span><span>' + (pl
+        ? pl.emoji + " " + pl.name + "의 고유주파수 <b>" + pl.hz.toFixed(2) + "Hz</b>" +
+          (pl.alt ? " × 지구 슈만 " + pl.alt + "Hz" : "") + " 공명 — 10개 천체가 각자 음으로 공전하는 작은 태양계 배경 위에서 " +
+          res.games[0].numbers.join(", ") + "가 가장 크게 울렸습니다"
+        : (fp.cosmic
+          ? "은하 수소선 <b>1,420.4MHz</b> × 지구 슈만 공명 <b>7.83Hz</b> 보강 간섭에 가장 강하게 울린 번호 — "
+          : fp.label + " " + fp.family + "에 공명한 번호 — ") + res.games[0].numbers.join(", ")) + "</span>";
       body.appendChild(note2);
+      /* v16: 행성대 공명 — 45개 번호에 깔린 행성 배경파 상위 6개 */
+      var pidx = (res.planets && res.planets.index) || (res.games[0] && res.games[0].planets && res.games[0].planets.index);
+      var pgain = (res.planets && res.planets.gain) || (res.games[0] && res.games[0].planets && res.games[0].planets.gain) || 0;
+      if (pidx) {
+        var ptop = [];
+        for (var pn = 1; pn <= 45; pn++) ptop.push({ n: pn, v: pidx[pn] });
+        ptop.sort(function (a, b) { return b.v - a.v || a.n - b.n; });
+        var plLine = el("div", "anomaly-line planet-line");
+        plLine.innerHTML = '<span class="ico">🛰️</span><span>10행성 공전 배경파 — 지금 세게 울린 자리 ' +
+          ptop.slice(0, 6).map(function (x) { return "<b>" + C.pad2(x.n) + "</b>"; }).join(" · ") +
+          ' <i class="pl-gain">(프랙탈 몫의 ' + Math.round(pgain * 100) + "%)" + "</i></span>";
+        body.appendChild(plLine);
+      }
     }
     /* v13: 네 번째 파동 — 이번 공명에 반영된 최근 회차 정보 */
     var echoNow = res.echo || C.echoInfo();
@@ -2374,6 +2394,8 @@
     renderAIForMode(res.mode);
     /* v8: 이 메뉴의 누적 기록에 한 회차로 쌓는다 — 황금두꺼비는 응가로 공개된 뒤에 */
     if (res.mode !== "toad") rememberModeHistory(res);
+    /* v16: 주파수 결과표는 3D 무대가 없어도 바로 쌓는다 — 행성 줄도 함께 */
+    if (res.mode === "freq" && res.games[0]) rememberFreqResult(res.games[0]);
 
     var first = res.games[0];
     /* v15: AI가 이미 조율 리포트를 남겼으면 해설 자동 호출은 생략한다(같은 AI를 두 번 부르지 않는다) */
@@ -2537,8 +2559,9 @@
       var cur = C.freqBoardKey(S.hz) === row.key;
       /* v11: 이 줄을 ⭐ 내 관심표에 체크 — 10회 배지 옆에 ☐/☑️ */
       var fav = favBtnHtml("freq", row.numbers, { hz: row.hz, label: row.label, kind: "check", cls: "fb-fav" });
-      html += '<div class="fb-row' + (cur ? " on" : "") + '">' +
-        '<span class="fb-label">' + row.label + "</span>" +
+      html += '<div class="fb-row' + (cur ? " on" : "") + (row.planet ? " planet" : "") + '">' +
+        '<span class="fb-label' + (row.planet ? " planet" : "") + '">' + escapeHtml(row.label) +
+        (row.planet ? '<i class="fb-hz">' + escapeHtml(row.hzLabel || (C.frequencyProfile(row.hz).hz.toFixed(2) + "Hz")) + "</i>" : "") + "</span>" +
         '<div class="balls">' + row.numbers.map(function (n) {
           return ballHtml(n, "", common.indexOf(n) >= 0 ? { count: 2 } : null);
         }).join("") + "</div>" +
@@ -3013,9 +3036,10 @@
 
   function rememberFreqResult(result) {
     var hz = result.hz;
+    var prof = C.frequencyProfile(hz);
     S.freqBoard = C.freqBoardPut(S.freqBoard, {
       hz: hz,
-      label: C.frequencyProfile(hz).label,
+      label: prof.label,
       numbers: result.numbers,
       at: Date.now()
     });
@@ -3926,9 +3950,12 @@
         if (S.mode === "freq" && !S.busy) {
           resetCounterForMode();
           resetStatus();
-          setCaption(S.hz === C.COSMIC_HZ
-            ? "🌍🌌 은하 1,420.4MHz 과 지구 7.83Hz 만 남기고 3·6·9 계열은 끕니다. 두 파동이 보강 간섭하는 6개를 뽑습니다."
-            : defaultCaption("freq"));
+          var pp = C.planetProfile(S.hz);
+          setCaption(pp
+            ? pp.emoji + " " + pp.name + " " + pp.hz.toFixed(2) + "Hz — " + pp.desc + ". 10개 천체가 이 음의 배경 위에서 공전하고, 이 행성이 빛나며 6개를 깨웁니다."
+            : (S.hz === C.COSMIC_HZ
+              ? "🌍🌌 은하 1,420.4MHz 과 지구 7.83Hz 만 남기고 3·6·9 계열은 끕니다. 두 파동이 보강 간섭하는 6개를 뽑습니다."
+              : defaultCaption("freq")));
         }
       });
     });
@@ -3971,6 +3998,7 @@
     if (v === "6") S.mode = "toad";
     if (v === "14") S.mode = "pair";
     if (v === "15") S.mode = "freq";
+    if (v === "16") S.mode = "freq";
     buildModeTabs();
     buildPad();
     buildGames();
