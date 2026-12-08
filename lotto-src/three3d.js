@@ -3677,7 +3677,7 @@ var LottoUniverse = (function () {
     return r;
   }
 
-  return { create: create, STYLES: STYLES, styleFor: styleFor, TIMING: TIMING, DRAW_BUDGET: DRAW_BUDGET };
+  return { create: create, STYLES: STYLES, styleFor: styleFor, TIMING: TIMING, DRAW_BUDGET: DRAW_BUDGET, jupiterTexture: jupiterTexture };
 })();
 
 if (typeof window !== "undefined") window.LottoUniverse = LottoUniverse;
@@ -3738,8 +3738,8 @@ var LottoPair = (function () {
     var scene = new THREE.Scene();
     scene.background = null;
     scene.fog = new THREE.FogExp2(0x030614, 0.014);
-    var camera = new THREE.PerspectiveCamera(44, 1, 0.1, 200);
-    var cam = { theta: 0, phi: 0.12, dist: 9.6, target: new THREE.Vector3(0, 0, 0) };
+    var camera = new THREE.PerspectiveCamera(46, 1, 0.1, 200);
+    var cam = { theta: 0, phi: 0.14, dist: 10.6, target: new THREE.Vector3(0, 0.02, 0) };
     scene.add(new THREE.AmbientLight(0x9fb8ff, 0.7));
     var key = new THREE.PointLight(0xffd66b, 34, 40);
     key.position.set(2.6, 4.4, 6);
@@ -3791,6 +3791,135 @@ var LottoPair = (function () {
       camera: camera, color: "#ffd66b", macroY: -2.6, macroRadius: 2.0,
       midY: 0.2, midRadius: 1.7, lineRadius: 1.3, ringRadius: 4.4, ringY: 0.05, ringBase: 0.19
     });
+
+    /* ── 🛰️ v17: 작은 태양계 — 1:1 공명 무대 안쪽에 10개 천체가 자기 고유주파수로 공전한다.
+       〰️ 주파수 무대(v16)와 같은 천체·궤도선·고유주파수 파문·이름 배지를 그대로 쓰되,
+       6개 발신 공(2.52) 안쪽에 들어가도록 궤도만 0.42배로 압축한다.
+       천체(1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1) · 궤도선(1) · 달 궤도(1)
+       · 행성 파문(1) · 이름 라벨 9 = 17장 (예산 96 안). */
+    var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
+    var SOLAR_SCALE = 0.42;
+    var solarGroup = new THREE.Group();
+    solarGroup.name = "solarSystem";
+    scene.add(solarGroup);
+    var planetDummy = new THREE.Object3D();
+    var pWaveDummy = new THREE.Object3D();
+    var planetTint = new THREE.Color();
+    var planetGeo = new THREE.SphereGeometry(1, 18, 12);
+    var planetMesh = new THREE.InstancedMesh(planetGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, SOLAR.length));
+    planetMesh.frustumCulled = false;
+    for (var spi0 = 0; spi0 < SOLAR.length; spi0++) {
+      planetTint.set(SOLAR[spi0].color);
+      if (planetMesh.setColorAt) planetMesh.setColorAt(spi0, planetTint);
+      planetDummy.position.set(0, -999, 0);
+      planetDummy.scale.setScalar(0.001);
+      planetDummy.updateMatrix();
+      planetMesh.setMatrixAt(spi0, planetDummy.matrix);
+    }
+    if (planetMesh.instanceColor) planetMesh.instanceColor.needsUpdate = true;
+    solarGroup.add(planetMesh);
+
+    /* 태양 — 무대 한가운데 작은 항성 + 코로나 */
+    var sunMesh = new THREE.Mesh(new THREE.SphereGeometry(0.46, 22, 14), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
+    solarGroup.add(sunMesh);
+    var sunCorona = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: K.glowTexture("pairSun", "rgba(255,248,210,1)", "rgba(255,176,58,0.5)"),
+      transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    sunCorona.scale.set(1.5, 1.5, 1);
+    solarGroup.add(sunCorona);
+
+    /* 목성 줄무늬·대적점 판 + 토성 고리 */
+    var jupiterSpec = null, saturnSpec = null;
+    for (var sfi0 = 0; sfi0 < SOLAR.length; sfi0++) {
+      if (SOLAR[sfi0].id === "jupiter") jupiterSpec = SOLAR[sfi0];
+      if (SOLAR[sfi0].id === "saturn") saturnSpec = SOLAR[sfi0];
+    }
+    var jupiterSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: LottoUniverse.jupiterTexture ? LottoUniverse.jupiterTexture() : K.glowTexture("pairJup", "rgba(244,220,184,1)", "rgba(160,102,58,0.6)"),
+      transparent: true, opacity: 0.98, depthWrite: false
+    }));
+    solarGroup.add(jupiterSprite);
+    var saturnRing = new THREE.Mesh(new THREE.RingGeometry(1.25, 1.95, 40), new THREE.MeshBasicMaterial({
+      color: new THREE.Color(saturnSpec ? saturnSpec.color : "#e6cf8a"), transparent: true, opacity: 0.6,
+      side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    saturnRing.rotation.x = 1.18;
+    solarGroup.add(saturnRing);
+
+    /* 타원 궤도선 — 천체마다 색이 다른 한 장의 LineSegments */
+    var orbVerts = [], orbCols = [];
+    var ORB_SEG = 84;
+    function pairOrbitPoint(pl, ang) {
+      var rr = pl.radius * (1 - pl.ecc * Math.cos(ang));
+      var ox = Math.cos(ang) * rr * SOLAR_SCALE, oz = Math.sin(ang) * rr * SOLAR_SCALE;
+      return { x: ox, y: oz * Math.sin(pl.incl), z: oz * Math.cos(pl.incl) };
+    }
+    for (var oi0 = 0; oi0 < SOLAR.length; oi0++) {
+      var opl0 = SOLAR[oi0];
+      if (!opl0.radius || opl0.moonOf) continue;
+      var ocol0 = new THREE.Color(opl0.color);
+      for (var ok0 = 0; ok0 < ORB_SEG; ok0++) {
+        var oa1 = (ok0 / ORB_SEG) * Math.PI * 2, oa2 = ((ok0 + 1) / ORB_SEG) * Math.PI * 2;
+        var oq1 = pairOrbitPoint(opl0, oa1), oq2 = pairOrbitPoint(opl0, oa2);
+        orbVerts.push(oq1.x, oq1.y, oq1.z, oq2.x, oq2.y, oq2.z);
+        orbCols.push(ocol0.r * 0.72, ocol0.g * 0.72, ocol0.b * 0.72, ocol0.r * 0.72, ocol0.g * 0.72, ocol0.b * 0.72);
+      }
+    }
+    var pairOrbitGeo = new THREE.BufferGeometry();
+    pairOrbitGeo.setAttribute("position", new THREE.Float32BufferAttribute(orbVerts, 3));
+    pairOrbitGeo.setAttribute("color", new THREE.Float32BufferAttribute(orbCols, 3));
+    var pairOrbitLines = new THREE.LineSegments(pairOrbitGeo, new THREE.LineBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    solarGroup.add(pairOrbitLines);
+
+    /* 달 궤도 — 지구를 따라다니는 얇은 고리 */
+    var moonOrbit = new THREE.Mesh(new THREE.RingGeometry(0.985, 1.0, 32), new THREE.MeshBasicMaterial({
+      color: 0xd8dfe9, transparent: true, opacity: 0.4, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    moonOrbit.rotation.x = -Math.PI / 2;
+    solarGroup.add(moonOrbit);
+
+    /* 고유주파수 파문 — 천체마다 자기 박자로 퍼지는 미세 링 (1 드로우콜) */
+    var planetWaveGeo = new THREE.RingGeometry(0.82, 1.0, 24);
+    var planetWaves = new THREE.InstancedMesh(planetWaveGeo, new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    }), Math.max(1, SOLAR.length));
+    planetWaves.frustumCulled = false;
+    for (var pwi0 = 0; pwi0 < SOLAR.length; pwi0++) {
+      planetTint.set(SOLAR[pwi0].color);
+      if (planetWaves.setColorAt) planetWaves.setColorAt(pwi0, planetTint);
+      planetDummy.position.set(0, -999, 0);
+      planetDummy.scale.setScalar(0.001);
+      planetDummy.updateMatrix();
+      planetWaves.setMatrixAt(pwi0, planetDummy.matrix);
+    }
+    if (planetWaves.instanceColor) planetWaves.instanceColor.needsUpdate = true;
+    solarGroup.add(planetWaves);
+
+    /* 이름 배지 — 숫자 공보다 작고 은은하게 (달은 지구 옆이라 생략) */
+    var planetBadges = [];
+    for (var lbl0 = 0; lbl0 < SOLAR.length; lbl0++) {
+      var lpl0 = SOLAR[lbl0];
+      if (lpl0.moonOf) { planetBadges.push(null); continue; }
+      var lmat0 = new THREE.SpriteMaterial({
+        map: K.labelTexture("pairplabel-" + lpl0.id, lpl0.emoji + " " + lpl0.name, lpl0.color),
+        transparent: true, opacity: 0.62, depthWrite: false, depthTest: false
+      });
+      var lspr0 = new THREE.Sprite(lmat0);
+      lspr0.scale.set(1.5, 0.375, 1);
+      lspr0.renderOrder = 4;
+      solarGroup.add(lspr0);
+      planetBadges.push({ pl: lpl0, sprite: lspr0, mat: lmat0 });
+    }
+
+    /* 🌍 지구는 무대의 지구본 그대로 지구 궤도로 옮겨 앉힌다 (반지름 0.5) */
+    var EARTH_GLOBE_SCALE = 0.5 / EARTH_R;
+    earthGroup.scale.setScalar(EARTH_GLOBE_SCALE);
+    var earthOrbitVec = new THREE.Vector3(0, 0, 0);
 
     /* 발신 공 6 · 짝꿍 공 6 (스프라이트 — 숫자가 읽힌다) */
     var texCache = {};
@@ -3894,7 +4023,7 @@ var LottoPair = (function () {
       camera.lookAt(cam.target);
     }
     updateCamera();
-    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 6.4, maxDist: 18, minPhi: -0.42, maxPhi: 0.95 });
+    var orbit = K.attachOrbit(canvas, cam, updateCamera, { minDist: 7.2, maxDist: 22, minPhi: -0.45, maxPhi: 1.0 });
 
     function sourceSlot(i) {
       var a = angleOf(i, MAX_SOURCES);
@@ -3958,7 +4087,7 @@ var LottoPair = (function () {
       state.playing = true; state.done = false; state.t = 0;
       state.firedScan = -1; state.firedLock = -1; state.index = -1; state.lockP = 0; state.progress = 0;
       state.onDone = doneCb || null;
-      if (!orbit.isDragging()) { cam.dist = 9.6; cam.theta = 0; cam.phi = 0.12; updateCamera(); }
+      if (!orbit.isDragging()) { cam.dist = 10.6; cam.theta = 0; cam.phi = 0.14; updateCamera(); }
     }
 
     function idle() {
@@ -4112,9 +4241,82 @@ var LottoPair = (function () {
         return null;
       }, camera);
 
+      /* 🛰️ v17 작은 태양계 — 10개 천체가 자기 고유주파수 박자로 궤도를 돌고 맥동한다.
+         지구본은 지구 궤도로 옮겨 앉고, 선택·락온된 천체는 지구처럼 빛난다. */
+      var earthPos4 = null;
+      for (var si5 = 0; si5 < SOLAR.length; si5++) {
+        var sp5 = SOLAR[si5];
+        var raw5 = (CORE && CORE.planetOrbitPos) ? CORE.planetOrbitPos(sp5.id, time) : null;
+        if (!raw5) continue;
+        var px5 = raw5.x * SOLAR_SCALE, py5 = raw5.y * SOLAR_SCALE, pz5 = raw5.z * SOLAR_SCALE;
+        if (sp5.id === "sun") {
+          planetDummy.position.set(0, -999, 0);
+          planetDummy.scale.setScalar(0.001);
+          planetDummy.updateMatrix();
+          planetMesh.setMatrixAt(si5, planetDummy.matrix);
+          sunMesh.scale.setScalar(1 + 0.04 * Math.sin(time * 1.6) + (scanning ? 0.12 : 0));
+          sunCorona.scale.setScalar(1.5 + 0.12 * Math.sin(time * sp5.pulse * 2.1) + (scanning ? 0.22 : 0));
+          sunCorona.material.opacity = 0.72 + 0.14 * Math.sin(time * 1.1);
+        } else if (sp5.id === "earth") {
+          /* 지구본이 지구 자리를 대신한다 — 인스턴스는 숨긴다 */
+          planetDummy.position.set(0, -999, 0);
+          planetDummy.scale.setScalar(0.001);
+          planetDummy.updateMatrix();
+          planetMesh.setMatrixAt(si5, planetDummy.matrix);
+          earthPos4 = { x: px5, y: py5, z: pz5 };
+          earthGroup.position.set(px5, py5, pz5);
+          iono.position.set(px5, py5, pz5);
+        } else {
+          var scl5 = sp5.size * SOLAR_SCALE * (1 + 0.06 * Math.sin(time * sp5.pulse * 2.4 + si5));
+          planetDummy.position.set(px5, py5, pz5);
+          planetDummy.quaternion.set(0, 0, 0, 1);
+          planetDummy.scale.setScalar(scl5);
+          planetDummy.updateMatrix();
+          planetMesh.setMatrixAt(si5, planetDummy.matrix);
+          planetTint.set(sp5.color);
+          if (planetMesh.setColorAt) planetMesh.setColorAt(si5, planetTint);
+          if (sp5.id === "jupiter") {
+            jupiterSprite.position.set(px5, py5, pz5);
+            var js5 = sp5.size * SOLAR_SCALE * 2.4;
+            jupiterSprite.scale.set(js5, js5, 1);
+          }
+          if (sp5.id === "saturn") {
+            saturnRing.position.set(px5, py5, pz5);
+            saturnRing.rotation.z += dt * 0.22;
+            saturnRing.scale.setScalar(sp5.size * SOLAR_SCALE * 1.35);
+          }
+        }
+        /* 고유주파수 박자로 퍼지는 미세 파문 */
+        var wl5 = ((time * sp5.pulse * 0.5 + si5 * 0.13) % 1 + 1) % 1;
+        var wsc5 = (sp5.id === "sun" ? 0.2 : sp5.size * SOLAR_SCALE) * (1.15 + wl5 * 2.6);
+        pWaveDummy.position.set(px5, py5, pz5);
+        pWaveDummy.quaternion.copy(camera.quaternion);
+        pWaveDummy.scale.set(wsc5, wsc5, 1);
+        pWaveDummy.updateMatrix();
+        planetWaves.setMatrixAt(si5, pWaveDummy.matrix);
+        /* 이름 배지 — 천체 위아래로 엇갈아 겹치지 않게 */
+        var bd5 = planetBadges[si5];
+        if (bd5) {
+          var up5 = (si5 % 2 === 0);
+          var by5 = sp5.id === "sun" ? 0.74 : (up5 ? (sp5.size * SOLAR_SCALE * 1.9 + 0.16) : -(sp5.size * SOLAR_SCALE * 1.9 + 0.3));
+          bd5.sprite.position.set(px5, py5 + by5, pz5);
+        }
+      }
+      if (earthPos4) {
+        var moonSpec = null;
+        for (var ms5 = 0; ms5 < SOLAR.length; ms5++) if (SOLAR[ms5].id === "moon") moonSpec = SOLAR[ms5];
+        moonOrbit.position.set(earthPos4.x, earthPos4.y, earthPos4.z);
+        moonOrbit.scale.setScalar((moonSpec ? moonSpec.radius : 0.24) * SOLAR_SCALE);
+      }
+      planetMesh.instanceMatrix.needsUpdate = true;
+      if (planetMesh.instanceColor) planetMesh.instanceColor.needsUpdate = true;
+      planetWaves.instanceMatrix.needsUpdate = true;
+      planetWaves.material.opacity = 0.2 + 0.08 * Math.abs(Math.sin(time * 0.9));
+      pairOrbitLines.material.opacity = 0.24 + 0.08 * Math.abs(Math.sin(time * 0.4));
+
       /* 지구·별·성운은 천천히 숨 쉰다 */
       earthMesh.rotation.y += dt * (state.playing ? 0.14 : 0.06);      cloudMesh.rotation.y += dt * (state.playing ? 0.2 : 0.09);
-      iono.scale.setScalar(4.4 + Math.sin(time * 1.1) * 0.22 + (scanning ? 0.5 : 0));
+      iono.scale.setScalar(4.4 * EARTH_GLOBE_SCALE + Math.sin(time * 1.1) * 0.22 + (scanning ? 0.5 : 0));
       iono.material.opacity = 0.34 + 0.1 * Math.abs(Math.sin(time * 0.9));
       nebula.material.opacity = 0.38 + 0.06 * Math.sin(time * 0.3);
       stars.rotation.y = time * 0.006;
@@ -4150,6 +4352,15 @@ var LottoPair = (function () {
     return {
       mode: "3d", scene: scene, camera: camera, renderer: renderer, state: state,
       fractal: { spec: fractal.spec, rings: fractal.ringCount, calls: fractal.calls, field: fractal },
+      /* 🛰️ v17 작은 태양계 — 3D 17장(천체·태양·코로나·목성·토성고리·궤도·달궤도·파문·라벨9) */
+      solar: {
+        bodies: SOLAR.length, calls: 17, spec: SOLAR, group: solarGroup, scale: SOLAR_SCALE,
+        orbitLines: 1, labels: 9,
+        body: function (id) {
+          for (var z0 = 0; z0 < SOLAR.length; z0++) if (SOLAR[z0].id === id) return SOLAR[z0];
+          return null;
+        }
+      },
       play: play, idle: idle, setSources: setSources, resize: resize,
       pause: function () { state.active = false; last = 0; },
       resume: function () { state.active = true; last = 0; },
@@ -4183,8 +4394,21 @@ var LottoPair = (function () {
       var a = angleOf(i, MAX_SOURCES) + 0.03;
       return { x: W / 2 + Math.cos(a) * W * 0.405, y: H / 2 + Math.sin(a) * H * 0.375 };
     }
-    function drawEarth(time) {
-      var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.155;
+    function drawEarth(gx, gy, gr, time) {
+      var cx = gx == null ? W / 2 : gx;
+      var cy = gy == null ? H / 2 : gy;
+      var R = gr == null ? Math.min(W, H) * 0.155 : gr;
+      /* 🛰️ v17: 아주 작은 행성(지구본)은 대륙을 그리지 않고 바다·구름·테두리만 */
+      var tiny = R < 12;
+      if (tiny) {
+        var tg = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, 1, cx, cy, R);
+        tg.addColorStop(0, "#bdeaff"); tg.addColorStop(0.45, "#2a8ed0"); tg.addColorStop(1, "#06203c");
+        ctx.fillStyle = tg;
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(150,230,255,0.55)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+        return;
+      }
       var aura = ctx.createRadialGradient(cx, cy, R * 0.85, cx, cy, R * 1.5);
       aura.addColorStop(0, "rgba(120,220,255,0.34)");
       aura.addColorStop(0.5, "rgba(80,160,255,0.14)");
@@ -4228,6 +4452,114 @@ var LottoPair = (function () {
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(String(n), x, y + 0.5);
       ctx.restore();
+    }
+
+    /* 🛰️ v17 2D 작은 태양계 — 3D 와 같은 10개 천체·궤도·박자·색을 캔버스로 그린다.
+       궤도선 → 태양 → 천체(목성 줄무늬·토성 고리·지구본 포함) → 고유주파수 파문 → 이름 배지 순서. */
+    var SOLAR2D = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
+    var SOLAR_SCALE2D = 0.42;
+    function drawSolar2D(g, cx, cy, scale, time) {
+      if (!SOLAR2D.length) return;
+      function proj(p) {
+        var persp = 1 / (1 + p.z * 0.03);
+        return { x: cx + p.x * scale * persp, y: cy - (p.y * 0.55 + p.z * 0.22) * scale * persp, s: persp };
+      }
+      function shapeAt(pl, ang) {
+        var rr = pl.radius * (1 - pl.ecc * Math.cos(ang)) * SOLAR_SCALE2D;
+        var ox = Math.cos(ang) * rr, oz = Math.sin(ang) * rr;
+        return { x: ox, y: oz * Math.sin(pl.incl), z: oz * Math.cos(pl.incl) };
+      }
+      /* 궤도선 */
+      for (var oi = 0; oi < SOLAR2D.length; oi++) {
+        var opl = SOLAR2D[oi];
+        if (!opl.radius || opl.moonOf) continue;
+        g.beginPath();
+        for (var k = 0; k <= 44; k++) {
+          var q = proj(shapeAt(opl, (k / 44) * Math.PI * 2));
+          if (k === 0) g.moveTo(q.x, q.y); else g.lineTo(q.x, q.y);
+        }
+        g.strokeStyle = K.hexRgba(opl.color, 0.2);
+        g.lineWidth = 1;
+        g.stroke();
+      }
+      /* 태양 */
+      var sunR = Math.max(3.5, 0.46 * SOLAR_SCALE2D * scale);
+      var halo = g.createRadialGradient(cx, cy, 1, cx, cy, sunR * 3.6);
+      halo.addColorStop(0, "rgba(255,248,214,0.9)");
+      halo.addColorStop(0.3, "rgba(255,206,90,0.45)");
+      halo.addColorStop(1, "rgba(255,150,40,0)");
+      g.fillStyle = halo;
+      g.beginPath(); g.arc(cx, cy, sunR * 3.6, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "#fff3c2";
+      g.beginPath(); g.arc(cx, cy, sunR, 0, Math.PI * 2); g.fill();
+      /* 10개 천체 */
+      for (var pi = 0; pi < SOLAR2D.length; pi++) {
+        var pl = SOLAR2D[pi];
+        if (pl.id === "sun") continue;
+        var pos = (CORE && CORE.planetOrbitPos) ? CORE.planetOrbitPos(pl.id, time) : null;
+        if (!pos) continue;
+        var p2 = proj({ x: pos.x * SOLAR_SCALE2D, y: pos.y * SOLAR_SCALE2D, z: pos.z * SOLAR_SCALE2D });
+        var pr = Math.max(1.4, pl.size * SOLAR_SCALE2D * scale * p2.s);
+        /* 고유주파수 박자 파문 */
+        var life = ((time * pl.pulse * 0.5 + pi * 0.13) % 1 + 1) % 1;
+        g.strokeStyle = K.hexRgba(pl.color, ((1 - life) * 0.32).toFixed(3));
+        g.lineWidth = 1;
+        g.beginPath(); g.arc(p2.x, p2.y, pr * (1.25 + life * 2.6), 0, Math.PI * 2); g.stroke();
+        if (pl.id === "earth") {
+          drawEarth(p2.x, p2.y, 0.5 * scale, time);
+        } else if (pl.id === "jupiter") {
+          var jg = g.createRadialGradient(p2.x - pr * 0.3, p2.y - pr * 0.35, 1, p2.x, p2.y, pr);
+          jg.addColorStop(0, "#f4dcb8"); jg.addColorStop(0.55, "#d9a066"); jg.addColorStop(1, "#a0663a");
+          g.fillStyle = jg;
+          g.beginPath(); g.arc(p2.x, p2.y, pr, 0, Math.PI * 2); g.fill();
+          g.save();
+          g.beginPath(); g.arc(p2.x, p2.y, pr, 0, Math.PI * 2); g.clip();
+          g.globalAlpha = 0.42;
+          g.fillStyle = "#8a4a2a";
+          for (var bd = -2; bd <= 2; bd++) g.fillRect(p2.x - pr, p2.y + bd * pr * 0.42 - pr * 0.08, pr * 2, pr * 0.15);
+          g.fillStyle = "#b8412c";
+          g.beginPath(); g.ellipse(p2.x + pr * 0.32, p2.y + pr * 0.26, pr * 0.24, pr * 0.13, -0.1, 0, Math.PI * 2); g.fill();
+          g.restore();
+        } else {
+          var pg = g.createRadialGradient(p2.x - pr * 0.32, p2.y - pr * 0.36, 1, p2.x, p2.y, pr);
+          pg.addColorStop(0, "#ffffff");
+          pg.addColorStop(0.45, pl.color);
+          pg.addColorStop(1, K.hexRgba(pl.color, 0.32));
+          g.fillStyle = pg;
+          g.beginPath(); g.arc(p2.x, p2.y, pr, 0, Math.PI * 2); g.fill();
+        }
+        /* 토성 고리 */
+        if (pl.ring) {
+          g.strokeStyle = K.hexRgba(pl.color, 0.62);
+          g.lineWidth = Math.max(1, pr * 0.36);
+          g.beginPath();
+          g.ellipse(p2.x, p2.y, pr * 1.7, pr * 0.6, -0.28, 0, Math.PI * 2);
+          g.stroke();
+        }
+      }
+      /* 이름 배지 — 3D 와 같이 천체 위아래로 엇갈아 작게 */
+      if (scale >= 20) {
+        g.save();
+        g.font = "700 7px -apple-system, sans-serif";
+        g.textAlign = "center";
+        for (var li = 0; li < SOLAR2D.length; li++) {
+          var lp = SOLAR2D[li];
+          if (lp.moonOf) continue;
+          var lpos = (li === 0 || lp.id === "sun") ? null : ((CORE && CORE.planetOrbitPos) ? CORE.planetOrbitPos(lp.id, time) : null);
+          var lx = cx, ly = cy;
+          if (lpos) {
+            var lp2 = proj({ x: lpos.x * SOLAR_SCALE2D, y: lpos.y * SOLAR_SCALE2D, z: lpos.z * SOLAR_SCALE2D });
+            lx = lp2.x; ly = lp2.y;
+          }
+          var up = (li % 2 === 0);
+          var off = lp.id === "sun" ? 0.46 * SOLAR_SCALE2D * scale + 7 : (lp.size * SOLAR_SCALE2D * scale + (up ? 6 : 10));
+          g.globalAlpha = lp.id === "sun" ? 0.72 : 0.5;
+          g.fillStyle = lp.color;
+          g.textBaseline = "middle";
+          g.fillText(lp.emoji + " " + lp.name, lx, up ? ly - off : ly + off);
+        }
+        g.restore();
+      }
     }
 
     function draw(time) {
@@ -4275,7 +4607,8 @@ var LottoPair = (function () {
         ctx.lineWidth = 1.1;
         ctx.beginPath(); ctx.ellipse(cx, cy, gr, gr * 0.45, 0.32, 0, Math.PI * 2); ctx.stroke();
       }
-      drawEarth(time);
+      /* 🛰️ v17 작은 태양계 — 지구본이 지구 궤도로 옮겨 앉고, 그 안쪽에서 10개 천체가 공전한다 */
+      drawSolar2D(ctx, cx, cy, Math.min(W, H) * 0.108, time);
 
       var n = state.pairs.length || 0;
       var srcList = n ? state.pairs.map(function (p) { return p.from; }) : (state.sources || []);
@@ -4383,6 +4716,8 @@ var LottoPair = (function () {
     return {
       mode: "2d", state: state, ctx2d: ctx,
       fractal: { mode: "2d", spec: (CORE && CORE.fractalSpec) ? CORE.fractalSpec() : fractalSpecFallback(), rings: 45, calls: 0 },
+      /* 🛰️ v17 2D 폴백에도 같은 열 개 천체·궤도·이름 배지 */
+      solar: { bodies: SOLAR2D.length, spec: SOLAR2D, scale: SOLAR_SCALE2D, mode: "2d", calls: 0, labels: 9 },
       play: function (result, doneCb) {
         state.pairs = (result && result.pairs ? result.pairs : []).slice();
         state.sources = (result && result.sources ? result.sources : []).slice();
@@ -4413,9 +4748,14 @@ var LottoPair = (function () {
   function create(canvas, opts) {
     opts = opts || {};
     var lastError = "";
-    if (K && K.detectWebGL && K.detectWebGL(canvas)) {
+    /* v17: ?gl=0 으로 열면 WebGL 이 되는 브라우저에서도 2D 폴백 태양계를 확인할 수 있다 */
+    var force2d = false;
+    try { force2d = /(?:^|[?&])gl=0(?:&|$)/.test(String((typeof window !== "undefined" && window.location && window.location.search) || "")); } catch (e0) { force2d = false; }
+    if (!force2d && K && K.detectWebGL && K.detectWebGL(canvas)) {
       try { return build3D(canvas, opts); }
       catch (e) { lastError = e && e.message ? e.message : String(e); }
+    } else if (force2d) {
+      lastError = "?gl=0 · 2D 폴백";
     } else if (!K || !K.detectWebGL) {
       lastError = "WebGL 감지기를 찾지 못했습니다";
     } else {

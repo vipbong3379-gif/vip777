@@ -490,6 +490,21 @@ b { font-weight: 800; }
 .pair-row .pair-2nd { flex: 1 1 100%; font-size: 8.5px; color: #7e9cb8; padding-left: 2px; }
 .pair-foot { font-size: 9px; color: #8fb0cf; line-height: 1.45; margin-top: 5px; }
 .pair-foot b { color: #ffe0a3; }
+/* v17 🛰️ 1:1 공명 뒤에 깔린 작은 태양계 10개 천체 */
+.pair-solar {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  margin: 0 0 6px; padding: 4px 7px; border-radius: 9px;
+  background: linear-gradient(90deg, rgba(30, 20, 60, 0.55), rgba(6, 28, 46, 0.55));
+  border: 1px solid rgba(150, 180, 255, 0.22);
+}
+.pair-solar .ps-label { font-size: 9px; font-weight: 800; color: #d9ecff; }
+.pair-solar .ps-gain {
+  font-size: 9px; font-weight: 800; color: #2a1f00; background: linear-gradient(180deg, #ffe7ab, #ffc94d);
+  border-radius: 999px; padding: 0 5px;
+}
+.pair-solar .ps-bodies { display: inline-flex; gap: 2px; font-size: 10px; }
+.pair-solar .ps-bodies i { font-style: normal; filter: drop-shadow(0 0 3px rgba(180, 210, 255, 0.5)); }
+.pair-solar .ps-meta { flex: 1 1 100%; font-size: 8.5px; color: #86a4c4; line-height: 1.35; }
 
 /* v15: 🌀 프랙탈 실시간 조율 HUD + 결과 카드 */
 .tune-hud {
