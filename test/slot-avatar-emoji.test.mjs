@@ -311,7 +311,7 @@ test('아바타 이모지 CSS: 잘리지 않게 숫자보다 살짝 작게, 칸�
 
 test('서비스 워커: 캐시 이름 v12 + skipWaiting/clients.claim 으로 바로 갱신', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
   assert.match(sw, /\.then\(\(\) => self\.skipWaiting\(\)\)/);
   assert.match(sw, /\.then\(\(\) => self\.clients\.claim\(\)\)/);
   assert.match(sw, /\/\* AI 다중 회의실/);

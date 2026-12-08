@@ -174,15 +174,18 @@ test('v6 주파수표: 주파수를 바꿔 뽑아도 각 줄이 남고, 같은 �
   board = C.freqBoardPut(board, { hz: 3, numbers: [1, 2, 3, 4, 5, 6] });
   assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), ['3']);
   board = C.freqBoardPut(board, { hz: 6, numbers: [5, 6, 7, 8, 9, 10] });
-  board = C.freqBoardPut(board, { hz: 369, numbers: [3, 6, 9, 12, 15, 18] });
-  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), ['3', '6', '369']);
+  board = C.freqBoardPut(board, { hz: 126.22, numbers: [3, 6, 9, 12, 15, 18] });
+  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), ['3', '6', '126.22']);
   assert.deepEqual(Array.from(board['3'].numbers), [1, 2, 3, 4, 5, 6], '3Hz 유지');
   /* 같은 주파수 다시 뽑기 → 그 줄만 교체 + 횟수 증가 */
   board = C.freqBoardPut(board, { hz: 6, numbers: [11, 12, 13, 14, 15, 16] });
   assert.deepEqual(Array.from(board['6'].numbers), [11, 12, 13, 14, 15, 16]);
   assert.equal(board['6'].count, 2);
   assert.equal(board['3'].count, 1);
-  assert.deepEqual(Array.from(board['369'].numbers), [3, 6, 9, 12, 15, 18]);
+  assert.deepEqual(Array.from(board['126.22'].numbers), [3, 6, 9, 12, 15, 18]);
+  /* v19: 369·639·963Hz 줄은 더 이상 표에 서지 않는다 (예전 기록도 걸러진다) */
+  const legacy = C.freqBoardPut({}, { hz: 369, numbers: [3, 6, 9, 12, 15, 18] });
+  assert.deepEqual(Array.from(C.freqBoardRows(legacy)), [], 'v19: 369Hz 줄은 표에 안 남는다');
 });
 
 test('v6 주파수표: 은하×지구 줄은 따로 서고, 2개 이상 주파수에 겹친 번호만 공통으로 뽑힌다', () => {
@@ -193,7 +196,7 @@ test('v6 주파수표: 은하×지구 줄은 따로 서고, 2개 이상 주파�
   assert.deepEqual(Array.from(rows.map((r) => r.key)), ['3', C.COSMIC_HZ]);
   assert.equal(rows[1].label, C.COSMIC_PROFILE.label);
   assert.deepEqual(Array.from(C.freqBoardCommon(board)), [6]);
-  board = C.freqBoardPut(board, { hz: 963, numbers: [6, 8, 22, 23, 24, 25] });
+  board = C.freqBoardPut(board, { hz: 136.1, numbers: [6, 8, 22, 23, 24, 25] });
   assert.deepEqual(Array.from(C.freqBoardCommon(board)), [6, 8]);
   /* 한 줄만 있을 때는 공통이 없다 */
   const only = C.freqBoardPut({}, { hz: 9, numbers: [1, 2, 3, 4, 5, 6] });
@@ -202,10 +205,10 @@ test('v6 주파수표: 은하×지구 줄은 따로 서고, 2개 이상 주파�
 
 test('v6 주파수표: 결과표는 저장되어 새로 열어도 남고, 초기화하면 비워진다', () => {
   assert.equal(C.FREQ_BOARD_KEY, 'lotto_freq_board_v1');
-  const saved = C.freqBoardPut({}, { hz: 639, numbers: [2, 4, 6, 8, 10, 12], at: 1 });
+  const saved = C.freqBoardPut({}, { hz: 126.22, numbers: [2, 4, 6, 8, 10, 12], at: 1 });
   C.saveFreqBoard(saved);
   const back = C.loadFreqBoard();
-  assert.deepEqual(Array.from(back['639'].numbers), [2, 4, 6, 8, 10, 12]);
+  assert.deepEqual(Array.from(back['126.22'].numbers), [2, 4, 6, 8, 10, 12]);
   const empty = C.clearFreqBoard();
   assert.deepEqual(Array.from(C.freqBoardRows(empty)), []);
   assert.deepEqual(Array.from(C.freqBoardRows(C.loadFreqBoard())), []);
@@ -221,13 +224,15 @@ test('v6 주파수표: 화면에 표·초기화 버튼이 있고 주파수 모�
 
 /* ───────────── 5. 주파수 소리 ───────────── */
 
-test('v6 소리: 369·639·963Hz 는 실제 그 주파수의 사인파로 낸다', () => {
-  for (const hz of [369, 639, 963]) {
+test('v6 소리: 솔페지오 174~963Hz 는 실제 그 주파수의 사인파로 낸다', () => {
+  for (const hz of [174, 528, 963]) {
     const plan = C.audioPlan(hz);
     assert.equal(plan.mode, 'tone');
     assert.equal(plan.carrier, hz);
     assert.equal(plan.lfo, 0);
     assert.ok(plan.partials.length >= 1, '은은한 하모닉');
+    assert.equal(plan.solfeggio > 0, true, '솔페지오 음 표시');
+    assert.equal(C.solfeggioAudioPlan(hz).carrier, hz);
   }
 });
 
@@ -261,7 +266,7 @@ test('v6 소리: AudioContext 가 없는 환경을 막는 가드와 토글·자�
   assert.ok(html.includes('id="btnSound"'));
   assert.ok(html.includes('🔊 소리 켜기'));
   assert.ok(html.includes('🔇 소리 끄기'));
-  assert.ok(html.includes('if (id !== "freq") stopFreqSound()'));
+  assert.ok(html.includes('if (id !== "freq") { stopFreqSound();'));
   assert.ok(html.includes('if (AUD.on) playFreqSound(S.hz)'));
   assert.ok(html.includes('if (AUD.on) playFreqSound(result.hz)'));
 });
@@ -274,7 +279,8 @@ test('v6 기능 보존: 다중통계·주파수·이변번호·황금두꺼비·
     assert.ok(html.includes(part), part);
   }
   assert.equal(C.TOAD_PHASES.length, 7);
-  assert.equal(C.FREQUENCIES.length, 6);
+  assert.equal(C.FREQUENCIES.length, 3, 'v19 주파수 3종');
+  assert.equal(C.SOLFEGGIO.length, 9, 'v19 솔페지오 9음계');
 });
 
 test('v6 딥링크: ?v=6 은 3D 황금 두꺼비 무대로 열린다 (v=3·v=4 그대로)', () => {

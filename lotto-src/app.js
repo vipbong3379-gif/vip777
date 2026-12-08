@@ -39,6 +39,11 @@
     picked: [],
     pickedMember: 0,
     committeeResult: null,
+    /* v19 🎵 솔페지오 9음계 — 스캔 상태 · 누적 집계 · AI 조율 · 위원회 전달 */
+    solf: null,
+    solfSeq: 0,
+    committeeExtra: null,
+    committeeSolfeggio: null,
     anim: null,
     aiBusy: false,
     tuneSeq: 0,
@@ -47,6 +52,15 @@
   S.demoCount = S.committee.demoCount || 3;
   /* v7: 메뉴별 마지막 발급 결과 — 새로 열어도 그대로 복원한다 */
   S.committeeResult = C.modeResultsGet(S.modeResults, "committee");
+  /* v19: 지난 솔페지오 9음계 스캔도 새로 열면 그대로 되살린다 */
+  var savedSolf = C.loadSolfeggio();
+  if (savedSolf) {
+    S.solf = {
+      running: false, index: (savedSolf.steps || []).length - 1,
+      steps: savedSolf.steps || [], summary: savedSolf, tuned: savedSolf.tuned || null,
+      seed: "saved", aiBusy: false
+    };
+  }
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -265,12 +279,23 @@
   }
 
   function switchMode(id) {
-    if (S.busy) { toast("발급 중입니다. 잠시만요!"); return; }
+    if (S.busy) {
+      /* v19: 솔페지오 스캔 중이면 먼저 멈추고 탭을 옮긴다(8초를 기다리게 하지 않는다) */
+      if (S.solf && S.solf.running) solfeggioStop(true);
+      else { toast("발급 중입니다. 잠시만요!"); return; }
+    }
     var th = $("#tuneHud");
     if (th) th.hidden = true;
     stopAnim();
     if (S.toad && id !== "toad") S.toad.stop();
-    if (id !== "freq") stopFreqSound();
+    if (id !== "freq") { stopFreqSound(); if (S.solf && S.solf.running) solfeggioStop(true); }
+    /* v19: 위원회 탭을 떠나면 솔페지오 심의 자료도 함께 내려둔다 */
+    if (id !== "committee") {
+      S.committeeExtra = null;
+      S.committeeSolfeggio = null;
+      var cs0 = $("#committeeSolfeggio");
+      if (cs0) cs0.hidden = true;
+    }
     S.mode = id;
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
     var m = C.TABS.filter(function (x) { return x.id === id; })[0] || C.MODES[0];
@@ -286,6 +311,7 @@
       $("#hzRow").hidden = true;
       if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = true;
       $("#freqBoard").hidden = true;
+      if ($("#solfeggioCard")) $("#solfeggioCard").hidden = true;
       $("#committeeCard").hidden = true;
       $("#resultCard").hidden = true;
       $("#aiCard").hidden = true;
@@ -303,7 +329,8 @@
       $("#stage").classList.toggle("pair", id === "pair");
     }
     $("#freqBoard").hidden = id !== "freq";
-    if (id === "freq") renderFreqBoard();
+    if ($("#solfeggioCard")) $("#solfeggioCard").hidden = id !== "freq";
+    if (id === "freq") { renderFreqBoard(); renderSolfeggio(); }
     $("#toadWrap").hidden = id !== "toad";
     $("#universeWrap").hidden = id !== "freq";
     /* v14 ⚛️ 1:1 공명 전용 우주 무대 */
@@ -423,7 +450,7 @@
 
   function defaultCaption(id) {
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
-    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz · 369Hz · 639Hz · 963Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 가운데 작은 태양계에서는 ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 제 고유주파수(126.22~221.23Hz)로 공전하며, 아래 행성 칩을 고르면 그 천체가 빛나며 음이 실제로 울립니다. 가장 크게 울린 6개가 카메라 앞에 정렬합니다.";
+    if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 3Hz · 6Hz · 9Hz 중 하나를 고르면 그 파동이 은하 수소선(1,420.4MHz)과 지구 슈만 공명(7.83Hz) 위에 겹치고, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 아래 🎵 솔페지오 9음계 란에서는 174Hz 근본부터 963Hz 왕관까지 9음을 한 음씩 순서대로 흘려보내며, 여러 음에서 함께 울린 번호를 뽑습니다. 가운데 작은 태양계에서는 ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 제 고유주파수(126.22~221.23Hz)로 공전하며, 행성 칩을 고르면 그 천체가 빛나며 음이 실제로 울립니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
     if (id === "pair") return "🛰️ 무대 한가운데 작은 태양계가 돌아갑니다 — ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 각자의 고유주파수(126.22~221.23Hz)로 궤도를 그리고, 🌍 지구는 136.10Hz + 슈만 7.83Hz 로 맥동합니다. 그 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 내고, 자기 자신만 뺀 44후보(이월수 허용)를 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
     return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
@@ -2032,6 +2059,17 @@
     }
     $("#committeeCard").hidden = false;
     $("#committeeMeta").textContent = res.note + (res.demo ? " · 체험(데모)" : "") + " · 공통 " + res.common.dupes.length + "개";
+    /* v19 — 솔페지오 반응을 안고 소집된 위원회인지 표 위에 한 줄 */
+    var solBox = $("#committeeSolfeggio");
+    if (solBox) {
+      var solSrc = res.forSolfeggio ? S.committeeSolfeggio : null;
+      solBox.hidden = !res.forSolfeggio;
+      if (res.forSolfeggio) {
+        solBox.innerHTML = "🎵 솔페지오 9음계 반응을 함께 심의한 결과입니다 — " +
+          (solSrc ? "최다 <b>" + solSrc.numbers.map(C.pad2).join(" · ") + "</b> · " : "") +
+          "위원들이 9단계 반응 표를 각자 관점으로 해석해 6개를 뽑았습니다";
+      }
+    }
     $("#committeeTable").innerHTML = res.members.map(function (m) { return committeeRowHtml(m, res.common); }).join("");
     bindCommitteeTable();
     renderPicked();
@@ -2091,6 +2129,8 @@
       demoCount: S.demoCount,
       fixed: sel.fixed,
       excluded: sel.excluded,
+      /* v19 🎵 솔페지오 결과를 안고 소집됐으면 9음계 반응 표를 위원 프롬프트에 싣는다 */
+      extra: S.committeeExtra || [],
       seed: Date.now() + "|" + Math.random()
     }).then(function (res) {
       if (!res.ok) { fail(res.message); return; }
@@ -2841,7 +2881,7 @@
      복권방에 들고 가서 이 화면만 보고 마킹하도록, 메뉴별로 담은 조합을 큰 공으로
      묶어 보여 주고 바로 아래에 주파수 체크 줄들과 '체크한 것 중 최다 출현 순위'를
      둔다. 오늘 전체 자동 집계(총통계)와 AI 총평은 맨 아래 접이식으로 남긴다. */
-  var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee", "pair"];
+  var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee", "pair", "solfeggio"];
 
   function favRowHtml(it, size) {
     var hit = latestHit(it);
@@ -3176,6 +3216,365 @@
     renderFreqBoard();
     renderAccum();
     toast("📊 주파수 결과표와 누적 기록을 함께 비웠습니다");
+  }
+
+  /* ══════════ v19 🎵 솔페지오 9음계 순차 공명 ══════════
+     김규봉님: "솔페지오 주파수를 순서대로 흘려보냈을 때 반응을 하는 숫자들 중 가장 많은
+     반응을 한 것을 뽑아내는 것" — 실행은 AI 위원회가 한다.
+     174Hz 근본부터 963Hz 왕관까지 한 음씩 0.9초씩 흘려보낸다. 음마다
+      ① 3D/2D 무대의 파동 색·배지가 그 음으로 바뀌고(파동 한 겹 burst),
+      ② 소리 켜짐이면 그 음(174~963Hz)이 실제로 짧게 울리고,
+      ③ 그 음의 반응 상위 9개가 단계 칩과 표에 차례로 쌓인다.
+     9음을 다 지나면 누적 집계로 '가장 많은 음에서 반응한 6개'를 뽑아 보여 주고,
+     키가 있으면 AI 가 9단계 표를 받아 최종 조율하고, 🏛️ 버튼으로 위원회에 바로 넘긴다. */
+  function solfNow() { return (S.solf && S.solf.summary) ? S.solf.summary : null; }
+
+  function solStepBadge(step) {
+    var badge = $("#solBadge");
+    if (!badge) return;
+    if (!step) { badge.hidden = true; return; }
+    badge.hidden = false;
+    badge.style.setProperty("--sc", step.color || "#9be8ff");
+    badge.textContent = "🎵 " + step.label + " " + step.emoji + " " + step.name + " · " + (step.index + 1) + "/9";
+  }
+
+  function solStepsHtml() {
+    var steps = (S.solf && S.solf.steps) || [];
+    var running = !!(S.solf && S.solf.running);
+    var cur = running && S.solf ? S.solf.index : -1;
+    return C.SOLFEGGIO.map(function (s, i) {
+      var got = steps[i];
+      var on = running && cur === i;
+      var cls = "sol-step " + (on ? "on" : (got ? "done" : "idle"));
+      var top = got ? ("최고 " + C.pad2(got.topNumber)) : (on ? "듣는 중…" : "대기");
+      var prog = got ? 1 : 0;
+      return '<div class="' + cls + '" style="--sc:' + s.color + ";--p:" + prog + '">' +
+        '<span class="ss-hz">' + s.label + '</span>' +
+        '<span class="ss-name">' + s.emoji + " " + s.name + '</span>' +
+        '<span class="ss-top">' + top + '</span><i></i></div>';
+    }).join("");
+  }
+
+  /* 9음계별 반응 표 — 음마다 반응 상위 9개, 그 음의 최고 반응은 금색 */
+  function solTableHtml(summary) {
+    if (!summary || !summary.steps || !summary.steps.length) return "";
+    return '<div class="sol-table">' + summary.steps.map(function (st) {
+      return '<div class="sol-trow" style="--sc:' + (st.color || "#cfc6e4") + '">' +
+        '<span class="st-hz">' + st.label + '<br><i style="font-style:normal;font-size:8px;opacity:.8">' + st.name + '</i></span>' +
+        '<span class="st-nums">' + (st.reactions || []).map(function (r) {
+          return r.n === st.topNumber ? "<b>" + C.pad2(r.n) + "</b>" : C.pad2(r.n);
+        }).join(" ") + '</span>' +
+        '<span class="st-pct">' + Math.round(st.topPct) + "%</span></div>";
+    }).join("") + "</div>";
+  }
+
+  /* 누적 순위 칩 — 9음 중 몇 음에서 반응했는지(반응 % 합 순서) */
+  function solRankHtml(summary) {
+    var list = (summary && summary.ranking) || [];
+    if (!list.length) return "";
+    var top = summary.numbers || [];
+    return '<div class="sol-rank">' + list.slice(0, 12).map(function (d) {
+      var isTop = top.indexOf(d.n) >= 0;
+      return '<span class="sol-rank-chip' + (isTop ? " top" : "") + '"><b>' + C.pad2(d.n) + '</b>' +
+        d.count + "음·" + Math.round(d.sum) + "%</span>";
+    }).join("") + "</div>";
+  }
+
+  /* AI 조율(또는 내장) 결과 — 누적 집계와 AI 최종 6개를 나란히 */
+  function solTunedHtml(summary, tuned) {
+    if (!tuned || !tuned.source) return "";
+    var isAI = tuned.source === "ai";
+    var route = String(tuned.route || C.tuneRouteDetail(tuned) || "");
+    var head = '<div class="sol-ai-head"><b>' + (isAI ? "🤖 AI 최종 조율" : "🌀 내장 엔진 집계") + '</b>' +
+      '<span>' + escapeHtml(isAI ? (tuned.model || tuned.providerLabel || "AI") : "AI 키 없이 누적 집계 그대로") + '</span>' +
+      (route ? '<span class="sol-route ' + (isAI ? "ok" : "fail") + '">' + escapeHtml(route) + '</span>' : "") + '</div>';
+    var nums = (tuned.numbers && tuned.numbers.length === C.LOTTO_PICK) ? tuned.numbers : (summary.numbers || []);
+    var changed = nums.join(",") !== (summary.numbers || []).join(",");
+    var balls = '<div class="balls">' + nums.map(function (n) { return ballHtml(n, ""); }).join("") + '</div>';
+    var fav = favBtnHtml("solfeggio", nums, { label: "🎵 솔페지오 " + (isAI ? "AI 조율" : "최다"), kind: "text", cls: "sol-fav" });
+    var report = tuned.report ? '<div class="sol-report">' + escapeHtml(tuned.report) + '</div>' : "";
+    var err = tuned.error ? '<p class="sol-note">⚠️ ' + escapeHtml(tuned.error) + " → 누적 집계로 마무리했습니다.</p>" : "";
+    return '<div class="sol-final" style="border-color:rgba(110,231,168,0.42)">' +
+      head + balls + '<div class="sol-final-sub">' + (changed ? "AI 가 9음계 반응을 해석해 집계와 다르게 조율했습니다." : "AI 가 9음계 반응을 해석해 집계와 같은 6개로 모았습니다.") + "</div>" +
+      '<div class="sol-final-head" style="margin-top:6px">' + fav + "</div></div>" + report + err;
+  }
+
+  function renderSolfeggio() {
+    var card = $("#solfeggioCard");
+    if (!card) return;
+    var meta = $("#solfeggioMeta");
+    var stepsBox = $("#solfeggioSteps");
+    var body = $("#solfeggioResult");
+    var startBtn = $("#btnSolfeggio");
+    var stopBtn = $("#btnSolfeggioStop");
+    var aiBtn = $("#btnSolfeggioAI");
+    var comBtn = $("#btnSolfeggioCommittee");
+    var prog = $("#solfeggioProgress");
+    var bar = $("#solfeggioBar");
+    var running = !!(S.solf && S.solf.running);
+    var summary = solfNow();
+    if (stepsBox) stepsBox.innerHTML = solStepsHtml();
+    if (meta) {
+      meta.textContent = running
+        ? ("스캔 중 " + ((S.solf.index < 0 ? 0 : S.solf.index + 1)) + "/9 " + (S.solf.index >= 0 && S.solf.steps[S.solf.index] ? S.solf.steps[S.solf.index].label : ""))
+        : (summary
+          ? (summary.stepCount + "음계 완료 · 최다 " + (summary.numbers || []).map(C.pad2).join("·"))
+          : "아직 없음");
+    }
+    if (startBtn) {
+      startBtn.hidden = running;
+      startBtn.disabled = running;
+      startBtn.textContent = summary ? "🔄 솔페지오 9음계 다시 돌리기" : "🎵 솔페지오 9음계 공명 시작";
+    }
+    if (stopBtn) stopBtn.hidden = !running;
+    if (aiBtn) aiBtn.hidden = running || !summary;
+    if (comBtn) comBtn.hidden = running || !summary;
+    if (prog) prog.hidden = !running;
+    if (bar) bar.style.width = (running ? Math.round(((S.solf.index + 1) / C.SOLFEGGIO.length) * 100) : 0) + "%";
+    if (!body) return;
+    if (running) {
+      var curStep = S.solf.index >= 0 ? S.solf.steps[S.solf.index] : null;
+      body.innerHTML = curStep
+        ? '<div class="sol-note">🎵 ' + curStep.order + "음 " + curStep.label + " " + curStep.emoji + " " + curStep.name + " — " + curStep.desc +
+          " · 반응 상위 " + curStep.reactions.length + "개: " + curStep.reactions.map(function (r) { return C.pad2(r.n); }).join(" ") + "</div>"
+        : '<div class="sol-note">174Hz 근본부터 차례로 흘려보냅니다…</div>';
+      return;
+    }
+    if (!summary) {
+      body.innerHTML = '<div class="sol-note">🎵 버튼을 누르면 174Hz → 963Hz 9음을 한 음씩 흘려보냅니다 (9초 남짓).</div>';
+      return;
+    }
+    var top = summary.ranking && summary.ranking[0] ? summary.ranking[0] : null;
+    var finalHtml = '<div class="sol-final">' +
+      '<div class="sol-final-head"><b>🏆 9음계 최다 반응 6개</b>' +
+      '<span>' + summary.stepCount + "음 누적 · " + (top ? C.pad2(top.n) + "번 " + top.count + "음" : "") + '</span>' +
+      '<button type="button" id="btnSolCopy" class="sol-btn" style="padding:3px 7px;font-size:9.5px;margin-left:auto">📋 복사</button></div>' +
+      '<div class="balls">' + summary.numbers.map(function (n) { return ballHtml(n, ""); }).join("") + '</div>' +
+      '<div class="sol-final-head" style="margin-top:6px">' +
+      favBtnHtml("solfeggio", summary.numbers, { label: "🎵 솔페지오 최다", kind: "text", cls: "sol-fav" }) + '</div>' +
+      '<div class="sol-final-sub">' + summary.stepCount + "음 중 가장 많은 음에서 함께 울린 번호" +
+      (summary.bestStep ? " · 가장 세게 울린 음 " + summary.bestStep.label + " " + summary.bestStep.name : "") +
+      " · 동률은 반응 % 합계 순</div></div>";
+    body.innerHTML = finalHtml + solTableHtml(summary) + solRankHtml(summary) +
+      solTunedHtml(summary, summary.tuned) +
+      '<p class="sol-note">🎵 반응한 번호만 모은 순위입니다 · 실제 당첨은 매 회차 독립 추첨이라 어떤 음도 당첨을 보장하지 않습니다.</p>';
+    var cb = $("#btnSolCopy");
+    if (cb) cb.addEventListener("click", solfeggioCopy);
+    paintFavButtons();
+  }
+
+  function solfeggioCopy() {
+    var summary = solfNow();
+    if (!summary) return;
+    var lines = ["🎵 솔페지오 9음계 순차 공명 (174→963Hz)"];
+    (summary.steps || []).forEach(function (st) {
+      lines.push(st.order + "음 " + st.label + " " + st.name + " — 최고 " + C.pad2(st.topNumber) + " · " +
+        (st.reactions || []).map(function (r) { return C.pad2(r.n); }).join(" "));
+    });
+    lines.push("\n최다 반응 6개: " + (summary.numbers || []).map(C.pad2).join("  "));
+    if (summary.tuned && summary.tuned.numbers && summary.tuned.numbers.length) {
+      lines.push("AI 최종 조율 6개: " + summary.tuned.numbers.map(C.pad2).join("  "));
+    }
+    lines.push("— " + C.LOTTO_DISCLAIMER);
+    copyText(lines.join("\n"));
+  }
+
+  /* 한 음을 무대·소리·화면에 동시에 흘려보낸다 */
+  function applySolfeggioStage(step) {
+    if (!step) return;
+    var u = ensureUniverse();
+    if (u) {
+      u.setHz(step.hz);
+      if (u.burst) u.burst(step.color, 1.05);
+    }
+    solStepBadge(step);
+    var sc = $("#stageCounter");
+    if (sc) sc.innerHTML = "<b>" + step.label + "</b> " + step.emoji + " " + step.name + " · " + (step.index + 1) + "/9";
+    var ov = $("#ovStage");
+    if (ov) ov.textContent = "🎵 " + step.label + " 솔페지오";
+    var ovu = $("#ovUniverse");
+    if (ovu) ovu.textContent = (step.index + 1) + "/9 · " + step.meaning;
+    setCaption("🎵 " + step.order + "음 " + step.label + " " + step.emoji + " " + step.name + " — " + step.desc +
+      " (반응 최고 " + C.pad2(step.topNumber) + " · " + step.topPct + "%)");
+    var hzn = $("#hzNote");
+    if (hzn) hzn.textContent = "🎵 " + step.label + " " + step.name + " " + (step.index + 1) + "/9";
+    var fc = $("#freqCaption");
+    if (fc) fc.textContent = "🎵 " + step.label + " " + step.name + " — " + step.reactions.map(function (r) { return C.pad2(r.n); }).join(" ");
+    if (AUD.on) playPlan(C.solfeggioAudioPlan(step.hz), 0.9);
+  }
+
+  function solfeggioCompute(sel, seed) {
+    var stats = C.defaultStats();
+    var out = [];
+    for (var i = 0; i < C.SOLFEGGIO.length; i++) {
+      var step = C.solfeggioStep(i, { fixed: sel.fixed, excluded: sel.excluded, stats: stats, seed: seed });
+      if (!step.ok) return { ok: false, message: step.message, steps: out };
+      out.push(step);
+    }
+    return { ok: true, steps: out };
+  }
+
+  function solfeggioFinish(opts) {
+    opts = opts || {};
+    if (!S.solf) return null;
+    S.solf.running = false;
+    var summary = C.solfeggioAggregate(S.solf.steps, { fixed: S.fixed, excluded: S.excluded });
+    S.solf.summary = summary;
+    S.solf.index = C.SOLFEGGIO.length - 1;
+    C.saveSolfeggio(summary);
+    endIssueBusy();
+    solStepBadge(null);
+    if (!opts.quiet) {
+      setCaption("🎵 솔페지오 9음계 완료 — 가장 많은 음에서 함께 울린 " + summary.numbers.map(C.pad2).join(" · ") + " (반응 " + summary.reactionTop + "음)");
+      var sc = $("#stageCounter");
+      if (sc) sc.innerHTML = "🎵 <b>" + summary.stepCount + "</b>음계 · 최다 <b>" + summary.numbers.map(C.pad2).join(" ") + "</b>";
+      var hzn = $("#hzNote");
+      if (hzn) hzn.textContent = "🎵 9음계 완료 · 최다 " + summary.numbers.map(C.pad2).join("·");
+      var fc = $("#freqCaption");
+      if (fc) fc.textContent = "🎵 솔페지오 9음계 — 최다 반응 " + summary.numbers.join(" · ");
+    }
+    renderSolfeggio();
+    var found = C.tuneKeyProviders(S.keys, S.committee);
+    if (opts.ai && found.length) solfeggioAI(true);
+    else if (opts.ai && !opts.quiet) toast("🎵 9음계 완료 · AI 키가 없어 누적 집계로 마무리했습니다");
+    return summary;
+  }
+
+  function solfeggioStart() {
+    if (S.busy) { toast("발급 중입니다. 잠시만요!"); return; }
+    var sel = C.normalizeSelection(S.fixed, S.excluded);
+    if (!sel.ok) { toast(sel.message); return; }
+    var seq = ++S.solfSeq;
+    var seed = "sol|" + Date.now() + "|" + Math.random();
+    S.solf = { running: true, index: -1, steps: [], summary: null, tuned: null, seed: seed, started: Date.now() };
+    S.busy = true;
+    var btn = $("#btnIssue");
+    if (btn) { btn.classList.add("busy"); btn.disabled = true; }
+    setCaption("🎵 솔페지오 9음계 — 174Hz 근본부터 963Hz 왕관까지 한 음씩 흘려보냅니다…");
+    renderSolfeggio();
+    var i = 0;
+    var tick = function () {
+      if (seq !== S.solfSeq || !S.solf || !S.solf.running) return;
+      if (i >= C.SOLFEGGIO.length) { solfeggioFinish({ ai: true }); return; }
+      var step = C.solfeggioStep(i, { fixed: sel.fixed, excluded: sel.excluded, stats: C.defaultStats(), seed: seed });
+      if (!step.ok) { solfeggioStop(true); toast(step.message || "솔페지오 공명에 실패했습니다"); return; }
+      S.solf.steps.push(step);
+      S.solf.index = i;
+      applySolfeggioStage(step);
+      renderSolfeggio();
+      i++;
+      setTimeout(tick, C.SOLFEGGIO_STEP_MS);
+    };
+    tick();
+  }
+
+  /* 테스트·스크린샷용 — 9음을 한 번에 계산해 바로 결과를 그린다 */
+  function solfeggioRunSync(opts) {
+    opts = opts || {};
+    var sel = C.normalizeSelection(S.fixed, S.excluded);
+    if (!sel.ok) return { ok: false, message: sel.message };
+    var seed = (opts.seed == null) ? ("sol-sync|" + Date.now()) : opts.seed;
+    var got = solfeggioCompute(sel, seed);
+    if (!got.ok) return got;
+    S.solfSeq++;
+    S.solf = { running: false, index: C.SOLFEGGIO.length - 1, steps: got.steps, summary: null, tuned: null, seed: seed };
+    if (got.steps.length) applySolfeggioStage(got.steps[got.steps.length - 1]);
+    var summary = solfeggioFinish({ quiet: !!opts.quiet });
+    return { ok: true, summary: summary };
+  }
+
+  function solfeggioStop(silent) {
+    if (!S.solf) return;
+    var was = S.solf.running;
+    S.solfSeq++;
+    S.solf.running = false;
+    endIssueBusy();
+    solStepBadge(null);
+    renderSolfeggio();
+    if (was && !silent) toast("⏹ 솔페지오 스캔을 멈췄습니다");
+  }
+
+  /* AI 최종 조율 — 9단계 반응 표를 그대로 넘기고, 실패하면 내장 집계로 매끄럽게 */
+  function solfeggioAI(auto) {
+    var summary = solfNow();
+    if (!summary) { toast("먼저 솔페지오 9음계를 돌려 주세요"); return Promise.resolve(null); }
+    if (S.solf.aiBusy) return Promise.resolve(null);
+    var brief = C.solfeggioBrief(summary, { stats: C.defaultStats(), fixed: S.fixed, excluded: S.excluded, seed: S.solf.seed });
+    var found = C.tuneKeyProviders(S.keys, S.committee);
+    if (!found.length) {
+      var local = C.builtinTune(brief);
+      S.solf.tuned = local; summary.tuned = local;
+      C.saveSolfeggio(summary);
+      renderSolfeggio();
+      if (!auto) toast("AI 키가 없어 내장 엔진 집계로 마무리했습니다");
+      return Promise.resolve(local);
+    }
+    S.solf.aiBusy = true;
+    renderSolfeggio();
+    var seq = S.solfSeq;
+    var attempts = found.map(function (k, i) {
+      var info = {
+        id: k.id, model: k.model, source: k.source,
+        label: (k.provider && k.provider.label) || k.id, index: i + 1
+      };
+      return {
+        keyInfo: info,
+        call: function (prompt) {
+          var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+          var ms = Math.max(2000, C.TUNE_TIMEOUT_MS - 800);
+          var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms) : null;
+          var stop = function () { if (timer) clearTimeout(timer); };
+          return C.callAI(k.id, k.key, k.model, prompt, {
+            timeout: ms, maxTokens: C.TUNE_MAX_TOKENS,
+            signal: ctrl ? ctrl.signal : undefined
+          }).then(function (r) { stop(); return r; }, function (e) { stop(); throw e; });
+        }
+      };
+    });
+    return C.orchestrateTuneMulti(brief, attempts, {
+      timeout: C.TUNE_TIMEOUT_MS, keyInfo: found[0] || null,
+      onAttempt: function (info, failures) {
+        if (seq !== S.solfSeq) return;
+        if (info.index > 1) tuneHudRetry(info, failures);
+      }
+    }).then(function (tuned) {
+      if (seq !== S.solfSeq || !S.solf) return null;
+      S.solf.aiBusy = false;
+      S.solf.tuned = tuned;
+      if (S.solf.summary) S.solf.summary.tuned = tuned;
+      C.saveSolfeggio(S.solf.summary);
+      renderSolfeggio();
+      tuneHudDone(tuned);
+      return tuned;
+    }, function (err) {
+      var fallback = C.builtinTune(brief);
+      fallback.error = err && err.message ? err.message : "조율 실패";
+      if (S.solf) {
+        S.solf.aiBusy = false;
+        S.solf.tuned = fallback;
+        if (S.solf.summary) S.solf.summary.tuned = fallback;
+        C.saveSolfeggio(S.solf.summary);
+        renderSolfeggio();
+      }
+      return fallback;
+    });
+  }
+
+  /* 🏛️ AI 위원회로 최종 심의 — 9음계 반응 표를 위원회 프롬프트에 실어 바로 소집한다 */
+  function solfeggioToCommittee() {
+    var summary = solfNow();
+    if (!summary) { toast("먼저 솔페지오 9음계를 돌려 주세요"); return; }
+    S.committeeExtra = C.solfeggioLines(summary);
+    S.committeeSolfeggio = summary;
+    switchMode("committee");
+    var box = $("#committeeSolfeggio");
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = "🎵 솔페지오 9음계 반응을 함께 심의합니다 — 최다 <b>" +
+        summary.numbers.map(C.pad2).join(" · ") + "</b> · 9음 중 <b>" + summary.reactionTop + "</b>음에서 반응";
+    }
+    toast("🏛️ 위원회가 솔페지오 9음계 반응을 안고 심의합니다");
+    issueCommittee();
   }
 
   /* ══════════ 🔊 주파수 소리 (Web Audio · v6) ══════════
@@ -4103,6 +4502,11 @@
     var bsp = $("#btnSoundPair");
     if (bsp) bsp.addEventListener("click", toggleFreqSound);
     $("#btnFreqReset").addEventListener("click", resetFreqBoard);
+    /* v19 🎵 솔페지오 9음계 — 시작 · 증지 · AI 최종 조율 · 위원회 심의 */
+    if ($("#btnSolfeggio")) $("#btnSolfeggio").addEventListener("click", solfeggioStart);
+    if ($("#btnSolfeggioStop")) $("#btnSolfeggioStop").addEventListener("click", function () { solfeggioStop(false); });
+    if ($("#btnSolfeggioAI")) $("#btnSolfeggioAI").addEventListener("click", function () { solfeggioAI(false); });
+    if ($("#btnSolfeggioCommittee")) $("#btnSolfeggioCommittee").addEventListener("click", solfeggioToCommittee);
     if ($("#btnAccumReset")) $("#btnAccumReset").addEventListener("click", resetModeAccum);
     if ($("#btnTotalCopyTop")) $("#btnTotalCopyTop").addEventListener("click", copyTotalTop);
     if ($("#btnTotalFixTop")) $("#btnTotalFixTop").addEventListener("click", fixTotalTop);
@@ -4175,6 +4579,7 @@
     if (v === "16") S.mode = "freq";
     if (v === "17") S.mode = "pair";
     if (v === "18") S.mode = "freq";
+    if (v === "19") S.mode = "freq";
     buildModeTabs();
     buildPad();
     buildGames();
@@ -4182,6 +4587,7 @@
     refreshTopBadges();
     paintSoundButton();
     renderFreqBoard();
+    renderSolfeggio();
     switchMode(S.mode);
     registerServiceWorker();
     /* 모바일 주소창 높이 변화 대응 */
@@ -4232,6 +4638,14 @@
     renderResultEmpty: renderResultEmpty,
     renderFreqBoard: renderFreqBoard,
     resetFreqBoard: resetFreqBoard,
+    /* v19 🎵 솔페지오 9음계 */
+    renderSolfeggio: renderSolfeggio,
+    solfeggioStart: solfeggioStart,
+    solfeggioStop: solfeggioStop,
+    solfeggioRunSync: solfeggioRunSync,
+    solfeggioAI: solfeggioAI,
+    solfeggioToCommittee: solfeggioToCommittee,
+    solfeggioCopy: solfeggioCopy,
     fixCommonNumber: fixCommonNumber,
     rememberModeHistory: rememberModeHistory,
     renderAccum: renderAccum,

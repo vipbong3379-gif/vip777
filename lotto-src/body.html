@@ -84,6 +84,8 @@
           <canvas id="freqCanvas" aria-label="3D 우주 주파수 공명 무대"></canvas>
           <button id="viewBadge2" class="view-badge" type="button">🧊 3D</button>
           <div class="bg-wave-badge" id="bgWaveBadge">🌌 은하 1,420.4MHz · 🌍 지구 7.83Hz</div>
+          <!-- v19 🎵 솔페지오 9음계 스캔 중 지금 흐르는 음 -->
+          <div class="sol-badge" id="solBadge" hidden>🎵 174Hz 근본</div>
           <div class="toad-caption" id="freqCaption">🌌 45개 번호 행성이 궤도를 따라 뒤섞이는 중입니다</div>
         </div>
         <div class="toad-wrap" id="toadWrap" hidden>
@@ -113,9 +115,6 @@
         <div class="hz-row" id="hzRow" hidden>          <button type="button" data-hz="3" class="hz on">3Hz</button>
           <button type="button" data-hz="6" class="hz">6Hz</button>
           <button type="button" data-hz="9" class="hz">9Hz</button>
-          <button type="button" data-hz="369" class="hz">369Hz</button>
-          <button type="button" data-hz="639" class="hz">639Hz</button>
-          <button type="button" data-hz="963" class="hz">963Hz</button>
           <button type="button" data-hz="cosmic" class="hz cosmic">🌍🌌 은하×지구 <small>(7.83 × 1420.4)</small></button>
           <button type="button" id="btnSound" class="hz sound" aria-pressed="false">🔊 소리 켜기</button>
           <span class="hz-note" id="hzNote">파동을 고르고 발급을 누르세요</span>
@@ -164,6 +163,23 @@
       <div class="fb-body" id="freqBoardBody"></div>
     </section>
 
+    <section class="sol-card" id="solfeggioCard" hidden>
+      <div class="sol-head">
+        <h3>🎵 솔페지오 9음계 순차 공명</h3>
+        <span id="solfeggioMeta">아직 없음</span>
+      </div>
+      <p class="sol-hint"><b>174 → 285 → 396 → 417 → 528 → 639 → 741 → 852 → 963Hz</b> — 정통 솔페지오 9음을 한 음씩 순서대로 흘려보냅니다. 음마다 45개 번호의 공명을 재어 반응 상위 9개를 남기고, 9음 동안 가장 많이 반응한 번호를 뽑습니다.</p>
+      <div class="sol-steps" id="solfeggioSteps"></div>
+      <div class="sol-actions">
+        <button type="button" id="btnSolfeggio" class="sol-btn main">🎵 솔페지오 9음계 공명 시작</button>
+        <button type="button" id="btnSolfeggioStop" class="sol-btn stop" hidden>⏹ 멈춤</button>
+        <button type="button" id="btnSolfeggioAI" class="sol-btn ai" hidden>🧠 AI 최종 조율</button>
+        <button type="button" id="btnSolfeggioCommittee" class="sol-btn committee" hidden>🏛️ AI 위원회로 최종 심의</button>
+      </div>
+      <div class="sol-progress" id="solfeggioProgress" hidden><i id="solfeggioBar"></i></div>
+      <div class="sol-result" id="solfeggioResult"></div>
+    </section>
+
     <section class="committee-card" id="committeeCard" hidden>
       <div class="committee-head">
         <h3>🏛️ AI 위원회 결과표</h3>
@@ -171,6 +187,8 @@
       </div>
       <!-- v18: 누가 진짜 AI 로 답했고 누가 내장으로 대체됐는지 상단 요약 -->
       <div class="committee-status" id="committeeStatus" hidden></div>
+      <!-- v19 🎵 솔페지오 9음계 반응을 안고 소집됐을 때의 안내 -->
+      <div class="committee-sol" id="committeeSolfeggio" hidden></div>
       <div class="committee-picked" id="committeePicked" hidden></div>
       <div class="committee-table" id="committeeTable" role="table" aria-label="AI 위원회 결과표">
         <div class="cm-empty">🏛️ 아래 <b>🗳️ 위원회 소집</b>을 누르면 위원들이 각자 6개를 뽑고,<br>표 맨 아래에 <b>공통 번호 체크사항</b>이 모입니다.</div>

@@ -60,8 +60,9 @@ test('v4 바탕 파동: 은하 수소선 1,420.4MHz · 지구 슈만 공명 7.83
   assert.ok(t1.earth >= -1 && t1.earth <= 1);
 });
 
-test('v4 은하×지구 전용 모드: 주파수 목록(6종)은 그대로 두고 전용 키로 따로 받는다', () => {
-  assert.equal(C.FREQUENCIES.length, 6, '기존 6종 버튼 유지');
+test('v4 은하×지구 전용 모드: 주파수 목록(3종)은 그대로 두고 전용 키로 따로 받는다', () => {
+  /* v19: 369·639·963Hz 버튼은 빠져 3·6·9Hz 3종이 되었다 */
+  assert.equal(C.FREQUENCIES.length, 3, 'v19 주파수 3종 버튼');
   const p = C.frequencyProfile('cosmic');
   assert.equal(p.cosmic, true);
   assert.equal(p.hz, 'cosmic');
@@ -202,7 +203,9 @@ test('v4 화면: 바탕 주파수 배지와 🌍🌌 전용 버튼이 있다', (
   assert.ok(/data-hz="cosmic"/.test(html), '은하×지구 버튼');
   assert.ok(html.includes('🌍🌌 은하×지구'));
   assert.ok(html.includes('(7.83 × 1420.4)'));
-  for (const hz of [3, 6, 9, 369, 639, 963]) assert.ok(html.includes('data-hz="' + hz + '"'), hz + 'Hz 버튼');
+  for (const hz of [3, 6, 9]) assert.ok(html.includes('data-hz="' + hz + '"'), hz + 'Hz 버튼');
+  for (const hz of [369, 639, 963]) assert.ok(!html.includes('data-hz="' + hz + '"'), 'v19: ' + hz + 'Hz 버튼은 없다');
+  assert.ok(html.includes('btnSolfeggio'), 'v19: 🎵 솔페지오 9음계 버튼');
 });
 
 test('v4 딥링크: ?v=4 는 3D 우주 공명 화면으로 열린다 (v=3 위원회는 그대로)', () => {

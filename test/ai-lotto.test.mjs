@@ -388,14 +388,17 @@ test('v2 두꺼비: 슬로우·스피드 토글과 3D 디오라마 소품이 화
   assert.ok(html.includes('황금 연못') || html.includes('연못'), '연못');
 });
 
-/* ───────────── 11. v2: 주파수 6종 ───────────── */
+/* ───────────── 11. v2: 주파수 (v19: 3종 + 솔페지오 9음계) ───────────── */
 
-test('v2 주파수: 3/6/9/369/639/963Hz 6종을 모두 받아들이고 고유 프로필을 돌려준다', () => {
-  assert.equal(C.FREQUENCIES.length, 6);
-  assert.deepEqual(Array.from(C.FREQUENCIES.map((f) => f.hz)), [3, 6, 9, 369, 639, 963]);
+test('v2 주파수: 3/6/9Hz 3종(주파수 탭)과 솔페지오 9음계를 모두 받아들이고 고유 프로필을 돌려준다', () => {
+  /* v19: 369 · 639 · 963Hz 는 주파수 줄에서 빠져 솔페지오 9음계의 제 음이 되었다 */
+  assert.equal(C.FREQUENCIES.length, 3);
+  assert.deepEqual(Array.from(C.FREQUENCIES.map((f) => f.hz)), [3, 6, 9]);
+  assert.deepEqual(Array.from(C.SOLFEGGIO.map((f) => f.hz)), [174, 285, 396, 417, 528, 639, 741, 852, 963]);
   const colors = new Set();
   const beats = new Set();
-  for (const f of C.FREQUENCIES) {
+  const list = C.FREQUENCIES.concat(C.SOLFEGGIO);
+  for (const f of list) {
     const r = C.runFrequency({ stats: STATS, hz: f.hz, seed: 'hz' + f.hz });
     assert.equal(r.ok, true);
     assert.equal(r.hz, f.hz, 'hz ' + f.hz);
@@ -406,18 +409,18 @@ test('v2 주파수: 3/6/9/369/639/963Hz 6종을 모두 받아들이고 고유 �
     beats.add(r.hzBeat);
     for (let n = 1; n <= 45; n++) assert.ok(r.energy[n] >= 0 && r.energy[n] <= 1.0001);
   }
-  assert.equal(colors.size, 6, '주파수마다 우주 색이 다르다');
-  assert.equal(beats.size, 6, '주파수마다 파동 주기가 다르다');
+  assert.equal(colors.size, list.length, '주파수마다 우주 색이 다르다');
+  assert.equal(beats.size, list.length, '주파수마다 파동 주기가 다르다');
   assert.equal(C.runFrequency({ stats: STATS, hz: 5, seed: 'x' }).hz, 3, '없는 주파수는 3Hz로');
 });
 
-test('v2 주파수: 하모닉 공명식이 주파수마다 다르다 (369 테슬라 · 639 관계 · 963 왕관)', () => {
-  /* 6Hz 는 3·6, 9Hz 는 9, 369Hz 는 3·6·9, 639Hz 는 6·3·9, 963Hz 는 9·6·3 순서로 울린다 */
+test('v2 주파수: 하모닉 공명식이 주파수마다 다르다 (6Hz·9Hz · 솔페지오 528 사랑 · 963 왕관)', () => {
+  /* 6Hz 는 3·6, 9Hz 는 9, 솔페지오 528Hz 는 5·2·8, 963Hz 는 9·6·3 순서로 울린다 */
   assert.equal(C.harmonicFor(9, 9), 1);
   assert.ok(C.harmonicFor(9, 3) < 0.6);
   assert.equal(C.harmonicFor(6, 6), 1);
   assert.ok(C.harmonicFor(9, 6) < 1);
-  assert.equal(C.harmonicFor(3, 369), 1);
+  assert.equal(C.harmonicFor(5, 528), 1, '528Hz 는 끝수 5가 가장 잘 울린다');
   assert.ok(C.harmonicFor(6, 639) > C.harmonicFor(3, 639), '639Hz 는 6이 더 잘 울린다');
   assert.equal(C.harmonicFor(36, 963), 1, '963Hz 는 끝수 9가 가장 잘 울린다');
   assert.ok(C.harmonicFor(9, 963) > C.harmonicFor(3, 963));
@@ -503,7 +506,10 @@ test('v2 우주 무대: LottoUniverse · 별/성운/은하 · 파동 정렬 코�
   assert.ok(html.includes('id="freqCanvas"'), '우주 캔버스');
   assert.ok(html.includes('function build2D'), '2D 폴백');
   assert.ok(html.includes('WebGL') && html.includes('2D · 크롬에서 열면 3D'), '3D/2D 배지');
-  assert.ok(html.includes('data-hz="369"') && html.includes('data-hz="963"'), '6주파수 버튼');
+  assert.ok(html.includes('data-hz="3"') && html.includes('data-hz="9"'), '3주파수 버튼');
+  assert.ok(!html.includes('data-hz="369"'), 'v19: 369Hz 버튼은 빠졌다');
+  assert.ok(!html.includes('data-hz="963"'), 'v19: 963Hz 버튼은 빠졌다(솔페지오 9음계의 제 음)');
+  assert.ok(html.includes('btnSolfeggio'), 'v19: 🎵 솔페지오 9음계 버튼');
 });
 
 test('v2 우주 무대: 파동이 퍼진 뒤 6개가 카메라 앞으로 정렬하고 그 뒤에 완료 이벤트가 난다', () => {

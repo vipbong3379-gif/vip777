@@ -152,9 +152,7 @@ b { font-weight: 800; }
   background: rgba(124, 196, 255, 0.09); border: 1px solid rgba(124, 196, 255, 0.28); color: #bfe2ff;
 }
 .hz.on { background: linear-gradient(180deg, rgba(124, 196, 255, 0.34), rgba(124, 196, 255, 0.12)); color: #eaf6ff; box-shadow: 0 0 16px rgba(124, 196, 255, 0.24); }
-.hz[data-hz="369"].on { background: linear-gradient(180deg, rgba(255, 214, 107, 0.4), rgba(255, 214, 107, 0.14)); color: #fff3cc; border-color: rgba(255, 214, 107, 0.5); box-shadow: 0 0 16px rgba(255, 214, 107, 0.28); }
-.hz[data-hz="639"].on { background: linear-gradient(180deg, rgba(255, 158, 196, 0.4), rgba(255, 158, 196, 0.14)); color: #ffe6f2; border-color: rgba(255, 158, 196, 0.5); box-shadow: 0 0 16px rgba(255, 158, 196, 0.28); }
-.hz[data-hz="963"].on { background: linear-gradient(180deg, rgba(155, 232, 255, 0.4), rgba(155, 232, 255, 0.14)); color: #e8faff; border-color: rgba(155, 232, 255, 0.5); box-shadow: 0 0 16px rgba(155, 232, 255, 0.28); }
+/* v19: 369 · 639 · 963Hz 칩은 빠졌다 — 셋은 🎵 솔페지오 9음계의 제 음으로 옮겨 감 */
 /* 🌍🌌 은하×지구 순수 공명 — 전용 버튼 */
 .hz.cosmic {
   background: linear-gradient(135deg, rgba(92, 240, 192, 0.16), rgba(169, 140, 255, 0.18));
@@ -1251,3 +1249,102 @@ b { font-weight: 800; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ═══ v19 🎵 솔페지오 9음계 순차 공명 ═══
+   174 → 963Hz 를 한 음씩 흘려보내며 9단계 반응을 쌓는 전용 카드.
+   음마다 고유 색(낮은 음 붉은 쪽 ~ 높은 음 푸른 쪽)을 그대로 쓴다. */
+.sol-card {
+  border-radius: var(--radius); border: 1px solid rgba(196, 167, 255, 0.26);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(120, 70, 190, 0.22), rgba(6, 16, 26, 0) 70%),
+    linear-gradient(170deg, rgba(20, 26, 48, 0.94), rgba(8, 16, 24, 0.96));
+  padding: 11px 11px 12px; margin-bottom: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.sol-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sol-head h3 { font-size: 13px; margin: 0; color: #efe6ff; }
+.sol-head span { font-size: 9.5px; color: #a99cc4; text-align: right; }
+.sol-hint { font-size: 9px; color: #9a90b8; line-height: 1.5; margin: 5px 0 8px; }
+.sol-hint b { color: #e2d6ff; }
+.sol-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 9px; }
+@media (min-width: 520px) { .sol-steps { grid-template-columns: repeat(5, 1fr); } }
+.sol-step {
+  position: relative; border-radius: 10px; padding: 5px 6px 6px;
+  background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.07);
+  color: #b9b0d2; text-align: left; min-height: 44px; overflow: hidden;
+}
+.sol-step .ss-hz { display: block; font-size: 11px; font-weight: 800; color: #ded4f6; letter-spacing: -.2px; }
+.sol-step .ss-name { display: block; font-size: 8.5px; color: #9c92b8; margin-top: 1px; }
+.sol-step .ss-top { display: block; font-size: 9px; font-weight: 800; color: #ffe7ab; margin-top: 2px; }
+.sol-step.on { border-color: var(--sc, #9be8ff); background: rgba(255, 255, 255, 0.10); box-shadow: 0 0 14px var(--sc, #9be8ff); animation: solPulse .9s infinite alternate; }
+.sol-step.done { border-color: rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); }
+.sol-step.idle { opacity: .55; }
+.sol-step > i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--sc, #9be8ff); transform-origin: left; transform: scaleX(var(--p, 0)); }
+@keyframes solPulse { from { box-shadow: 0 0 8px var(--sc, #9be8ff); } to { box-shadow: 0 0 20px var(--sc, #9be8ff); } }
+.sol-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.sol-btn {
+  font: inherit; font-size: 11px; font-weight: 800; padding: 7px 11px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(196, 167, 255, 0.35); color: #e4dbff;
+}
+.sol-btn.main {
+  background: linear-gradient(135deg, rgba(255, 122, 107, 0.30), rgba(124, 196, 255, 0.30), rgba(255, 214, 107, 0.24));
+  border-color: rgba(255, 255, 255, 0.42); color: #fff7ea; flex: 1 1 100%;
+}
+.sol-btn.main:disabled { opacity: .55; }
+.sol-btn.stop { border-color: rgba(255, 140, 140, 0.5); color: #ffd6d6; }
+.sol-btn.ai { border-color: rgba(110, 231, 168, 0.55); color: #dffff0; }
+.sol-btn.committee { border-color: rgba(255, 214, 107, 0.55); color: #fff0c8; }
+.sol-btn:active { transform: scale(0.97); }
+.sol-progress { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); margin: 8px 0 0; overflow: hidden; }
+.sol-progress i { display: block; height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #ff7a6b, #ffc46b, #7cf0a8, #7cc4ff, #9be8ff); transition: width .4s cubic-bezier(.2,.8,.2,1); }
+.sol-result { margin-top: 9px; display: flex; flex-direction: column; gap: 7px; }
+.sol-result:empty { margin-top: 0; }
+.sol-final {
+  border-radius: 12px; padding: 9px 10px;
+  background: linear-gradient(140deg, rgba(255, 214, 107, 0.14), rgba(140, 90, 220, 0.14));
+  border: 1px solid rgba(255, 214, 107, 0.42);
+}
+.sol-final-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10px; color: #ffeec0; }
+.sol-final-head b { font-size: 11.5px; color: #fff6d8; }
+.sol-final-head .sol-fav { margin-left: auto; }
+.sol-final .balls { margin-top: 7px; gap: 5px; }
+.sol-final .ball { width: 34px; height: 34px; font-size: 14px; }
+.sol-final-sub { font-size: 9.5px; color: #d9cbae; line-height: 1.45; margin-top: 6px; }
+.sol-table { display: flex; flex-direction: column; gap: 3px; }
+.sol-trow {
+  display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 6px;
+  padding: 4px 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.035);
+  font-size: 9.5px; color: #cfc6e4;
+}
+.sol-trow .st-hz { font-weight: 800; color: var(--sc, #cfc6e4); }
+.sol-trow .st-nums { font-size: 9.5px; color: #b6adcd; line-height: 1.35; }
+.sol-trow .st-nums b { color: #fff0c8; }
+.sol-trow .st-pct { font-variant-numeric: tabular-nums; color: #9c92b8; font-size: 9px; }
+.sol-rank { display: flex; flex-wrap: wrap; gap: 4px; }
+.sol-rank-chip {
+  display: inline-flex; align-items: baseline; gap: 3px; padding: 3px 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(196, 167, 255, 0.25);
+  font-size: 9px; color: #cfc6e4;
+}
+.sol-rank-chip b { font-size: 11px; color: #efe6ff; }
+.sol-rank-chip.top { border-color: #ffd66b; background: rgba(255, 214, 107, 0.16); }
+.sol-rank-chip.top b { color: #fff6d8; }
+.sol-note { font-size: 9px; color: #8f87a8; line-height: 1.45; }
+.sol-report { font-size: 10.5px; line-height: 1.5; color: #e8e2f6; background: rgba(255, 255, 255, 0.04); border-radius: 10px; padding: 8px 9px; border-left: 2px solid rgba(110, 231, 168, 0.6); }
+.sol-ai-head { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10px; color: #cfe9d8; }
+.sol-ai-head .sol-route { margin-left: auto; font-size: 9px; color: #9fd6b6; }
+.sol-ai-head .sol-route.fail { color: #ffbfbf; }
+/* 스캔 중 무대 위 배지 — 지금 흐르는 음 */
+.sol-badge {
+  position: absolute; right: 7px; top: 7px; z-index: 4;
+  font-size: 10px; font-weight: 800; padding: 4px 9px; border-radius: 999px;
+  background: rgba(8, 12, 28, 0.78); border: 1px solid var(--sc, #9be8ff); color: #fff;
+  box-shadow: 0 0 14px var(--sc, #9be8ff); white-space: nowrap;
+}
+/* 🏛️ 위원회 — 솔페지오 반응을 안고 소집됐을 때 */
+.committee-sol {
+  font-size: 9.5px; line-height: 1.45; color: #ffeec0; margin: 6px 0 2px;
+  padding: 6px 8px; border-radius: 9px;
+  background: rgba(255, 214, 107, 0.10); border: 1px solid rgba(255, 214, 107, 0.34);
+}
+.committee-sol b { color: #fff6d8; }

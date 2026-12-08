@@ -23,8 +23,8 @@ var LOTTO_DISCLAIMER =
 var MODES = [
   { id: "multi",    emoji: "🌌", name: "다중통계",  tag: "다중우주 반복 소거",
     desc: "실제 당첨 통계 → 2차 재통계 → 다중우주 수렴" },
-  { id: "freq",     emoji: "〰️", name: "주파수",    tag: "3·6·9·369·639·963Hz 우주 공명",
-    desc: "3/6/9/369/639/963Hz — 파동 간섭에서 가장 강하게 울리는 6개" },
+  { id: "freq",     emoji: "〰️", name: "주파수",    tag: "3·6·9Hz · 🎵 솔페지오 9음계",
+    desc: "3/6/9Hz 공명 + 174→963Hz 솔페지오 9음계를 순서대로 흘려보내 가장 많이 반응한 6개" },
   { id: "anomaly",  emoji: "🌪️", name: "이변번호",  tag: "최저 확률 역추적",
     desc: "통계상 가장 안 나올 것 같은 조합" },
   { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 황금 연못 디오라마",
@@ -104,7 +104,7 @@ function toadMotion(t, opt) {
     scaleZ: 1 + belly * 0.04 + squat * 0.04
   };
 }
-var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", pair: "⚛️ 1:1 공명", total: "⭐ 내 관심표" };
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", pair: "⚛️ 1:1 공명", solfeggio: "🎵 솔페지오", total: "⭐ 내 관심표" };
 
 /* ═══════════════ v12: 🐸 유리 통 속 버블 회전 ═══════════════
    두꺼비의 유리 항아리 안 45개 공이 수조 속 거품처럼 바닥에서 위로 떠오르며
@@ -679,20 +679,73 @@ function naturalHarmonic(n) {
   return 3;
 }
 
-/* ═══════════════ 주파수 6종 ═══════════════
-   3 · 6 · 9Hz 는 가청 저음 대역, 369 · 639 · 963Hz 는 '솔페지오' 계열의
-   높은 공명 주파수다. 주파수마다 파동 주기(beat) · 하모닉 규칙 · 우주 색이 다르다.
-   369Hz = 테슬라 3-6-9, 639Hz = 관계·치유, 963Hz = 왕관(직관) */
+/* ═══════════════ v19 주파수 3종 ═══════════════
+   3 · 6 · 9Hz 는 사람 가청 한계(20Hz) 아래의 저음 대역으로, 136.1Hz(낮은 도) · 174Hz
+   캐리어에 그 주기의 진폭 변조를 걸어 '맥동'으로 느끼게 하는 파동이다.
+   v19 에서 369 · 639 · 963Hz 는 이 줄에서 빠졌다 — 셋은 아래 🎵 솔페지오 9음계
+   (174 · 285 · 396 · 417 · 528 · 639 · 741 · 852 · 963Hz)의 한 음으로 옮겨 가,
+   '〰️ 주파수' 탭의 🎵 솔페지오 9음계 순차 공명에서 제 음으로 울린다. */
 var FREQUENCIES = [
   { hz: 3,   label: "3Hz",   beat: 1.00, color: "#7cc4ff", family: "물결",  digits: null },
   { hz: 6,   label: "6Hz",   beat: 1.35, color: "#6ee7c8", family: "공명",  digits: [6, 3] },
-  { hz: 9,   label: "9Hz",   beat: 1.70, color: "#c4a7ff", family: "은하",  digits: [9] },
-  { hz: 369, label: "369Hz", beat: 2.20, color: "#ffd66b", family: "테슬라", digits: [3, 6, 9] },
-  { hz: 639, label: "639Hz", beat: 2.60, color: "#ff9ec4", family: "관계",  digits: [6, 3, 9] },
-  { hz: 963, label: "963Hz", beat: 3.00, color: "#9be8ff", family: "왕관",  digits: [9, 6, 3] }
+  { hz: 9,   label: "9Hz",   beat: 1.70, color: "#c4a7ff", family: "은하",  digits: [9] }
 ];
 var FREQ_BY_HZ = {};
 for (var _fi = 0; _fi < FREQUENCIES.length; _fi++) FREQ_BY_HZ[FREQUENCIES[_fi].hz] = FREQUENCIES[_fi];
+
+/* ═══════════════ v19 🎵 솔페지오 9음계 ═══════════════
+   정통 솔페지오(그레고리오 성가의 9개 음)를 174Hz → 963Hz 까지 한 음씩 순서대로
+   흘려보내며 45개 번호의 반응을 모은다. 9개 음은 모두 가청 대역이라 실제 음을 그대로 낸다.
+   · digits — 그 음에 가장 잘 맞는 번호의 끝자리(digit root). 174 → 1·7·4, 285 → 2·8·5 …
+     그래서 음마다 '반응하는 번호'의 성질이 다르고, 9음을 누적하면 한 음만으로는 보이지
+     않던 번호가 여러 음에서 겹쳐 올라온다.
+   · color — 무대의 파동 색. 낮은 음은 붉은 쪽, 높은 음은 푸른 쪽으로 이어진다. */
+var SOLFEGGIO = [
+  { hz: 174, order: 1, name: "근본", emoji: "🟥", color: "#ff7a6b", beat: 1.25, digits: [1, 7, 4],
+    family: "솔페지오 1음", desc: "아픔을 달래고 몸의 기반을 고르는 가장 낮은 음",
+    meaning: "통증 완화 · 기반" },
+  { hz: 285, order: 2, name: "재생", emoji: "🟧", color: "#ff9f6b", beat: 1.45, digits: [2, 8, 5],
+    family: "솔페지오 2음", desc: "지친 조직을 다시 세우는 회복의 음",
+    meaning: "세포 재생 · 회복" },
+  { hz: 396, order: 3, name: "해방", emoji: "🟨", color: "#ffc46b", beat: 1.65, digits: [3, 9, 6],
+    family: "솔페지오 3음", desc: "두려움과 죄책감의 무게를 내려놓는 음",
+    meaning: "두려움 해소 · 해방" },
+  { hz: 417, order: 4, name: "변화", emoji: "🟩", color: "#d6f06b", beat: 1.85, digits: [4, 1, 7],
+    family: "솔페지오 4음", desc: "굳은 상황을 흔들어 새 길을 트는 음",
+    meaning: "변화 · 부정 타파" },
+  { hz: 528, order: 5, name: "사랑", emoji: "💚", color: "#7cf0a8", beat: 2.05, digits: [5, 2, 8],
+    family: "솔페지오 5음", desc: "기적의 음 — 사랑과 조화로 DNA를 다시 쓰는 소리",
+    meaning: "사랑 · 기적" },
+  { hz: 639, order: 6, name: "관계", emoji: "🩷", color: "#ff9ec4", beat: 2.30, digits: [6, 3, 9],
+    family: "솔페지오 6음", desc: "사람과 사람을 잇는 관계·치유의 음",
+    meaning: "관계 · 연결" },
+  { hz: 741, order: 7, name: "표현", emoji: "🩵", color: "#8fd0ff", beat: 2.55, digits: [7, 4, 1],
+    family: "솔페지오 7음", desc: "막힌 것을 씻어 내고 제 말을 꺼내게 하는 음",
+    meaning: "표현 · 정화" },
+  { hz: 852, order: 8, name: "직관", emoji: "🟪", color: "#b48cff", beat: 2.80, digits: [8, 5, 2],
+    family: "솔페지오 8음", desc: "흐린 것을 꿰뚫어 보는 직관의 음",
+    meaning: "직관 · 질서" },
+  { hz: 963, order: 9, name: "왕관", emoji: "🟦", color: "#9be8ff", beat: 3.05, digits: [9, 6, 3],
+    family: "솔페지오 9음", desc: "머리 위에서 우주와 이어지는 가장 높은 음",
+    meaning: "왕관 · 우주 연결" }
+];
+for (var _si = 0; _si < SOLFEGGIO.length; _si++) {
+  var _sg = SOLFEGGIO[_si];
+  _sg.label = _sg.hz + "Hz";
+  _sg.solfeggio = true;
+  _sg.beat = Math.round(_sg.beat * 1000) / 1000;
+}
+var SOLFEGGIO_BY_HZ = {};
+for (var _sj = 0; _sj < SOLFEGGIO.length; _sj++) SOLFEGGIO_BY_HZ[String(SOLFEGGIO[_sj].hz)] = SOLFEGGIO[_sj];
+/* 각 음계에서 '반응한' 번호 = 그 음의 공명 상위 9개(45개의 20%).
+   이 9개를 9음계 동안 누적해 가장 여러 음에서 반응한 번호를 뽑는다. */
+var SOLFEGGIO_TOP = 9;
+var SOLFEGGIO_STEP_MS = 900;      /* 한 음을 흘려보내는 시간 — 9음 8.1초 */
+function solfeggioProfile(hz) {
+  if (hz == null || hz === "") return null;
+  return SOLFEGGIO_BY_HZ[String(hz)] || null;
+}
+function isSolfeggioHz(hz) { return !!solfeggioProfile(hz); }
 
 /* ═══════════════ v16 🪐 작은 태양계 — 10개 천체의 고유주파수 ═══════════════
    행성마다 우주 옥타브(Cousto) 계열로 알려진 고유 음이 있다 — 태양 126.22Hz,
@@ -795,6 +848,9 @@ function frequencyProfile(hz) {
   /* v16 🪐 행성 고유주파수 — 126.22Hz(태양) ~ 221.23Hz(금성) */
   var planet = PLANET_BY_HZ[String(num)] || (typeof hz === "string" ? PLANET_BY_HZ[hz] : null);
   if (planet) return planet;
+  /* v19 🎵 솔페지오 9음계 — 174 · 285 · 396 · 417 · 528 · 639 · 741 · 852 · 963Hz */
+  var sol = SOLFEGGIO_BY_HZ[String(num)] || (typeof hz === "string" ? SOLFEGGIO_BY_HZ[hz] : null);
+  if (sol) return sol;
   return FREQ_BY_HZ[num] || FREQ_BY_HZ[3];
 }
 /* 행성 주파수인지 · 행성 정보 하나 꺼내기 */
@@ -1620,16 +1676,32 @@ function freqBoardOrder() {
   var out = [];
   for (var i = 0; i < FREQUENCIES.length; i++) out.push(String(FREQUENCIES[i].hz));
   out.push(COSMIC_HZ);
-  /* v16 🪐 행성 고유주파수 10줄 — 기본 7줄 아래에 태양 → 해왕성 순서로 쌓인다 */
+  /* v16 🪐 행성 고유주파수 10줄 — 기본 4줄(3·6·9·은하×지구) 아래에 태양 → 해왕성 순서로 쌓인다.
+     v19: 369 · 639 · 963Hz 줄은 빠졌다(솔페지오 9음계의 제 소리로 옮겨 감). 예전 localStorage 에
+     그 세 줄이 남아 있어도 이 목록에 없으니 loadFreqBoard 가 걸러 내고 표에는 나오지 않는다. */
   for (var p = 0; p < PLANET_FREQUENCIES.length; p++) out.push(String(PLANET_FREQUENCIES[p].hz));
   return out;
+}
+/* v19: 표에 설 수 있는 주파수인가 — 지금의 주파수(3·6·9Hz) · 은하×지구(1,420.4MHz 포함) · 행성 10개.
+   예전 기록의 369 · 639 · 963Hz 나 모르는 값은 표에 섞이지 않는다(3Hz 줄로 흘러들지도 않는다). */
+function isBoardFrequency(hz) {
+  if (hz === COSMIC_HZ) return true;
+  var n = Number(hz);
+  if (!isFinite(n)) return false;
+  if (n === GALAXY_MHZ) return true;
+  if (FREQ_BY_HZ[n]) return true;
+  if (PLANET_BY_HZ[String(n)]) return true;
+  return false;
 }
 function freqBoardPut(board, entry) {
   var next = {};
   var src = board || {};
   for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) next[k] = src[k];
+  /* v19: 표에 설 수 없는 주파수(예전 369·639·963Hz 등)는 조용히 무시한다 */
+  if (!entry || !isBoardFrequency(entry.hz)) return next;
   var key = freqBoardKey(entry.hz);
   var prev = next[key] || null;
+  var prof = frequencyProfile(entry.hz);
   var nums = [];
   var list = (entry && entry.numbers) || [];
   for (var i = 0; i < list.length && nums.length < LOTTO_PICK; i++) {
@@ -1637,7 +1709,6 @@ function freqBoardPut(board, entry) {
     if (n >= LOTTO_MIN && n <= LOTTO_MAX && nums.indexOf(n) < 0) nums.push(n);
   }
   nums.sort(function (a, b) { return a - b; });
-  var prof = frequencyProfile(entry.hz);
   next[key] = {
     key: key,
     hz: entry.hz,
@@ -1730,11 +1801,12 @@ function clearFreqBoard() { storeRemove(FREQ_BOARD_KEY); return {}; }
    주파수를 넣는다 — 같은 6개가 다른 주파수 줄에 나와도 각각 담긴다.
    저장 모양: [ { key, mode, label, numbers:[6], hz, at } ] — 담은 순서를 그대로 지킨다. */
 var FAVORITES_KEY = "lotto_favorites_v1";
-var FAVORITE_MODES = ["multi", "anomaly", "toad", "committee", "freq", "pair"];
+var FAVORITE_MODES = ["multi", "anomaly", "toad", "committee", "freq", "pair", "solfeggio"];
 var FAVORITE_MAX = 60;
 var FAVORITE_MODE_LABEL = {
   multi: "🌌 다중통계", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비",
-  committee: "🏛️ AI 위원회", freq: "〰️ 주파수", pair: "⚛️ 1:1 공명"
+  committee: "🏛️ AI 위원회", freq: "〰️ 주파수", pair: "⚛️ 1:1 공명",
+  solfeggio: "🎵 솔페지오"
 };
 
 function favoriteKey(mode, numbers, hz) {
@@ -2370,7 +2442,7 @@ function modeAIClear(map, mode) {
 }
 
 /* ═══════════════ v6 주파수 소리 (Web Audio) ═══════════════
-   369·639·963Hz 는 실제 그 주파수의 사인파(+은은한 하모닉).
+   v19: 솔페지오 174~963Hz 는 실제 그 주파수의 사인파(+은은한 하모닉)로 한 음씩 울린다.
    3·6·9Hz 와 슈만 공명 7.83Hz 는 사람 가청 한계(20Hz) 아래라 그대로 내면 들리지 않는다.
    그래서 136.1Hz(낮은 도) · 174Hz 캐리어에 그 주기의 진폭 변조(LFO)를 걸어
    '맥동'으로 주기를 귀로 느끼게 한다. 볼륨은 낮게(0.05~0.075) 유지한다. */
@@ -2378,11 +2450,9 @@ var CARRIER_LOW = 136.1;
 var CARRIER_MID = 174.0;
 var AUDIO_PLANS = {
   "3":      { key: "3",      hz: 3,    mode: "am",   carrier: CARRIER_LOW, lfo: 3,    partials: [{ mult: 2, gain: 0.10 }], level: 0.075 },
+  /* v19: 369 · 639 · 963Hz 는 주파수 줄에서 빠지고 아래 솔페지오 9음계의 제 소리로 울린다 */
   "6":      { key: "6",      hz: 6,    mode: "am",   carrier: CARRIER_LOW, lfo: 6,    partials: [{ mult: 2, gain: 0.10 }], level: 0.075 },
   "9":      { key: "9",      hz: 9,    mode: "am",   carrier: CARRIER_MID, lfo: 9,    partials: [{ mult: 2, gain: 0.09 }], level: 0.075 },
-  "369":    { key: "369",    hz: 369,  mode: "tone", carrier: 369, lfo: 0, partials: [{ mult: 2, gain: 0.12 }, { mult: 3, gain: 0.05 }], level: 0.060 },
-  "639":    { key: "639",    hz: 639,  mode: "tone", carrier: 639, lfo: 0, partials: [{ mult: 2, gain: 0.10 }, { mult: 3, gain: 0.04 }], level: 0.050 },
-  "963":    { key: "963",    hz: 963,  mode: "tone", carrier: 963, lfo: 0, partials: [{ mult: 2, gain: 0.08 }], level: 0.045 },
   "cosmic": { key: "cosmic", hz: EARTH_SCHUMANN_HZ, mode: "am", carrier: CARRIER_LOW, lfo: EARTH_SCHUMANN_HZ,
               partials: [{ mult: 2, gain: 0.08 }, { mult: 3, gain: 0.04 }], level: 0.075 }
 };
@@ -2403,6 +2473,12 @@ function pairAudioPlan(srcNum, pair) {
 }
 
 function audioPlan(hz) { return AUDIO_PLANS[freqBoardKey(hz)] || AUDIO_PLANS["3"]; }
+/* v19 🎵 솔페지오 한 음의 소리 — 174~963Hz 는 모두 가청 대역이라 실제 음을 그대로 낸다.
+   사인파 + 옥타브·5도 배음을 은은하게 얹어 '한 음이 울리고 스러지는' 짧은 소리로 만든다. */
+function solfeggioAudioPlan(hz) {
+  var prof = solfeggioProfile(hz);
+  return AUDIO_PLANS[String(prof ? prof.hz : hz)] || AUDIO_PLANS["3"];
+}
 
 /* v16 🪐 행성 고유주파수 소리 — 126.22Hz ~ 221.23Hz 는 가청 대역이라 실제 음을 그대로 낸다.
    사인파 + 옥타브·5도 배음을 은은하게 얹고, 지구는 슈만 공명 7.83Hz 의 진폭 변조를 더한다. */
@@ -2415,6 +2491,17 @@ for (var _ai = 0; _ai < PLANET_FREQUENCIES.length; _ai++) {
     carrier: _ap.hz, lfo: _earth ? EARTH_SCHUMANN_HZ : 0,
     partials: [{ mult: 2, gain: 0.09 }, { mult: 1.5, gain: 0.05 }],
     level: 0.058
+  };
+}
+/* v19 🎵 솔페지오 9음계 소리 — 174Hz(가장 낮은 근본)부터 963Hz(왕관)까지 실제 음.
+   한 음이 0.9초쯤 울리고 스러지며 다음 음으로 넘어간다(스캔 리듬). */
+for (var _sai = 0; _sai < SOLFEGGIO.length; _sai++) {
+  var _sap = SOLFEGGIO[_sai];
+  AUDIO_PLANS[String(_sap.hz)] = {
+    key: String(_sap.hz), hz: _sap.hz, solfeggio: _sap.order,
+    mode: "tone", carrier: _sap.hz, lfo: 0,
+    partials: [{ mult: 2, gain: 0.085 }, { mult: 1.5, gain: 0.045 }],
+    level: 0.052
   };
 }
 
@@ -2685,6 +2772,172 @@ function runFrequency(opts) {
       " · 🌀 프랙탈 대주기×중주기×미시(1:" + PHI.toFixed(3) + ":" + (PHI * PHI).toFixed(3) + ") 자기유사 합산"
   };
 }
+
+/* ═══════════════ v19 🎵 솔페지오 9음계 순차 공명 ═══════════════
+   김규봉님 구상: "솔페지오 주파수를 순서대로 흘려보냈을 때 반응을 하는 숫자들 중
+   가장 많은 반응을 한 것을 뽑아내는 것" (실행은 AI 위원회가 맡는다).
+   174Hz → 285 → 396 → 417 → 528 → 639 → 741 → 852 → 963Hz 까지 한 음씩 흘려보내며
+   ① 그 음의 공명 지형(기존 4중 공명 + 프랙탈 + 10행성 배경)을 그대로 계산하고,
+   ② 그 음에서 가장 강하게 울린 반응 상위 9개(SOLFEGGIO_TOP)를 남긴다.
+   9음을 다 지나면 번호마다 "몇 개의 음에서 반응했는지(count)"와 "반응 %의 합(sum)"을
+   세어, 가장 많은 음에서 반응한 번호 — 동률이면 공명 합계가 큰 번호 — 를 뽑는다.
+   한 음만으로는 3·6·9 계열이 독식하기 쉬운데, 음마다 맞는 끝자리(digits)가 달라
+   9음을 누적하면 서로 다른 성질의 번호가 '여러 음에서 겹쳐' 올라온다. */
+function solfeggioStep(index, opts) {
+  opts = opts || {};
+  var i = Math.max(0, Math.min(SOLFEGGIO.length - 1, Math.round(Number(index) || 0)));
+  var prof = SOLFEGGIO[i];
+  var seed = (opts.seed == null ? "solfeggio" : opts.seed) + "|sol|" + prof.hz;
+  var r = runFrequency({
+    hz: prof.hz, fixed: opts.fixed, excluded: opts.excluded,
+    stats: opts.stats, seed: seed, background: opts.background, planets: opts.planets
+  });
+  if (!r.ok) {
+    return { ok: false, message: r.message, index: i, hz: prof.hz, label: prof.label, name: prof.name };
+  }
+  var reactions = (r.candidates || []).slice(0, SOLFEGGIO_TOP).map(function (c, k) {
+    return {
+      n: c.n, rank: k + 1, score: c.score, pct: c.pct,
+      hz: c.hz, harmonic: c.harmonic, dominant: c.dominant
+    };
+  });
+  var best = reactions[0] || null;
+  return {
+    ok: true, index: i, order: prof.order, hz: prof.hz, label: prof.label,
+    name: prof.name, emoji: prof.emoji, color: prof.color, family: prof.family,
+    desc: prof.desc, meaning: prof.meaning,
+    numbers: r.numbers.slice(), reactions: reactions,
+    topNumber: best ? best.n : 0, topPct: best ? best.pct : 0,
+    candidates: (r.candidates || []).slice(),
+    energy: r.energy, echo: r.echo, note: r.note
+  };
+}
+
+/* 9음계 반응 집계 — count(반응한 음의 수) 내림 → sum(반응 % 합) 내림 → 번호 오름차순 */
+function solfeggioAggregate(steps, opts) {
+  opts = opts || {};
+  var list = (steps || []).filter(function (s) { return s && s.ok !== false && s.reactions; });
+  var counts = zeros(46), sums = zeros(46), bestPct = zeros(46), bestHits = {};
+  for (var i = 0; i < list.length; i++) {
+    var st = list[i];
+    for (var k = 0; k < st.reactions.length; k++) {
+      var r = st.reactions[k];
+      var n = Number(r.n);
+      if (!(n >= LOTTO_MIN && n <= LOTTO_MAX)) continue;
+      counts[n]++;
+      sums[n] += Number(r.pct) || 0;
+      if ((Number(r.pct) || 0) > bestPct[n]) {
+        bestPct[n] = Number(r.pct) || 0;
+        bestHits[n] = { index: st.index, hz: st.hz, label: st.label, name: st.name, order: st.order, rank: r.rank };
+      }
+    }
+  }
+  var ranked = [];
+  for (var v = LOTTO_MIN; v <= LOTTO_MAX; v++) {
+    if (!counts[v]) continue;
+    ranked.push({
+      n: v, count: counts[v], sum: Math.round(sums[v] * 10) / 10,
+      bestPct: Math.round(bestPct[v] * 10) / 10, best: bestHits[v] || null
+    });
+  }
+  ranked.sort(function (a, b) {
+    return b.count - a.count || b.sum - a.sum || a.n - b.n;
+  });
+  var top = ranked.slice(0, LOTTO_PICK).map(function (d) { return d.n; }).sort(function (a, b) { return a - b; });
+  var stepRows = list.map(function (st) {
+    return {
+      index: st.index, order: st.order, hz: st.hz, label: st.label,
+      name: st.name, emoji: st.emoji, color: st.color, meaning: st.meaning,
+      topNumber: st.topNumber, topPct: st.topPct,
+      numbers: st.numbers.slice(),
+      reactions: st.reactions.map(function (r) { return { n: r.n, pct: r.pct }; })
+    };
+  });
+  var bestStep = null;
+  for (var s = 0; s < stepRows.length; s++) if (!bestStep || stepRows[s].topPct > bestStep.topPct) bestStep = stepRows[s];
+  var times = ranked.length ? ranked[0].count : 0;
+  return {
+    ok: true, mode: "solfeggio", numbers: top, ranking: ranked,
+    top: ranked.slice(0, SOLFEGGIO_TOP), steps: stepRows,
+    stepCount: stepRows.length, reactionTop: times,
+    bestStep: bestStep ? { hz: bestStep.hz, label: bestStep.label, name: bestStep.name } : null,
+    fixed: (opts.fixed || []).slice(), excluded: (opts.excluded || []).slice(),
+    at: Date.now(),
+    note: "솔페지오 " + stepRows.length + "음계(174→963Hz)를 순서대로 흘려보낸 뒤 엔진이 직접 집계했습니다"
+  };
+}
+
+/* 9음계 반응 요약을 AI 프롬프트·화면에 넣을 짧은 줄로 바꾼다 — 누적 행(rank)과 음계별 행 */
+function solfeggioLines(summary) {
+  var s = summary || {};
+  var L = [];
+  if (!s.steps || !s.steps.length) return L;
+  L.push("🎵 솔페지오 9음계 순차 공명(174Hz→963Hz)을 한 음씩 흘려보낸 결과:");
+  (s.steps || []).forEach(function (st) {
+    L.push("  " + st.order + "음 " + st.label + " " + st.name + "(" + st.meaning + ")" +
+      " — 최고 반응 " + pad2(st.topNumber) + "(" + st.topPct + "%)" +
+      " · 반응 상위 " + st.reactions.length + "개 " + st.reactions.map(function (r) { return pad2(r.n); }).join("·"));
+  });
+  L.push("9음계 누적 순위(반응한 음 수 · 반응 % 합):");
+  L.push("  " + (s.ranking || []).slice(0, 12).map(function (d) {
+    return pad2(d.n) + "(" + d.count + "음·" + Math.round(d.sum) + "%)";
+  }).join(" / "));
+  L.push("엔진 집계 최다 반응 6개: " + (s.numbers || []).map(pad2).join(" · ") +
+    " · 가장 세게 울린 음은 " + ((s.bestStep && s.bestStep.label) || "-"));
+  return L;
+}
+
+/* AI 위원회·AI 최종 조율이 받을 짧은 브리프 — 결과 프롬프트에 그대로 실린다 */
+function solfeggioBrief(summary, opts) {
+  opts = opts || {};
+  var s = summary || {};
+  var stats = opts.stats || defaultStats();
+  var brief = buildTuneBrief("solfeggio", s, opts);
+  brief.statsRef = stats;
+  return brief;
+}
+
+/* ═══════════════ v19 🎵 솔페지오 결과 보관 (lotto_solfeggio_v1) ═══════════════
+   탭을 오가거나 앱을 새로 열어도 지난 9음계 스캔(음계별 반응 · 누적 순위 · AI 조율)이 남게 한다.
+   저장은 화면에 필요한 만큼만 — 번호·반응 %·조율 리포트. */
+var SOLFEGGIO_KEY = "lotto_solfeggio_v1";
+function solfeggioSnapshot(summary) {
+  if (!summary || !summary.ok) return null;
+  return {
+    at: summary.at || Date.now(),
+    mode: "solfeggio",
+    numbers: (summary.numbers || []).slice(),
+    ranking: (summary.ranking || []).slice(0, 16).map(function (d) {
+      return { n: d.n, count: d.count, sum: d.sum, bestPct: d.bestPct };
+    }),
+    bestStep: summary.bestStep || null,
+    stepCount: summary.stepCount || (summary.steps || []).length,
+    steps: (summary.steps || []).map(function (st) {
+      return {
+        order: st.order, hz: st.hz, label: st.label, name: st.name, emoji: st.emoji,
+        color: st.color, meaning: st.meaning, topNumber: st.topNumber, topPct: st.topPct,
+        numbers: (st.numbers || []).slice(),
+        reactions: (st.reactions || []).map(function (r) { return { n: r.n, pct: r.pct }; })
+      };
+    }),
+    tuned: (summary.tuned && summary.tuned.source) ? summary.tuned : null,
+    fixed: (summary.fixed || []).slice(), excluded: (summary.excluded || []).slice(),
+    note: summary.note || ""
+  };
+}
+function loadSolfeggio() {
+  var raw = storeGet(SOLFEGGIO_KEY, null);
+  if (!raw || typeof raw !== "object") return null;
+  if (!raw.steps || !raw.steps.length || !raw.numbers || raw.numbers.length !== LOTTO_PICK) return null;
+  return raw;
+}
+function saveSolfeggio(summary) {
+  var snap = solfeggioSnapshot(summary);
+  if (!snap) return null;
+  storeSet(SOLFEGGIO_KEY, snap);
+  return snap;
+}
+function clearSolfeggio() { storeRemove(SOLFEGGIO_KEY); return null; }
 
 /* ═══════════════ ③ 이변번호 (최저 확률 역추적) ═══════════════ */
 
@@ -3674,6 +3927,40 @@ function buildTuneBrief(mode, game, opts) {
     brief.steps = (game && game.steps) || PAIR_STEPS;
     brief.span = (game && game.span) || PAIR_SPAN;
     brief.phaseRef = (game && game.phases) || null;
+  } else if (mode === "solfeggio") {
+    /* v19 🎵 솔페지오 9음계 — 9단계 반응 표와 누적 순위를 그대로 AI 에 넘긴다 */
+    var rows = (game && game.steps) || [];
+    brief.background = { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ };
+    brief.phases = fractalPhase(opts.seed == null ? "solfeggio" : opts.seed);
+    brief.solfeggio = {
+      steps: rows.map(function (st) {
+        return {
+          order: st.order, hz: st.hz, label: st.label, name: st.name, meaning: st.meaning,
+          topNumber: st.topNumber, topPct: st.topPct,
+          reactions: (st.reactions || []).map(function (r) { return { n: r.n, pct: r.pct }; })
+        };
+      }),
+      ranking: ((game && game.ranking) || []).slice(0, 16).map(function (d) {
+        return { n: d.n, count: d.count, sum: d.sum, bestPct: d.bestPct };
+      }),
+      bestStep: (game && game.bestStep) || null,
+      stepCount: (game && game.stepCount) || rows.length
+    };
+    var maxSum = 0, kk;
+    for (kk = 0; kk < (game && game.ranking ? game.ranking.length : 0); kk++) if (game.ranking[kk].sum > maxSum) maxSum = game.ranking[kk].sum;
+    maxSum = maxSum || 1;
+    brief.top = ((game && game.numbers) || []).slice();
+    brief.candidates = ((game && game.ranking) || []).slice(0, TUNE_FREQ_CANDIDATES).map(function (d) {
+      var code = numberCode(d.n);
+      return {
+        n: d.n, score: Math.round((d.sum / maxSum) * 10000) / 10000,
+        pct: Math.round((d.sum / maxSum) * 1000) / 10,
+        layers: { micro: 0, mid: 0, macro: 0 },
+        count: d.count, sum: d.sum,
+        dominant: "솔페지오 " + d.count + "음",
+        hz: code.hz, harmonic: code.harmonic
+      };
+    });
   }
   return brief;
 }
@@ -3696,13 +3983,27 @@ function tunePrompt(brief) {
       " · 열한 천체 중 이 행성의 음이 지형을 끌어올리는 중");
   }
   L.push("- 🪐 행성대 배경: " + PLANET_FREQUENCIES.length + "개 천체가 자기 고유주파수(126.22~221.23Hz)로 공전하며 최종 점수의 " + Math.round((brief.planetGain == null ? PLANET_GAIN : brief.planetGain) * 100) + "%를 은은하게 더한다");
-  L.push("- 이번 장 층별 평균 세기: 대주기 " + (e.macro == null ? "?" : e.macro) + " · 중주기 " + (e.mid == null ? "?" : e.mid) + " · 미시 " + (e.micro == null ? "?" : e.micro));
+  /* 솔페지오는 층별 세기 대신 9음계 반응 표를 자료로 쓴다 */
+  if (brief.mode !== "solfeggio") {
+    L.push("- 이번 장 층별 평균 세기: 대주기 " + (e.macro == null ? "?" : e.macro) + " · 중주기 " + (e.mid == null ? "?" : e.mid) + " · 미시 " + (e.micro == null ? "?" : e.micro));
+  }
   if (brief.mode === "freq") {
     if (brief.echo) L.push("- 중주기 잔향: 최근 " + brief.echo.span + "회 · 직전 " + brief.echo.last + "회 코드 " + (brief.echo.numbers || []).join("·"));
     var cands = (brief.candidates || []).map(function (c, i) {
       return (i + 1) + ") " + pad2(c.n) + " 점수" + c.score + " [미시" + c.layers.micro + " 중주기" + c.layers.mid + " 대주기" + c.layers.macro + "] " + c.hz + "Hz·" + c.harmonic + "배음";
     });
     L.push("- 엔진 상위 후보 " + cands.length + "개: " + cands.join(" / "));
+  } else if (brief.mode === "solfeggio") {
+    var sol = brief.solfeggio || {};
+    L.push("- 🎵 솔페지오 9음계를 174Hz(근본) → 963Hz(왕관)까지 한 음씩 순서대로 흘려보낸 결과다. 여러 음에서 동시에 반응한 번호가 핵심이다.");
+    (sol.steps || []).forEach(function (st) {
+      L.push("  " + st.order + "음 " + st.label + " " + st.name + "(" + st.meaning + ") — 최고 " + pad2(st.topNumber) + "(" + st.topPct + "%) · 반응 " +
+        (st.reactions || []).map(function (r) { return pad2(r.n) + "(" + r.pct + "%)"; }).join(" "));
+    });
+    L.push("- 9음계 누적 순위: " + (sol.ranking || []).map(function (d) {
+      return pad2(d.n) + "(" + d.count + "음·" + Math.round(d.sum) + "%)";
+    }).join(" / "));
+    L.push("- 엔진 집계 최다 반응: " + (brief.top || []).map(pad2).join("·") + " · 가장 세게 울린 음 " + ((sol.bestStep && sol.bestStep.label) || "-"));
   } else if (brief.mode === "pair") {
     L.push("- 발신원: 직전 " + brief.round + "회 당첨 " + (brief.sources || []).map(pad2).join("·") + " — 각 번호가 고유 주파수 코드로 파동을 낸다.");
     L.push("- 🛰️ 10행성 공전 배경파: " + (brief.planets && brief.planets.list ? brief.planets.list.map(function (pl, i) {
@@ -3726,6 +4027,10 @@ function tunePrompt(brief) {
     L.push("규칙: 번호 6개, 1~45 정수, 서로 다르게, 오름차순. 상위 후보를 중심으로 고르되 후보 밖에서 1개까지는 네 판단으로 골라도 된다.");
     L.push("출력: 다른 말 없이 JSON 한 줄만.");
     L.push('{"numbers":[12,18,24,31,37,42],"report":"은하·지구 프랙탈 2차 파동에서 포착… (현장 중계 2문장)","tune":{"layer":"중주기","phase":0.42,"picks":[{"n":12,"layer":"미시","why":"짧은 이유"}]}}');
+  } else if (brief.mode === "solfeggio") {
+    L.push("규칙: 번호 6개, 1~45 정수, 서로 다르게, 오름차순. 여러 음계에서 함께 반응한 번호(누적 1위)를 우선하고, 한 음에서만 강했던 번호는 한두 개까지만 반영한다.");
+    L.push("출력: 다른 말 없이 JSON 한 줄만.");
+    L.push('{"numbers":[7,16,23,28,34,41],"report":"174~963Hz를 한 음씩 흘려보내며 7음에서 함께 울린 번호를 잡았다… (현장 중계 2문장)","tune":{"layer":"솔페지오 8음","picks":[{"n":7,"why":"짧은 이유"}]}}');
   } else {
     L.push("규칙: 발신번호 6개마다 짝 1개. 짝은 1~45 정수, 서로 겹치지 않게. 발신 6개·고정수·제외수는 짝이 될 수 없다.");
     L.push("출력: 다른 말 없이 JSON 한 줄만.");
@@ -3805,7 +4110,7 @@ function parseTuneText(text, brief) {
     else if (obj.comment != null) report = String(obj.comment);
     tune = (obj.tune && typeof obj.tune === "object") ? obj.tune : null;
   }
-  if (!numbers.length && !pairs.length && brief.mode === "freq") {
+  if (!numbers.length && !pairs.length && (brief.mode === "freq" || brief.mode === "solfeggio")) {
     var cleaned = stripNoiseNumbers(raw);
     var lines = cleaned.split(/\n+/);
     for (var i = 0; i < lines.length; i++) {
@@ -3917,7 +4222,9 @@ function builtinTune(brief) {
   var layerText = "대주기 " + (e.macro == null ? "?" : e.macro) + " · 중주기 " + (e.mid == null ? "?" : e.mid) + " · 미시 " + (e.micro == null ? "?" : e.micro);
   var report = brief.mode === "pair"
     ? "직전 " + (brief.round || 0) + "회 6개가 낸 파동을 " + (brief.steps || PAIR_STEPS) + "스텝으로 끝까지 훑었습니다. 대주기 동반출현·중주기 잔향·미시 순간파동이 황금비로 겹친 짝만 락온했습니다."
-    : "은하 " + GALAXY_MHZ + "MHz × 지구 " + EARTH_SCHUMANN_HZ + "Hz 바탕 위에서 세 층의 파동이 황금비(1:φ:φ²)로 겹친 자리를 잡았습니다. " + layerText + " — 상위 공명 후보에서 " + numbers.map(pad2).join("·") + "를 골랐습니다.";
+    : (brief.mode === "solfeggio"
+      ? "솔페지오 " + ((brief.solfeggio && brief.solfeggio.stepCount) || SOLFEGGIO.length) + "음을 174Hz 근본에서 963Hz 왕관까지 한 음씩 흘려보냈습니다. 여러 음에서 함께 울린 번호를 세어 " + numbers.map(pad2).join("·") + "를 최종으로 잡았습니다."
+      : "은하 " + GALAXY_MHZ + "MHz × 지구 " + EARTH_SCHUMANN_HZ + "Hz 바탕 위에서 세 층의 파동이 황금비(1:φ:φ²)로 겹친 자리를 잡았습니다. " + layerText + " — 상위 공명 후보에서 " + numbers.map(pad2).join("·") + "를 골랐습니다.");
   return {
     ok: numbers.length === LOTTO_PICK, source: "builtin", label: "🌀 내장 프랙탈 엔진",
     numbers: numbers, pairs: pairs, picks: picks, report: report,
@@ -4212,7 +4519,7 @@ function orchestrateTune(brief, opts) {
   opts = opts || {};
   var started = nowMs();
   var fallback = builtinTune(brief);
-  if (!brief || (brief.mode !== "freq" && brief.mode !== "pair")) { fallback.ms = nowMs() - started; return Promise.resolve(fallback); }
+  if (!brief || (brief.mode !== "freq" && brief.mode !== "pair" && brief.mode !== "solfeggio")) { fallback.ms = nowMs() - started; return Promise.resolve(fallback); }
   if (typeof opts.call !== "function") { fallback.ms = nowMs() - started; return Promise.resolve(fallback); }
   return tuneAttempt(brief, { call: opts.call, keyInfo: opts.keyInfo }, opts.timeout || TUNE_TIMEOUT_MS).then(function (r) {
     if (r && r.ok) { r.tuned.ms = nowMs() - started; return r.tuned; }
@@ -4238,7 +4545,7 @@ function orchestrateTuneMulti(brief, attempts, opts) {
   opts = opts || {};
   var started = nowMs();
   var list = (attempts || []).filter(function (a) { return a && typeof a.call === "function"; });
-  if (!brief || (brief.mode !== "freq" && brief.mode !== "pair")) {
+  if (!brief || (brief.mode !== "freq" && brief.mode !== "pair" && brief.mode !== "solfeggio")) {
     var nb = builtinTune(brief); nb.ms = nowMs() - started; return Promise.resolve(nb);
   }
   if (!list.length) {
@@ -4482,6 +4789,12 @@ function committeePrompt(member, ctx) {
   lines.push("너는 로또 6/45 'AI 위원회' " + member.index + "번 위원 — " + persp.emoji + " " + persp.name + "다.");
   lines.push("관점: " + persp.brief + " 다른 위원과 상관없이 네 관점만 믿고 6개를 고른다.");
   lines.push("자료: " + ((ctx && ctx.statsLine) || committeeStatsLine(stats)));
+  if (ctx && ctx.extra && ctx.extra.length) {
+    lines.push("");
+    lines.push("추가 자료 — 이번 심의에 함께 보는 데이터:");
+    for (var x = 0; x < ctx.extra.length; x++) lines.push(String(ctx.extra[x]));
+    lines.push("위 추가 자료(9음계 반응)를 네 관점으로 해석해 번호를 고른다.");
+  }
   if (ctx && ctx.fixed && ctx.fixed.length) lines.push("반드시 포함할 고정수: " + ctx.fixed.join(", ") + " (6개 안에 꼭 넣는다)");
   if (ctx && ctx.excluded && ctx.excluded.length) lines.push("절대 넣지 말 제외수: " + ctx.excluded.join(", "));
   lines.push("규칙: 번호는 1~45 정수 6개, 서로 다르게, 오름차순. 실제 당첨을 보장하지 않는다는 태도를 지킨다.");
@@ -4761,7 +5074,8 @@ function runCommittee(opts) {
   var seed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
   var ctx = {
     stats: stats, fixed: sel.fixed, excluded: sel.excluded, seed: seed,
-    statsLine: committeeStatsLine(stats)
+    statsLine: committeeStatsLine(stats),
+    extra: (opts.extra || []).map(function (x) { return String(x); }).filter(function (x) { return x; })
   };
   var callOne = opts.callAI || function (member, prompt) {
     return callAI(member.provider, member.key, member.model, prompt, { timeout: opts.timeout || 26000, maxTokens: 700 });
@@ -4813,6 +5127,7 @@ function runCommittee(opts) {
       numbers: results[0] ? results[0].numbers.slice() : [],
       fixed: sel.fixed, excluded: sel.excluded, size: results.length,
       demo: results.every(function (r) { return r.demo; }),
+      forSolfeggio: !!(opts.extra && opts.extra.length),
       seed: seed, statsLine: ctx.statsLine, note: committeeMetaText(results)
     };
   });
@@ -5280,6 +5595,13 @@ var LottoCore = {
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
   commonNumbers: commonNumbers, historyCommon: historyCommon,
   FREQUENCIES: FREQUENCIES, frequencyProfile: frequencyProfile, harmonicFor: harmonicFor,
+  /* v19 🎵 솔페지오 9음계 — 174 · 285 · 396 · 417 · 528 · 639 · 741 · 852 · 963Hz */
+  SOLFEGGIO: SOLFEGGIO, SOLFEGGIO_BY_HZ: SOLFEGGIO_BY_HZ, SOLFEGGIO_TOP: SOLFEGGIO_TOP,
+  SOLFEGGIO_STEP_MS: SOLFEGGIO_STEP_MS, solfeggioProfile: solfeggioProfile, isSolfeggioHz: isSolfeggioHz,
+  solfeggioStep: solfeggioStep, solfeggioAggregate: solfeggioAggregate,
+  solfeggioLines: solfeggioLines, solfeggioBrief: solfeggioBrief, solfeggioAudioPlan: solfeggioAudioPlan,
+  SOLFEGGIO_KEY: SOLFEGGIO_KEY, solfeggioSnapshot: solfeggioSnapshot,
+  loadSolfeggio: loadSolfeggio, saveSolfeggio: saveSolfeggio, clearSolfeggio: clearSolfeggio,
   /* v16 🪐 작은 태양계 — 10개 천체 고유주파수 */
   PLANET_FREQUENCIES: PLANET_FREQUENCIES, PLANET_BY_HZ: PLANET_BY_HZ, PLANET_BY_ID: PLANET_BY_ID,
   planetProfile: planetProfile, isPlanetHz: isPlanetHz, PLANET_GAIN: PLANET_GAIN, PLANET_FOCUS: PLANET_FOCUS,
@@ -5317,6 +5639,7 @@ var LottoCore = {
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
   FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,
   freqBoardPut: freqBoardPut, freqBoardRows: freqBoardRows, freqBoardCommon: freqBoardCommon,
+  isBoardFrequency: isBoardFrequency,
   freqBoardCommonStats: freqBoardCommonStats, freqHistoryCommonStats: freqHistoryCommonStats,
   loadFreqBoard: loadFreqBoard, saveFreqBoard: saveFreqBoard, clearFreqBoard: clearFreqBoard,
   FAVORITES_KEY: FAVORITES_KEY, FAVORITE_MODES: FAVORITE_MODES, FAVORITE_MAX: FAVORITE_MAX,

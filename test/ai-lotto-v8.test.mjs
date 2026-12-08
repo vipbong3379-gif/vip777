@@ -856,7 +856,7 @@ test('v8 보존: 메뉴별 마지막 결과·주파수 결과표·내역·위원
     'runToad', 'runCommittee', 'LottoToad', 'LottoUniverse', 'manifest.json', 'sw.js']) {
     assert.ok(html.includes(part), part);
   }
-  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v33'));
+  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v34'));
 });
 
 test('v8 배포: ?v=8 파라미터로 열어도 동작하고 downloads/ai-lotto.html 이 www/lotto/index.html 과 같다', () => {
