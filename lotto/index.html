@@ -10247,8 +10247,10 @@ var LottoPair = (function () {
     var SOLAR_SCALE = 1.0;
     var solarGroup = new THREE.Group();
     solarGroup.name = "solarSystem";
-    /* 태양계는 공 12개 뒤쪽(z -2.6)에 깔린다 — 숫자 공이 항상 앞에서 읽힌다 */
+    /* 태양계는 공 12개 뒤쪽(z -2.6)에 깔리고, 궤도면을 30° 기울여
+       낮은 카메라에서도 타원 판으로 펼쳐 보인다 */
     solarGroup.position.set(0, 0, -2.6);
+    solarGroup.rotation.x = 0.52;
     scene.add(solarGroup);
     var planetDummy = new THREE.Object3D();
     var pWaveDummy = new THREE.Object3D();
