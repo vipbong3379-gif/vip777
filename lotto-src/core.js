@@ -707,31 +707,31 @@ var PLANET_FREQUENCIES = [
     au: 0,     period: 0,       size: 0.62, ecc: 0,    digits: [1, 2, 6],
     desc: "태양의 낮은 도 — 항성의 심장이 내는 126.22Hz" },
   { id: "mercury", name: "수성",   emoji: "☿️", hz: 141.27, color: "#c9c2b6", kind: "행성",
-    au: 0.387, period: 0.2408,  size: 0.13, ecc: 0.09, digits: [1, 4, 7],
+    au: 0.387, period: 0.2408,  size: 0.20, ecc: 0.09, digits: [1, 4, 7],
     desc: "가장 빠른 행성 — 141.27Hz로 88일에 한 바퀴" },
   { id: "venus",   name: "금성",   emoji: "♀️", hz: 221.23, color: "#f4c96b", kind: "행성",
-    au: 0.723, period: 0.6152,  size: 0.21, ecc: 0.03, digits: [2, 1, 3],
+    au: 0.723, period: 0.6152,  size: 0.30, ecc: 0.03, digits: [2, 1, 3],
     desc: "샛별 금성 — 221.23Hz, 열의 행성" },
   { id: "earth",   name: "지구",   emoji: "🌍", hz: 136.10, color: "#4ea8de", kind: "행성",
-    au: 1.0,   period: 1.0,     size: 0.23, ecc: 0.017, digits: [1, 3, 6], alt: 7.83,
+    au: 1.0,   period: 1.0,     size: 0.34, ecc: 0.017, digits: [1, 3, 6], alt: 7.83,
     desc: "공전 한 해의 음 136.10Hz × 지구의 심박 슈만 공명 7.83Hz" },
   { id: "moon",    name: "달",     emoji: "🌙", hz: 210.42, color: "#d8dfe9", kind: "위성", moonOf: "earth",
-    au: 1.0,   period: 0.0748,  size: 0.09, ecc: 0.055, digits: [2, 1, 4],
+    au: 1.0,   period: 0.0748,  size: 0.14, ecc: 0.055, digits: [2, 1, 4],
     desc: "지구를 도는 달 — 210.42Hz, 27.3일의 삭망" },
   { id: "mars",    name: "화성",   emoji: "♂️", hz: 144.72, color: "#e2694b", kind: "행성",
-    au: 1.524, period: 1.8808,  size: 0.16, ecc: 0.093, digits: [1, 4, 7],
+    au: 1.524, period: 1.8808,  size: 0.24, ecc: 0.093, digits: [1, 4, 7],
     desc: "붉은 행성 — 144.72Hz, 687일의 공전" },
   { id: "jupiter", name: "목성",   emoji: "♃",  hz: 183.58, color: "#d9a066", kind: "행성",
-    au: 5.203, period: 11.862,  size: 0.40, ecc: 0.049, digits: [1, 8, 5],
+    au: 5.203, period: 11.862,  size: 0.62, ecc: 0.049, digits: [1, 8, 5],
     desc: "줄무늬와 대적점의 거인 — 183.58Hz, 11.9년의 공전" },
   { id: "saturn",  name: "토성",   emoji: "♄",  hz: 147.85, color: "#e6cf8a", kind: "행성", ring: true,
-    au: 9.537, period: 29.457,  size: 0.34, ecc: 0.056, digits: [1, 4, 7],
+    au: 9.537, period: 29.457,  size: 0.50, ecc: 0.056, digits: [1, 4, 7],
     desc: "고리를 두른 행성 — 147.85Hz, 29.5년의 공전" },
   { id: "uranus",  name: "천왕성", emoji: "⛢",  hz: 207.36, color: "#7fe3d4", kind: "행성",
-    au: 19.19, period: 84.011,  size: 0.24, ecc: 0.047, digits: [2, 3, 6],
+    au: 19.19, period: 84.011,  size: 0.36, ecc: 0.047, digits: [2, 3, 6],
     desc: "청록빛 얼음 거인 — 207.36Hz, 84년의 공전" },
   { id: "neptune", name: "해왕성", emoji: "♆",  hz: 211.44, color: "#4a6fe0", kind: "행성",
-    au: 30.07, period: 164.79,  size: 0.23, ecc: 0.009, digits: [2, 1, 4],
+    au: 30.07, period: 164.79,  size: 0.34, ecc: 0.009, digits: [2, 1, 4],
     desc: "가장 먼 짙푸른 행성 — 211.44Hz, 165년의 공전" }
 ];
 var PLANET_BY_HZ = {}, PLANET_BY_ID = {};
@@ -1038,7 +1038,7 @@ function fractalRingRadii(base, count) {
    같은 함수가 3D(three3d.js)와 2D 폴백, 테스트에 함께 쓰인다. */
 var PLANET_SPEED_BASE = 0.22;     /* 지구(1년)의 각속도 rad/s */
 var PLANET_SPEED_EXP = 0.62;      /* 주기가 길수록 느려지는 정도(압축) */
-var PLANET_MOON_GAP = 0.24;       /* 지구 지름 밖 달 궤도 반지름 */
+var PLANET_MOON_GAP = 0.55;       /* 지구 지름 밖 달 궤도 반지름 */
 var _planetSpecCache = null;
 
 /* AU → 무대 반지름 (수성 1.72 … 해왕성 5.13, 태양 0) */
