@@ -10285,11 +10285,11 @@ var LottoPair = (function () {
     solarGroup.add(planetMesh);
 
     /* 태양 — 무대 한가운데 작은 항성 + 코로나 */
-    var sunMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 22, 14), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
+    var sunMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 22, 14), new THREE.MeshBasicMaterial({ color: 0xffd24a }));
     solarGroup.add(sunMesh);
     var sunCorona = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: K.glowTexture("pairSun", "rgba(255,248,210,1)", "rgba(255,176,58,0.5)"),
-      transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending
+      map: K.glowTexture("pairSun", "rgba(255,220,120,1)", "rgba(255,140,30,0.5)"),
+      transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending
     }));
     sunCorona.scale.set(1.7, 1.7, 1);
     solarGroup.add(sunCorona);
@@ -10377,7 +10377,7 @@ var LottoPair = (function () {
         transparent: true, opacity: 0.86, depthWrite: false, depthTest: false
       });
       var lspr0 = new THREE.Sprite(lmat0);
-      lspr0.scale.set(2.0, 0.5, 1);
+      lspr0.scale.set(1.45, 0.36, 1);
       lspr0.renderOrder = 4;
       solarGroup.add(lspr0);
       planetBadges.push({ pl: lpl0, sprite: lspr0, mat: lmat0 });
