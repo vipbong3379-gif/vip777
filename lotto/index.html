@@ -146,6 +146,9 @@ b { font-weight: 800; }
 /* v16 🪐 작은 태양계 — 주파수 무대를 시원하게 키운다 (모바일 368px, 넓은 화면 470px) */
 .stage.solar { min-height: 368px; }
 @media (min-width: 720px) { .stage.solar { min-height: 470px; } }
+/* v17 🛰️ 1:1 공명 무대는 태양계 + 발신·짝꿍 공 12개가 함께 서도록 한 칸 더 높다 */
+.stage.solar.pair { min-height: 400px; }
+@media (min-width: 720px) { .stage.solar.pair { min-height: 500px; } }
 #stageCanvas { display: block; width: 100%; height: auto; touch-action: manipulation; }
 .stage-status { display: flex; align-items: center; gap: 6px; padding: 6px 13px 0; min-height: 20px; }
 .stage-status:empty { display: none; }
@@ -10241,9 +10244,12 @@ var LottoPair = (function () {
        천체(1) · 태양(1) · 코로나(1) · 목성 판(1) · 토성 고리(1) · 궤도선(1) · 달 궤도(1)
        · 행성 파문(1) · 이름 라벨 9 = 17장 (예산 96 안). */
     var SOLAR = (CORE && CORE.planetSpec) ? CORE.planetSpec() : [];
-    var SOLAR_SCALE = 0.46;
+    var SOLAR_SCALE = 0.5;
     var solarGroup = new THREE.Group();
     solarGroup.name = "solarSystem";
+    /* 무대 카메라가 낮게(phi 0.14) 떠 있어 궤도면을 살짝 기울인다 —
+       태양계가 한 줄로 눌리지 않고 타원 판으로 펼쳐 보인다 */
+    solarGroup.rotation.x = 0.34;
     scene.add(solarGroup);
     var planetDummy = new THREE.Object3D();
     var pWaveDummy = new THREE.Object3D();
@@ -12205,7 +12211,10 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
     $("#hzRow").hidden = id !== "freq";
     if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = id !== "freq";
     /* v16 🪐 주파수 무대는 작은 태양계가 들어가도록 더 높게 / v17 🛰️ 1:1 공명 무대도 같은 태양계를 품는다 */
-    if ($("#stage")) $("#stage").classList.toggle("solar", id === "freq" || id === "pair");
+    if ($("#stage")) {
+      $("#stage").classList.toggle("solar", id === "freq" || id === "pair");
+      $("#stage").classList.toggle("pair", id === "pair");
+    }
     $("#freqBoard").hidden = id !== "freq";
     if (id === "freq") renderFreqBoard();
     $("#toadWrap").hidden = id !== "toad";
