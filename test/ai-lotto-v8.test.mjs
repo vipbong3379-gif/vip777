@@ -59,7 +59,7 @@ const yesterday = C.localDateKey(yesterdayTs);
 
 test('v8 누적: 1회·2회·3회 발급해도 앞 회차가 사라지지 않고 최신 회차가 맨 위에 쌓인다', () => {
   let map = C.loadModeHistory();
-  assert.deepEqual(Object.keys(map).sort(), ['anomaly', 'committee', 'freq', 'multi', 'toad']);
+  assert.deepEqual(Object.keys(map).sort(), ['anomaly', 'committee', 'freq', 'multi', 'pair', 'toad']);
   assert.deepEqual(plain(map.multi), []);
 
   map = C.modeHistoryPut(map, 'multi', res('multi', [[3, 5, 18, 27, 40, 41]]));
@@ -250,11 +250,11 @@ test('v8 초기화: 메뉴별 초기화는 그 메뉴만 비운다', () => {
 });
 
 test('v8 메뉴: 여섯 번째 탭이 추첨 엔진 5개와 분리되어 준비돼 있다 (v11 에서 ⭐ 내 관심표로 이름을 바꿈)', () => {
-  assert.equal(C.MODES.length, 5, '추첨 엔진은 그대로 5개');
-  assert.equal(C.TABS.length, 6, '화면 탭은 6개');
-  assert.equal(C.TABS[5].id, 'total');
-  assert.equal(C.TABS[5].emoji, '⭐');
-  assert.equal(C.TABS[5].name, '내 관심표');
+  assert.equal(C.MODES.length, 6, '추첨 엔진은 6개 (v14 에서 1:1 공명 추가)');
+  assert.equal(C.TABS.length, 7, '화면 탭은 7개');
+  assert.equal(C.TABS[6].id, 'total');
+  assert.equal(C.TABS[6].emoji, '⭐');
+  assert.equal(C.TABS[6].name, '내 관심표');
   assert.equal(C.MODE_RESULT_MODES.indexOf('total'), -1, 'total 은 발급 결과 저장 대상이 아니다');
   assert.equal(C.modeShort('multi'), '다중');
   assert.equal(C.modeShort('freq'), '주파');
@@ -691,7 +691,7 @@ function withKey(app) {
 
 test('v8 AI: 해설은 메뉴별로 따로 저장되고 서로 섞이지 않는다 (코어)', () => {
   let map = C.loadModeAI();
-  assert.deepEqual(Object.keys(map).sort(), ['anomaly', 'committee', 'freq', 'multi', 'toad', 'total']);
+  assert.deepEqual(Object.keys(map).sort(), ['anomaly', 'committee', 'freq', 'multi', 'pair', 'toad', 'total']);
   map = C.modeAIPut(map, 'freq', '주파수 해설', 'Gemini · g');
   map = C.modeAIPut(map, 'toad', '두꺼비 해설', 'Claude · c');
   assert.equal(C.modeAIGet(map, 'freq').text, '주파수 해설');
@@ -856,7 +856,7 @@ test('v8 보존: 메뉴별 마지막 결과·주파수 결과표·내역·위원
     'runToad', 'runCommittee', 'LottoToad', 'LottoUniverse', 'manifest.json', 'sw.js']) {
     assert.ok(html.includes(part), part);
   }
-  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v28'));
+  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v29'));
 });
 
 test('v8 배포: ?v=8 파라미터로 열어도 동작하고 downloads/ai-lotto.html 이 www/lotto/index.html 과 같다', () => {

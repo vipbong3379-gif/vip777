@@ -30,7 +30,9 @@ var MODES = [
   { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 황금 연못 디오라마",
     desc: "황금 두꺼비가 삼키고 💩로 배출" },
   { id: "committee", emoji: "🏛️", name: "AI 위원회", tag: "2~5인 가변 위원회 · 공통 번호",
-    desc: "키를 넣은 수만큼 2~5인 위원이 각자 6개를 뽑고, 겹친 번호를 모은다" }
+    desc: "키를 넣은 수만큼 2~5인 위원이 각자 6개를 뽑고, 겹친 번호를 모은다" },
+  { id: "pair",      emoji: "⚛️", name: "1:1 공명", tag: "직전 회차 1:1 짝 · 정밀 스캔",
+    desc: "직전 회차 당첨번호 6개가 저마다 가장 강하게 공명하는 숫자 1개씩을 불러낸다" }
 ];
 
 /* ═══════════════ 두꺼비 동작 타이머 (v2 슬로우 · v6 무떨림) ═══════════════
@@ -102,7 +104,7 @@ function toadMotion(t, opt) {
     scaleZ: 1 + belly * 0.04 + squat * 0.04
   };
 }
-var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", total: "⭐ 내 관심표" };
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", pair: "⚛️ 1:1 공명", total: "⭐ 내 관심표" };
 
 /* ═══════════════ v12: 🐸 유리 통 속 버블 회전 ═══════════════
    두꺼비의 유리 항아리 안 45개 공이 수조 속 거품처럼 바닥에서 위로 떠오르며
@@ -902,6 +904,250 @@ function toadEchoWeights(pool, draws) {
   return w;
 }
 
+/* ═══════════════ v14 ⚛️ 1:1 공명 — 직전 회차 6개가 저마다 가장 강하게
+   공명하는 숫자 '단 1개'씩을 정밀 스캔으로 불러낸다 ═══════════════
+   사용자 구상: "우주 주파수와 지구 주파수를 깔아 두고 각 숫자에 고유 주파수를 부여한 뒤,
+   직전 회차 당첨번호들을 주파수로 변환해 각 숫자 하나하나에 가장 크게 반응하는 숫자
+   하나씩만 뽑아내는 방법".
+
+   · 바탕 장 — 🌌 은하 수소선 1,420.4MHz + 🌍 지구 슈만 공명 7.83Hz 두 파동이 늘 깔린다.
+   · 발신원 — 직전 회차 당첨번호 6개(w). 저마다 고유 주파수 코드(numberCode)로 파동을 낸다.
+   · 후보 — 1~45 의 n. 저마다 고유 진동수·배음·위상을 가진 수신기다.
+   · 공명도 = ① 배음·화음 친화도(같은 배음·배수 배음·단순 음정 비) ×
+                ② 시간 구간 정밀 적분(은하·지구 바탕 + 발신 w + 후보 n 의 보강 간섭 에너지).
+
+   ■ 속도보다 정밀 (v14 사용자 지시)
+     대충 적분하거나 짧은 스텝으로 건너뛰지 않는다. 한 짝을 찾을 때 PAIR_STEPS(360) 개의
+     시간 표본으로 4.8초 구간을 끝까지 훑고, 후보 1~45 를 하나도 남기지 않고 전부 계산해
+     '진짜 가장 강하게 공명한 단 1개'를 고른다. 고른 1개는 그 발신번호의 후보 중 최고점이며,
+     2위와의 차이(마진)도 함께 남겨 화면에서 확인할 수 있다.
+   ■ 매 발급마다 살아 있는 짝
+     시드에서 우주·지구 바탕 위상과 발신·수신 위상을 조금씩(±1.25rad) 흔들어, 같은 직전
+     회차라도 매번 똑같은 6개만 고정되지 않게 한다. 번호 고유 진동수·배음·위상은 고정이다. */
+var PAIR_STEPS = 360;          /* 한 짝을 찾을 때 시간 해상도 — 정밀 스캔(최소 240 이상) */
+var PAIR_MIN_STEPS = 240;      /* 이보다 성기면 '정밀 스캔'이라 부르지 않는다 */
+var PAIR_SPAN = 4.8;           /* 한 번의 스캔이 훑는 시간 구간(초) */
+var PAIR_PHASE_JITTER = 1.25;  /* 발급마다 흔들리는 위상 폭(rad) */
+var PAIR_TIMING = { intro: 0.8, scan: 1.25, lock: 0.65 };  /* 한 짝당 차분한 스캔·락온 박자(초) */
+var PAIR_CEILING = 0.64;       /* 공명도 100% 로 보는 이론 상한 — 실측 최고점 기준 */
+var PAIR_SOURCES = 6;          /* 직전 회차 당첨번호 6개가 발신원 */
+
+/* 단순 음정 비 — 1(같은 음) · 2(옥타브) · 3/2(완전5도) · 4/3(완전4도) · 5/4·6/5(3도) … */
+var PAIR_CHORDS = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75, 1.25, 0.8, 5 / 3, 0.6, 3, 1 / 3];
+
+var _pairPos = null;
+function pairPositions() {
+  if (!_pairPos) _pairPos = nodeLayout();
+  return _pairPos;
+}
+
+/* 직전 회차 — 보너스를 뺀 당첨번호 6개만 쓴다(사용자 구상: 1 2 3 4 5 6 이었다면 그 6개) */
+function pairLatest(draws) {
+  var list = draws && draws.length ? draws : ((typeof defaultStats === "function") ? defaultStats().draws : []);
+  list = list || [];
+  for (var i = list.length - 1; i >= 0; i--) {
+    var d = list[i];
+    if (d && d.nums && d.nums.length >= LOTTO_PICK) return d;
+  }
+  return null;
+}
+
+/* 배음 친화도 — 배음이 같거나 서로 배수(1:2, 1:3 …)면 강하게 붙는다 */
+function pairHarmonicAffinity(cw, cn) {
+  var gap = Math.abs(cw.harmonic - cn.harmonic);
+  var kin = (cw.harmonic % cn.harmonic === 0 || cn.harmonic % cw.harmonic === 0) ? 1 : 0;
+  return clamp(0.28 + 0.46 * kin + 0.30 * (1 - gap / 6), 0, 1);
+}
+
+/* 화음 친화도 — 진동수 비가 단순 음정에 가까울수록 크다 (옥타브·5도·4도·3도) */
+function pairChordAffinity(ratio) {
+  if (!isFinite(ratio) || ratio <= 0) return 0;
+  var target = Math.log2(ratio);
+  var best = 0;
+  for (var i = 0; i < PAIR_CHORDS.length; i++) {
+    var d = Math.abs(target - Math.log2(PAIR_CHORDS[i]));
+    var v = 1 - Math.min(1, d * 5.2);
+    if (v > best) best = v;
+  }
+  return clamp(best, 0, 1);
+}
+
+/* 발급마다 바뀌는 위상 — 바탕(은하·지구)은 온전히, 발신·수신은 ±PAIR_PHASE_JITTER 만큼 */
+function pairPhases(seed) {
+  var rng = makeRng(hashSeed(seed == null ? "pair" : seed));
+  var src = zeros(46), local = zeros(46);
+  var bgG = rng() * Math.PI * 2;
+  var bgE = rng() * Math.PI * 2;
+  for (var n = 1; n <= 45; n++) {
+    src[n] = (rng() - 0.5) * 2 * PAIR_PHASE_JITTER;
+    local[n] = (rng() - 0.5) * 2 * PAIR_PHASE_JITTER;
+  }
+  return { bgG: bgG, bgE: bgE, src: src, local: local, seed: hashSeed(seed == null ? "pair" : seed) };
+}
+
+/* 시간 구간 정밀 적분 — 은하·지구 바탕 + 발신 w 파동 + 후보 n 파동의 보강 간섭.
+   360 스텝으로 4.8초를 끝까지 훑어 평균(지속 공명)과 최고점(순간 보강)을 함께 낸다. */
+function pairIntegrate(w, n, ph, steps, span) {
+  var cw = numberCode(w), cn = numberCode(n);
+  var pos = pairPositions();
+  var pw = pos[w] || { x: 0.5, y: 0.5, ring: 1 };
+  var pn = pos[n] || { x: 0.5, y: 0.5, ring: 1 };
+  var dx = pn.x - pw.x, dy = pn.y - pw.y;
+  var delay = Math.sqrt(dx * dx + dy * dy) * 7.4;   /* w 에서 n 까지 파동이 건너가는 지연 */
+  var radial = pn.ring;                              /* 고리마다 바탕 파동의 위상이 다르다 */
+  var wBeat = cw.hz / 9, nBeat = cn.hz / 9;          /* 0.33~3.0Hz 의 느린 맥동으로 편 파동 */
+  var S = Math.max(1, Math.round(steps || PAIR_STEPS));
+  var SP = span || PAIR_SPAN;
+  var sum = 0, peak = 0;
+  for (var s = 0; s < S; s++) {
+    var t = (s / (S - 1)) * SP;
+    var galaxy = Math.sin(2 * Math.PI * GALAXY_BEAT * t + ph.bgG - radial * 1.32);
+    var earth = Math.sin(2 * Math.PI * EARTH_BEAT * t + ph.bgE + radial * 0.94);
+    var emit = Math.sin(2 * Math.PI * wBeat * t + cw.phase + ph.src[w]);
+    var recv = Math.sin(2 * Math.PI * nBeat * t + cn.phase + ph.local[n] - delay);
+    var field = ((galaxy + earth) * 0.5) * 0.54 + ((emit + recv) * 0.5) * 0.46;
+    var inst = field * field;                        /* 보강 간섭의 세기 0~1 */
+    sum += inst;
+    if (inst > peak) peak = inst;
+  }
+  var mean = sum / S;
+  return { mean: mean, peak: peak, energy: 0.62 * mean + 0.38 * peak, steps: S };
+}
+
+/* 스캔·락온 타임라인 — 3D·2D·화면·테스트가 같은 박자를 쓴다.
+   한 번호씩 scan(1.25초) → lock(0.65초) 순서로 6개를 차분하게 넘긴다. */
+function pairTimeline(t, count, timing) {
+  var T = timing || PAIR_TIMING;
+  var n = count || PAIR_SOURCES;
+  var step = T.scan + T.lock;
+  var total = T.intro + n * step;
+  if (!(t > 0)) return { phase: "idle", index: -1, progress: 0, lockP: 0, total: total, elapsed: 0 };
+  if (t < T.intro) return { phase: "intro", index: -1, progress: t / T.intro, lockP: 0, total: total, elapsed: t };
+  var rel = t - T.intro;
+  var i = Math.floor(rel / step);
+  if (i >= n) return { phase: "done", index: n - 1, progress: 1, lockP: 1, total: total, elapsed: t };
+  var w = rel - i * step;
+  if (w < T.scan) return { phase: "scan", index: i, progress: w / T.scan, lockP: 0, total: total, elapsed: t };
+  return { phase: "lock", index: i, progress: 1, lockP: clamp((w - T.scan) / T.lock, 0, 1), total: total, elapsed: t };
+}
+
+function pairPercent(score) {
+  var pct = (score / PAIR_CEILING) * 100;
+  pct = Math.round(pct * 10) / 10;          /* 소수 첫째 자리까지 — 2위와의 차이도 보인다 */
+  return clamp(pct, 1, 99.9);
+}
+
+/* 발신번호 w ↔ 후보 n 의 공명도 — 화면·테스트가 같은 함수를 쓴다 */
+function pairResonance(w, n, ph, steps, span) {
+  var cw = numberCode(w), cn = numberCode(n);
+  var harmonic = pairHarmonicAffinity(cw, cn);
+  var chord = pairChordAffinity(cn.hz / cw.hz);
+  var affinity = clamp(0.52 * harmonic + 0.48 * chord, 0, 1);
+  var integ = pairIntegrate(w, n, ph || pairPhases(1), steps, span);
+  var score = affinity * (0.34 + 0.66 * integ.energy);
+  return {
+    w: w, n: n, score: score, pct: pairPercent(score),
+    affinity: affinity, harmonic: harmonic, chord: chord,
+    mean: integ.mean, peak: integ.peak, energy: integ.energy,
+    hz: cn.hz, srcHz: cw.hz, harmonicOrder: cn.harmonic, srcHarmonic: cw.harmonic
+  };
+}
+
+/* ⚛️ 1:1 공명 발급
+   직전 회차 6개를 순서대로 하나씩 발신원으로 세우고, 그 발신원마다 후보 전부를
+   PAIR_STEPS 로 정밀 스캔해 가장 강하게 공명한 단 1개를 락온한다. 이미 고정수이거나
+   앞선 발신원이 데려간 번호는 후보에서 빠지고, 제외수는 처음부터 후보가 아니다. */
+function runPair(opts) {
+  opts = opts || {};
+  var sel = normalizeSelection(opts.fixed, opts.excluded);
+  if (!sel.ok) return { ok: false, message: sel.message };
+  var stats = opts.stats || defaultStats();
+  var latest = pairLatest(stats && stats.draws ? stats.draws : null);
+  if (!latest) return { ok: false, message: "직전 회차 당첨번호가 없어 1:1 공명을 계산하지 못했습니다." };
+  var sources = cleanResultNumbers(latest.nums).slice(0, PAIR_SOURCES);
+  if (sources.length < PAIR_SOURCES) return { ok: false, message: "직전 회차 당첨번호 6개를 읽지 못했습니다." };
+
+  var seedText = opts.seed == null ? (Math.random() + "") : opts.seed;
+  var seed = hashSeed(seedText);
+  var ph = pairPhases(seedText);
+  var sourceSet = {};
+  var i;
+  for (i = 0; i < sources.length; i++) sourceSet[sources[i]] = 1;
+  var reserved = {};
+  for (i = 0; i < sel.fixed.length; i++) reserved[sel.fixed[i]] = 1;
+
+  /* 후보 — 제외수·직전 회차 발신 6개·고정수는 뺀다. 발신한 공은 서로의 짝이 되지 않고
+     새 번호만 불러낸다(같은 공끼리 1:1 로 묶이면 짝의 의미가 사라진다). */
+  var pool = [];
+  for (var n = LOTTO_MIN; n <= LOTTO_MAX; n++) {
+    if (sel.excluded.indexOf(n) >= 0) continue;
+    if (sourceSet[n]) continue;
+    if (reserved[n]) continue;
+    pool.push(n);
+  }
+
+  var taken = {};
+  for (i = 0; i < sel.fixed.length; i++) taken[sel.fixed[i]] = 1;
+  var out = sel.fixed.slice();
+  var pairs = [];
+  var energy = zeros(46);
+  var scanned = 0;
+
+  for (var si = 0; si < sources.length && out.length < LOTTO_PICK; si++) {
+    var w = sources[si];
+    var best = null, second = null;
+    for (var pi = 0; pi < pool.length; pi++) {
+      var cand = pool[pi];
+      if (taken[cand]) continue;
+      var r = pairResonance(w, cand, ph);
+      scanned++;
+      if (!best || r.score > best.score) { second = best; best = r; }
+      else if (!second || r.score > second.score) second = r;
+    }
+    if (!best) break;
+    taken[best.n] = 1;
+    out.push(best.n);
+    energy[best.n] = best.score / (PAIR_CEILING || 1);
+    pairs.push({
+      from: w, to: best.n, pct: best.pct, score: best.score,
+      margin: second ? Math.round((best.pct - second.pct) * 10) / 10 : 0,
+      runnerUp: second ? second.n : 0,
+      runnerPct: second ? second.pct : 0,
+      hz: best.hz, harmonic: best.harmonic, chord: best.chord,
+      srcHz: best.srcHz, srcHarmonic: best.srcHarmonic
+    });
+  }
+
+  /* 이론상 나올 수 없는 경우(제외수가 너무 많아 후보가 모자람)만 안전하게 채운다 */
+  if (out.length < LOTTO_PICK) {
+    for (var f = LOTTO_MIN; f <= LOTTO_MAX && out.length < LOTTO_PICK; f++) {
+      if (taken[f] || sel.excluded.indexOf(f) >= 0) continue;
+      out.push(f); taken[f] = 1;
+    }
+  }
+  if (out.length < LOTTO_PICK) return { ok: false, message: "제외수가 너무 많아 6개를 채우지 못했습니다." };
+
+  var numbers = uniqSorted(out).slice(0, LOTTO_PICK);
+  var lastNo = Number(latest.no) || 0;
+  return {
+    ok: true, mode: "pair", numbers: numbers,
+    sources: sources.slice(), pairs: pairs.slice(0, PAIR_SOURCES),
+    round: lastNo, roundDate: latest.date || "",
+    steps: PAIR_STEPS, span: PAIR_SPAN, minSteps: PAIR_MIN_STEPS,
+    scan: {
+      steps: PAIR_STEPS, span: PAIR_SPAN, candidates: pool.length,
+      scanned: scanned, locks: pairs.length,
+      points: scanned * PAIR_STEPS
+    },
+    background: { galaxy: GALAXY_MHZ, earth: EARTH_SCHUMANN_HZ },
+    phases: ph, energy: energy, positions: pairPositions(),
+    fixed: sel.fixed, excluded: sel.excluded, seed: seed,
+    note: "직전 " + lastNo + "회 당첨 " + sources.join("·") + " — 각 번호마다 후보 " + pool.length +
+      "개를 " + PAIR_STEPS + "스텝으로 정밀 스캔해 가장 강하게 공명한 짝 " + pairs.length +
+      "쌍을 락온했습니다" + (sel.fixed.length ? " (🔒 고정수 " + sel.fixed.length + "개가 먼저 자리를 잡음)" : "")
+  };
+}
+
 /* ═══════════════ v6 주파수별 공명 결과표 ═══════════════
    주파수를 바꿔 가며 뽑아도 표에는 주파수마다 한 줄씩 남는다.
    같은 주파수를 다시 뽑으면 그 줄만 새 번호로 갱신되고,
@@ -1016,11 +1262,11 @@ function clearFreqBoard() { storeRemove(FREQ_BOARD_KEY); return {}; }
    주파수를 넣는다 — 같은 6개가 다른 주파수 줄에 나와도 각각 담긴다.
    저장 모양: [ { key, mode, label, numbers:[6], hz, at } ] — 담은 순서를 그대로 지킨다. */
 var FAVORITES_KEY = "lotto_favorites_v1";
-var FAVORITE_MODES = ["multi", "anomaly", "toad", "committee", "freq"];
+var FAVORITE_MODES = ["multi", "anomaly", "toad", "committee", "freq", "pair"];
 var FAVORITE_MAX = 60;
 var FAVORITE_MODE_LABEL = {
   multi: "🌌 다중통계", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비",
-  committee: "🏛️ AI 위원회", freq: "〰️ 주파수"
+  committee: "🏛️ AI 위원회", freq: "〰️ 주파수", pair: "⚛️ 1:1 공명"
 };
 
 function favoriteKey(mode, numbers, hz) {
@@ -1184,7 +1430,7 @@ function favoritesClear() { storeRemove(FAVORITES_KEY); return []; }
      · 게임형: { mode, at, games:[{numbers, hz, summary, lines}], fixed, excluded, ai, aiMeta }
      · 위원회: { mode:"committee", at, note, demo, size, members:[…], common, fixed, excluded } */
 var MODE_RESULTS_KEY = "lotto_mode_results_v1";
-var MODE_RESULT_MODES = ["multi", "freq", "anomaly", "toad", "committee"];
+var MODE_RESULT_MODES = ["multi", "freq", "anomaly", "toad", "committee", "pair"];
 
 function cleanResultNumbers(list) {
   var out = [];
@@ -1246,6 +1492,28 @@ function modeResultSnapshot(mode, res) {
       row.lines = game.lines.slice(0, 6).map(function (ln) {
         return { icon: String(ln.icon || ""), title: String(ln.title || ""), detail: String(ln.detail || "") };
       });
+    }
+    /* v14 ⚛️ 1:1 공명 — 직전 회차 번호 → 짝꿍 번호·공명도까지 스냅숏에 남긴다.
+       탭을 오갔다 돌아와도 1:1 매칭 카드가 그대로 되살아난다. */
+    if (game.pairs && game.pairs.length) {
+      row.pairs = game.pairs.slice(0, PAIR_SOURCES).map(function (p) {
+        p = p || {};
+        return {
+          from: Number(p.from) || 0, to: Number(p.to) || 0,
+          pct: Number(p.pct) || 0, margin: Number(p.margin) || 0,
+          runnerUp: Number(p.runnerUp) || 0, runnerPct: Number(p.runnerPct) || 0,
+          hz: Number(p.hz) || 0, harmonic: Number(p.harmonic) || 0
+        };
+      });
+    }
+    if (game.sources && game.sources.length) row.sources = cleanResultNumbers(game.sources);
+    if (game.round) row.round = Number(game.round) || 0;
+    if (game.steps) row.steps = Number(game.steps) || 0;
+    if (game.scan && typeof game.scan === "object") {
+      row.scan = {
+        steps: Number(game.scan.steps) || 0, span: Number(game.scan.span) || 0,
+        candidates: Number(game.scan.candidates) || 0, scanned: Number(game.scan.scanned) || 0
+      };
     }
     games.push(row);
   }
@@ -1314,7 +1582,7 @@ var MODE_HISTORY_KEY = "lotto_mode_history_v1";
 /* v10: 주파수는 한 바퀴에 7줄(3·6·9·369·639·963·은하×지구)이라 10회만 돌려도 70회가 쌓인다.
    60 에서 자르면 '10회 전부'가 60회로 줄어들므로 200회까지 보관한다(5메뉴 ≈ 200KB). */
 var MODE_HISTORY_MAX = 200;     /* 메뉴마다 최근 200회까지 보관 */
-var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "두꺼비", committee: "위원회", total: "총통계" };
+var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "두꺼비", committee: "위원회", pair: "1:1", total: "총통계" };
 
 /* 여섯 번째 메뉴 — 추첨 엔진이 아니라 오늘의 집계 화면이라 MODES 와 분리한다.
    MODES(추첨 엔진 5개)는 테스트·엔진 선택이 그대로 쓰고, 화면 탭은 TABS 를 쓴다. */
@@ -2149,6 +2417,7 @@ function issueSet(mode, opts) {
   if (mode === "freq") return runFrequency(opts);
   if (mode === "anomaly") return runAnomaly(opts);
   if (mode === "toad") return runToad(opts);
+  if (mode === "pair") return runPair(opts);
   return runMultiUniverse(opts);
 }
 
@@ -3494,6 +3763,7 @@ var LottoCore = {
   parseRawDraws: parseRawDraws, mergeDraws: mergeDraws, validateDrawInput: validateDrawInput,
   computeStats: computeStats, decadeIndex: decadeIndex, decadeLabel: decadeLabel,
   makeRng: makeRng, hashSeed: hashSeed, clamp: clamp, sumOf: sumOf, mean: mean,
+  cleanResultNumbers: cleanResultNumbers,
   uniqSorted: uniqSorted, shuffleRng: shuffleRng, pickWeighted: pickWeighted,
   normalizeSelection: normalizeSelection, candidatesFor: candidatesFor,
   baseScores: baseScores, cutTo: cutTo, snapshotScores: snapshotScores,
@@ -3526,6 +3796,13 @@ var LottoCore = {
   ECHO_ROUNDS: ECHO_ROUNDS, ECHO_WEIGHTS: ECHO_WEIGHTS, ECHO_GAIN: ECHO_GAIN, TOAD_ECHO_BIAS: TOAD_ECHO_BIAS,
   ECHO_PALETTE: ECHO_PALETTE, numberCode: numberCode, echoRecent: echoRecent, echoField: echoField,
   echoInfo: echoInfo, toadEchoWeights: toadEchoWeights,
+  PAIR_STEPS: PAIR_STEPS, PAIR_MIN_STEPS: PAIR_MIN_STEPS, PAIR_SPAN: PAIR_SPAN,
+  PAIR_CEILING: PAIR_CEILING, PAIR_SOURCES: PAIR_SOURCES, PAIR_PHASE_JITTER: PAIR_PHASE_JITTER,
+  PAIR_TIMING: PAIR_TIMING,
+  pairLatest: pairLatest, pairPhases: pairPhases, pairResonance: pairResonance,
+  pairHarmonicAffinity: pairHarmonicAffinity, pairChordAffinity: pairChordAffinity,
+  pairIntegrate: pairIntegrate, pairPercent: pairPercent, runPair: runPair,
+  pairTimeline: pairTimeline,
   GALAXY_MHZ: GALAXY_MHZ, EARTH_SCHUMANN_HZ: EARTH_SCHUMANN_HZ, COSMIC_HZ: COSMIC_HZ,
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,
   FREQ_BOARD_KEY: FREQ_BOARD_KEY, freqBoardKey: freqBoardKey, freqBoardOrder: freqBoardOrder,

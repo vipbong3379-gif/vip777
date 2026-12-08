@@ -99,13 +99,18 @@
           <button id="viewBadge3" class="view-badge" type="button">🧊 3D</button>
           <div class="toad-caption" id="councilCaption">🏛️ 황금 45구체 코어가 위원들을 기다리고 있습니다</div>
         </div>
+        <!-- v14: ⚛️ 1:1 공명 — 직전 회차 6개가 짝 1개씩을 불러내는 정밀 스캔 무대 -->
+        <div class="pair-wrap" id="pairWrap" hidden>
+          <canvas id="pairCanvas" aria-label="3D 1:1 공명 정밀 스캔 우주 무대"></canvas>
+          <button id="viewBadge4" class="view-badge" type="button">🧊 3D</button>
+          <div class="pair-badge" id="pairBadge">🎯 직전 회차 당첨번호</div>
+        </div>
       </div>
 
       <div class="stage-foot">
         <div class="ov-bars" id="ovBars" hidden><div class="ov-bar"><i id="ovBar1"></i></div><div class="ov-bar red"><i id="ovBar2"></i></div></div>
         <div class="counter" id="stageCounter">후보 <b>45</b> → <b>6</b></div>
-        <div class="hz-row" id="hzRow" hidden>
-          <button type="button" data-hz="3" class="hz on">3Hz</button>
+        <div class="hz-row" id="hzRow" hidden>          <button type="button" data-hz="3" class="hz on">3Hz</button>
           <button type="button" data-hz="6" class="hz">6Hz</button>
           <button type="button" data-hz="9" class="hz">9Hz</button>
           <button type="button" data-hz="369" class="hz">369Hz</button>
@@ -116,6 +121,12 @@
           <span class="hz-note" id="hzNote">파동을 고르고 발급을 누르세요</span>
         </div>
         <div class="stage-caption" id="stageCaption">🌌 45개 후보가 단계별로 줄어들며 6자리가 남는 과정을 보여 줍니다.</div>
+        <!-- v14: ⚛️ 1:1 공명 정밀 스캔 HUD — 무대 그림을 가리지 않게 캔버스 밖에 둔다 -->
+        <div class="pair-hud" id="pairFoot" hidden>
+          <span class="pair-step" id="pairStep">⚛️ 대기 — 발급을 누르면 6개를 하나씩 정밀 스캔합니다</span>
+          <span class="pair-pct-hud" id="pairPct">360스텝</span>
+          <div class="pair-bar"><i id="pairBar"></i></div>
+        </div>
       </div>
     </section>
 
