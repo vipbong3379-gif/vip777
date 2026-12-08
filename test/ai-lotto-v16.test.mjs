@@ -44,7 +44,9 @@ const is369 = (n) => { const m = n % 9; return m === 0 || m % 3 === 0; };
 
 test('v16 행성: 10개 천체의 이름·이모지·고유주파수가 정확하다', () => {
   assert.equal(C.PLANET_FREQUENCIES.length, 10, '태양 + 8행성 + 달 = 10');
-  assert.equal(C.FREQUENCIES.length, 6, '기존 3·6·9·369·639·963Hz 6종은 그대로');
+  /* v19: 주파수 줄은 3·6·9Hz 3종 — 369·639·963Hz 는 솔페지오 9음계의 제 음으로 옮겨 감 */
+  assert.equal(C.FREQUENCIES.length, 3, 'v19 주파수 줄은 3·6·9Hz 3종');
+  assert.equal(C.SOLFEGGIO.length, 9, '솔페지오 9음계');
   const want = [
     ['sun', '태양', '☀️', 126.22], ['mercury', '수성', '☿️', 141.27], ['venus', '금성', '♀️', 221.23],
     ['earth', '지구', '🌍', 136.10], ['moon', '달', '🌙', 210.42], ['mars', '화성', '♂️', 144.72],
@@ -83,8 +85,9 @@ test('v16 행성: 주파수 프로필·결과표 키·칩 hz 가 행성을 알�
   assert.equal(C.isPlanetHz('136.1'), true);
 
   const order = C.freqBoardOrder();
-  assert.equal(order.length, 17, '기본 7줄 + 행성 10줄');
-  assert.deepEqual(Array.from(order.slice(0, 7)), ['3', '6', '9', '369', '639', '963', 'cosmic']);
+  assert.equal(order.length, 14, 'v19 기본 4줄(3·6·9·은하×지구) + 행성 10줄');
+  assert.deepEqual(Array.from(order.slice(0, 4)), ['3', '6', '9', 'cosmic']);
+  assert.ok(order.indexOf('369') < 0 && order.indexOf('639') < 0 && order.indexOf('963') < 0, 'v19: 369·639·963Hz 줄 없음');
   C.PLANET_FREQUENCIES.forEach((pl) => {
     assert.ok(order.indexOf(String(pl.hz)) >= 0, pl.id + ' 결과표 키');
     assert.equal(C.freqBoardKey(pl.hz), String(pl.hz));
@@ -192,14 +195,14 @@ test('v16 주파수: 행성을 고르면 그 천체·고유 Hz 가 결과에 담
   assert.equal(venus.planet.id, 'venus');
   assert.notDeepEqual(plain(venus.energy), plain(r.energy), '행성마다 다른 파동');
   /* 기존 주파수는 행성 정보가 null 이지만 행성대 배경은 늘 계산된다 */
-  const base = C.runFrequency({ stats: STATS, hz: 369, seed: 'base-v16' });
+  const base = C.runFrequency({ stats: STATS, hz: 9, seed: 'base-v16' });
   assert.equal(base.planet, null);
   assert.equal(base.planets.active, true);
   assert.equal(base.planets.list.length, 10);
   assert.ok(base.planets.index && base.planets.index[1] != null);
   assert.ok(base.note.includes('은은하게'), base.note);
   /* 행성대를 끄면 지형이 달라진다 — 상시 합산이 실제로 계산에 들어간다 */
-  const off = C.runFrequency({ stats: STATS, hz: 369, seed: 'base-v16', planets: false });
+  const off = C.runFrequency({ stats: STATS, hz: 9, seed: 'base-v16', planets: false });
   assert.equal(off.planets.active, false);
   assert.notDeepEqual(plain(off.planets.index), plain(base.planets.index));
 });
@@ -216,23 +219,24 @@ test('v16 주파수: 10개 행성이 서로 다른 6개를 내고 3·6·9 균형
   });
   assert.ok(sets.size >= 8, '행성마다 다른 번호 ' + sets.size + '/10');
 
-  /* v13 의 3·6·9 균형 지형은 그대로 — 행성 배경파는 은은하게만 깔린다 */
+  /* v13 의 3·6·9 균형 지형은 그대로 — 행성 배경파는 은은하게만 깔린다.
+     v19: 주파수 줄은 3·6·9Hz, 솔페지오는 528·639·963Hz 로 확인한다. */
   const report = {};
-  for (const hz of [3, 6, 9, 369, 639, 963, 'cosmic']) {
+  for (const hz of [3, 6, 9, 528, 639, 963, 'cosmic']) {
     let pick369 = 0, total = 0;
     const uniq = new Set(), non369 = new Set();
-    for (let i = 0; i < 10; i++) {
-      const r = C.runFrequency({ stats: STATS, hz, seed: hz + '-v13-' + i });
+    for (let i = 0; i < 20; i++) {
+      const r = C.runFrequency({ stats: STATS, hz, seed: hz + '-v19-' + i });
       r.numbers.forEach((n) => { total++; uniq.add(n); if (is369(n)) pick369++; else non369.add(n); });
     }
     report[hz] = { share: pick369 / total, uniq: uniq.size, non369: non369.size };
   }
-  for (const hz of [6, 9, 369, 639, 963]) {
+  for (const hz of [6, 9, 639, 963]) {
     assert.ok(report[hz].share <= 0.78, hz + 'Hz 3·6·9 비중 ' + Math.round(report[hz].share * 100) + '%');
     assert.ok(report[hz].non369 >= 8, hz + 'Hz 3·6·9 밖 ' + report[hz].non369 + '종');
     assert.ok(report[hz].uniq >= 17, hz + 'Hz 서로 다른 번호 ' + report[hz].uniq + '종');
   }
-  assert.ok(report[369].share >= 0.5, '369Hz 개성 유지');
+  assert.ok(report[963].share >= 0.45, '963Hz 개성 유지');
   assert.ok(report[9].share >= 0.45, '9Hz 개성 유지');
 });
 
@@ -248,8 +252,11 @@ test('v16 소리: 행성은 실제 고유주파수 사인파, 지구는 슈만 7
   assert.equal(earth.lfo, 7.83);
   const venus = C.audioPlan(221.23);
   assert.ok(Math.abs(venus.hz - 221.23) < 1e-9);
-  /* 기존 7종 소리는 그대로 */
-  assert.equal(C.audioPlan(369).mode, 'tone');
+  /* 솔페지오 소리는 실제 음의 사인파 */
+  assert.equal(C.audioPlan(528).mode, 'tone');
+  assert.equal(C.audioPlan(963).mode, 'tone');
+  assert.equal(C.solfeggioAudioPlan(174).mode, 'tone');
+  assert.equal(C.solfeggioAudioPlan(285).carrier, 285);
   assert.equal(C.audioPlan(3).mode, 'am');
 });
 
@@ -435,9 +442,12 @@ test('v16 무대: WebGL 이 막히면 2D 폴백도 같은 태양계를 들고 �
   u2.play(C.runFrequency({ stats: STATS, hz: 210.42, seed: 'stage-moon' }), () => {});
   assert.equal(u2.state.planet, 'moon', '발급 결과의 행성이 무대에 걸린다');
   assert.equal(u2.state.selected.length, 6);
+  u2.setHz(963);
+  assert.equal(u2.state.planet, null, '솔페지오 음은 행성 하이라이트 없음');
+  assert.equal(u2.state.hz, 963, 'v19: 솔페지오 9음계의 제 음을 무대가 받아들인다');
+  assert.equal(u2.state.hz, 963);
   u2.setHz(369);
-  assert.equal(u2.state.planet, null, '기존 주파수는 행성 하이라이트 없음');
-  assert.equal(u2.state.hz, 369);
+  assert.equal(u2.state.hz, 3, 'v19: 없는 주파수 369Hz 는 3Hz 로 돌아간다');
   u2.dispose();
   assert.ok(U.DRAW_BUDGET <= 96);
 });
@@ -502,7 +512,7 @@ test('v16 화면: 행성 결과는 저장돼 탭을 오가도 되살아난다', 
 
 test('v16 배포: sw.js 캐시 v31 · v16 안내 · 이전 이력 유지', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
   assert.match(sw, /v31: '🍀 AI 로또 발급기' v16/);
   assert.match(sw, /v30: '🍀 AI 로또 발급기' v15/, '이전 이력도 남는다');
   assert.ok(sw.includes('작은 태양계'));

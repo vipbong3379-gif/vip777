@@ -118,7 +118,7 @@ function commonBoard() {
   board = C.freqBoardPut(board, { hz: 3, numbers: [3, 5, 18, 27, 40, 41] });
   board = C.freqBoardPut(board, { hz: 6, numbers: [5, 18, 27, 42, 43, 44] });
   board = C.freqBoardPut(board, { hz: 9, numbers: [1, 2, 3, 4, 5, 18] });
-  board = C.freqBoardPut(board, { hz: 369, numbers: [5, 6, 7, 8, 9, 27] });
+  board = C.freqBoardPut(board, { hz: 126.22, numbers: [5, 6, 7, 8, 9, 27] });
   return board;
 }
 
@@ -349,7 +349,7 @@ test('v7 화면: 주파수 결과표 공통 번호가 횟수순 칩으로 보이
     '3': { key: '3', hz: 3, label: '3Hz', numbers: [3, 5, 18, 27, 40, 41], count: 1, at: 1 },
     '6': { key: '6', hz: 6, label: '6Hz', numbers: [5, 18, 27, 42, 43, 44], count: 1, at: 2 },
     '9': { key: '9', hz: 9, label: '9Hz', numbers: [1, 2, 3, 4, 5, 18], count: 1, at: 3 },
-    '369': { key: '369', hz: 369, label: '369Hz', numbers: [5, 6, 7, 8, 9, 27], count: 1, at: 4 }
+    '126.22': { key: '126.22', hz: 126.22, label: '☀️ 태양', numbers: [5, 6, 7, 8, 9, 27], count: 1, at: 4, planet: 'sun', hzLabel: '126.22Hz' }
   };
   app.switchMode('freq');
   const box = text('#freqBoardCommon');
@@ -370,7 +370,7 @@ test('v7 보존: 주파수 결과표·발급 내역·3D 두꺼비·위원회·PW
     'runCommittee', 'LottoToad', 'LottoUniverse', 'manifest.json', 'sw.js']) {
     assert.ok(html.includes(part), part);
   }
-  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes("ai-meeting-room-shell-v33"));
+  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes("ai-meeting-room-shell-v34"));
 });
 
 test('v7 배포: ?v=7 파라미터로 열려도 기본 메뉴와 저장 결과 복원이 동작한다', () => {

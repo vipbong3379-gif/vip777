@@ -2456,7 +2456,7 @@ if (typeof window !== "undefined") window.LottoToad = ToadStage;
    · 한가운데 3D 지구본이 자전하고, 7.83Hz 슈만 공명 링이 바깥으로 퍼진다
    · 은하 나선팔에서는 1,420.4MHz 수소선 링이 중심으로 들어온다
    · 45개 번호 행성은 지구 주위 궤도를 뒤섞이며 떠돈다
-   · 3/6/9/369/639/963Hz 를 고르면 그 파동이 두 바탕 위에 겹쳐 3중 간섭을 만든다
+   · 3/6/9Hz · 🎵 솔페지오 9음계(174~963Hz)를 고르면 그 파동이 두 바탕 위에 겹친다
    ═══════════════════════════════════════════════════════════════ */
 var LottoUniverse = (function () {
   var K = Lotto3DKit;
@@ -2465,14 +2465,12 @@ var LottoUniverse = (function () {
   var GALAXY_ROT = 0.55;
   var DRAW_BUDGET = 96;   /* v15: 프랙탈 필드 4장을 더해도 96 이하 */
 
-  /* 주파수별 우주 색·속도 */
+  /* 주파수별 우주 색·속도 — v19: 369·639·963Hz 는 주파수 줄에서 빠지고
+     아래 솔페지오 9음계(174~963Hz)의 제 색으로 빈다. */
   var STYLES = {
     3: { css: "#7cc4ff", hex: 0x7cc4ff, speed: 0.9, ring: 1 },
     6: { css: "#6ee7c8", hex: 0x6ee7c8, speed: 1.15, ring: 1.15 },
     9: { css: "#c4a7ff", hex: 0xc4a7ff, speed: 1.4, ring: 1.3 },
-    369: { css: "#ffd66b", hex: 0xffd66b, speed: 1.7, ring: 1.5 },
-    639: { css: "#ff9ec4", hex: 0xff9ec4, speed: 2.0, ring: 1.7 },
-    963: { css: "#9be8ff", hex: 0x9be8ff, speed: 2.3, ring: 1.9 },
     cosmic: { css: "#ffd66b", hex: 0xffd66b, speed: 2.6, ring: 2.1, cosmic: true }
   };
   /* v4 바탕 두 우주 — 은하 수소선(보라·청록)과 지구 슈만 공명(에메랄드·파랑) */
@@ -2480,6 +2478,16 @@ var LottoUniverse = (function () {
   var GALAXY_RING_HEX = 0xa98cff;
   function styleFor(hz) {
     if (STYLES[hz]) return STYLES[hz];
+    /* v19 🎵 솔페지오 9음계 — 낮은 음(174 근본)은 느리고 붉게, 높은 음(963 왕관)은
+       빠르고 푸르게. 한 음씩 넘어갈 때마다 무대의 파동 색과 박자가 함께 바뀐다. */
+    var ss = (CORE && CORE.solfeggioProfile) ? CORE.solfeggioProfile(hz) : null;
+    if (ss) {
+      var so = (ss.order || 1) / 9;
+      return {
+        css: ss.color, hex: parseInt(String(ss.color).replace("#", ""), 16) || 0x9be8ff,
+        speed: 0.85 + so * 1.75, ring: 1.0 + so * 1.1, solfeggio: ss.order
+      };
+    }
     /* v16 🪐 행성 고유주파수는 자기 색·자기 빠르기로 우주를 물들인다 */
     var pp = (CORE && CORE.planetProfile) ? CORE.planetProfile(hz) : null;
     if (pp) {
@@ -2983,7 +2991,7 @@ var LottoUniverse = (function () {
     }
 
     function setHz(hz) {
-      var known = STYLES[hz] || (CORE && CORE.isPlanetHz && CORE.isPlanetHz(hz));
+      var known = STYLES[hz] || (CORE && CORE.isPlanetHz && CORE.isPlanetHz(hz)) || (CORE && CORE.isSolfeggioHz && CORE.isSolfeggioHz(hz));
       state.hz = known ? hz : 3;
       state.cosmic = !!styleFor(state.hz).cosmic;
       var pp = (CORE && CORE.planetProfile) ? CORE.planetProfile(state.hz) : null;
@@ -3465,8 +3473,13 @@ var LottoUniverse = (function () {
     }
 
     function idle() { state.playing = false; state.selected = []; state.energy = {}; state.aligned = false; state.done = false; state.cosmic = false; }
+    /* v19 🎵 솔페지오 — 한 음이 울릴 때마다 무대에 파동 한 겹을 보낸다 */
+    function burst(color) {
+      waves.push({ t: 0, color: color || styleFor(state.hz).css });
+      if (waves.length > 6) waves.splice(0, waves.length - 6);
+    }
     function setHz(hz) {
-      var known = STYLES[hz] || (CORE && CORE.isPlanetHz && CORE.isPlanetHz(hz));
+      var known = STYLES[hz] || (CORE && CORE.isPlanetHz && CORE.isPlanetHz(hz)) || (CORE && CORE.isSolfeggioHz && CORE.isSolfeggioHz(hz));
       state.hz = known ? hz : 3;
       state.cosmic = !!styleFor(state.hz).cosmic;
       var pp2 = (CORE && CORE.planetProfile) ? CORE.planetProfile(state.hz) : null;
@@ -3642,7 +3655,7 @@ var LottoUniverse = (function () {
     raf = requestAnimationFrame(loop);
 
     return {
-      mode: "2d", state: state, play: play, idle: idle, setHz: setHz,
+      mode: "2d", state: state, play: play, idle: idle, setHz: setHz, burst: burst,
       echo: { info: echo2d, numbers: echo2dCodes.map(function (c) { return c.n; }), rings: echo2dCodes.length > 0 },
       fractal: { mode: "2d", spec: (CORE && CORE.fractalSpec) ? CORE.fractalSpec() : fractalSpecFallback(), rings: 45, calls: 0 },
       solar: {

@@ -656,7 +656,7 @@ test('v18 위원 상태: 화면 결과표에 위원별 배지와 상단 요약�
 
 test('v18 배포: sw.js 캐시 v33 · v18 안내 · 이전 이력 유지', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v33';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
   assert.match(sw, /v33: '🍀 AI 로또 발급기' v18/);
   assert.match(sw, /v32: '🍀 AI 로또 발급기' v17/, 'v17 이력도 남는다');
   assert.ok(sw.includes('순서대로'), '순차 자동 전환 안내');
