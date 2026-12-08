@@ -2084,6 +2084,8 @@
       '<span class="tc-golden">1 : φ : φ² · 137.5°</span></div>';
     var energy = e ? '<div class="tc-energy">이번 장 파동 세기 — 대주기 <b>' + Math.round((e.macro || 0) * 100) +
       '</b>% · 중주기 <b>' + Math.round((e.mid || 0) * 100) + '</b>% · 미시 <b>' + Math.round((e.micro || 0) * 100) + '</b>%</div>' : "";
+    var tunedLine = (t.tuned && (t.tuned.layer || t.tuned.phase)) ? '<div class="tc-tuned">AI 가 맞춘 위상 <b>' +
+      (Number(t.tuned.phase) || 0).toFixed(2) + '</b>rad · <b>' + escapeHtml(t.tuned.layer || "미시") + '</b> 층을 중심으로 조율</div>' : "";
     var report = t.report ? '<div class="tc-report">' + escapeHtml(t.report) + '</div>' : "";
     var picks = "";
     if (t.picks && t.picks.length) {
@@ -2093,7 +2095,7 @@
       }).join("") + "</div>";
     }
     var err = t.error ? '<div class="tc-err">⚠️ ' + escapeHtml(t.error) + ' → 내장 프랙탈 엔진으로 매끄럽게 폴백했습니다.</div>' : "";
-    card.innerHTML = head + layers + energy + report + picks + err;
+    card.innerHTML = head + layers + energy + tunedLine + report + picks + err;
     return card;
   }
 

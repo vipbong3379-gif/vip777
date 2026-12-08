@@ -518,6 +518,8 @@ b { font-weight: 800; }
 .tc-golden { margin-left: auto; font-size: 8.5px; color: #c9b7ff; }
 .tc-energy { font-size: 8.5px; color: #8fb0cf; margin-top: 4px; }
 .tc-energy b { color: #cfe6ff; }
+.tc-tuned { font-size: 8.5px; color: #c9b7ff; margin-top: 4px; }
+.tc-tuned b { color: #ffe7ab; }
 .tc-report { font-size: 10.5px; line-height: 1.5; color: #e2f2ea; margin-top: 6px; white-space: pre-wrap; }
 .tc-picks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .tc-pick {
@@ -4974,6 +4976,7 @@ function tuneSnapshot(t) {
       return { n: Number(p.n) || 0, layer: String(p.layer || ""), why: String(p.why || "").slice(0, 80), hz: Number(p.hz) || 0 };
     }),
     weights: t.weights ? { micro: Number(t.weights.micro) || 0, mid: Number(t.weights.mid) || 0, macro: Number(t.weights.macro) || 0 } : null,
+    tuned: t.tuned ? { layer: String(t.tuned.layer || ""), phase: Number(t.tuned.phase) || 0 } : null,
     energies: t.energies ? { micro: Number(t.energies.micro) || 0, mid: Number(t.energies.mid) || 0, macro: Number(t.energies.macro) || 0 } : null,
     ms: Number(t.ms) || 0, at: Number(t.at) || 0
   };
@@ -12854,6 +12857,8 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
       '<span class="tc-golden">1 : φ : φ² · 137.5°</span></div>';
     var energy = e ? '<div class="tc-energy">이번 장 파동 세기 — 대주기 <b>' + Math.round((e.macro || 0) * 100) +
       '</b>% · 중주기 <b>' + Math.round((e.mid || 0) * 100) + '</b>% · 미시 <b>' + Math.round((e.micro || 0) * 100) + '</b>%</div>' : "";
+    var tunedLine = (t.tuned && (t.tuned.layer || t.tuned.phase)) ? '<div class="tc-tuned">AI 가 맞춘 위상 <b>' +
+      (Number(t.tuned.phase) || 0).toFixed(2) + '</b>rad · <b>' + escapeHtml(t.tuned.layer || "미시") + '</b> 층을 중심으로 조율</div>' : "";
     var report = t.report ? '<div class="tc-report">' + escapeHtml(t.report) + '</div>' : "";
     var picks = "";
     if (t.picks && t.picks.length) {
@@ -12863,7 +12868,7 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
       }).join("") + "</div>";
     }
     var err = t.error ? '<div class="tc-err">⚠️ ' + escapeHtml(t.error) + ' → 내장 프랙탈 엔진으로 매끄럽게 폴백했습니다.</div>' : "";
-    card.innerHTML = head + layers + energy + report + picks + err;
+    card.innerHTML = head + layers + energy + tunedLine + report + picks + err;
     return card;
   }
 
