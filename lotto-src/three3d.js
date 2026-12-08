@@ -343,19 +343,41 @@ var Lotto3DKit = (function () {
       var r = baseR * Math.pow(phi, t * 4);
       var a = arm * (Math.PI * 2 / 3) + Math.log(r / baseR + 1) * 6.2;
       mPos.push(Math.cos(a) * r, macroY + Math.sin(t * Math.PI * 2 + arm) * 0.5, Math.sin(a) * r);
-      c.copy(baseColor).multiplyScalar(0.18 + t * 0.5 + Math.random() * 0.22);
+      c.copy(baseColor).multiplyScalar(0.3 + t * 0.62 + Math.random() * 0.25);
       mCol.push(c.r, c.g, c.b);
     }
     var macroGeo = new THREE.BufferGeometry();
     macroGeo.setAttribute("position", new THREE.Float32BufferAttribute(mPos, 3));
     macroGeo.setAttribute("color", new THREE.Float32BufferAttribute(mCol, 3));
     var macroMat = new THREE.PointsMaterial({
-      size: opts.macroSize || 0.09, vertexColors: true, transparent: true, opacity: 0.75,
+      size: opts.macroSize || 0.12, vertexColors: true, transparent: true, opacity: 0.92,
       depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
       map: glowTexture("fractalmacro", "rgba(255,255,255,0.95)", "rgba(255,255,255,0.5)"), alphaTest: 0.01
     });
     var macro = new THREE.Points(macroGeo, macroMat);
     spin.add(macro);
+
+    /* macro 나선팔을 선으로도 한 번 — 작은 점만으로는 은하 팔이 잘 안 읽힌다 */
+    var mLinePos = [];
+    var mSeg = opts.macroSegments || 90;
+    for (var ma = 0; ma < 3; ma++) {
+      var prevM = null;
+      for (var ms = 0; ms <= mSeg; ms++) {
+        var mt = ms / mSeg;
+        var mr = baseR * Math.pow(phi, mt * 4);
+        var mang = ma * (Math.PI * 2 / 3) + Math.log(mr / baseR + 1) * 6.2;
+        var curM = [Math.cos(mang) * mr, macroY + Math.sin(mt * Math.PI * 2 + ma) * 0.5, Math.sin(mang) * mr];
+        if (prevM) mLinePos.push(prevM[0], prevM[1], prevM[2], curM[0], curM[1], curM[2]);
+        prevM = curM;
+      }
+    }
+    var mLineGeo = new THREE.BufferGeometry();
+    mLineGeo.setAttribute("position", new THREE.Float32BufferAttribute(mLinePos, 3));
+    var mLineMat = new THREE.LineBasicMaterial({
+      color: baseColor.clone(), transparent: true, opacity: 0.36, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    var macroLines = new THREE.LineSegments(mLineGeo, mLineMat);
+    spin.add(macroLines);
 
     /* ── mid: 황금각 피보나치 소용돌이 3겹 ── 같은 모양을 φ 배로 키운 자기닮음 */
     var midPer = opts.midPer || 90;
@@ -368,7 +390,7 @@ var Lotto3DKit = (function () {
         var px = pt ? pt.x : Math.cos(k * ga) * rr * Math.sqrt((k + 0.5) / midPer);
         var py = pt ? pt.y : Math.sin(k * ga) * rr * Math.sqrt((k + 0.5) / midPer);
         dPos.push(px, (opts.midY == null ? 0.2 : opts.midY) + py * 0.42, py * 0.28);
-        c.copy(baseColor).multiplyScalar(0.32 + L * 0.18 + (k / midPer) * 0.28);
+        c.copy(baseColor).multiplyScalar(0.45 + L * 0.2 + (k / midPer) * 0.35);
         dCol.push(c.r, c.g, c.b);
       }
     }
@@ -376,7 +398,7 @@ var Lotto3DKit = (function () {
     midGeo.setAttribute("position", new THREE.Float32BufferAttribute(dPos, 3));
     midGeo.setAttribute("color", new THREE.Float32BufferAttribute(dCol, 3));
     var midMat = new THREE.PointsMaterial({
-      size: opts.midSize || 0.075, vertexColors: true, transparent: true, opacity: 0.82,
+      size: opts.midSize || 0.1, vertexColors: true, transparent: true, opacity: 0.96,
       depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
       map: glowTexture("fractalmid", "rgba(255,255,255,0.95)", "rgba(180,230,255,0.45)"), alphaTest: 0.01
     });
@@ -401,7 +423,7 @@ var Lotto3DKit = (function () {
     var lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(linePos, 3));
     var lineMat = new THREE.LineBasicMaterial({
-      color: baseColor.clone(), transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending
+      color: baseColor.clone(), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending
     });
     var lines = new THREE.LineSegments(lineGeo, lineMat);
     spin.add(lines);
@@ -410,7 +432,7 @@ var Lotto3DKit = (function () {
     var ringCount = opts.ringCount || spec.microCount || 45;
     var ringGeo = new THREE.RingGeometry(0.78, 1.0, 26);
     var ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+      color: 0xffffff, transparent: true, opacity: 0.42, side: THREE.DoubleSide,
       depthWrite: false, blending: THREE.AdditiveBlending
     });
     var rings = new THREE.InstancedMesh(ringGeo, ringMat, ringCount);
@@ -433,6 +455,7 @@ var Lotto3DKit = (function () {
       macroMat.color.setHex(0xffffff);
       midMat.color.setHex(0xffffff);
       lineMat.color.copy(baseColor);
+      mLineMat.color.copy(baseColor);
       ringMat.color.setHex(0xffffff);
       var col = new THREE.Color();
       for (var j = 0; j < ringCount; j++) {
@@ -471,15 +494,16 @@ var Lotto3DKit = (function () {
         rings.setMatrixAt(i2, dummy.matrix);
       }
       rings.instanceMatrix.needsUpdate = true;
-      rings.material.opacity = 0.18 + 0.16 * Math.abs(Math.sin(time * 1.15));
-      macroMat.opacity = 0.6 + 0.18 * Math.abs(Math.sin(time * 0.6));
-      midMat.opacity = 0.72 + 0.16 * Math.abs(Math.sin(time * 0.9));
+      rings.material.opacity = 0.28 + 0.18 * Math.abs(Math.sin(time * 1.15));
+      mLineMat.opacity = 0.26 + 0.1 * Math.abs(Math.sin(time * 0.5));
+      macroMat.opacity = 0.82 + 0.14 * Math.abs(Math.sin(time * 0.6));
+      midMat.opacity = 0.9 + 0.1 * Math.abs(Math.sin(time * 0.9));
     }
 
     return {
       group: group, macro: macro, mid: mid, lines: lines, rings: rings,
       spec: spec, update: update, setColor: setColor, ringCount: ringCount,
-      calls: 4
+      calls: 5
     };
   }
 
@@ -2626,7 +2650,7 @@ var LottoUniverse = (function () {
     /* ── 🌀 v15: 프랙탈 우주 필드 — 은하 나선팔 · 황금각 소용돌이 · 45개 공 파문 (4 드로우콜) ── */
     var fractal = K.fractalField(scene, {
       camera: camera, color: "#ffd66b", macroY: -3.4, macroRadius: 2.2,
-      midY: 0.35, midRadius: 1.1, lineRadius: 0.9, ringRadius: 6.2, ringY: 0.1, ringBase: 0.26
+      midY: 0.35, midRadius: 2.0, lineRadius: 1.5, ringRadius: 6.2, ringY: 0.1, ringBase: 0.20
     });
 
     /* ── 카메라 ── */
@@ -3367,7 +3391,7 @@ var LottoPair = (function () {
     /* ── 🌀 v15: 프랙탈 우주 필드 — 은하 나선팔 · 황금각 소용돌이 · 45개 후보 파문 (4 드로우콜) ── */
     var fractal = K.fractalField(scene, {
       camera: camera, color: "#ffd66b", macroY: -2.6, macroRadius: 2.0,
-      midY: 0.2, midRadius: 1.0, lineRadius: 0.85, ringRadius: 4.9, ringY: 0.05, ringBase: 0.27
+      midY: 0.2, midRadius: 1.7, lineRadius: 1.3, ringRadius: 4.4, ringY: 0.05, ringBase: 0.19
     });
 
     /* 발신 공 6 · 짝꿍 공 6 (스프라이트 — 숫자가 읽힌다) */

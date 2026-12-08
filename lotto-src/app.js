@@ -2069,13 +2069,13 @@
 
   /* ── 결과 카드 ── */
   /* 🌀 v15 프랙탈 조율 카드 — AI(또는 내장 엔진)가 어느 층에서 어떤 숫자를 잡았는지 */
-  function tunePanelEl(t) {
+  function tunePanelEl(t, res) {
     var card = el("div", "tune-card " + (t.source === "ai" ? "ai" : "local"));
     var w = t.weights || C.fractalWeights();
     var e = t.energies || null;
     var who = t.source === "ai" ? "🤖 AI 실시간 조율" : "🌀 내장 프랙탈 엔진";
     var model = t.model || t.providerLabel || (t.source === "ai" ? "AI" : "프랙탈 파동 엔진");
-    var head = '<div class="tc-head"><span class="tc-title">' + who + '</span>' +
+    var head = '<div class="tc-head"><span class="tc-title">' + who + ((res && res.games && res.games.length > 1) ? ' <i class="tc-multi">1게임</i>' : '') + '</span>' +
       '<span class="tc-model">' + escapeHtml(model) + (t.fallbackModel ? " · 무료 한도 우회" : "") + '</span></div>';
     var layers = '<div class="tc-layers">' +
       '<span class="tc-layer micro"><b>미시</b><i>' + Math.round((w.micro || 0) * 100) + '%</i></span>' +
@@ -2088,7 +2088,7 @@
     var picks = "";
     if (t.picks && t.picks.length) {
       picks = '<div class="tc-picks">' + t.picks.map(function (p) {
-        return '<span class="tc-pick"><b>' + C.pad2(p.n) + '</b><i>' + escapeHtml(p.layer || "") +
+        return '<span class="tc-pick" title="' + escapeHtml(p.why || "") + '"><b>' + C.pad2(p.n) + '</b><i>' + escapeHtml(p.layer || "") +
           (p.hz ? " · " + p.hz.toFixed(1) + "Hz" : "") + '</i></span>';
       }).join("") + "</div>";
     }
@@ -2150,7 +2150,7 @@
       if (res.mode === "pair" && !mask && g.pairs && g.pairs.length) body.appendChild(pairCardEl(g, res));
     });
     /* v15 🌀 프랙탈 실시간 조율 — 어느 층·어느 주파수에서 이 번호를 잡았는지 */
-    if (res.tuning && !mask) body.appendChild(tunePanelEl(res.tuning));
+    if (res.tuning && !mask) body.appendChild(tunePanelEl(res.tuning, res));
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
     if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
     if (res.mode === "pair") meta += " · " + (res.games[0].pairs || []).length + "쌍";
