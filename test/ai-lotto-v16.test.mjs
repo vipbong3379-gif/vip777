@@ -406,6 +406,10 @@ test('v16 무대: 3D 궤도선은 한 장의 LineSegments, 드로우콜 예산 9
   assert.ok(threeSrc.includes('jupiterTexture'), '목성 줄무늬·대적점');
   assert.ok(threeSrc.includes('new THREE.RingGeometry(1.25, 2.05, 48)'), '토성 고리');
   assert.ok(threeSrc.includes('moonOrbit'), '달 궤도');
+  assert.ok(threeSrc.includes('labelTexture'), '행성 이름 라벨');
+  const u2r = (() => { const ctx = loadThree(); const U = ctx.window.LottoUniverse; const u = U.create(new FakeEl('canvas'), {}); const s = u.solar; u.dispose(); return { calls: s.calls, bodies: s.bodies, budget: U.DRAW_BUDGET }; })();
+  assert.ok(u2r.calls <= 18, '태양계 드로우콜 ' + u2r.calls);
+  assert.ok(u2r.budget - u2r.calls >= 0, '예산 안');
   assert.ok(threeSrc.includes('function drawSolar2D'), '2D 폴백 태양계');
   assert.ok(threeSrc.includes('drawSolar2D(ctx, cx, cy'), '2D 무대에 그린다');
   assert.ok(threeSrc.includes('planet.pulse') || threeSrc.includes('sp2.pulse'), '고유주파수 박자 맥동');
