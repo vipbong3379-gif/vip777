@@ -9484,7 +9484,9 @@ var LottoUniverse = (function () {
         /* 이름 라벨을 천체 위에 */
         var lab = planetLabels2[si];
         if (lab) {
-          lab.sprite.position.set(pos2.x, pos2.y + (sp2.id === "sun" ? 1.45 : sp2.size * 1.9 + 0.24), pos2.z);
+          var labUp = (si % 2 === 0);
+          var labY = sp2.id === "sun" ? 1.45 : (labUp ? sp2.size * 1.9 + 0.24 : -(sp2.size * 1.9 + 0.42));
+          lab.sprite.position.set(pos2.x, pos2.y + labY, pos2.z);
           var ls = hot ? 1.35 : 1;
           lab.sprite.scale.set(2.0 * ls, 0.5 * ls, 1);
           lab.mat.opacity = hot ? 1 : 0.9;
