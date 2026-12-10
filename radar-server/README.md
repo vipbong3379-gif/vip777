@@ -97,6 +97,9 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
    내고 평균 수익률 1위에 👑 를 붙입니다.
 5. 결과는 `data/backtest/{mode}_{date}.json` 에 남아 다시 열어도 바로 보입니다.
    (`up3_2026-12-09.json` / `up3_top100_2026-12-09.json` 처럼 모드별로 따로 저장)
+6. **목록 정렬** — `포착됐던 종목` 목록 위 칩으로 `📈 현재 수익률 순`(`return_pct`) ·
+   `🏆 최고 수익률 순`(`max_return_pct`) · `🔥 기준일 등락률 순`(`chg`) 을 골라 볼 수 있습니다.
+   마지막 선택은 `localStorage`(`btsort`)에 남아 날짜·모드를 바꾸거나 다시 열어도 유지됩니다.
 
 ## 📡 실시간 스캔 모드
 
@@ -105,6 +108,9 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `up3` | 오늘 등락률 `+3% 이상` 전 종목 (네이버 랭킹, 등락률 순) |
 | `up3_top100` | 오늘 `+3% 이상` 중 **당일 거래대금 상위 100종목** (거래대금 순 · 10분 캐시) |
 | `top200` | 거래대금 상위 200종목 (코스피·코스닥 각 100) |
+
+목록 정렬 칩: `📊 성립 많은 순` · `💰 거래대금 % 순` · `📈 등락률 순`(현재가/전일종가 내림차순,
+`sessionStorage` 에 유지).
 
 > 분봉 캐시(`data/kcache/bt`)는 12시간 유지되므로, 같은 종목이면 두 번째 날짜부터는
 > 계산이 훨씬 빠릅니다.

@@ -514,6 +514,10 @@
   .btstk .mid{display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-top:5px;
     font-size:10.5px; color:var(--muted)}
   .btstk .mid b{font-family:"JetBrains Mono",ui-monospace,monospace; font-weight:800; color:var(--text)}
+  .btstk .mid b.up{color:var(--up)} .btstk .mid b.down{color:var(--down)}
+  .btstk .mid b.flat{color:var(--muted)}
+  /* 포착됐던 종목 정렬 칩 줄 — 390px 에서도 세 칩이 다 보이게 줄바꿈 */
+  .filters.btsort{margin:0 0 9px; flex-wrap:wrap; overflow:visible; row-gap:6px}
   .btb{font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:6px;
     background:var(--panel2); border:1px solid var(--line2); color:var(--muted); letter-spacing:-.02em}
 
@@ -620,6 +624,7 @@
     <button class="chip" data-cond="both" aria-pressed="false">⇄ 2개 이상 TF</button>
     <button class="chip sort" data-sort="count" aria-pressed="false">📊 성립 많은 순</button>
     <button class="chip sort" data-sort="tv" aria-pressed="false">💰 거래대금 % 순</button>
+    <button class="chip sort" data-sort="chg" aria-pressed="false">📈 등락률 순</button>
   </div>
 
   <div class="reshead">
@@ -735,6 +740,7 @@
     today: sessionStorage.getItem("today") !== "0",
     sortCount: sessionStorage.getItem("sortCount") === "1",
     sortTv: sessionStorage.getItem("sortTv") === "1",
+    sortChg: sessionStorage.getItem("sortChg") === "1",
     mode: loadMode(),          // up3 | up3_top100 | top200
     view: loadView(),          // radar | watch
     scans: {},                 // mode -> {hits, label, live, total, scanned, universe, partial}
@@ -931,6 +937,17 @@
     (hits || []).forEach(function(h){ if (h && !seen[h.tf]){ seen[h.tf] = 1; out.push(h.tf); } });
     return out;
   }
+  /* 등락률(%): 현재가 / 전일종가 — 서버가 chg 를 주면 그 값을 우선한다 */
+  function chgVal(price, prev){
+    var p = Number(price), pc = Number(prev);
+    if (!p || !pc || isNaN(p) || isNaN(pc)) return null;
+    return (p / pc - 1) * 100;
+  }
+  function stockChg(s){
+    if (!s) return null;
+    if (s.chg !== null && s.chg !== undefined && s.chg !== "" && !isNaN(s.chg)) return Number(s.chg);
+    return chgVal(s.price, s.prev_close);
+  }
   /* 목록 종목 1건: [code, name, market, price, prev_close, tv, avg60, ratio, hits] 또는 객체 */
   function normStock(s){
     if (!s) return s;
@@ -938,6 +955,7 @@
       var hits = (s[8] || []).map(normHit);
       return {code: s[0], name: s[1], market: s[2], price: s[3], prev_close: s[4],
               today_tv_eok: s[5], avg60_tv_eok: s[6], tv_ratio_60: s[7], last_time: null,
+              chg: chgVal(s[3], s[4]),
               hits: hits, tfs: uniqTf(hits), ntf: uniqTf(hits).length, nhit: hits.length,
               has_today: hits.some(function(h){ return h.today_break; }) };
     }
@@ -985,6 +1003,14 @@
           return (v === null || v === undefined || isNaN(v)) ? -1 : Number(v);
         }
         return tv(b) - tv(a);
+      });
+    } else if (S.sortChg){
+      list.sort(function(a, b){
+        var av = stockChg(a.st), bv = stockChg(b.st);
+        if (av === null && bv === null) return 0;
+        if (av === null) return 1;
+        if (bv === null) return -1;
+        return bv - av;
       });
     }
     var cards = [];
@@ -2479,15 +2505,24 @@
     if (cond === "both"){ S.both = !S.both; sessionStorage.setItem("both", S.both ? "1" : "0"); }
     if (sort === "count"){
       S.sortCount = !S.sortCount;
-      if (S.sortCount) S.sortTv = false;
+      if (S.sortCount) { S.sortTv = false; S.sortChg = false; }
       sessionStorage.setItem("sortCount", S.sortCount ? "1" : "0");
       sessionStorage.setItem("sortTv", S.sortTv ? "1" : "0");
+      sessionStorage.setItem("sortChg", S.sortChg ? "1" : "0");
     }
     if (sort === "tv"){
       S.sortTv = !S.sortTv;
-      if (S.sortTv) S.sortCount = false;
+      if (S.sortTv) { S.sortCount = false; S.sortChg = false; }
       sessionStorage.setItem("sortTv", S.sortTv ? "1" : "0");
       sessionStorage.setItem("sortCount", S.sortCount ? "1" : "0");
+      sessionStorage.setItem("sortChg", S.sortChg ? "1" : "0");
+    }
+    if (sort === "chg"){
+      S.sortChg = !S.sortChg;
+      if (S.sortChg) { S.sortCount = false; S.sortTv = false; }
+      sessionStorage.setItem("sortChg", S.sortChg ? "1" : "0");
+      sessionStorage.setItem("sortCount", S.sortCount ? "1" : "0");
+      sessionStorage.setItem("sortTv", S.sortTv ? "1" : "0");
     }
     syncConds();
     render();
@@ -2501,6 +2536,7 @@
              : b.getAttribute("data-cond") === "min2" ? S.min2
              : b.getAttribute("data-cond") === "both" ? S.both
              : b.getAttribute("data-sort") === "tv" ? S.sortTv
+             : b.getAttribute("data-sort") === "chg" ? S.sortChg
              : S.sortCount;
       b.setAttribute("aria-pressed", on ? "true" : "false");
     }
@@ -2561,8 +2597,15 @@
   });
 
   /* ================= 📊 수익률 테스트 (백테스트) ================= */
+  var BT_SORTS = ["ret", "max", "chg"];
+  var BT_SORT_LABEL = {ret: "현재 수익률 순", max: "최고 수익률 순", chg: "기준일 등락률 순"};
+  function loadBtSort(){
+    var v = "";
+    try { v = localStorage.getItem("btsort") || ""; } catch (e) { v = ""; }
+    return BT_SORTS.indexOf(v) >= 0 ? v : "max";      // 기본: 최고 수익률 순(기존 동작)
+  }
   var B = {days: [], saved: [], date: null, mode: localStorage.getItem("btmode") || "up3",
-           running: false, timer: null, result: null};
+           running: false, timer: null, result: null, sort: loadBtSort()};
 
   function btErr(msg){
     var b = $("bterr");
@@ -2846,8 +2889,26 @@
     h += '</div>';
 
     var st = (r.stocks || []).slice();
+    /* 포착됐던 종목 정렬: 📈 현재 수익률(return_pct) / 🏆 최고 수익률(max_return_pct) / 🔥 기준일 등락률(chg) */
+    function btSortNum(x){
+      var v = B.sort === "ret" ? x.return_pct : (B.sort === "chg" ? x.chg : x.max_return_pct);
+      return (v === null || v === undefined || v === "" || isNaN(v)) ? null : Number(v);
+    }
+    st.sort(function(a, b){
+      var av = btSortNum(a), bv = btSortNum(b);
+      if (av === null && bv === null) return String(a.code).localeCompare(String(b.code));
+      if (av === null) return 1;           // 값이 없는 종목은 항상 뒤로
+      if (bv === null) return -1;
+      if (bv !== av) return bv - av;
+      return String(a.code).localeCompare(String(b.code));
+    });
     h += '<div class="whead"><div class="t">포착됐던 종목 <em>' + st.length + '</em></div>' +
-         '<div class="whint" style="margin:0">최고 수익률 순</div></div>';
+         '<div class="whint" style="margin:0">' + BT_SORT_LABEL[B.sort] + '</div></div>' +
+         '<div class="filters btsort" id="btsort">' +
+         '<button class="chip sort" data-btsort="ret" aria-pressed="' + (B.sort === "ret") + '">📈 현재 수익률 순</button>' +
+         '<button class="chip sort" data-btsort="max" aria-pressed="' + (B.sort === "max") + '">🏆 최고 수익률 순</button>' +
+         '<button class="chip sort" data-btsort="chg" aria-pressed="' + (B.sort === "chg") + '">🔥 기준일 등락률 순</button>' +
+         '</div>';
     for (var j = 0; j < st.length; j++){
       var x = st[j];
       h += '<div class="btstk" data-btcode="' + esc(x.code) + '">' +
@@ -2857,6 +2918,7 @@
         '<div class="mid"><span>기준 <b>' + num(x.entry) + '</b></span><span>→</span>' +
         '<span>현재 <b>' + num(x.current_price) + '</b></span>' +
         '<span>최고 <b class="' + pctCls(x.max_return_pct) + '">' + fmtPct(x.max_return_pct) + '</b></span>' +
+        '<span>당일 <b class="' + pctCls(x.chg) + '">' + fmtPct(x.chg) + '</b></span>' +
         (x.max_drawdown_pct !== null && x.max_drawdown_pct !== undefined
           ? '<span>낙폭 <b class="' + pctCls(x.max_drawdown_pct) + '">' + fmtPct(x.max_drawdown_pct) + '</b></span>' : '') +
         '</div>' +
@@ -2874,6 +2936,14 @@
       (r.scanned || 0) + '종목' + (r.failed ? ' · 실패 ' + r.failed : '') +
       ' · ' + (r.elapsed_s || 0) + '초 걸림' + (r.saved_at ? ' · ' + r.saved_at + ' 저장' : '') + '</div>';
     box.innerHTML = h;
+    var sbn = box.querySelectorAll("#btsort button");
+    for (var sj = 0; sj < sbn.length; sj++) sbn[sj].addEventListener("click", function(){
+      var k = this.getAttribute("data-btsort");
+      if (BT_SORTS.indexOf(k) < 0) return;
+      B.sort = k;
+      try { localStorage.setItem("btsort", k); } catch (e) {}   // 다른 날짜·모드·다시 열어도 유지
+      renderBtResult();
+    });
     var els = box.querySelectorAll(".btstk");
     for (var k = 0; k < els.length; k++) els[k].addEventListener("click", function(){
       openDetail(this.getAttribute("data-btcode"));
