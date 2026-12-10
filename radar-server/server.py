@@ -49,13 +49,16 @@ os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "scanner.db")
 UNIV_PATH = os.path.join(DATA_DIR, "universe.json")
 UP3_PATH = os.path.join(DATA_DIR, "up3.json")
+UP3_TOP100_PATH = os.path.join(DATA_DIR, "up3_top100.json")
 NAME_PATH = os.path.join(DATA_DIR, "names.json")
 CAL_PATH = os.path.join(DATA_DIR, "calendar.json")
 DETAIL_DIR = os.path.join(DATA_DIR, "detail")
 BT_DIR = os.path.join(DATA_DIR, "backtest")
 os.makedirs(BT_DIR, exist_ok=True)
 
-MODES = ("up3", "top200")
+MODES = ("up3", "up3_top100", "top200")        # 실시간 스캔 모드
+BT_MODES = backtest.MODES   # 수익률 테스트 모드 (backtest._select 와 같은 목록)
+UP3_TOP_N = 100                                  # +3% 중 거래대금 상위 몇 종목
 BATCH_DEADLINE_S = 7.0
 MIN_LEFT_S = 1.4
 CHART_BARS = 45
@@ -529,6 +532,48 @@ def get_up3(force=False):
     return payload
 
 
+# ------------------------------------- 등락률 +3% 중 거래대금 상위 100 (up3_top100)
+def get_up3_top100(force=False):
+    """오늘 등락률 +3% 이상 종목 중 당일 거래대금 내림차순 상위 100종목.
+
+    거래대금은 네이버 랭킹의 krx.tradingValue (당일 누적). 목록 자체는 get_up3 를 그대로
+    쓰고(10분 캐시), 자른 결과만 따로 보관한다.
+    """
+    now = time.time()
+    if not force and os.path.exists(UP3_TOP100_PATH):
+        try:
+            with open(UP3_TOP100_PATH, encoding="utf-8") as f:
+                cached = json.load(f)
+            if now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks"):
+                cached["cached"] = True
+                return cached
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        u = get_up3(force=force)
+        src = u.get("stocks") or []
+        if src and not any(s.get("tv") for s in src):
+            u = get_up3(force=True)      # 거래대금 없는 옛 캐시 → 다시 받는다
+            src = u.get("stocks") or []
+    except Exception:  # noqa: BLE001
+        if os.path.exists(UP3_TOP100_PATH):
+            with open(UP3_TOP100_PATH, encoding="utf-8") as f:
+                cached = json.load(f)
+            cached["cached"] = True
+            cached["stale"] = True
+            return cached
+        raise
+    stocks = engine.top_by_value(src, UP3_TOP_N)
+    payload = {"ts": now, "stocks": stocks, "source": len(src), "top_n": UP3_TOP_N,
+               "date": u.get("date") or _trade_date_iso(), "cached": False}
+    try:
+        with open(UP3_TOP100_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+    except Exception:  # noqa: BLE001
+        pass
+    return payload
+
+
 def _calendar(force=False):
     now = time.time()
     if not force and os.path.exists(CAL_PATH):
@@ -804,19 +849,24 @@ def _scan_one(s):
     return row
 
 
+def scan_targets(mode):
+    """모드별 스캔 대상 [{code,name,market}] — 모드 순서(등락률·거래대금) 유지."""
+    if mode == "up3":
+        u = get_up3()
+    elif mode == "up3_top100":
+        u = get_up3_top100()          # 등락률 +3% 중 거래대금 상위 100 (이미 그 순서)
+    else:
+        u = get_universe()
+    return [{"code": s["code"], "name": s["name"], "market": s["market"]}
+            for s in u["stocks"]]
+
+
 def start_scan(mode):
     mode = mode if mode in MODES else "up3"
     if not _job_lock.acquire(blocking=False):
         return {"ok": False, "error": "이미 스캔이나 백테스트가 실행 중입니다"}
     try:
-        if mode == "up3":
-            u = get_up3()
-            stocks = [{"code": s["code"], "name": s["name"], "market": s["market"]}
-                      for s in u["stocks"]]
-        else:
-            u = get_universe()
-            stocks = [{"code": s["code"], "name": s["name"], "market": s["market"]}
-                      for s in u["stocks"]]
+        stocks = scan_targets(mode)
     except Exception as e:  # noqa: BLE001
         _job_lock.release()
         return {"ok": False, "error": f"종목 목록을 못 가져왔어요: {e}"[:160]}
@@ -907,7 +957,7 @@ def start_backtest(date_iso, mode, limit=0):
         dt.date.fromisoformat(str(date_iso)[:10])
     except Exception:  # noqa: BLE001
         return {"ok": False, "error": "날짜 형식이 올바르지 않습니다"}, 400
-    mode = mode if mode in ("up3", "top100", "top200") else "up3"
+    mode = mode if mode in BT_MODES else "up3"
     if not _job_lock.acquire(blocking=False):
         return {"ok": False, "error": "이미 스캔이나 백테스트가 실행 중입니다"}, 409
     with _bt_lock:
@@ -1081,18 +1131,22 @@ def api_universe():
     mode = (request.args.get("mode") or "top200").strip()
     if mode not in MODES:
         mode = "top200"
-    if mode == "up3":
+    if mode in ("up3", "up3_top100"):
         try:
-            u = get_up3(force=request.args.get("force") == "1")
+            if mode == "up3_top100":
+                u = get_up3_top100(force=request.args.get("force") == "1")
+            else:
+                u = get_up3(force=request.args.get("force") == "1")
         except Exception as e:  # noqa: BLE001
             return jsonify(ok=False, mode=mode,
                            error=f"등락률 목록을 못 가져왔어요: {e}"[:160]), 200
         stocks = [{"code": s["code"], "name": s["name"], "market": s["market"],
-                   "chg": s.get("chg")} for s in u["stocks"]]
+                    "chg": s.get("chg"), "tv": s.get("tv")} for s in u["stocks"]]
         return jsonify(ok=True, mode=mode, stocks=stocks, count=len(stocks),
-                       cached=bool(u.get("cached")), stale=bool(u.get("stale")),
-                       date=u.get("date") or _trade_date_iso(),
-                       fetched_at=_label(dt.datetime.fromtimestamp(u["ts"], KST).isoformat()))
+                        cached=bool(u.get("cached")), stale=bool(u.get("stale")),
+                        source=u.get("source"), top_n=u.get("top_n"),
+                        date=u.get("date") or _trade_date_iso(),
+                        fetched_at=_label(dt.datetime.fromtimestamp(u["ts"], KST).isoformat()))
     try:
         u = get_universe(force=request.args.get("force") == "1")
     except Exception as e:  # noqa: BLE001

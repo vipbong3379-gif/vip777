@@ -386,14 +386,19 @@
   @media (prefers-color-scheme: light){ .views button[aria-pressed="true"]{color:#fff} }
   .views button .cnt{font-family:"JetBrains Mono",ui-monospace,monospace; font-size:11px; font-weight:800; opacity:.92}
 
-  /* ---------- 스캔 모드 (등락률 +3% / 거래대금 200) ---------- */
-  .scanmode{display:flex; gap:6px; margin:0 0 9px}
+  /* ---------- 스캔 모드 (등락률 +3% / +3%·거래대금100 / 거래대금 200) ---------- */
+  .scanmode{display:flex; gap:6px; margin:0 0 9px; flex-wrap:wrap}
   .scanmode button{flex:1 1 0; min-width:0; border:1px solid var(--line2); background:var(--panel2);
     color:var(--muted); font-family:inherit; font-size:12px; font-weight:800; letter-spacing:-.02em;
     padding:9px 4px; border-radius:10px; cursor:pointer; white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis}
   .scanmode button[data-scanmode="up3"][aria-pressed="true"]{border-color:#ff7a45; color:#ff8a5c; background:rgba(255,122,69,.14)}
+  .scanmode button[data-scanmode="up3_top100"][aria-pressed="true"]{border-color:#ff8a5c; color:#ffb08a; background:rgba(255,138,92,.16)}
   .scanmode button[data-scanmode="top200"][aria-pressed="true"]{border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
+  @media (max-width:470px){                       /* 좁은 화면: 두 줄로 나눠 글자가 잘리지 않게 */
+    .scanmode{display:grid; grid-template-columns:1fr 1fr}
+    .scanmode button[data-scanmode="top200"]{grid-column:1 / -1}
+  }
   .scanhint{margin:0 2px 9px; font-size:10.5px; color:var(--muted); line-height:1.45;
     display:flex; align-items:center; gap:5px}
   .scanhint::before{content:""; width:5px; height:5px; border-radius:50%; background:var(--dim); flex:0 0 5px}
@@ -443,11 +448,13 @@
   .bthead{margin:14px 0 2px}
   .bthead .t{font-size:16px; font-weight:900; letter-spacing:-.02em}
   .bthead .hint{font-size:10.5px; color:var(--dim); margin-top:3px; line-height:1.5}
-  .btmode{display:flex; gap:6px; margin:12px 0 4px}
+  .btmode{display:flex; gap:6px; margin:12px 0 4px; flex-wrap:wrap}
   .btmode button{flex:1 1 0; min-width:0; border:1px solid var(--line2); background:var(--panel2);
     color:var(--muted); font-family:inherit; font-size:12px; font-weight:800; letter-spacing:-.02em;
     padding:9px 4px; border-radius:10px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .btmode button[aria-pressed="true"]{border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
+  .btmode button[data-btmode="up3_top100"][aria-pressed="true"]{border-color:#ff8a5c; color:#ffb08a; background:rgba(255,138,92,.16)}
+  @media (max-width:470px){ .btmode{display:grid; grid-template-columns:1fr 1fr} }
   .btlist{display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 4px}
   .btlist .hd{width:100%; font-size:11px; font-weight:800; color:var(--muted); margin-bottom:2px}
   .btlist button{border:1px solid var(--line2); background:var(--panel); color:var(--muted);
@@ -580,6 +587,7 @@
   <section class="panel">
     <div class="scanmode" id="scanmode">
       <button data-scanmode="up3" aria-pressed="true">🔥 등락률 +3%</button>
+      <button data-scanmode="up3_top100" aria-pressed="false" title="등락률 +3% 이상 중 당일 거래대금 상위 100종목">🔥 +3%·거래대금100</button>
       <button data-scanmode="top200" aria-pressed="false">📡 거래대금 200</button>
     </div>
     <div class="scanhint" id="scanhint"></div>
@@ -637,6 +645,7 @@
     </div>
     <div class="btmode" id="btmode">
       <button data-btmode="up3" aria-pressed="true">🔥 당일 +3%</button>
+      <button data-btmode="up3_top100" aria-pressed="false" title="당일 +3% 이상 중 거래대금 상위 100종목">🔥 +3%·거래대금100</button>
       <button data-btmode="top100" aria-pressed="false">📡 거래대금 100</button>
       <button data-btmode="top200" aria-pressed="false">📡 거래대금 200</button>
     </div>
@@ -714,7 +723,7 @@
   }
   function loadMode(){
     var m = sessionStorage.getItem("scanmode");
-    return (m === "top200" || m === "up3") ? m : "up3";     // 기본: 등락률 +3% 전 시장
+    return (m === "top200" || m === "up3" || m === "up3_top100") ? m : "up3";   // 기본: 등락률 +3% 전 시장
   }
   var S = {
     tfs: loadTfs(),
@@ -726,7 +735,7 @@
     today: sessionStorage.getItem("today") !== "0",
     sortCount: sessionStorage.getItem("sortCount") === "1",
     sortTv: sessionStorage.getItem("sortTv") === "1",
-    mode: loadMode(),          // up3 | top200
+    mode: loadMode(),          // up3 | up3_top100 | top200
     view: loadView(),          // radar | watch
     scans: {},                 // mode -> {hits, label, live, total, scanned, universe, partial}
     live: null,                // 진행 중 스캔의 임시 결과 (S.scans 는 건드리지 않음)
@@ -992,7 +1001,9 @@
     syncTfCounts();
     var box = $("cards");
     if (!src.length){
-      box.innerHTML = S.mode === "up3"
+      box.innerHTML = S.mode === "up3_top100"
+        ? '<div class="empty"><b>아직 +3%·거래대금100 스캔 기록이 없어요</b>위의 <b style="display:inline">🔥 +3%·거래대금100</b> 모드로 스캔하면 오늘 +3% 오른 종목 중 거래대금 상위 100종목만 골라 훑습니다.</div>'
+        : S.mode === "up3"
         ? '<div class="empty"><b>아직 등락률 +3% 스캔 기록이 없어요</b>위의 <b style="display:inline">🔥 등락률 +3% 전 시장 스캔</b>을 눌러 오늘 +3% 이상 오른 종목을 훑어보세요.<br>종목명을 넣고 한 종목만 검사할 수도 있어요.</div>'
         : '<div class="empty"><b>아직 거래대금 200 스캔 기록이 없어요</b>위의 <b style="display:inline">📡 거래대금 200</b> 모드로 스캔해 보세요.<br>종목명을 넣고 한 종목만 검사할 수도 있어요.</div>';
       return;
@@ -1085,9 +1096,10 @@
   }
 
   function scanLabelText(mode){
+    if (mode === "up3_top100") return "+3%·거래대금100 스캔";
     return mode === "up3" ? "등락률 +3% 전 시장 스캔" : "거래대금 상위 200 스캔";
   }
-  function scanIconText(mode){ return mode === "up3" ? "🔥" : "📡"; }
+  function scanIconText(mode){ return mode === "top200" ? "📡" : "🔥"; }
   function scanHintText(mode){
     var sc = scanOf(mode), md = (S.modes || {})[mode];
     if (S.running && mode === S.mode) return "스캔 중…";
@@ -1099,7 +1111,8 @@
     if (md && md.partial) return "중단된 스캔 " + (md.scanned || 0) + "/" + (md.total || 0) + "종목 기록 있음 · 다시 스캔하면 새로 채워져요";
     if (md && md.label) return "이전 " + md.label + " 스캔 · " + (md.total || 0) + "종목 기록 있음";
     return mode === "up3" ? "오늘 등락률 +3% 이상 종목을 코스피·코스닥 전부 훑습니다"
-                            : "거래대금 상위 200종목(코스피·코스닥 각 100)";
+         : (mode === "up3_top100" ? "오늘 +3% 이상 오른 종목 중 당일 거래대금 상위 100종목만 훑습니다"
+                            : "거래대금 상위 200종목(코스피·코스닥 각 100)");
   }
   function syncScanUI(){
     var bs = $("scanmode") ? $("scanmode").querySelectorAll("button[data-scanmode]") : [];
@@ -1221,7 +1234,7 @@
 
   /* ---------------- 모드·화면 전환 ---------------- */
   function setMode(m){
-    if (m !== "up3" && m !== "top200") return;
+    if (m !== "up3" && m !== "top200" && m !== "up3_top100") return;
     if (m === S.mode){ render(); return; }
     S.mode = m;
     sessionStorage.setItem("scanmode", m);
@@ -2577,7 +2590,7 @@
   }
 
   function btModeShort(m){
-    return m === "up3" ? "+3%" : (m === "top100" ? "100" : "200");
+    return m === "up3" ? "+3%" : (m === "up3_top100" ? "+3%·100" : (m === "top100" ? "100" : "200"));
   }
 
   function loadBtList(){
@@ -2854,7 +2867,9 @@
 
     var u = r.universe || {};
     h += '<div class="btnote">기준일 <b>' + esc(r.date) + '</b> · ' +
-      (r.mode === "up3" ? "당일 +3% 이상" : ("거래대금 상위 " + (r.mode === "top100" ? "100" : "200"))) +
+      (r.mode === "up3" ? "당일 +3% 이상"
+        : (r.mode === "up3_top100" ? "당일 +3% 이상 중 거래대금 상위 100"
+        : ("거래대금 상위 " + (r.mode === "top100" ? "100" : "200")))) +
       ' · 대상 ' + (u.selected || 0) + '종목(전 시장 ' + (u.universe || 0) + '개 중) · 판정 ' +
       (r.scanned || 0) + '종목' + (r.failed ? ' · 실패 ' + r.failed : '') +
       ' · ' + (r.elapsed_s || 0) + '초 걸림' + (r.saved_at ? ' · ' + r.saved_at + ' 저장' : '') + '</div>';

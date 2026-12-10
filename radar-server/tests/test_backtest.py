@@ -5,7 +5,7 @@
 검증 항목
  1) 기준일 15:30 이후 봉을 잘라내는가 — 그 뒤에 '가짜 폭등' 봉을 붙여도 판정이 달라지지 않는다
  2) 진입가 대비 현재/최고/최대낙폭 계산
- 3) 기준일 등락률 +3% / 거래대금 상위 종목 고르기
+ 3) 기준일 등락률 +3% / 거래대금 상위 종목 고르기 (+3% 중 거래대금 상위 100, 100개 상한)
  4) 타임프레임별 포착 수·승률·평균 수익률 집계
  5) 분봉 페이지 수 계산이 1~5 범위 안에서 날짜 간격에 따라 늘어나는가
 """
@@ -198,6 +198,62 @@ def test_select_from_daily():
         stocks + [{"code": "Z", "name": "Z", "market": "KOSPI"}], daily, d1, "up3")
     assert meta4["skipped"] == 1
     print("  ✓ +3% / 거래대금 상위 종목 고르기")
+
+
+def test_select_up3_top100():
+    """+3% 이상만 남긴 뒤 당일 거래대금 내림차순 100개 상한 (up3_top100)."""
+    d0, d1 = dt.date(2026, 12, 8), "2026-12-09"
+    stocks, daily = [], {}
+
+    def add(code, p0, p1, tv):
+        stocks.append({"code": code, "name": code, "market": "KOSPI"})
+        daily[code] = [
+            {"t": _day_ts(d0, 9), "o": p0, "h": p0, "l": p0, "c": p0, "v": 1.0},
+            {"t": _day_ts(d0 + dt.timedelta(days=1), 9), "o": p1, "h": p1, "l": p1,
+             "c": p1, "v": tv / p1},
+        ]
+
+    for i in range(130):                      # +5% 130종목, 거래대금은 i가 클수록 작다
+        add(f"{i:06d}", 10000.0, 10500.0, (130 - i) * 1e9)
+    add("900001", 10000.0, 13000.0, 2e15)    # +30% 인데…
+    add("900002", 10000.0, 10300.00, 1e15)   # 정확히 +3.0% → 포함
+    add("900003", 10000.0, 10299.00, 3e15)   # +2.99% + 거래대금 1위 → 제외
+
+    sel, meta = backtest.select_from_daily(stocks, daily, d1, "up3_top100")
+    codes = [x["code"] for x in sel]
+    assert len(sel) == 100, len(sel)                        # 100개 상한
+    assert meta["selected"] == 100 and meta["top_n"] == 100
+    assert meta["up3_count"] == 132, meta["up3_count"]       # 130 + 900001 + 900002
+    assert "900003" not in codes                            # +3% 미만은 거래대금 1위라도 빠뜀
+    assert "900002" in codes                                # 경계값 +3.0% 는 포함
+    assert codes[0] == "900001" and codes[1] == "900002"     # 거래대금 내림차순
+    tvs = [x["tv"] for x in sel]
+    assert tvs == sorted(tvs, reverse=True), "거래대금 내림차순이 아니다"
+    assert codes[-1] == f"{97:06d}"                         # 상위 100 = 900001·900002 + i=0..97
+
+    sel_l, meta_l = backtest.select_from_daily(stocks, daily, d1, "up3_top100", limit=3)
+    assert len(sel_l) == 3 and meta_l["limited"] == 3
+    assert [x["code"] for x in sel_l] == codes[:3]           # 자를 때도 순서 유지
+    print("  ✓ +3% 중 거래대금 상위 100 (필터·정렬·100개 상한)")
+
+
+def test_parse_up3_value():
+    """네이버 랭킹 파싱이 당일 거래대금(tradingValue)을 같이 담는가."""
+    def item(code, rate, tv):
+        return {"itemCode": code, "itemName": code, "marketType": "KOSPI",
+                "stockEndType": "stock",
+                "krx": {"changeRate": rate, "currentPrice": "1000",
+                        "tradingValue": tv, "tradableStatus": "tradable"}}
+    items = [item("000001", "4.2", "123456789"), item("000002", "9.9", "987000000000"),
+             item("000003", "2.99", "500000000000"),            # +3% 미만
+             item("000004", "-1.0", "100")]                     # 하락
+    out = engine.parse_up3(items, 3.0)
+    assert [x["code"] for x in out] == ["000002", "000001"], out
+    assert out[1]["tv"] == 123456789 and out[0]["tv"] == 987000000000
+    assert out[0]["chg"] == 9.9
+    top = engine.top_by_value(out, 1)
+    assert [x["code"] for x in top] == ["000002"]
+    print("  ✓ 랭킹 파싱에 당일 거래대금 포함 · 거래대금 상위 추출")
 
 
 def test_aggregate():

@@ -51,7 +51,8 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
 | `static/` | `index.html`(단독 앱 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
 | `install.sh` | AWS 원클릭 설치 |
-| `tests/test_backtest.py` | 백테스트 엔진 단위 테스트 8개 (네트워크 없음) |
+| `tests/test_backtest.py` | 백테스트 엔진 단위 테스트 10개 (네트워크 없음) |
+| `tests/test_server_modes.py` | 서버 스캔 모드(`up3`·`up3_top100`·`top200`) 단위 테스트 5개 |
 
 ## API
 
@@ -59,16 +60,16 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 |---|---|---|
 | GET | `/health` | `{"ok": true}` (예전 중계와 동일) |
 | POST | `/chart` | 헤더 `X-Relay-Token`, 본문 `{path, api_id, list_key, pages, payload}` → `{"ok":true,"rows":[…]}` (예전 중계와 동일) |
-| GET | `/api/load?mode=up3|top200` | 마지막 완료 스캔 + 관심종목 + 진행 상태 |
+| GET | `/api/load?mode=up3\|up3_top100\|top200` | 마지막 완료 스캔 + 관심종목 + 진행 상태 |
 | GET | `/api/load?code=005930` | 저장된 종목 상세(7쌍·차트) |
-| GET | `/api/universe?mode=` | 스캔 대상 목록 |
+| GET | `/api/universe?mode=` | 스캔 대상 목록 (`up3`·`up3_top100`·`top200`) |
 | POST | `/api/scan_bg` `{mode}` | **서버 백그라운드 스캔 시작** (앱을 꺼도 계속) |
 | GET | `/api/scan_status` | 진행률(`done/total/hits/eta_s`) |
 | POST | `/api/scan_stop` | 진행 중 스캔 중지(지금까지 결과는 보존) |
 | POST | `/api/scan_one` `{q}` | 종목 1건 정밀 검사 |
 | POST | `/api/watch_add` · `/api/watch_remove` · `/api/watch_refresh` | 관심종목 |
 | GET | `/api/days?n=14` | 백테스트용 최근 거래일 (키움 봉 날짜 기준 — 야후 지수 누락 보정) |
-| POST | `/api/backtest_bg` `{date, mode, limit?}` | **과거 날짜 백테스트 시작** |
+| POST | `/api/backtest_bg` `{date, mode, limit?}` | **과거 날짜 백테스트 시작** (`mode`: `up3`·`up3_top100`·`top100`·`top200`) |
 | GET | `/api/backtest_status` | 진행률 |
 | POST | `/api/backtest_stop` | 중지 |
 | GET | `/api/backtest_result?date=&mode=` | 저장된 결과(요약·TF표·종목) |
@@ -80,7 +81,11 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 ## 📊 수익률 테스트(백테스트) 로직
 
 1. **대상 고르기** — 전 시장(코스피+코스닥, 약 2,600종목) 일봉을 받아 기준일 `D`의
-   등락률 `+3% 이상` 또는 거래대금 상위 100/200 종목을 고릅니다. (일봉은 6시간 캐시)
+   등락률 `+3% 이상` 전 종목 · **그 중 당일 거래대금 상위 100** · 거래대금 상위 100/200
+   종목을 고릅니다. (일봉은 6시간 캐시)
+   - 모드: `up3`(당일 +3%) · `up3_top100`(🔥 +3%·거래대금100) · `top100` · `top200`
+   - `up3_top100` 은 먼저 `+3% 이상`(등락률) 으로 거른 뒤 그 안에서 거래대금
+     (`종가 × 거래량`) 내림차순 상위 100개만 남깁니다. 화면에서는 두 번째 버튼이에요.
 2. **그날 시점으로 되감기** — 종목마다 키움 통합차트 분봉(5·10·15·30·60분)을 받아
    **`D`일 15:30 봉까지만 잘라** `engine._run_plan` 으로 7개 타임프레임
    (`주↔일`, `일↔120`, `120↔60`, `60↔30`, `30↔15`, `15↔10`, `10↔5`) 포착을 판정합니다.
@@ -91,6 +96,15 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 4. **집계** — 타임프레임별로 포착 종목 수·승률·평균 현재 수익률·평균 최고 수익률·평균 낙폭을
    내고 평균 수익률 1위에 👑 를 붙입니다.
 5. 결과는 `data/backtest/{mode}_{date}.json` 에 남아 다시 열어도 바로 보입니다.
+   (`up3_2026-12-09.json` / `up3_top100_2026-12-09.json` 처럼 모드별로 따로 저장)
+
+## 📡 실시간 스캔 모드
+
+| 모드 | 대상 |
+|---|---|
+| `up3` | 오늘 등락률 `+3% 이상` 전 종목 (네이버 랭킹, 등락률 순) |
+| `up3_top100` | 오늘 `+3% 이상` 중 **당일 거래대금 상위 100종목** (거래대금 순 · 10분 캐시) |
+| `top200` | 거래대금 상위 200종목 (코스피·코스닥 각 100) |
 
 > 분봉 캐시(`data/kcache/bt`)는 12시간 유지되므로, 같은 종목이면 두 번째 날짜부터는
 > 계산이 훨씬 빠릅니다.
@@ -98,7 +112,8 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 ## 알아둘 점
 
 - 키움 REST 초당 호출 제한(4회/초) 때문에 **서버가 직접 간격을 벌립니다**(`KIWOOM_API_GAP`, 기본 0.26초).
-  전 시장 `+3%` 스캔은 약 200종목 · 10분 안팎, 백테스트는 첫 실행 10~15분 정도 걸립니다.
+  전 시장 `+3%` 스캔은 약 200~400종목 · 10분 안팎, **`up3_top100` 은 100종목만 돌아 3~5분**,
+  백테스트는 첫 실행 10~15분 정도 걸립니다.
 - 스캔과 백테스트는 **동시에 하나만** 돌아갑니다(같은 호출 한도를 나눠 쓰지 않도록).
 - 새 스캔이 100% 끝나기 전에는 **직전 완료 목록을 지우지 않습니다**. 중간에 중지해도
   그때까지 스캔된 결과는 남습니다.
@@ -113,6 +128,7 @@ cd radar-server
 mkdir -p data && echo '{"host":"http://127.0.0.1:8099","token":"<토큰>"}' > data/config.json
 PORT=8099 DATA_DIR=./data python3 server.py
 python3 tests/test_backtest.py      # 엔진 단위 테스트
+python3 tests/test_server_modes.py  # 서버 모드(up3 / up3_top100 / top200) 테스트
 ```
 
 ## 문제가 생기면

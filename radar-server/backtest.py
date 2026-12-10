@@ -2,7 +2,8 @@
 
 흐름
  1. 전 시장 종목 목록(네이버) → 종목별 일봉(야후, 3개월) 을 받아 캐시에 둔다.
- 2. 기준 날짜(D)의 등락률(+3% 이상) 또는 거래대금 상위 100/200 으로 대상 종목을 고른다.
+ 2. 기준 날짜(D)의 등락률(+3% 이상) · 그 중 거래대금 상위 100 · 거래대금 상위 100/200
+    으로 대상 종목을 고른다.
  3. 대상 종목마다 키움 통합차트 분봉(5·10·15·30·60분)을 받아 **D일 15:30 봉까지만 잘라**
     그 시점의 짝선 포착 여부를 판정한다(engine._run_plan 재사용).
  4. D일 종가(진입가) 대비 현재가 수익률·최고 수익률·최대 낙폭을 계산하고
@@ -237,14 +238,33 @@ def pages_for(tic, gap_days):
 
 
 # --------------------------------------------------------------- 대상 종목 고르기
-def pick_targets(date_iso, mode="up3", limit=0, report=None, should_stop=None):
-    """기준일 D의 스캔 대상 -> ([stock dict], meta).
+MODES = ("up3", "up3_top100", "top100", "top200")
+TOP_N = 100              # up3_top100 / top100 = 거래대금 상위 100
 
-    mode: up3  = D일 등락률 +3% 이상 전 종목
-          top100/top200 = D일 거래대금 상위
+
+def _select(picked, mode="up3", limit=0):
+    """기준일 요약 목록 -> 모드별 대상 종목 (모드 순서 유지).
+
+    up3        : 등락률 +3% 이상 전 종목 (등락률 내림차순)
+    up3_top100 : 등락률 +3% 이상 **중** 당일 거래대금(종가×거래량) 상위 100 (거래대금 내림차순)
+    top100/200 : 시장 전체 거래대금 상위 100/200
     """
-    stocks = market_universe(report=report)
-    total = len(stocks)
+    mode = str(mode or "up3")
+    if mode == "up3":
+        sel = [x for x in picked if x["chg"] >= 3.0]
+        sel.sort(key=lambda x: -x["chg"])
+    elif mode == "up3_top100":
+        sel = [x for x in picked if x["chg"] >= 3.0]
+        sel.sort(key=lambda x: -x["tv"])
+        sel = sel[:TOP_N]
+    else:
+        top_n = TOP_N if "100" in mode else 200
+        sel = sorted(picked, key=lambda x: -x["tv"])[:top_n]
+    if limit and len(sel) > limit:
+        sel = sel[:limit]
+    return sel
+
+
 def _pick_row(s, bars, wanted):
     """한 종목의 일봉에서 기준일 D 요약 dict를 뽑고 일봉 메모리는 즉시 버릴 수 있게 한다."""
     if not bars:
@@ -299,14 +319,12 @@ def pick_targets(date_iso, mode="up3", limit=0, report=None, should_stop=None):
             if should_stop and should_stop():
                 return [], {"stopped": True}, {}
     mode_s = str(mode or "up3")
-    if mode_s == "up3":
-        sel = [x for x in picked if x["chg"] >= 3.0]
-        sel.sort(key=lambda x: -x["chg"])
-    else:
-        top_n = 100 if "100" in mode_s else 200
-        sel = sorted(picked, key=lambda x: -x["tv"])[:top_n]
+    sel = _select(picked, mode_s)
     meta = {"mode": mode_s, "priced": len(picked), "skipped": skipped,
-            "selected": len(sel), "date": wanted, "universe": total}
+            "selected": len(sel), "date": wanted, "universe": total,
+            "up3_count": len([x for x in picked if x["chg"] >= 3.0])}
+    if mode_s == "up3_top100":
+        meta["top_n"] = TOP_N
     if limit and len(sel) > limit:
         sel = sel[:limit]
         meta["limited"] = limit
@@ -321,8 +339,9 @@ def pick_targets(date_iso, mode="up3", limit=0, report=None, should_stop=None):
 def select_from_daily(stocks, daily, wanted, mode="up3", limit=0):
     """일봉만으로 기준일 D의 스캔 대상을 고른다 (순수 함수 — 테스트용).
 
-    mode=up3  : D일 종가 / 직전 거래일 종가 등락률 >= +3%
-    mode=top* : D일 거래대금(종가×거래량) 상위 100/200
+    mode=up3        : D일 종가 / 직전 거래일 종가 등락률 >= +3%
+    mode=up3_top100 : 그 +3% 종목 중 D일 거래대금(종가×거래량) 상위 100
+    mode=top*       : D일 거래대금 상위 100/200
     """
     picked, skipped = [], 0
     for s in stocks:
@@ -332,14 +351,12 @@ def select_from_daily(stocks, daily, wanted, mode="up3", limit=0):
         else:
             skipped += 1
     mode = str(mode or "up3")
-    if mode == "up3":
-        sel = [x for x in picked if x["chg"] >= 3.0]
-        sel.sort(key=lambda x: -x["chg"])
-    else:
-        top_n = 100 if "100" in mode else 200
-        sel = sorted(picked, key=lambda x: -x["tv"])[:top_n]
+    sel = _select(picked, mode)
     meta = {"mode": mode, "priced": len(picked), "skipped": skipped,
-            "selected": len(sel), "date": wanted}
+            "selected": len(sel), "date": wanted,
+            "up3_count": len([x for x in picked if x["chg"] >= 3.0])}
+    if mode == "up3_top100":
+        meta["top_n"] = TOP_N
     if limit and len(sel) > limit:
         sel = sel[:limit]          # 모드 순서(등락률·거래대금)를 지킨 채 앞에서 자른다
         meta["limited"] = limit

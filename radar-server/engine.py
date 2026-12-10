@@ -1564,9 +1564,16 @@ def parse_up3(items, min_rate=3.0):
             continue
         seen.add(code)
         out.append({"code": code, "name": name, "market": mk,
-                    "chg": round(rate, 2), "price": _kc_num(kr.get("currentPrice"))})
+                    "chg": round(rate, 2), "price": _kc_num(kr.get("currentPrice")),
+                    "tv": _kc_num(kr.get("tradingValue")) or 0})
     out.sort(key=lambda s: -s["chg"])
     return out
+
+
+def top_by_value(stocks, n=100):
+    """+3% 목록에서 당일 거래대금(tradingValue) 내림차순 상위 n종목."""
+    ranked = sorted(stocks or [], key=lambda s: -float(s.get("tv") or 0))
+    return ranked[:int(n)]
 
 
 def fetch_up3_stocks(min_rate=3.0, max_pages=20, timeout=6.0):
