@@ -737,6 +737,7 @@ def _buy_pass(now=None):
 
     held = {p.get("code") for p in st["positions"]}
     entered = set(st.get("entered") or [])
+    budget = float(s["budget_per_stock"])
     pool = []
     for c in _candidates():
         code = c["code"]
@@ -745,6 +746,9 @@ def _buy_pass(now=None):
         chg = _num(c.get("chg"))
         if chg is not None and chg >= CHG_MAX:
             continue          # 이미 +3% 넘게 오른 종목은 초단타 대상이 아니다
+        px = _num(c.get("price"))
+        if px and px > budget:
+            continue          # 1주도 못 사는 종목은 판정(4초) 전에 걸러낸다
         pool.append(c)
     if not pool:
         return acts

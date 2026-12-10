@@ -202,6 +202,18 @@ def test_no_buy_outside_entry_window():
     print("  ✓ 매수 탐색은 09:15~14:50 안에서만")
 
 
+def test_too_expensive_candidate_skipped_before_scan():
+    fresh(budget_per_stock=50000)
+    calls = []
+    hooks(cands=[{"code": "000020", "name": "비싼종목", "market": "KOSPI",
+                  "chg": 1.0, "tv": 1e11, "price": 120000}],
+          res=ultra_res(price=120000), scan_calls=calls)
+    on()
+    assert trader._buy_pass(at(9, 30)) == []
+    assert calls == [], "1주값이 1종목 금액보다 큰 종목은 판정도 하지 않는다"
+    print("  ✓ 1주값 > 1종목 금액 종목은 판정 전에 제외")
+
+
 def test_paper_cash_runs_out():
     fresh(budget_per_stock=300000, paper_cash=250000)
     hooks(res=ultra_res(price=50000))
