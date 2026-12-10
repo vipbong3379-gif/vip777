@@ -29,6 +29,16 @@ CHART_PATH = "/api/dostk/chart"
 CHART_API_ID = "ka10080"
 CHART_LIST_KEY = "stk_min_pole_chart_qry"
 
+# 📡 종목 목록 — 네이버 금융 대신 키움 순위정보로 받는다 (KRX+NXT 통합 `stex_tp=3`)
+RANK_PATH = "/api/dostk/rkinfo"
+CHANGE_RATE_API_ID = "ka10027"              # 전일대비등락률상위요청
+CHANGE_RATE_LIST_KEY = "pred_pre_flu_rt_upper"
+TRADING_VALUE_API_ID = "ka10032"            # 거래대금상위요청
+TRADING_VALUE_LIST_KEY = "trde_prica_upper"
+STOCK_INFO_PATH = "/api/dostk/stkinfo"
+STOCK_INFO_API_ID = "ka10099"               # 종목정보 리스트 (KOSPI·KOSDAQ 구분)
+STOCK_INFO_LIST_KEY = "list"
+
 # 🤖 자동매매 — 계좌(kt00004) · 주문(kt10000 매수 / kt10001 매도)
 ACNT_PATH = "/api/dostk/acnt"
 ACNT_API_ID = "kt00004"
@@ -42,6 +52,107 @@ class KiwoomError(RuntimeError):
         super().__init__(msg)
         self.code = code
         self.status = status
+
+
+# ------------------------------------------------------- 파싱 도우미(순수 함수)
+def clean_code(raw):
+    """`005930` · `005930_AL` · `005930_NX` → `005930`. 6자리 숫자가 아니면 빈 값."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    s = s.split("_")[0].strip()
+    return s if len(s) == 6 and s.isdigit() else ""
+
+
+def num(raw, default=None):
+    """키움 숫자 문자열 → float. `+12,300` · `-3.21` · `00012300` 모두 받는다."""
+    s = str(raw if raw is not None else "").replace(",", "").strip()
+    if not s or s in ("+", "-"):
+        return default
+    try:
+        return float(s)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_change_rate(rows, min_rate=None):
+    """ka10027 `pred_pre_flu_rt_upper` → [{code,name,chg,price,qty,tv_est}].
+
+    `tv_est` 는 현재가×누적거래량으로 만든 **어림 거래대금**(원)이다 — ka10027 응답에는
+    거래대금이 없어서, 진짜 값(ka10032)이 있으면 부르는 쪽에서 덮어쓴다.
+    상승률 내림차순으로 돌려준다(min_rate 를 주면 그 미만은 버린다).
+    """
+    out, seen = [], set()
+    for x in rows or []:
+        if not isinstance(x, dict):
+            continue
+        code = clean_code(x.get("stk_cd"))
+        if not code or code in seen:
+            continue
+        rate = num(x.get("flu_rt"))
+        if rate is None:
+            continue
+        if min_rate is not None and rate < float(min_rate):
+            continue
+        price = num(x.get("cur_prc"), 0.0) or 0.0
+        qty = num(x.get("now_trde_qty"), 0.0) or 0.0
+        seen.add(code)
+        out.append({
+            "code": code,
+            "name": (str(x.get("stk_nm") or "").strip() or code),
+            "chg": round(rate, 2),
+            "price": price,
+            "qty": qty,
+            "tv_est": int(round(price * qty)) if price > 0 and qty > 0 else 0,
+        })
+    out.sort(key=lambda s: -s["chg"])
+    return out
+
+
+def parse_trading_value(rows, limit=None):
+    """ka10032 `trde_prica_upper` → [{code,name,chg,price,qty,tv,rank}].
+
+    응답의 `trde_prica` 단위는 **백만원**이라 원으로 환산한다. ka10032 는 이미
+    거래대금 순위 순서로 오므로 응답 순서를 그대로 둔다.
+    """
+    out, seen = [], set()
+    for x in rows or []:
+        if not isinstance(x, dict):
+            continue
+        code = clean_code(x.get("stk_cd"))
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        out.append({
+            "code": code,
+            "name": (str(x.get("stk_nm") or "").strip() or code),
+            "chg": num(x.get("flu_rt")),
+            "price": num(x.get("cur_prc"), 0.0) or 0.0,
+            "qty": num(x.get("now_trde_qty"), 0.0) or 0.0,
+            "tv": int(round((num(x.get("trde_prica"), 0.0) or 0.0) * 1_000_000)),
+            "rank": num(x.get("now_rank")),
+        })
+    if limit:
+        out = out[:int(limit)]
+    return out
+
+
+def parse_stock_list(rows):
+    """ka10099 `list` → {code: {name,state,order_warning,nxt}}."""
+    out = {}
+    for x in rows or []:
+        if not isinstance(x, dict):
+            continue
+        code = clean_code(x.get("code"))
+        if not code:
+            continue
+        out[code] = {
+            "name": (str(x.get("name") or "").strip() or code),
+            "state": str(x.get("state") or "").strip(),
+            "order_warning": str(x.get("orderWarning") or "").strip(),
+            "nxt": str(x.get("nxtEnable") or "").strip().upper() == "Y",
+        }
+    return out
 
 
 def _gap():
@@ -184,14 +295,18 @@ class Client:
         """kt10001 주식 매도주문 — 시장가(trde_tp=3)."""
         return self._order_market(SELL_API_ID, code, qty, dmst_stex_tp)
 
-    # ----------------------------------------------------------------- chart
-    def chart_pages(self, payload, pages, list_key=None):
-        """ka10080 을 pages 번 이어 받아 rows(최신순)를 모아 돌려준다."""
-        list_key = list_key or CHART_LIST_KEY
+    # ------------------------------------------------------------- 목록·순위
+    def list_pages(self, path, api_id, payload, list_key, pages=1, stop=None, meta=None):
+        """한 URL 의 목록 TR 을 pages 번 이어 받아 rows 를 모아 돌려준다.
+
+        stop(rows) 가 True 를 돌려주면 더 받지 않는다(정렬돼 있어 기준 미만에 닿았을 때).
+        meta 를 주면 `complete`(끝까지 받았는지) 를 그 안에 적어 준다.
+        """
         rows = []
         cont_yn, next_key = "N", ""
+        complete = False
         for _ in range(max(1, int(pages))):
-            j, hdr = self.call(CHART_PATH, CHART_API_ID, payload, cont_yn, next_key)
+            j, hdr = self.call(path, api_id, payload, cont_yn, next_key)
             part = j.get(list_key)
             if isinstance(part, list):
                 rows.extend([x for x in part if isinstance(x, dict)])
@@ -199,8 +314,74 @@ class Client:
             nk = str(_hdr(hdr, "next-key") or "")
             cont_yn, next_key = ("Y" if cont == "Y" else "N"), nk
             if cont_yn != "Y" or not next_key:
+                complete = True          # 더 받을 페이지가 없다 = 끝까지 받았다
                 break
+            if stop is not None and stop(rows):
+                break
+        if meta is not None:
+            meta["complete"] = complete
         return rows
+
+    # ----------------------------------------------------------------- chart
+    def chart_pages(self, payload, pages, list_key=None):
+        """ka10080 을 pages 번 이어 받아 rows(최신순)를 모아 돌려준다."""
+        return self.list_pages(CHART_PATH, CHART_API_ID, payload,
+                               list_key or CHART_LIST_KEY, pages)
+
+    # ------------------------------------------------------- 등락률·거래대금
+    def top_change_rate(self, min_rate=3.0, mrkt_tp="000", stk_cnd="4", max_pages=10):
+        """ka10027 전일대비등락률상위 — 상승률 순, KRX+NXT 통합(stex_tp=3).
+
+        `stk_cnd="4"` 는 우선주+관리종목 제외(기존 `+3%` 목록과 같은 잡주 기준).
+        ETF·ETN 은 응답에 섞여 오므로 server 가 종목정보(ka10099) 목록으로 걸러 낸다.
+        """
+        payload = {"mrkt_tp": str(mrkt_tp), "sort_tp": "1", "trde_qty_cnd": "0000",
+                   "stk_cnd": str(stk_cnd), "crd_cnd": "0", "updown_incls": "1",
+                   "pric_cnd": "0", "trde_prica_cnd": "0", "stex_tp": "3"}
+
+        def stop(rows):
+            for r in reversed(rows):
+                rate = num(r.get("flu_rt"))
+                if rate is not None:
+                    return rate < float(min_rate)
+            return False
+
+        rows = self.list_pages(RANK_PATH, CHANGE_RATE_API_ID, payload,
+                               CHANGE_RATE_LIST_KEY, max_pages, stop)
+        return parse_change_rate(rows, min_rate)
+
+    def top_trading_value(self, limit=200, mrkt_tp="000", mang_stk_incls="0", max_pages=8):
+        """ka10032 거래대금상위 — 거래대금 순, KRX+NXT 통합(stex_tp=3)."""
+        payload = {"mrkt_tp": str(mrkt_tp), "mang_stk_incls": str(mang_stk_incls),
+                   "stex_tp": "3"}
+        rows = self.list_pages(RANK_PATH, TRADING_VALUE_API_ID, payload,
+                               TRADING_VALUE_LIST_KEY, max_pages,
+                               stop=lambda rs: len(rs) >= int(limit))
+        return parse_trading_value(rows, limit=limit)
+
+    # ---------------------------------------------------------------- 종목정보
+    def stock_list(self, markets=(("0", "KOSPI"), ("10", "KOSDAQ")), max_pages=40, meta=None):
+        """ka10099 종목정보 리스트 — {code: {name, market, state, order_warning, nxt}}.
+
+        순위 응답에는 시장(코스피/코스닥)이 없어서, 이 목록으로 시장을 붙이고
+        ETF·ETN·코넥스처럼 여기 없는 종목은 스캔 대상에서 뺀다.
+        `meta["complete"]` 는 두 시장 모두 끝 페이지까지 받았는지 — 페이지 상한에
+        걸렸으면 목록이 불완전할 수 있어서, 부르는 쪽이 종목을 함부로 빼지 않게 한다.
+        """
+        out = {}
+        complete = True
+        for mrkt_tp, market in markets:
+            m = {}
+            rows = self.list_pages(STOCK_INFO_PATH, STOCK_INFO_API_ID,
+                                   {"mrkt_tp": str(mrkt_tp)}, STOCK_INFO_LIST_KEY,
+                                   max_pages, meta=m)
+            complete = complete and bool(m.get("complete"))
+            for code, info in parse_stock_list(rows).items():
+                info = dict(info, market=market)
+                out[code] = info
+        if meta is not None:
+            meta["complete"] = complete and bool(out)
+        return out
 
 
 def _hdr(headers, name):

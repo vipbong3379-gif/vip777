@@ -53,6 +53,8 @@ UP3_PATH = os.path.join(DATA_DIR, "up3.json")
 UP3_TOP100_PATH = os.path.join(DATA_DIR, "up3_top100.json")
 NAME_PATH = os.path.join(DATA_DIR, "names.json")
 CAL_PATH = os.path.join(DATA_DIR, "calendar.json")
+STOCKMAP_PATH = os.path.join(DATA_DIR, "stockmap.json")
+VALUEMAP_PATH = os.path.join(DATA_DIR, "valuemap.json")
 DETAIL_DIR = os.path.join(DATA_DIR, "detail")
 BT_DIR = os.path.join(DATA_DIR, "backtest")
 os.makedirs(BT_DIR, exist_ok=True)
@@ -63,8 +65,12 @@ UP3_TOP_N = 100                                  # +3% 중 거래대금 상위 �
 BATCH_DEADLINE_S = 7.0
 MIN_LEFT_S = 1.4
 CHART_BARS = 45
+UP3_MIN_RATE = 3.0                               # 🔥 등락률 +3% 기준
+UP3_MAX_PAGES = 10                               # ka10027 이어받기 상한(+3% 종목이 많을 때)
 UNIVERSE_TTL_S = 600
-UNIVERSE_PER_MARKET = 100
+UNIVERSE_N = 200                                 # 거래대금 상위 몇 종목 (top200 모드)
+VALUE_LIMIT = 400                                # ka10032 에서 거래대금을 받아 둘 종목 수
+STOCKMAP_TTL_S = 12 * 3600                       # 종목정보(시장 구분) 캐시
 SCAN_WORKERS = 3
 SCAN_CHUNK = 6
 
@@ -320,56 +326,127 @@ def cleanup_details(keep=()):
 
 
 # ================================================================= 종목 목록
-def _num(txt):
+def _read_json(path):
     try:
-        return float(str(txt).replace(",", ""))
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
     except Exception:  # noqa: BLE001
-        return 0.0
+        return {}
 
 
-def _num_none(txt):
-    """숫자가 아니면 0 이 아니라 None — '등락률 모름'과 '0%'를 구분해야 할 때."""
+def _write_json(path, payload):
     try:
-        return float(str(txt).replace(",", ""))
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, path)
+        return True
     except Exception:  # noqa: BLE001
-        return None
+        return False
 
 
-def _fetch_market_list(market: str, pages=2):
-    out = []
-    for p in range(1, pages + 1):
-        url = (f"https://m.stock.naver.com/api/stocks/marketValue/{market}"
-               f"?page={p}&pageSize=100")
-        r = requests.get(url, headers=engine.UA, timeout=6)
-        if r.status_code != 200:
-            break
-        stocks = (r.json() or {}).get("stocks") or []
-        if not stocks:
-            break
-        for s in stocks:
-            code = str(s.get("itemCode") or "")
-            if len(code) != 6 or not code.isdigit():
-                continue
-            end_type = str(s.get("stockEndType") or "")
-            if end_type and end_type not in ("stock",):
-                continue
-            name = str(s.get("stockName") or "").strip()
-            if not name or "ETN" in name.upper():
-                continue
-            out.append({
-                "code": code, "name": name,
-                "market": "KOSDAQ" if market.upper() == "KOSDAQ" else "KOSPI",
-                "tv": _num(s.get("accumulatedTradingValue")),
-                "mv": _num(s.get("marketValue")),
-                "price": _num(s.get("closePrice")),
-                # 🤖 자동매매 후보 필터용 당일 등락률(%) — 없으면 None
-                "chg": _num_none(s.get("fluctuationsRatio")),
-                "tradable": str(s.get("tradableStatus") or ""),
-            })
+def _fallback_stock_map():
+    """키움 종목정보를 못 받았을 때 — 지금까지 저장된 이름·목록에서 code→{name,market}."""
+    out = {}
+    nm = _read_json(NAME_PATH)
+    for name, v in nm.items():
+        if not isinstance(v, dict):
+            continue
+        code = str(v.get("code") or "")
+        if len(code) != 6 or not code.isdigit():
+            continue
+        mk = str(v.get("market") or "")
+        out[code] = {"name": name, "market": mk if mk in ("KOSPI", "KOSDAQ") else "KOSPI"}
+    for path in (UNIV_PATH, UP3_PATH):
+        for s in (_read_json(path).get("stocks") or []):
+            code = str(s.get("code") or "")
+            if len(code) == 6 and code.isdigit() and code not in out:
+                out[code] = {"name": s.get("name") or code,
+                             "market": s.get("market") or "KOSPI"}
     return out
 
 
+def _remember_names(stocks):
+    """{code: {name, market}} 를 이름 검색용 names.json 에 합쳐 둔다."""
+    try:
+        nm = _read_json(NAME_PATH)
+        for code, info in (stocks or {}).items():
+            name = str((info or {}).get("name") or "").strip()
+            if name:
+                nm[name] = {"code": code, "market": info.get("market") or "KOSPI"}
+        _write_json(NAME_PATH, nm)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# 종목정보(ka10099) 를 제대로 받았는지 — 부분 목록(폴백)일 때는 종목을 걸러 내지 않는다
+_stockmap_state = {"full": False}
+
+
+def stock_map_full():
+    """지금 stock_map() 이 키움 종목정보 전체 목록인지(폴백이면 False)."""
+    return bool(_stockmap_state.get("full"))
+
+
+def stock_map(force=False):
+    """키움 종목정보(ka10099) KOSPI+KOSDAQ — {code: {name, market}}. 12시간 캐시.
+
+    순위 API(ka10027·ka10032)에는 시장이 없어서 이 목록으로 코스피/코스닥을 붙인다.
+    전체 목록을 받았을 때는 여기에 없는 종목(ETF·ETN·코넥스 등)을 스캔 대상에서 뺀다 —
+    예전 네이버 랭킹이 시장 구분으로 ETF 를 걸러 내던 것과 같은 기준이다.
+    """
+    now = time.time()
+    if not force:
+        d = _read_json(STOCKMAP_PATH)
+        if d.get("stocks") and now - float(d.get("ts") or 0) < STOCKMAP_TTL_S:
+            _stockmap_state["full"] = bool(d.get("complete", True))
+            return d["stocks"]
+    meta = {}
+    try:
+        stocks = kiwoom_client().stock_list(meta=meta)
+    except Exception as e:  # noqa: BLE001
+        stocks = {}
+        meta = {}
+        app.logger.warning("키움 종목정보 실패: %s", str(e)[:160])
+    if stocks:
+        full = bool(meta.get("complete"))
+        _write_json(STOCKMAP_PATH, {"ts": now, "stocks": stocks, "complete": full})
+        _remember_names(stocks)
+        _stockmap_state["full"] = full
+        return stocks
+    d = _read_json(STOCKMAP_PATH)
+    if d.get("stocks"):
+        _stockmap_state["full"] = bool(d.get("complete", True))
+        return d["stocks"]
+    _stockmap_state["full"] = False
+    return _fallback_stock_map()
+
+
+def kiwoom_value_map(force=False, limit=VALUE_LIMIT):
+    """키움 거래대금상위(ka10032) — [{code,name,chg,price,tv}] 거래대금 내림차순, 10분 캐시.
+
+    `+3%` 목록(ka10027)에는 거래대금이 없어서, 여기서 받은 값으로 채운다. 실패하면
+    비어 있는 목록을 돌려주고 부르는 쪽이 현재가×거래량 어림값을 쓴다.
+    """
+    now = time.time()
+    if not force:
+        d = _read_json(VALUEMAP_PATH)
+        if d.get("stocks") and now - float(d.get("ts") or 0) < UNIVERSE_TTL_S:
+            return d["stocks"]
+    try:
+        stocks = kiwoom_client().top_trading_value(limit=limit)
+    except Exception as e:  # noqa: BLE001
+        stocks = []
+        app.logger.warning("키움 거래대금상위 실패: %s", str(e)[:160])
+    if stocks:
+        _write_json(VALUEMAP_PATH, {"ts": now, "stocks": stocks})
+        return stocks
+    return _read_json(VALUEMAP_PATH).get("stocks") or []
+
+
 def get_universe(force=False):
+    """📡 거래대금 200 — 키움 거래대금상위(ka10032, KRX+NXT) 상위 종목."""
     now = time.time()
     if not force and os.path.exists(UNIV_PATH):
         try:
@@ -380,42 +457,46 @@ def get_universe(force=False):
                 return cached
         except Exception:  # noqa: BLE001
             pass
-    kospi, kosdaq = [], []
-    try:
-        kospi = _fetch_market_list("KOSPI", 2)
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        kosdaq = _fetch_market_list("KOSDAQ", 2)
-    except Exception:  # noqa: BLE001
-        pass
     stocks = []
-    for lst in (kospi, kosdaq):
-        lst.sort(key=lambda x: x["tv"], reverse=True)
-        stocks.extend(lst[:UNIVERSE_PER_MARKET])
+    try:
+        smap = stock_map()
+        full = stock_map_full()
+        vals = kiwoom_value_map(force=force)
+
+        def make(v):
+            info = smap.get(str(v.get("code") or ""))
+            return {
+                "code": str(v.get("code") or ""),
+                "name": (info or {}).get("name") or v.get("name") or str(v.get("code") or ""),
+                "market": (info or {}).get("market") or "KOSPI",
+                "tv": float(v.get("tv") or 0),
+                "mv": 0.0,
+                "price": float(v.get("price") or 0),
+                "chg": v.get("chg"),
+                "tradable": "",          # ka10032 는 관리종목을 빼고 준다
+            }
+
+        kept = [make(v) for v in vals
+                if not full or smap.get(str(v.get("code") or ""))]
+        if vals and not kept:      # 전부 걸러졌다면 종목정보가 어긋난 것 — 그대로 쓴다
+            kept = [make(v) for v in vals]
+        stocks = kept[:UNIVERSE_N]
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("거래대금 목록 실패: %s", str(e)[:160])
     if not stocks:
         if os.path.exists(UNIV_PATH):
-            with open(UNIV_PATH, encoding="utf-8") as f:
-                cached = json.load(f)
+            cached = _read_json(UNIV_PATH)
             cached["cached"] = True
             cached["stale"] = True
             return cached
-        raise RuntimeError("universe unavailable")
-    payload = {"ts": now, "stocks": stocks, "cached": False}
+        raise RuntimeError("키움 거래대금 목록 응답이 없어요")
+    payload = {"ts": now, "stocks": stocks, "cached": False, "source": "kiwoom"}
+    _write_json(UNIV_PATH, payload)
     try:
-        with open(UNIV_PATH, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False)
-        nm = {}
-        if os.path.exists(NAME_PATH):
-            try:
-                with open(NAME_PATH, encoding="utf-8") as f:
-                    nm = json.load(f)
-            except Exception:  # noqa: BLE001
-                nm = {}
+        nm = _read_json(NAME_PATH)
         for s in stocks:
             nm[s["name"]] = {"code": s["code"], "market": s["market"]}
-        with open(NAME_PATH, "w", encoding="utf-8") as f:
-            json.dump(nm, f, ensure_ascii=False)
+        _write_json(NAME_PATH, nm)
     except Exception:  # noqa: BLE001
         pass
     return payload
@@ -471,10 +552,39 @@ def _probe_market(code):
     return best[0]
 
 
+def _stock_map_lookup(q):
+    """키움 종목정보 캐시(코드·이름)에서 먼저 찾는다 — 네이버 없이 로컬에서."""
+    try:
+        m = stock_map()
+    except Exception:  # noqa: BLE001
+        return None
+    if not m:
+        return None
+    if len(q) == 6 and q.isdigit():
+        info = m.get(q)
+        if not info:
+            return None
+        return {"code": q, "name": info.get("name") or q,
+                "market": info.get("market") or "KOSPI"}
+    for code, info in m.items():
+        if str(info.get("name") or "") == q:
+            return {"code": code, "name": q, "market": info.get("market") or "KOSPI"}
+    for code, info in m.items():
+        if q in str(info.get("name") or ""):
+            return {"code": code, "name": info.get("name"),
+                    "market": info.get("market") or "KOSPI"}
+    return None
+
+
 def resolve_stock(q):
     q = (q or "").strip()
     if not q:
         return None
+    # 1) 키움 종목정보(ka10099) — 스캔이 쓰는 바로 그 목록
+    local = _stock_map_lookup(q)
+    if local:
+        return local
+    # 2) 예전 경로(네이버) — 목록에 없는 코드·이름일 때만
     if len(q) == 6 and q.isdigit():
         info = None
         try:
@@ -506,8 +616,42 @@ def resolve_stock(q):
     return None
 
 
-# ---------------------------------------------------- 등락률 +3% (전 시장)
+# -------------------------------------------------- 등락률 +3% (전 시장, 키움)
+def _kiwoom_up3_stocks(rows):
+    """키움 등락률상위(ka10027) → 앱 목록 [{code,name,market,chg,price,tv}].
+
+    시장·이름은 종목정보(ka10099), 거래대금은 거래대금상위(ka10032)에서 붙인다.
+    거래대금을 못 받은 종목은 현재가×누적거래량 어림값을 쓴다.
+    """
+    smap = stock_map()
+    full = stock_map_full()
+    vmap = {str(s.get("code")): s.get("tv") or 0 for s in kiwoom_value_map()}
+
+    def make(r, info):
+        return {
+            "code": r["code"],
+            "name": (info or {}).get("name") or r["name"],
+            "market": (info or {}).get("market") or "KOSPI",
+            "chg": r["chg"],
+            "price": r.get("price") or 0,
+            "tv": int(vmap.get(r["code"]) or r.get("tv_est") or 0),
+        }
+
+    out = [make(r, smap.get(r["code"])) for r in rows
+           if not full or smap.get(r["code"])]        # ETF·ETN·코넥스 등 제외
+    if rows and not out:
+        # 전부 걸러졌다면 종목정보(ka10099)가 어긋난 것 — 걸러 내지 않고 그대로 쓴다
+        out = [make(r, smap.get(r["code"])) for r in rows]
+    out.sort(key=lambda s: -s["chg"])
+    return out
+
+
 def get_up3(force=False):
+    """오늘 등락률 +3% 이상 전 종목 — 키움 ka10027 (KRX+NXT 통합).
+
+    네이버 금융 랭킹을 쓰지 않는다. `stex_tp=3` 이라 오전 8시 넥스트(NXT)장에서도
+    상승 종목이 바로 잡힌다.
+    """
     now = time.time()
     if not force and os.path.exists(UP3_PATH):
         try:
@@ -519,30 +663,24 @@ def get_up3(force=False):
         except Exception:  # noqa: BLE001
             pass
     try:
-        stocks = engine.fetch_up3_stocks()
-    except Exception:  # noqa: BLE001
+        rows = kiwoom_client().top_change_rate(min_rate=UP3_MIN_RATE, max_pages=UP3_MAX_PAGES)
+        stocks = _kiwoom_up3_stocks(rows)
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("키움 등락률 목록 실패: %s", str(e)[:160])
         if os.path.exists(UP3_PATH):
-            with open(UP3_PATH, encoding="utf-8") as f:
-                cached = json.load(f)
+            cached = _read_json(UP3_PATH)
             cached["cached"] = True
             cached["stale"] = True
             return cached
         raise
-    payload = {"ts": now, "stocks": stocks, "date": _trade_date_iso(), "cached": False}
+    payload = {"ts": now, "stocks": stocks, "date": _trade_date_iso(),
+               "cached": False, "source": "kiwoom"}
+    _write_json(UP3_PATH, payload)
     try:
-        with open(UP3_PATH, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False)
-        nm = {}
-        if os.path.exists(NAME_PATH):
-            try:
-                with open(NAME_PATH, encoding="utf-8") as f:
-                    nm = json.load(f)
-            except Exception:  # noqa: BLE001
-                nm = {}
+        nm = _read_json(NAME_PATH)
         for s in stocks:
             nm[s["name"]] = {"code": s["code"], "market": s["market"]}
-        with open(NAME_PATH, "w", encoding="utf-8") as f:
-            json.dump(nm, f, ensure_ascii=False)
+        _write_json(NAME_PATH, nm)
     except Exception:  # noqa: BLE001
         pass
     return payload
@@ -552,8 +690,8 @@ def get_up3(force=False):
 def get_up3_top100(force=False):
     """오늘 등락률 +3% 이상 종목 중 당일 거래대금 내림차순 상위 100종목.
 
-    거래대금은 네이버 랭킹의 krx.tradingValue (당일 누적). 목록 자체는 get_up3 를 그대로
-    쓰고(10분 캐시), 자른 결과만 따로 보관한다.
+    목록 자체는 get_up3(키움 ka10027)를 그대로 쓰고(10분 캐시), 거래대금은 ka10032 로
+    붙인다. 자른 결과만 따로 보관한다.
     """
     now = time.time()
     if not force and os.path.exists(UP3_TOP100_PATH):
@@ -1352,6 +1490,118 @@ def api_scan_finish():
     return jsonify(ok=True, hits=row["n"] if row else 0)
 
 
+# ------------------------------------------------------------ 결과 목록 리셋
+RESET_TF_KEYS = [lab for _k, lab, _h, _l in engine.TF_SPECS]
+DETAIL_TF_KEY = {lab: k for k, lab, _h, _l in engine.TF_SPECS}   # '15_10' → 'tf_15_10'
+
+
+def _prune_detail_tfs(run, code, tfs):
+    """종목 상세(차트)에서도 리셋한 탭 블록을 뺀다 — 목록과 상세가 어긋나지 않게."""
+    try:
+        detail = get_detail(run, code)
+        if not detail:
+            return
+        for lab in tfs:
+            detail.pop(DETAIL_TF_KEY.get(lab, ""), None)
+        put_detail(run, code, detail)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _reset_tfs(body):
+    """요청에서 분봉 탭 키 목록을 꺼낸다 — `"15_10"`·`["15_10","60_30"]`·`"15↔10"` 모두."""
+    raw = body.get("tf")
+    if raw is None:
+        raw = body.get("tfs")
+    if isinstance(raw, str):
+        raw = [x for x in raw.replace(" ", "").split(",") if x]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    want = {str(x).strip() for x in raw if str(x).strip()}
+    want |= {x.replace("↔", "_") for x in list(want)}
+    return [k for k in RESET_TF_KEYS if k in want]
+
+
+@app.post("/api/scan_reset")
+def api_scan_reset():
+    """📡 포착 레이더 목록 비우기.
+
+    {"scope":"all"}                  → 모든 스캔 기록(rows·runs·상세 캐시)을 비운다
+    {"scope":"tab","tf":["15_10"]} → 그 스캔의 각 종목에서 그 탭 쌍만 빼고,
+                                        남은 쌍이 없는 종목은 목록에서도 빠진다
+    화면을 새로고침해도 비운 상태가 유지된다.
+    """
+    body = request.get_json(silent=True) or {}
+    scope = str(body.get("scope") or "all").strip().lower()
+    if _scan.get("running"):
+        return jsonify(ok=False, error="스캔이 돌고 있는 중에는 목록을 비울 수 없어요. 끝난 뒤 다시 눌러 주세요."), 409
+    if scope == "all":
+        try:
+            with _db_lock, _conn() as c:
+                removed = c.execute("SELECT COUNT(*) n FROM rows").fetchone()["n"]
+                runs = c.execute("SELECT COUNT(*) n FROM runs").fetchone()["n"]
+                c.execute("DELETE FROM rows")
+                c.execute("DELETE FROM runs")
+        except Exception as e:  # noqa: BLE001
+            return jsonify(ok=False, error=f"목록을 비우지 못했어요: {e}"[:160]), 500
+        cleanup_details([])               # 종목별 상세 캐시도 전부 지운다
+        return jsonify(ok=True, scope="all", removed=removed, runs=runs, remaining=0)
+    if scope != "tab":
+        return jsonify(ok=False, error="scope 는 all 또는 tab 이어야 합니다"), 400
+    tfs = _reset_tfs(body)
+    if not tfs:
+        return jsonify(ok=False, error="리셋할 분봉 탭을 먼저 골라 주세요"), 400
+    mode = str(body.get("mode") or "").strip()
+    mode = mode if mode in MODES else ""
+    try:
+        with _db_lock, _conn() as c:
+            run = str(body.get("run") or "").strip()
+            if run:
+                if not c.execute("SELECT 1 FROM runs WHERE run=?", (run,)).fetchone():
+                    return jsonify(ok=False, error="그 스캔 기록이 없어요"), 404
+            else:
+                picked, _partial = _pick_run(c, mode)
+                if not picked:
+                    return jsonify(ok=False, error="비울 스캔 기록이 없어요"), 404
+                run = picked["run"]
+            rows = c.execute("SELECT code,hits FROM rows WHERE run=?", (run,)).fetchall()
+            dropped = changed = 0
+            for r in rows:
+                try:
+                    hl = json.loads(r["hits"] or "[]")
+                except Exception:  # noqa: BLE001
+                    continue
+                if not isinstance(hl, list):
+                    continue
+                keep = [h for h in hl if str((h or {}).get("tf") or "") not in tfs]
+                if len(keep) == len(hl):
+                    continue
+                changed += 1
+                if not keep:
+                    # 남은 쌍이 없으면 목록에서 뺀다 — tfs 를 비워 두면 /api/load 가 안 보여 준다
+                    c.execute("UPDATE rows SET hits='[]', tfs='', tf120=0, tf60=0, detail=NULL "
+                              "WHERE run=? AND code=?", (run, r["code"]))
+                    try:
+                        os.remove(_detail_path(run, r["code"]))
+                    except OSError:
+                        pass
+                    dropped += 1
+                    continue
+                labels = {str((h or {}).get("tf") or "") for h in keep}
+                left = [k for k in RESET_TF_KEYS if k in labels]
+                c.execute("UPDATE rows SET hits=?, tfs=?, tf120=?, tf60=? WHERE run=? AND code=?",
+                          (json.dumps(keep, ensure_ascii=False), ",".join(left),
+                           1 if "120_60" in left else 0, 1 if "60_30" in left else 0,
+                           run, r["code"]))
+                _prune_detail_tfs(run, r["code"], tfs)
+            n = c.execute("SELECT COUNT(*) n FROM rows WHERE run=? AND tfs IS NOT NULL AND tfs<>''",
+                          (run,)).fetchone()["n"]
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"목록을 비우지 못했어요: {e}"[:160]), 500
+    return jsonify(ok=True, scope="tab", run=run, tfs=tfs,
+                   changed=changed, dropped=dropped, remaining=n)
+
+
 @app.post("/api/scan_one")
 def api_scan_one():
     body = request.get_json(silent=True) or {}
@@ -1606,7 +1856,7 @@ def api_backtest_list():
 
 # ================================================================= 🤖 자동매매
 def trader_candidates():
-    """🤖 자동매매 매수 후보 — 거래대금(네이버 랭킹) 상위 100종목."""
+    """🤖 자동매매 매수 후보 — 거래대금(키움 ka10032) 상위 100종목."""
     u = get_universe()
     rows = [dict(s) for s in (u.get("stocks") or [])
             if str(s.get("tradable") or "tradable") in ("", "tradable")]
@@ -1762,7 +2012,21 @@ def _404(_e):
     return jsonify(ok=False, error="not found"), 404
 
 
+def _warm_cache():
+    """서버가 뜨면 키움 종목정보·거래대금·등락률 목록을 미리 받아 둔다.
+
+    첫 스캔 버튼에서 종목정보(ka10099) 전체 목록을 기다리지 않게 하는 것뿐이라
+    실패해도 그냥 넘어간다(스캔할 때 다시 시도한다).
+    """
+    for fn in (stock_map, kiwoom_value_map, get_up3):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            app.logger.info("미리 받기 실패(%s): %s", getattr(fn, "__name__", ""), str(e)[:120])
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("PORT") or 80)
     app.logger.info("짝선 레이더 서버 :%s (DATA_DIR=%s)", port, DATA_DIR)
+    threading.Thread(target=_warm_cache, daemon=True, name="warm-cache").start()
     app.run(host="0.0.0.0", port=port, threaded=True, debug=False, use_reloader=False)

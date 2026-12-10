@@ -224,6 +224,18 @@
   .reshead .t{font-size:13px; font-weight:700; letter-spacing:-.01em}
   .reshead .t em{font-style:normal; color:var(--accent)}
   .reshead .when{font-size:11.5px; color:var(--dim)}
+  /* ---------- 목록 리셋 줄 (현재 탭 / 전체) ---------- */
+  .resets{display:flex; gap:6px; margin:0 2px 9px}
+  .resets .rst{flex:1 1 0; min-width:0; height:33px; padding:0 6px; border-radius:9px;
+    border:1px solid var(--line); background:var(--panel2); color:var(--text);
+    font-family:inherit; font-size:11.5px; font-weight:700; letter-spacing:-.01em;
+    display:flex; align-items:center; justify-content:center; gap:4px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer}
+  .resets .rst.on{border-color:rgba(255,176,32,.45); color:#ffcf7a; background:rgba(255,176,32,.10)}
+  .resets .rst.off{color:var(--dim); background:transparent}
+  .resets .rst:active{background:rgba(255,255,255,.08)}
+  .resets .rst[disabled]{opacity:.32; cursor:default}
+  .rsthint{margin:-3px 2px 9px; font-size:11px; line-height:1.45; color:var(--dim)}
   .cards{display:flex; flex-direction:column; gap:9px}
 
   .card{
@@ -888,6 +900,11 @@
     <div class="t">포착 <em id="hitcount">0</em>종목</div>
     <div class="when" id="when"></div>
   </div>
+  <div class="resets" id="resets">
+    <button class="rst" id="rsttab" type="button" title="지금 고른 분봉 탭의 포착 결과만 지웁니다">🗑 현재 탭 리셋</button>
+    <button class="rst" id="rstall" type="button" title="포착 목록을 모두 비웁니다">🗑 전체 리셋</button>
+  </div>
+  <div class="rsthint" id="rsthint" hidden></div>
   <div class="cards" id="cards"></div>
   </div><!-- /radarView -->
 
@@ -1528,6 +1545,15 @@
     sc.hits = sc.hits.map(normStock);
     return sc;
   }
+  /* 쌍(hits)을 지운 뒤 종목 카드의 합계 값을 다시 맞춘다 */
+  function reHit(st){
+    st.hits = st.hits || [];
+    st.tfs = uniqTf(st.hits);
+    st.ntf = st.tfs.length;
+    st.nhit = st.hits.length;
+    st.has_today = st.hits.some(function(h){ return h.today_break; });
+    return st;
+  }
 
   /* ---------------- render list ---------------- */
   function render(){
@@ -1592,9 +1618,15 @@
     updateWatchCount();
     syncScanUI();
     syncTfCounts();
+    syncResetUI(src.length > 0);
     syncRecUI(nRec, nRev, src, nUltra);
     var box = $("cards");
     if (!src.length){
+      if (sc){
+        box.innerHTML = '<div class="empty"><b>지금 목록이 비어 있어요</b>' +
+          '다시 스캔하면 새로 채워집니다.</div>';
+        return;
+      }
       box.innerHTML = S.mode === "up3_top100"
         ? '<div class="empty"><b>아직 +3%·거래대금100 스캔 기록이 없어요</b>위의 <b style="display:inline">🔥 +3%·거래대금100</b> 모드로 스캔하면 오늘 +3% 오른 종목 중 거래대금 상위 100종목만 골라 훑습니다.</div>'
         : S.mode === "up3"
@@ -1842,6 +1874,77 @@
         loadModeScan(S.mode);
       }
     }).catch(function(){});
+  }
+
+  /* ---------------- 목록 리셋 (현재 탭 / 전체) ----------------
+     서버(/api/scan_reset)가 DB를 고치고, 화면 목록도 바로 맞춘다.
+     - 현재 탭 리셋: 지금 켜 둔 분봉 탭(보통 1개)의 쌍만 지운다. 탭이 '전체'면 안내.
+     - 전체 리셋: 이 화면의 포착 목록을 서버에서 통째로 비운다(되돌릴 수 없음). */
+  function syncResetUI(has){
+    var tab = $("rsttab"), all = $("rstall");
+    if (!tab || !all) return;
+    var busy = !!S.running;
+    var tfOn = S.tfs.length > 0;
+    tab.disabled = busy || !has;
+    all.disabled = busy || !has;
+    tab.classList.toggle("on", tfOn);
+    tab.classList.toggle("off", !tfOn);
+    tab.textContent = !tfOn ? "🗑 현재 탭 리셋"
+      : (S.tfs.length === 1 ? ("🗑 " + tfLabel(S.tfs[0]) + " 리셋")
+                            : ("🗑 " + S.tfs.length + "개 탭 리셋"));
+    tab.title = tfOn
+      ? ("고른 분봉 탭(" + S.tfs.map(tfLabel).join("·") + ")의 포착 결과만 지웁니다")
+      : "위에서 분봉 탭을 먼저 고르세요 — 전체를 비우려면 전체 리셋";
+  }
+  function rstHint(msg){
+    var el = $("rsthint");
+    if (!el) return;
+    if (rstHint._t){ clearTimeout(rstHint._t); rstHint._t = 0; }
+    el.textContent = msg || "";
+    el.hidden = !msg;
+    if (msg) rstHint._t = setTimeout(function(){ el.hidden = true; el.textContent = ""; }, 7000);
+  }
+  function resetScan(scope){
+    if (S.running){ rstHint("스캔이 도는 중에는 리셋할 수 없어요. 끝난 뒤 다시 눌러 주세요."); return; }
+    var m = S.mode, sc = S.scans[m];
+    var list = (sc && sc.hits) || [];
+    if (!list.length){ rstHint("지금 비울 포착 목록이 없어요."); return; }
+    var tfs = (scope === "tab") ? S.tfs.slice() : [];
+    if (scope === "tab" && !tfs.length){
+      rstHint("리셋할 분봉 탭을 먼저 골라 주세요 — 전체를 비우려면 '전체 리셋'을 눌러 주세요.");
+      return;
+    }
+    var msg = (scope === "all")
+      ? "포착 목록을 모두 비울까요?\n지금 화면의 스캔 기록이 서버에서 지워지고, 되돌릴 수 없어요."
+      : ("고른 탭(" + tfs.map(tfLabel).join("·") + ")의 포착 결과만 지울까요?\n되돌릴 수 없어요.");
+    if (!window.confirm(msg)) return;
+    var body = {scope: scope, mode: m};
+    if (scope === "tab"){ body.tf = tfs; if (sc && sc.run) body.run = sc.run; }
+    api("POST", "scan_reset", body).then(function(d){
+      if (!d || !d.ok){ showErr((d && d.error) || "리셋하지 못했어요."); return; }
+      showErr("");
+      if (scope === "all"){
+        S.scans = {}; S.modes = {};
+      } else if (S.scans[m] && S.scans[m] === sc){
+        var set = {};
+        tfs.forEach(function(t){ set[t] = 1; });
+        var kept = [];
+        for (var i = 0; i < list.length; i++){
+          var st = list[i];
+          st.hits = (st.hits || []).filter(function(h){ return !set[h.tf]; });
+          if (!st.hits.length) continue;
+          kept.push(reHit(st));
+        }
+        sc.hits = kept;
+        // 지금 보던 탭을 지웠으니 '전체'로 돌아가 남은 목록을 보여 준다
+        S.tfs = [];
+        saveTfs();
+        syncTfbar();
+      }
+      rstHint(scope === "all" ? "포착 목록을 모두 비웠어요."
+        : ("리셋했어요 · " + tfs.map(tfLabel).join("·") + " 결과를 지웠어요"));
+      render();
+    }).catch(function(){ showErr("리셋하지 못했어요. 연결을 확인해 주세요."); });
   }
 
   /* ---------------- 모드·화면 전환 ---------------- */
@@ -3590,6 +3693,8 @@
     openDetail(it.getAttribute("data-code"), it.getAttribute("data-market"));
   });
   $("stopbtn").addEventListener("click", function(){ stopScan(); });
+  if ($("rsttab")) $("rsttab").addEventListener("click", function(){ resetScan("tab"); });
+  if ($("rstall")) $("rstall").addEventListener("click", function(){ resetScan("all"); });
   if ($("btstop")) $("btstop").addEventListener("click", function(){ stopBt(); });
   if ($("btrun")) $("btrun").addEventListener("click", function(){ startBt(); });
   if ($("btdate")) $("btdate").addEventListener("change", function(){
@@ -3653,6 +3758,8 @@
     if (S.tfs.length < 2) S.tfMatch = "and";   // 1개 이하로 줄면 기본값(모두 동시)으로
     sessionStorage.setItem("tfMatch", S.tfMatch);
     saveTfs();
+    showErr("");
+    rstHint("");
     syncTfbar();
     render();
   });
