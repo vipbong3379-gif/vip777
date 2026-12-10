@@ -152,8 +152,10 @@ fi
 say "5/6 서비스 등록 (radar.service · 포트 80)"
 OLD_UNITS=""
 for u in kiwoom-relay kiwoom_relay kiwoom-relay.service; do
-  if systemctl list-unit-files 2>/dev/null | grep -q "^${u%.service}\.service"; then
-    OLD_UNITS="$OLD_UNITS ${u%.service}"
+  u="${u%.service}"
+  case " $OLD_UNITS " in *" $u "*) continue ;; esac
+  if systemctl list-unit-files 2>/dev/null | grep -q "^$u\.service"; then
+    OLD_UNITS="$OLD_UNITS $u"
   fi
 done
 [ -n "$OLD_UNITS" ] && ok "예전 중계 서비스: $OLD_UNITS (잠시 멈춥니다)"

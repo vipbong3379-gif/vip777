@@ -909,7 +909,7 @@ def start_backtest(date_iso, mode, limit=0):
         return {"ok": False, "error": "날짜 형식이 올바르지 않습니다"}, 400
     mode = mode if mode in ("up3", "top100", "top200") else "up3"
     if not _job_lock.acquire(blocking=False):
-        return {"ok": False, "error": "이미 스캔이나 백테스트가 실행 중입니다"}
+        return {"ok": False, "error": "이미 스캔이나 백테스트가 실행 중입니다"}, 409
     with _bt_lock:
         _bt.update({"running": True, "id": f"{mode}_{str(date_iso)[:10]}",
                     "date": str(date_iso)[:10], "mode": mode, "phase": "준비",
