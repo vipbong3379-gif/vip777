@@ -80,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | POST | `/api/backtest_stop` | 중지 |
 | GET | `/api/backtest_result?date=&mode=` | 저장된 결과(요약·TF표·종목) |
 | GET | `/api/backtest_list` | 저장된 백테스트 목록 |
-| GET | `/api/trader/status` | 🤖 자동매매 상태 — ON/OFF·`paused`(매수만 정지)·모드·설정·보유(현재가·수익률·도미노·`peak_pct`·`rolling_active`·`rolling_line`)·오늘 로그·`pin_configured` (`?account=1` 이면 예수금·잔고까지) |
+| GET | `/api/trader/status` | 🤖 자동매매 상태 — ON/OFF·`paused`(매수만 정지)·모드·설정·보유(현재가·수익률·도미노·`peak_pct`·`rolling_active`·`rolling_line`)·오늘 로그·`pin_configured`·**`scan_progress`(회차·현재 종목·`done/total`·`next_buy_in_s`·`state_kind`)·`scan_feed`(최근 20건)** (`?account=1` 이면 예수금·잔고까지) |
 | POST | `/api/trader/toggle` | `{enabled?, mode?, settings?, pause_new_buys?, pin?}` — ON/OFF · 🧪/💰 모드 · 안전 설정 저장 · ⏸️ 신규 매수만 정지/재개 (**실전 전환·실전 ON·실전 설정 변경·실전 매수 재개는 `pin` 필수**) |
 | POST | `/api/trader/set_pin` | 🔐 실전 잠금 PIN 최초 설정/변경 — 미설정 `{new_pin}`, 설정됨 `{old_pin, new_pin}` (4~12자리). 솔트 + SHA-256 해시로만 저장 |
 | POST | `/api/trader/test_account` | 📡 키움 `kt00004` 계좌 조회(주문 없음) — 예수금·보유종목 |
@@ -253,6 +253,31 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
   체결가는 주문 시점 호가에 따라 조금 달라질 수 있고, 화면의 수익률은 진입 당시 판정가 기준입니다.
 - ⚠️ 이 서버에는 로그인·인증이 없습니다(스캔 API 와 같은 수준). 그래서 **실전에 닿는 동작은
   🔐 실전 잠금 PIN 으로 따로 잠급니다**(아래). 포트 80 이 외부에 열려 있으니 보안그룹 IP 제한도 함께 두는 것을 권합니다.
+
+### 📡 실시간 탐색 현황 · 최근 스캔 로그
+
+매수/매도가 하나도 없어도 **자동매매가 지금 돌고 있는지** 한눈에 보이도록, 상태 카드 맨 위에
+**큰 원형 레이더 아이콘**과 실시간 현황을 두고 그 아래에 **최근 탐색 로그**를 붙였습니다.
+
+- **레이더 아이콘(68px SVG)** — 🟢 탐색 중이면 민트색 스윕 부채꼴이 1.7초에 한 바퀴 빨리 돌고,
+  ⏳ 대기 중에도 3.4초에 한 바퀴 천천히 살아 돌아갑니다. ⏸️ 신규 매수 정지는 **주황**으로 회전 정지,
+  OFF 는 **회색**으로 회전 정지, 💰 실전 가동은 **빨강**(실계좌 주문이 나가는 상태 표시).
+  `prefers-reduced-motion` 이면 애니메이션을 끕니다.
+- **한 줄 현황** — `🔄 2회차 탐색 중 · 5/12종목 (삼성전자)` / `📡 대기 중 · 다음 탐색까지 42초`(1초마다 줄어듦)
+  / `📡 매수 시간 외 · 보유 감시 중` / `📡 KRX 09:00 대기 중` / `⏸️ 신규 매수 정지 · 보유 감시 중` / `OFF`.
+  탐색 중에는 진행 바와 `진행 42%` 도 함께 보입니다.
+- **그 아래** — `마지막 완료 08:04:31 · 12종목 확인 · 안전픽 0 · 매수 0`, `오늘 탐색 34건 · 풀 12종목`.
+- **최근 실시간 탐색 로그** — 종목 하나를 훑을 때마다 `08:04:12 · 삼성전자 · 통과 · ⚡ 안전픽 · 10주 매수`
+  또는 `08:04:09 · 기아 · 제외 · 거래대금 2.1억 (3.6억 미만)` 처럼 **시각·종목명·통과/제외·사유**를
+  최근 **20건**까지 남깁니다(화면은 6줄 정도 보이고 스크롤). 사유는 `짝선 돌파 없음`,
+  `5↔3·3↔1 미돌파`, `30·60분 역배열 아님`, `일봉 정배열`, `등락 +3.4% (+3% 이상)`,
+  `거래대금 2.1억 (3.6억 미만)`, `1주 값이 1종목 금액보다 커요`, `판정 실패` 등입니다.
+- 화면은 `🤖 자동매매` 탭에 있는 동안 **4초마다** `/api/trader/status` 를 다시 받아 갱신합니다(다른 탭에 있거나
+  앱이 가려져 있으면 안 부릅니다).
+- 이 값들은 **메모리에만** 있습니다(서버가 다시 켜지면 회차·로그는 비고, `trader.json` 에는 예전처럼 매매 기록만 남습니다).
+- `scan_progress` 필드: `cycle_no`(오늘 몇 회차) · `running` · `current_name`/`current_code` · `done`/`total` ·
+  `cursor`/`pool_size` · `last_started_at`/`last_finished_at` · `last_summary` · `today_scanned`(오늘 훑은 종목 수) ·
+  `state_kind`(`off`/`paused`/`scanning`/`outside`/`waiting`) · `state_text` · `next_buy_in_s`(다음 탐색까지 남은 초)
 
 ### 🔐 실전 잠금 PIN (*실계좌 보호*)
 

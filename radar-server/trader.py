@@ -234,6 +234,21 @@ _buy_busy = threading.Event()
 _thread = None
 _stop_evt = threading.Event()
 
+# 📡 실시간 탐색 현황 — 매수/매도가 없어도 "지금 돌고 있다"가 보이도록
+SCAN_FEED_MAX = 20          # 화면에 내려 줄 최근 스캔 로그 최대 건수
+_scan = {
+    "cycle_no": 0,          # 오늘 몇 번째 탐색 회차인지
+    "running": False,       # 지금 종목을 훑는 중인지
+    "current_name": "", "current_code": "",
+    "done": 0, "total": 0,  # 이번 회차 진행 (예: 4 / 12)
+    "cursor": 0,            # 다음에 볼 풀 위치
+    "pool_size": 0,
+    "last_started_at": "", "last_finished_at": "",
+    "last_summary": "",     # 예: 12종목 확인 · 안전픽 0 · 매수 0
+    "today_scanned": 0, "day": "",
+}
+_scan_feed = []             # 최신이 앞 — [{"t","code","name","result","reason"}]
+
 
 def _data_dir():
     return os.environ.get("DATA_DIR") or os.getcwd()
@@ -316,6 +331,12 @@ def reload():
         _quote_cache.clear()
         _last_sell_at = 0.0
         _last_buy_at = 0.0
+        # 📡 실시간 탐색 현황도 새로 (메모리에만 산다)
+        _scan.update({"cycle_no": 0, "running": False, "current_name": "", "current_code": "",
+                      "done": 0, "total": 0, "cursor": 0, "pool_size": 0,
+                      "last_started_at": "", "last_finished_at": "", "last_summary": "",
+                      "today_scanned": 0, "day": ""})
+        del _scan_feed[:]
     return _ensure()
 
 
@@ -460,6 +481,110 @@ def _roll_day(now):
         st["realized"] = 0.0
         st["entered"] = []
         _save()
+    # 📡 탐색 현황도 날마다 새로 센다
+    with _lock:
+        if _scan.get("day") != day:
+            _scan["day"] = day
+            _scan["today_scanned"] = 0
+            _scan["cycle_no"] = 0
+
+
+# ================================================================= 📡 실시간 탐색 현황
+def _scan_feed_add(code, name, result, reason):
+    """종목 하나를 훑은 결과를 최근 로그에 남긴다(최신이 앞, 최대 SCAN_FEED_MAX건)."""
+    with _lock:
+        _scan_feed.insert(0, {"t": _now().strftime("%H:%M:%S"),
+                              "code": str(code), "name": str(name or code),
+                              "result": "pass" if result == "pass" else "skip",
+                              "reason": str(reason or "")[:80]})
+        del _scan_feed[SCAN_FEED_MAX:]
+        _scan["today_scanned"] = int(_scan.get("today_scanned") or 0) + 1
+
+
+def _skip_reason(res, j):
+    """⚡ 안전픽이 아닌 이유를 화면에 바로 읽히게 짧게 만든다."""
+    tfs = set(j.get("tfs") or [])
+    if not tfs:
+        return "짝선 돌파 없음"
+    if not (tfs & set(engine.ULTRA_TRIGGER_TFS)):
+        return "5↔3·3↔1 미돌파"
+    miss = []
+    for key, lab, _h, _l in engine.TF_SPECS:
+        if lab in engine.ULTRA_HTF_TFS and (res.get(key) or {}).get("htf_align") != engine.ALIGN_REV:
+            miss.append({"15_10": "15", "30_15": "30", "60_30": "60"}.get(lab, lab))
+    if miss:
+        return "·".join(miss) + "분 역배열 아님"
+    daily = res.get("daily_align")
+    if daily not in (engine.ALIGN_REV, engine.ALIGN_MIX):
+        return "일봉 정배열" if daily == engine.ALIGN_FWD else "일봉 배열 판정 불가"
+    try:
+        c = float(j.get("chg"))
+    except (TypeError, ValueError):
+        return "등락률 판정 불가"
+    if c >= engine.ULTRA_MAX_CHG:
+        return f"등락 {c:+.1f}% (+3% 이상)"
+    tv = _num(res.get("today_tv_eok"))
+    if tv is None:
+        return "거래대금 부족"
+    if tv < engine.ULTRA_MIN_TV_EOK:
+        return f"거래대금 {tv:.1f}억 (3.6억 미만)"
+    return "안전픽 조건 미충족"
+
+
+def _scan_feed_view():
+    with _lock:
+        return [dict(e) for e in _scan_feed]
+
+
+def _scan_view(s=None, st=None):
+    """화면에 내려 줄 탐색 현황 + 지금 상태 한 줄."""
+    s = s or settings()
+    st = st or _state()
+    now = _now()
+    with _lock:
+        p = dict(_scan)
+    enabled = bool(st.get("enabled"))
+    paused = bool(s.get("pause_new_buys")) and enabled
+    live = (st.get("mode") or "paper") == "live"
+    next_s = None
+    if not enabled:
+        kind, text = "off", "OFF"
+    elif paused:
+        kind, text = "paused", "신규 매수 정지 · 보유 감시 중"
+    elif p.get("running"):
+        kind = "scanning"
+        text = (f"{int(p.get('cycle_no') or 1)}회차 탐색 중 · "
+                f"{int(p.get('done') or 0)}/{int(p.get('total') or 0)}종목")
+        if p.get("current_name"):
+            text += f" ({p['current_name']})"
+    elif not _in_entry_window(now):
+        kind, text = "outside", "매수 시간 외 · 보유 감시 중"
+    elif live and now.time() < KRX_OPEN:
+        kind, text = "outside", "KRX 09:00 대기 중 · 보유 감시 중"
+    else:
+        kind = "waiting"
+        last = float(_last_buy_at or 0.0)
+        every = float(s.get("buy_every_s") or 180)
+        next_s = 0 if last <= 0 else max(0, int(round(every - (time.time() - last))))
+        text = "대기 중 · 곧 탐색 시작" if not next_s else f"대기 중 · 다음 탐색까지 {next_s}초"
+    return {
+        "cycle_no": int(p.get("cycle_no") or 0),
+        "running": bool(p.get("running")),
+        "current_name": p.get("current_name") or "",
+        "current_code": p.get("current_code") or "",
+        "done": int(p.get("done") or 0),
+        "total": int(p.get("total") or 0),
+        "cursor": int(p.get("cursor") or 0),
+        "pool_size": int(p.get("pool_size") or 0),
+        "last_started_at": p.get("last_started_at") or "",
+        "last_finished_at": p.get("last_finished_at") or "",
+        "last_summary": p.get("last_summary") or "",
+        "today_scanned": int(p.get("today_scanned") or 0),
+        "state_kind": kind,
+        "state_text": text,
+        "next_buy_in_s": next_s,
+        "buy_every_s": int(s.get("buy_every_s") or 0),
+    }
 
 
 # ================================================================= 시세
@@ -638,6 +763,8 @@ def snapshot(include_account=False, fresh_quotes=False):
                   "start": s["paper_cash"]},
         "off_reason": st.get("off_reason") or "",
         "note": st.get("note") or "",
+        "scan_progress": _scan_view(s, st),
+        "scan_feed": _scan_feed_view(),
         "engine": {
             "running": bool(st["enabled"]) and bool(_thread and _thread.is_alive()),
             "buy_busy": _buy_busy.is_set(),
@@ -1003,6 +1130,13 @@ def _buy_pass(now=None):
             continue          # 1주도 못 사는 종목은 판정(4초) 전에 걸러낸다
         pool.append(c)
     if not pool:
+        with _lock:
+            _scan["last_summary"] = "후보 0종목 — 살 만한 후보가 없었어요"
+            _scan["last_finished_at"] = _now().strftime("%H:%M:%S")
+            _scan["pool_size"] = 0
+            _scan["running"] = False
+            _scan["current_name"] = ""
+            _scan["current_code"] = ""
         return acts
 
     # 회차마다 이어서 본다(앞에서부터 계속 같은 종목만 보지 않도록 커서 회전)
@@ -1011,12 +1145,24 @@ def _buy_pass(now=None):
         own_lock = True
     else:
         own_lock = False
+    done = 0
+    passes = 0
     try:
         start = int(st.get("cursor") or 0) % len(pool)
         order = pool[start:] + pool[:start]
         batch = order[:int(s["scan_per_cycle"])]
+        with _lock:
+            # 📡 이번 회차 현황 — 화면이 몇 초마다 이 값을 받아 간다
+            _scan["cycle_no"] = int(_scan.get("cycle_no") or 0) + 1
+            _scan["running"] = True
+            _scan["done"] = 0
+            _scan["total"] = len(batch)
+            _scan["cursor"] = start
+            _scan["pool_size"] = len(pool)
+            _scan["last_started_at"] = now.strftime("%H:%M:%S")
+            _scan["current_name"] = ""
+            _scan["current_code"] = ""
         t0 = time.time()
-        done = 0
         for c in batch:
             st = _state()
             if not st["enabled"]:
@@ -1029,27 +1175,39 @@ def _buy_pass(now=None):
             name = str(c.get("name") or code)
             market = str(c.get("market") or "KOSPI")
             done += 1
+            with _lock:
+                _scan["current_name"] = name
+                _scan["current_code"] = code
+                _scan["done"] = done
             try:
                 res = (_scan_fn or _default_scan)(code, market)
             except Exception as e:  # noqa: BLE001
                 _note(f"{name} 판정 실패: {str(e)[:60]}")
+                _scan_feed_add(code, name, "skip", f"판정 실패: {str(e)[:40]}")
                 continue
             j = judge(res)
             if not j["ultra"]:
+                _scan_feed_add(code, name, "skip", _skip_reason(res, j))
                 continue
+            passes += 1
             price = float(res.get("price") or 0)
             if price <= 0:
                 price = _quote(code, market) or 0
             if price <= 0:
+                _scan_feed_add(code, name, "skip", "현재가를 못 받음")
                 continue
             qty = int(int(s["budget_per_stock"]) // price)
             if qty < 1:
+                _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
                 _log("skip", code=code, name=name, price=round(price, 2),
                      why=f"1주 값({int(price):,}원)이 1종목 금액({int(s['budget_per_stock']):,}원)보다 커요")
                 continue
             act = _enter(now, c, price, qty, j)
             if act:
+                _scan_feed_add(code, name, "pass", f"⚡ 안전픽 · {int(act['qty'])}주 매수")
                 acts.append(act)
+            else:
+                _scan_feed_add(code, name, "skip", "안전픽 · 매수는 건너뜀 (예수금·중복)")
             if not _state()["enabled"]:
                 break
         # 커서를 이번에 살펴본 만큼 앞으로
@@ -1057,6 +1215,13 @@ def _buy_pass(now=None):
             _state()["cursor"] = (start + done) % max(1, len(pool))
             _save()
     finally:
+        with _lock:
+            _scan["running"] = False
+            _scan["done"] = done
+            _scan["current_name"] = ""
+            _scan["current_code"] = ""
+            _scan["last_finished_at"] = _now().strftime("%H:%M:%S")
+            _scan["last_summary"] = f"{done}종목 확인 · 안전픽 {passes} · 매수 {len(acts)}"
         if own_lock:
             _buy_busy.clear()
     return acts

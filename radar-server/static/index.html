@@ -540,6 +540,74 @@
   .pausewrap .thint b{color:var(--text)}
   .tstate.on-live .pausebtn{border-color:rgba(255,176,32,.5)}
 
+  /* ---------- 📡 큰 레이더 아이콘 · 실시간 탐색 현황 ---------- */
+  .tradar{--rdc:#2ee6a8; --rdline:rgba(46,230,168,.28);
+    display:flex; align-items:center; gap:12px; padding:2px 0 11px; margin-bottom:11px;
+    border-bottom:1px solid var(--line)}
+  .tradar.off{--rdc:#6b7280; --rdline:rgba(140,150,165,.22)}
+  .tradar.paused{--rdc:#ffb020; --rdline:rgba(255,176,32,.3)}
+  .tradar.busy{--rdc:#5cffc0; --rdline:rgba(92,255,192,.4)}
+  .tradar.live.on{--rdc:#ff6b6b; --rdline:rgba(239,68,68,.34)}      /* 💰 실전 가동 = 빨강 */
+  .tradar .rd{width:68px; height:68px; flex:0 0 68px; display:block; overflow:visible}
+  .tradar .rd-ring{fill:none; stroke:var(--rdline); stroke-width:1.6}
+  .tradar .rd-cross{stroke:var(--rdline); stroke-width:.8; opacity:.7}
+  .tradar .rd-core{fill:var(--rdc); opacity:.9}
+  .tradar .rd-sweep{transform-box:view-box; transform-origin:50% 50%;
+    animation:rdspin 3.4s linear infinite}
+  .tradar .rd-wedge{fill:var(--rdc); opacity:.34}
+  .tradar .rd-edge{stroke:var(--rdc); stroke-width:1.8; opacity:.95; stroke-linecap:round}
+  .tradar.busy .rd-sweep{animation-duration:1.7s}
+  .tradar.busy .rd-wedge{opacity:.45}
+  .tradar.paused .rd-sweep, .tradar.off .rd-sweep,
+  .tradar.paused .rd-dot, .tradar.off .rd-dot{animation-play-state:paused}
+  .tradar.paused .rd-sweep{opacity:.5}
+  .tradar.off .rd-sweep{opacity:.16}
+  .tradar .rd-dot{fill:var(--rdc); animation:rdblip 3.4s ease-in-out infinite}
+  .tradar.busy .rd-dot{animation-duration:1.7s}
+  .tradar .rd-dot.d2{animation-delay:1.1s}
+  .tradar .rd-dot.d3{animation-delay:2.2s}
+  .tradar.paused .rd-dot, .tradar.off .rd-dot{opacity:.32}
+  @keyframes rdspin{from{transform:rotate(0deg)} to{transform:rotate(360deg)}}
+  @keyframes rdblip{0%,100%{opacity:.1} 40%{opacity:1} 65%{opacity:.15}}
+  @media (prefers-reduced-motion: reduce){ .tradar .rd-sweep, .tradar .rd-dot{animation:none} }
+  .tradar .rdinfo{flex:1 1 auto; min-width:0}
+  .tradar .rdstate{font-size:14.5px; font-weight:900; letter-spacing:-.02em; line-height:1.3;
+    color:var(--text); word-break:keep-all}
+  .tradar.on .rdstate{color:var(--ok)}
+  .tradar.on.live .rdstate{color:var(--up)}
+  .tradar.paused .rdstate{color:var(--accent)}
+  .tradar.off .rdstate{color:var(--dim)}
+  @media (prefers-color-scheme: light){                      /* 밝은 화면에서는 진한 색으로 */
+    .tradar{--rdc:#0aa877; --rdline:rgba(10,168,119,.3)}
+    .tradar.busy{--rdc:#089c6e; --rdline:rgba(8,156,110,.42)}
+    .tradar.paused{--rdc:#b87300; --rdline:rgba(184,115,0,.32)}
+    .tradar.off{--rdc:#7c8798; --rdline:rgba(124,135,152,.26)}
+    .tradar.live.on{--rdc:#e02b4d; --rdline:rgba(224,43,77,.32)}
+  }
+  .tradar .rdmeta{font-size:10px; color:var(--muted); margin-top:3px; line-height:1.45;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .tradar .rdfoot{font-size:9.5px; color:var(--dim); margin-top:2px;
+    font-family:"JetBrains Mono",ui-monospace,monospace;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .tradar .rdbar{height:4px; border-radius:99px; background:var(--panel2); overflow:hidden; margin-top:6px}
+  .tradar .rdbar i{display:block; height:100%; width:0; background:var(--rdc);
+    border-radius:99px; transition:width .35s ease}
+  .tfeed{max-height:170px; overflow-y:auto; -webkit-overflow-scrolling:touch}
+  .feedrow{display:flex; align-items:baseline; gap:6px; padding:4.5px 0;
+    border-top:1px solid var(--line); font-size:11px; color:var(--muted)}
+  .feedrow:first-child{border-top:0}
+  .feedrow .tm{flex:0 0 auto; font-family:"JetBrains Mono",ui-monospace,monospace;
+    font-size:9.5px; color:var(--dim)}
+  .feedrow .nm{flex:0 1 auto; max-width:40%; font-weight:800; color:var(--text);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .feedrow .rs{flex:1 1 auto; min-width:0; font-size:10px; color:var(--dim);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .feedrow .px{flex:0 0 auto; font-size:8.5px; font-weight:900; padding:1px 5px;
+    border-radius:4px; letter-spacing:-.01em}
+  .feedrow.pass .px{color:#101010; background:var(--ok)}
+  .feedrow.pass .rs{color:var(--ok)}
+  .feedrow.skip .px{color:var(--dim); background:var(--panel2)}
+
   /* ---------- 🔐 실전 잠금 PIN · 매수 시작 시간 ---------- */
   .pinrow{display:flex; align-items:center; gap:8px; margin-top:8px}
   .pinrow label{flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--muted)}
@@ -872,6 +940,29 @@
     </div>
 
     <div class="tstate off" id="tstate">
+      <div class="tradar off" id="tradar">
+        <svg class="rd" viewBox="0 0 100 100" role="img" aria-label="자동매매 실시간 레이더">
+          <circle class="rd-ring" cx="50" cy="50" r="46"></circle>
+          <circle class="rd-ring" cx="50" cy="50" r="32"></circle>
+          <circle class="rd-ring" cx="50" cy="50" r="17"></circle>
+          <line class="rd-cross" x1="50" y1="4" x2="50" y2="96"></line>
+          <line class="rd-cross" x1="4" y1="50" x2="96" y2="50"></line>
+          <g class="rd-sweep">
+            <path class="rd-wedge" d="M50 50 L50 4 A46 46 0 0 1 76.6 12.3 Z"></path>
+            <line class="rd-edge" x1="50" y1="50" x2="50" y2="4"></line>
+          </g>
+          <circle class="rd-dot d1" cx="67" cy="33" r="2.4"></circle>
+          <circle class="rd-dot d2" cx="33" cy="63" r="2"></circle>
+          <circle class="rd-dot d3" cx="59" cy="71" r="1.8"></circle>
+          <circle class="rd-core" cx="50" cy="50" r="2.8"></circle>
+        </svg>
+        <div class="rdinfo">
+          <div class="rdstate" id="tradarstate">⏹ OFF</div>
+          <div class="rdmeta" id="tradarmeta">스위치를 켜면 3분마다 후보를 훑어요</div>
+          <div class="rdbar" id="tradarbar" hidden><i id="tradarbarfill"></i></div>
+          <div class="rdfoot" id="tradarfoot"></div>
+        </div>
+      </div>
       <div class="row1">
         <div class="lbl" id="tstatelabel">⏸️ 정지됨 (OFF)</div>
         <button class="switch" id="tswitch" type="button" role="switch" aria-checked="false"
@@ -920,6 +1011,12 @@
         </div>
         <div class="pinerr" id="tpauseerr" hidden></div>
       </div>
+    </div>
+
+    <div class="tcard">
+      <div class="ct">📡 최근 실시간 탐색 로그 <span class="dim" id="tfeedn">0</span></div>
+      <div class="tfeed" id="tfeed"></div>
+      <div class="thint" id="tfeedhint">종목 하나를 훑을 때마다 왜 담았는지·왜 건너뛰었는지가 3분 회차마다 여기에 쌓여요 (최근 20건).</div>
     </div>
 
     <div class="tcard">
@@ -2871,8 +2968,8 @@
   }
 
   /* ================= 🤖 자동매매 ================= */
-  var T = {data:null, poll:null, pendingLive:false, pendingOn:false, pinNeed:false,
-           dirty:false, arm:0, entryStart:null};
+  var T = {data:null, poll:null, tick:null, pendingLive:false, pendingOn:false, pinNeed:false,
+           dirty:false, arm:0, entryStart:null, nextAt:null};
 
   function tErr(msg){
     var b = $("terr"); if (!b) return;
@@ -2918,6 +3015,95 @@
       : "";
   }
 
+  /* 📡 큰 레이더 아이콘 + 실시간 탐색 현황 */
+  function tWaitText(left){
+    if (left == null) return "📡 대기 중";
+    left = Math.max(0, Math.round(left));
+    return left <= 0 ? "📡 대기 중 · 곧 탐색 시작"
+                     : "📡 대기 중 · 다음 탐색까지 " + left + "초";
+  }
+  function tRadar(d){
+    var box = $("tradar"); if (!box) return;
+    var p = d.scan_progress || {};
+    var paused = !!d.paused && !!d.enabled;
+    var busy = !!(p.running || (d.engine && d.engine.buy_busy)) && !!d.enabled;
+    box.className = "tradar " + (!d.enabled ? "off" : (paused ? "paused" : "on")) +
+                    (d.mode === "live" ? " live" : "") + (busy ? " busy" : "");
+
+    var txt;
+    if (!d.enabled){
+      txt = "OFF";
+      T.nextAt = null;
+    } else if (paused){
+      txt = "⏸️ 신규 매수 정지 · 보유 감시 중";
+      T.nextAt = null;
+    } else if (busy){
+      if (p.total){
+        txt = "🔄 " + (p.cycle_no || 1) + "회차 탐색 중 · " + (p.done || 0) + "/" + p.total + "종목";
+        if (p.current_name) txt += " (" + p.current_name + ")";
+      } else {
+        txt = "🔄 " + (p.cycle_no ? p.cycle_no + "회차" : "새 회차") + " 준비 중 · 후보 고르는 중";
+      }
+      T.nextAt = null;
+    } else if (p.state_kind === "outside"){
+      txt = "📡 " + (p.state_text || "매수 시간 외 · 보유 감시 중");
+      T.nextAt = null;
+    } else {
+      T.nextAt = (p.next_buy_in_s == null) ? null : Date.now() + p.next_buy_in_s * 1000;
+      txt = tWaitText(p.next_buy_in_s);
+    }
+    $("tradarstate").textContent = txt;
+
+    var meta = $("tradarmeta");
+    if (p.last_finished_at){
+      meta.textContent = "마지막 완료 " + p.last_finished_at +
+        (p.last_summary ? " · " + p.last_summary : "");
+    } else if (busy){
+      meta.textContent = "첫 회차를 훑는 중 — 결과가 아래 로그에 바로 쌓여요";
+    } else {
+      meta.textContent = d.enabled ? "아직 탐색 기록이 없어요 — 첫 회차를 기다리는 중"
+                                   : "스위치를 켜면 3분마다 후보를 훑어요";
+    }
+    var foot = [];
+    if (p.today_scanned) foot.push("오늘 탐색 " + num(p.today_scanned) + "건");
+    if (p.pool_size) foot.push("풀 " + num(p.pool_size) + "종목");
+    if (busy && p.total)
+      foot.push("진행 " + Math.round((p.done || 0) / p.total * 100) + "%");
+    $("tradarfoot").textContent = foot.join(" · ");
+
+    var bar = $("tradarbar"), fill = $("tradarbarfill");
+    if (busy && p.total){
+      bar.hidden = false;
+      fill.style.width = Math.max(4, Math.min(100, Math.round((p.done || 0) / p.total * 100))) + "%";
+    } else {
+      bar.hidden = true;
+    }
+  }
+  function tRadarTick(){
+    if (!T.nextAt) return;
+    var el = $("tradarstate"); if (!el) return;
+    var left = Math.round((T.nextAt - Date.now()) / 1000);
+    el.textContent = tWaitText(left);
+    if (left <= 0) T.nextAt = null;
+  }
+  function tFeed(){
+    var ls = (T.data && T.data.scan_feed) || [], box = $("tfeed"), n = $("tfeedn");
+    if (n) n.textContent = ls.length;
+    if (!box) return;
+    if (!ls.length){
+      box.innerHTML = '<div class="empty2">아직 탐색 기록이 없어요.<br>스위치를 켜면 3분마다 후보를 훑고 여기에 한 줄씩 남겨요.</div>';
+      return;
+    }
+    box.innerHTML = ls.slice(0, 20).map(function(e){
+      var pass = e.result === "pass";
+      return '<div class="feedrow ' + (pass ? "pass" : "skip") + '">' +
+        '<span class="tm">' + esc(e.t || "") + '</span>' +
+        '<span class="nm">' + esc(e.name || e.code || "") + '</span>' +
+        '<span class="px">' + (pass ? "통과" : "제외") + '</span>' +
+        '<span class="rs">' + esc(e.reason || "") + '</span></div>';
+    }).join("");
+  }
+
   function tRender(){
     var d = T.data; if (!d) return;
     var s = d.settings, live = d.mode === "live";
@@ -2954,6 +3140,7 @@
       sub = "스위치를 켜면 3분마다 후보를 찾아 매수합니다." + (live ? " (💰 실전 모드 선택됨)" : "");
     }
     $("tstatesub").textContent = sub;
+    tRadar(d); tFeed();
 
     /* ⏸️ 신규 매수만 정지 — 가동 중일 때만 보인다 */
     $("tpausewrap").hidden = !d.enabled;
@@ -3158,9 +3345,13 @@
     if (T.poll) clearInterval(T.poll);
     T.poll = setInterval(function(){
       if (!document.hidden && S.view === "trader") tLoad(true);
-    }, 10000);
+    }, 4000);
+    if (!T.tick) T.tick = setInterval(tRadarTick, 1000);
   }
-  function tLeave(){ if (T.poll){ clearInterval(T.poll); T.poll = null; } }
+  function tLeave(){
+    if (T.poll){ clearInterval(T.poll); T.poll = null; }
+    if (T.tick){ clearInterval(T.tick); T.tick = null; }
+  }
 
   /* ---------------- wiring ---------------- */
   $("scanbtn").addEventListener("click", startScan);

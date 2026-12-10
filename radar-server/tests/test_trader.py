@@ -18,6 +18,8 @@
 12) 📈 롤링(트레일링) 익절 — +5% 활성 → 고점 대비 -2%p 에서 매도 · 0 이면 끔
 13) ⏸️ 신규 매수만 정지(`pause_new_buys`) — 매수만 건너뛰고 손절·롤링 감시는 계속 · 실전 재개는 PIN
 14) 🚨 긴급 청산 `keep_monitor` — 남긴 도미노 종목 감시 유지(신규 매수만 정지)
+15) 📡 실시간 탐색 현황(`scan_progress`) · 최근 스캔 로그(`scan_feed`) — 회차·진행·현재 종목·
+    상태 문구(다음 탐색 남은 초)·제외 사유·최근 20건 상한
 
 실행:  python3 tests/test_trader.py      (또는 pytest tests -q)
 """
@@ -1008,6 +1010,139 @@ def test_rolling_state_survives_reload():
     p = trader.snapshot()["positions"][0]
     assert p["peak_pct"] == 6.0 and p["rolling_active"] is True, p
     print("  ✓ 고점(peak)·롤링 활성 상태는 서버 재시작 뒤에도 남는다")
+
+
+# ------------------------------------------------- 15) 📡 실시간 탐색 현황·최근 스캔 로그
+
+def test_scan_progress_after_cycle():
+    fresh()
+    hooks(cands=[cand("000001", "가짜종목"), cand("000002", "둘째종목"), cand("000003", "셋째종목")])
+    real = trader._now
+    try:
+        trader._now = lambda: at(9, 30)
+        on()
+        trader._buy_pass(at(9, 30))
+        p = trader.snapshot()["scan_progress"]
+    finally:
+        trader._now = real
+    assert p["cycle_no"] == 1, p
+    assert p["running"] is False
+    assert p["total"] == 3 and p["done"] == 3, p
+    assert p["pool_size"] == 3 and p["cursor"] == 0, p
+    assert p["last_started_at"] and p["last_finished_at"], p
+    assert "3종목 확인" in p["last_summary"], p
+    assert p["today_scanned"] == 3, p
+    assert p["state_kind"] == "waiting" and isinstance(p["next_buy_in_s"], int)
+    assert p["current_name"] == "" and p["current_code"] == ""
+    print("  ✓ 탐색이 끝나면 회차·진행·요약·누적 건수가 status 에 남는다")
+
+
+def test_scan_progress_visible_during_scan():
+    fresh(max_positions=5)
+    seen = {}
+
+    def _scan(code, market):
+        if not seen:
+            seen.update(trader.snapshot()["scan_progress"])
+        return ultra_res()
+
+    trader._candidates_fn = lambda: [cand("000001", "첫종목"), cand("000002", "둘째종목")]
+    trader._scan_fn = _scan
+    trader._price_fn = lambda code, market=None: 10000
+    on()
+    trader._buy_pass(at(9, 30))
+    assert seen["running"] is True, seen
+    assert seen["cycle_no"] == 1 and seen["total"] == 2, seen
+    assert seen["done"] == 1, seen
+    assert seen["current_code"] == "000001" and seen["current_name"] == "첫종목", seen
+    assert seen["state_kind"] == "scanning" and "탐색 중" in seen["state_text"], seen
+    print("  ✓ 훑는 도중에도 회차·현재 종목·진행률이 실시간으로 내려온다")
+
+
+def test_scan_feed_pass_and_skip():
+    fresh(max_positions=5)
+    good = cand("000001", "삼성전자")
+    bad = cand("000002", "약한종목")
+
+    def _scan(code, market):
+        if code == "000001":
+            return ultra_res(price=10000)
+        r = ultra_res(price=10000)
+        for key, _lab, _h, _l in engine.TF_SPECS:      # 돌파·역배열 전부 지움 → 제외
+            r[key] = {"hits": [], "htf_align": None}
+        return r
+
+    trader._candidates_fn = lambda: [good, bad]
+    trader._scan_fn = _scan
+    trader._price_fn = lambda code, market=None: 10000
+    on()
+    acts = trader._buy_pass(at(9, 30))
+    assert len(acts) == 1
+    feed = trader.snapshot()["scan_feed"]
+    assert len(feed) == 2, feed
+    assert feed[0]["code"] == "000002" and feed[0]["result"] == "skip", feed
+    assert feed[0]["reason"] == "짝선 돌파 없음", feed
+    assert feed[1]["code"] == "000001" and feed[1]["result"] == "pass", feed
+    assert "안전픽" in feed[1]["reason"], feed
+    for e in feed:
+        assert set(e) >= {"t", "code", "name", "result", "reason"}, e
+        assert len(e["t"]) == 8 and e["t"].count(":") == 2, e
+    print("  ✓ 스캔 로그에 시각·종목·통과/제외·사유가 최신순으로 쌓인다")
+
+
+def test_scan_feed_capped_and_reasons():
+    fresh(max_positions=5, scan_per_cycle=25)
+    cs = [cand("%06d" % (100 + i), "종목%d" % i) for i in range(25)]
+
+    def _scan(code, market):
+        r = ultra_res(price=10000)
+        r["tf_5_3"]["hits"] = [{"n": 11, "n2": 22}]
+        for key, _lab, _h, _l in engine.TF_SPECS:
+            if key != "tf_5_3":
+                r[key] = {"hits": [], "htf_align": "fwd"}
+        return r
+
+    trader._candidates_fn = lambda: cs
+    trader._scan_fn = _scan
+    trader._price_fn = lambda code, market=None: 10000
+    on()
+    trader._buy_pass(at(9, 30))
+    snap = trader.snapshot()
+    assert len(snap["scan_feed"]) == trader.SCAN_FEED_MAX == 20, len(snap["scan_feed"])
+    assert snap["scan_progress"]["today_scanned"] == 25
+    assert "역배열 아님" in snap["scan_feed"][0]["reason"], snap["scan_feed"][0]
+    print("  ✓ 스캔 로그는 최근 20건까지만 · 제외 사유가 사람 말로 나온다")
+
+
+def test_scan_state_off_outside_paused():
+    fresh()
+    p = trader.snapshot()["scan_progress"]
+    assert p["state_kind"] == "off" and p["state_text"] == "OFF", p
+    assert p["next_buy_in_s"] is None
+
+    hooks()
+    real = trader._now
+    try:
+        trader._now = lambda: at(8, 10)                       # 09:15 이전
+        trader.set_enabled(True)
+        trader._last_buy_at = 0.0
+        p = trader.snapshot()["scan_progress"]
+        assert p["state_kind"] == "outside" and "매수 시간 외" in p["state_text"], p
+
+        trader.set_pause(True)                                # ⏸️ 신규 매수만 정지
+        p = trader.snapshot()["scan_progress"]
+        assert p["state_kind"] == "paused" and "정지" in p["state_text"], p
+
+        trader.set_pause(False)                               # ▶️ 재개 → 다음 탐색 카운트다운
+        trader._now = lambda: at(10, 0)
+        trader._last_buy_at = time.time() - 60                # 60초 전에 시작했으면 180-60
+        p = trader.snapshot()["scan_progress"]
+        assert p["state_kind"] == "waiting", p
+        assert 115 <= p["next_buy_in_s"] <= 120, p
+        assert "다음 탐색까지" in p["state_text"], p
+    finally:
+        trader._now = real
+    print("  ✓ OFF · 매수 시간 외 · 신규 매수 정지 · 대기(다음 탐색 남은 초)가 구분된다")
 
 
 def main():
