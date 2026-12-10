@@ -11,6 +11,13 @@
   · 💰 실전(실계좌) 주문이 한 번이라도 실패하면 **즉시 자동 OFF** + 로그.
   · 🚨 긴급 전체 청산 = 보유 전량 시장가 매도 후 **즉시 OFF**.
 
+🔐 실전 잠금 PIN
+  · PIN 을 정하기 전에는 💰 실전 전환도, 실전 가동(ON)도 서버가 403 으로 막는다.
+  · PIN 은 **솔트 + SHA-256 해시**로만 `trader.json` 에 남는다(평문·해시 모두 화면·API 에 안 보냄).
+  · PIN 이 필요한 순간: ① 실전 전환 ② 실전 상태에서 ON ③ 실전 상태에서 안전 설정 변경.
+  · PIN 없이 즉시 되어야 하는 것: OFF(끄기) · 🚨 긴급 전체 청산 · 🧪 가상 전환/가동.
+  · 5회 연속 틀리면 60초 잠금.
+
 이 모듈은 화면(server.py)과 분리돼 있고, 바깥 세계와 닿는 부분은 전부 훅으로 주입받는다.
     setup(client_factory=, candidates_fn=, price_fn=, scan_fn=, busy_fn=)
 테스트는 훅만 가짜로 바꿔 네트워크 없이 그대로 돌린다(tests/test_trader.py).
@@ -19,8 +26,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import hmac
 import json
 import os
+import re
+import secrets
 import threading
 import time
 import traceback
@@ -56,9 +67,26 @@ CANDIDATES_N = 100                  # 거래대금 상위 100종목에서 고른
 CHG_MAX = 3.0                       # 당일 등락 +3% 이상은 이미 오른 종목이라 건너뛴다
 QUOTE_TTL_S = 20                    # 시세 캐시(초)
 LOG_KEEP = 300
+KRX_OPEN = dt.time(9, 0)            # 💰 실전 주문은 KRX 정규장 09:00 부터 (그 전엔 대기)
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight",)
+
+# ================================================================= 🔐 실전 잠금 PIN
+PIN_MIN = 4                 # 최소 4자리
+PIN_MAX = 12                # 최대 12자리
+PIN_MAX_FAILS = 5           # 5회 연속 실패 → 잠금
+PIN_LOCK_S = 60             # 잠금 60초
+_PIN_RE = re.compile(r"^[0-9A-Za-z]{%d,%d}$" % (PIN_MIN, PIN_MAX))
+
+
+class PinError(Exception):
+    """PIN 문제 — HTTP 상태 코드와 사용자에게 보여 줄 메시지를 함께 들고 다닌다."""
+
+    def __init__(self, message, status=403):
+        super().__init__(message)
+        self.message = str(message)
+        self.status = int(status)
 
 # ================================================================= 외부 훅
 _client_factory = None      # () -> kiwoom.Client
@@ -202,6 +230,12 @@ def store_path():
     return os.path.join(_data_dir(), "trader.json")
 
 
+def _blank_security():
+    """PIN 은 여기에만 남는다 — `state`·`settings` 로는 절대 나가지 않는다."""
+    return {"pin_salt": "", "pin_hash": "", "pin_set_at": "",
+            "pin_fails": 0, "pin_lock_until": 0.0}
+
+
 def _blank_state():
     return {
         "enabled": False, "mode": "paper",
@@ -241,7 +275,21 @@ def _ensure():
             st["off_reason"] = "서버가 다시 시작돼 안전하게 OFF 로 돌려 뒀어요"
         if st.get("paper_cash") is None:
             st["paper_cash"] = float(settings["paper_cash"])
-        _store = {"settings": settings, "state": st}
+        sec = _blank_security()
+        saved_sec = raw.get("security") or {}
+        if isinstance(saved_sec, dict):
+            sec["pin_salt"] = str(saved_sec.get("pin_salt") or "")
+            sec["pin_hash"] = str(saved_sec.get("pin_hash") or "")
+            sec["pin_set_at"] = str(saved_sec.get("pin_set_at") or "")
+            try:
+                sec["pin_fails"] = int(saved_sec.get("pin_fails") or 0)
+            except (TypeError, ValueError):
+                sec["pin_fails"] = 0
+            try:
+                sec["pin_lock_until"] = float(saved_sec.get("pin_lock_until") or 0.0)
+            except (TypeError, ValueError):
+                sec["pin_lock_until"] = 0.0
+        _store = {"settings": settings, "state": st, "security": sec}
         return _store
 
 
@@ -280,6 +328,95 @@ def _state():
 
 def settings():
     return dict(_ensure()["settings"])
+
+
+# --------------------------------------------------------------- PIN 저장·검증
+def _sec():
+    return _ensure()["security"]
+
+
+def pin_configured():
+    """PIN 이 정해져 있는가 — 화면·API 에는 이 bool 만 나간다."""
+    with _lock:
+        s = _sec()
+        return bool(s.get("pin_hash") and s.get("pin_salt"))
+
+
+def _pin_hash(pin, salt):
+    """솔트 + PIN → SHA-256 16진 문자열."""
+    return hashlib.sha256((str(salt) + "|" + str(pin)).encode("utf-8")).hexdigest()
+
+
+def _check_pin_format(pin):
+    p = str(pin or "").strip()
+    if not _PIN_RE.match(p):
+        raise PinError(f"PIN은 {PIN_MIN}~{PIN_MAX}자리 숫자·영문으로 정해 주세요", 400)
+    return p
+
+
+def _pin_lock_left():
+    """잠금이 남은 초(0 이면 잠금 아님)."""
+    left = float(_sec().get("pin_lock_until") or 0.0) - time.time()
+    return int(left) + 1 if left > 0 else 0
+
+
+def verify_pin(pin):
+    """실전 잠금 PIN 확인. 틀리면 PinError(403), 5회 연속 실패면 60초 잠금(429)."""
+    with _lock:
+        sec = _sec()
+        if not (sec.get("pin_hash") and sec.get("pin_salt")):
+            raise PinError("실전 잠금 PIN을 먼저 설정하세요", 403)
+        left = _pin_lock_left()
+        if left > 0:
+            raise PinError(f"PIN {PIN_MAX_FAILS}회 실패로 잠겼습니다 — {left}초 뒤 다시 시도하세요", 429)
+        p = str(pin or "").strip()
+        if not p:
+            raise PinError("실전 잠금 PIN을 입력해 주세요", 403)
+        if hmac.compare_digest(_pin_hash(p, sec["pin_salt"]), str(sec["pin_hash"])):
+            if int(sec.get("pin_fails") or 0):
+                sec["pin_fails"] = 0
+            sec["pin_lock_until"] = 0.0
+            _save()
+            return True
+        fails = int(sec.get("pin_fails") or 0) + 1
+        if fails >= PIN_MAX_FAILS:
+            sec["pin_fails"] = 0
+            sec["pin_lock_until"] = time.time() + float(PIN_LOCK_S)
+            _save()
+            raise PinError(f"PIN이 맞지 않습니다 — {PIN_MAX_FAILS}회 실패로 {int(PIN_LOCK_S)}초 잠급니다", 429)
+        sec["pin_fails"] = fails
+        _save()
+        raise PinError(f"PIN이 맞지 않습니다 (남은 시도 {PIN_MAX_FAILS - fails}회)", 403)
+
+
+def _require_live_pin(pin):
+    """실전에 닿는 동작 앞에 세우는 문 — PIN 미설정이면 먼저 정하라고 알린다."""
+    if not pin_configured():
+        raise PinError("실전 잠금 PIN을 먼저 설정하세요", 403)
+    return verify_pin(pin)
+
+
+def set_pin(new_pin, old_pin=None):
+    """PIN 최초 설정 / 변경 — 솔트 + SHA-256 해시로만 저장한다."""
+    new = _check_pin_format(new_pin)
+    with _lock:
+        sec = _sec()
+        changed = bool(sec.get("pin_hash") and sec.get("pin_salt"))
+        if changed:
+            if not str(old_pin or "").strip():
+                raise PinError("지금 쓰는 PIN을 입력해 주세요", 400)
+            verify_pin(old_pin)                 # 틀린 old_pin 도 5회 규칙에 포함
+        salt = secrets.token_hex(16)
+        sec["pin_salt"] = salt
+        sec["pin_hash"] = _pin_hash(new, salt)
+        sec["pin_set_at"] = _now().isoformat(timespec="seconds")
+        sec["pin_fails"] = 0
+        sec["pin_lock_until"] = 0.0
+        _save()
+        _log("pin", why="실전 잠금 PIN 변경" if changed else "실전 잠금 PIN 설정됨")
+        _state()["note"] = "🔐 실전 잠금 PIN을 " + ("바꿨어요" if changed else "설정했어요")
+        _save()
+    return {"ok": True, "pin_configured": True, "changed": changed}
 
 
 def _log(side, **kw):
@@ -453,6 +590,7 @@ def snapshot(include_account=False, fresh_quotes=False):
         "ok": True,
         "enabled": bool(st["enabled"]),
         "mode": st.get("mode") or "paper",
+        "pin_configured": pin_configured(),     # 이 bool 만 — 해시·평문은 절대 안 보낸다
         "settings": s,
         "limits": {"max_budget": HARD_MAX_BUDGET, "max_positions": HARD_MAX_POSITIONS,
                    "min_budget": MIN_BUDGET},
@@ -488,14 +626,22 @@ def snapshot(include_account=False, fresh_quotes=False):
 
 
 # ================================================================= 켜기/끄기
-def set_enabled(on, mode=None, reason=""):
-    """ON/OFF 스위치. 켜면 백그라운드 감시 스레드가 돌기 시작한다."""
+def set_enabled(on, mode=None, reason="", pin=None):
+    """ON/OFF 스위치. 켜면 백그라운드 감시 스레드가 돌기 시작한다.
+
+    실전(mode="live" 또는 이미 live)에서 켜는 것은 🔐 PIN 이 있어야 한다.
+    끄는 것(OFF)은 PIN 없이 언제든 된다.
+    """
     global _last_sell_at, _last_buy_at
     with _lock:
         st = _state()
-        if mode in ("paper", "live"):
-            st["mode"] = mode
         on = bool(on)
+        if mode in ("paper", "live") and mode != st.get("mode"):
+            if mode == "live":
+                _require_live_pin(pin)          # 실전 전환부터 PIN
+            st["mode"] = mode
+        if on and not st["enabled"] and st.get("mode") == "live":
+            _require_live_pin(pin)              # 실전 상태에서 켜기 = PIN
         if on and not st["enabled"]:
             st["enabled"] = True
             st["off_reason"] = ""
@@ -725,6 +871,13 @@ def _buy_pass(now=None):
     _roll_day(now)
     if not _in_entry_window(now):
         return acts
+    if (st.get("mode") or "paper") == "live" and now.time() < KRX_OPEN:
+        # 💰 실전은 KRX 정규장(09:00) 전에 주문을 내지 않는다 — 08:00 설정은 🧪 가상 전용
+        _note("KRX 정규장 09:00~ 대기 — 실전 주문은 09:00부터")
+        day = now.strftime("%Y-%m-%d")
+        if not any(e.get("side") == "wait" for e in st["log"] if e.get("day") == day):
+            _log("wait", why="KRX 정규장 09:00~ 대기 (실전 주문 보류)")
+        return acts
     if _busy_fn is not None:
         try:
             if _busy_fn():
@@ -874,13 +1027,18 @@ def _enter(now, cand, price, qty, j):
 
 
 # ================================================================= 수동 제어
-def set_mode(mode):
-    """🧪 가상 ↔ 💰 실전 전환. 보유 종목은 각자 진입했을 때의 모드로 청산된다."""
+def set_mode(mode, pin=None):
+    """🧪 가상 ↔ 💰 실전 전환. 보유 종목은 각자 진입했을 때의 모드로 청산된다.
+
+    💰 실전으로 넘어갈 때는 🔐 PIN 필수, 🧪 가상으로 돌아오는 것은 PIN 없이 즉시.
+    """
     if str(mode) not in ("paper", "live"):
         return snapshot()
     with _lock:
         st = _state()
         if st.get("mode") != mode:
+            if mode == "live":
+                _require_live_pin(pin)
             st["mode"] = mode
             st["note"] = ("💰 실전(실계좌) 모드로 바꿨어요 — 주문이 진짜 나갑니다"
                           if mode == "live" else "🧪 가상(모의) 모드로 바꿨어요")
@@ -889,12 +1047,19 @@ def set_mode(mode):
     return snapshot()
 
 
-def update_settings(patch):
-    """안전 상한 안으로 접어서 저장하고, 접힌 결과를 돌려준다."""
+def update_settings(patch, pin=None):
+    """안전 상한 안으로 접어서 저장하고, 접힌 결과를 돌려준다.
+
+    💰 실전 상태에서 값이 실제로 바뀌면(금액·종목수·손절선 등) 🔐 PIN 이 필요하다.
+    🧪 가상에서는 PIN 없이 그대로 저장된다.
+    """
     with _lock:
         cur = settings()
-        cur.update({k: v for k, v in (patch or {}).items() if k in DEFAULTS})
-        new = normalize_settings(cur)
+        merged = dict(cur)
+        merged.update({k: v for k, v in (patch or {}).items() if k in DEFAULTS})
+        new = normalize_settings(merged)
+        if new != cur and (_state().get("mode") or "paper") == "live":
+            _require_live_pin(pin)
         _ensure()["settings"] = new
         if _state().get("paper_cash") is None:
             _state()["paper_cash"] = float(new["paper_cash"])
@@ -902,12 +1067,18 @@ def update_settings(patch):
     return new
 
 
-def flatten(reason="🚨 긴급 전체 청산"):
-    """보유 전량 시장가 매도 + 즉시 OFF. (가상은 장부 청산)"""
+def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False):
+    """보유 전량 시장가 매도 + 즉시 OFF. (가상은 장부 청산)
+
+    `keep_domino2=True` 면 🔗 도미노 2개 이상 종목은 **남기고** 나머지만 청산한다
+    (급히 정리하되 연쇄가 강한 종목은 들고 가고 싶을 때). 끄는 것은 언제나 그대로.
+    """
     st = _state()
     s = settings()
     acts = []
     for pos in list(st["positions"]):
+        if keep_domino2 and int(pos.get("domino") or 0) >= 2:
+            continue
         price = _quote(pos["code"], pos.get("market"), fresh=True)
         if not price:
             price = float(pos.get("price") or pos.get("entry_price") or 0)
@@ -919,14 +1090,28 @@ def flatten(reason="🚨 긴급 전체 청산"):
         if act:
             acts.append(act)
     st = _state()
+    kept = [p for p in st["positions"] if keep_domino2 and int(p.get("domino") or 0) >= 2]
+    kept_ids = {id(p) for p in kept}
+    failed = [p for p in st["positions"] if id(p) not in kept_ids]
     st["enabled"] = False
     st["off_reason"] = reason
-    st["note"] = "⏸️ 정지됨 (OFF) — " + ("전량 청산 완료" if not st["positions"]
-                                         else f"{len(st['positions'])}종목 청산 실패")
-    _log("off", why=reason, cleared=len(acts))
+    parts = []
+    if acts:
+        parts.append(f"{len(acts)}종목 청산")
+    if kept:
+        parts.append(f"도미노 2+ {len(kept)}종목은 남김")
+    if failed:
+        parts.append(f"{len(failed)}종목 청산 실패")
+    st["note"] = "⏸️ 정지됨 (OFF) — " + (" · ".join(parts) if parts else "보유 없음")
+    _log("off", why=reason, cleared=len(acts), kept=len(kept))
     _save()
     _stop_evt.set()
     return {"ok": True, "sold": acts, "left": len(st["positions"]),
+            "kept": [{"code": p.get("code"), "name": p.get("name"),
+                      "qty": int(p.get("qty") or 0),
+                      "domino": int(p.get("domino") or 0)} for p in kept],
+            "failed": [{"code": p.get("code"), "name": p.get("name")} for p in failed],
+            "keep_domino2": bool(keep_domino2),
             "settings": s, "note": st["note"]}
 
 

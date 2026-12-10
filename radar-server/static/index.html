@@ -525,6 +525,36 @@
   .panic:active{transform:scale(.995)}
   .empty2{padding:16px 4px; text-align:center; color:var(--dim); font-size:11.5px; line-height:1.6}
   .rbtn.ghost{width:100%; margin-top:8px; margin-bottom:6px; background:var(--panel); color:var(--muted)}
+  .sbtn.ghost{background:transparent; color:var(--muted)}
+
+  /* ---------- 🔐 실전 잠금 PIN · 매수 시작 시간 ---------- */
+  .pinrow{display:flex; align-items:center; gap:8px; margin-top:8px}
+  .pinrow label{flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--muted)}
+  .pinrow input{flex:0 0 128px; width:128px; background:var(--panel2); color:var(--text);
+    border:1px solid var(--line2); border-radius:9px; padding:8px 9px; font-family:inherit;
+    font-size:13px; font-weight:700; letter-spacing:.18em}
+  .pinrow input::placeholder{letter-spacing:normal; font-weight:600; color:var(--dim)}
+  .livewarn .pinrow label{color:var(--up)}
+  .livewarn .pinrow input{border-color:rgba(239,68,68,.45)}
+  .pinhint{margin-top:8px; font-size:10.5px; color:var(--muted); line-height:1.5}
+  .pinhint b{color:var(--text)}
+  [hidden]{display:none !important}
+  .pinerr{margin-top:7px; font-size:10.5px; font-weight:800; color:var(--up); line-height:1.45}
+  .pinerr.ask{color:var(--accent)}
+  .pinok{font-size:12px; font-weight:800; color:var(--ok); margin-bottom:2px}
+  .pinok .dim{font-weight:600; color:var(--dim); font-size:10px}
+  .tfield{margin:10px 0 0}
+  .tfield .flab{font-size:11.5px; color:var(--muted); margin-bottom:6px}
+  .tfield .flab b{color:var(--text); font-family:"JetBrains Mono",ui-monospace,monospace}
+  .tfield .flab .dim{color:var(--dim); font-size:10px}
+  .tchips{display:flex; gap:6px}
+  .tchips button{flex:1 1 0; min-width:0; border:1px solid var(--line2); background:var(--panel2);
+    color:var(--muted); font-family:inherit; font-size:12px; font-weight:800; line-height:1.2;
+    padding:7px 3px; border-radius:9px; cursor:pointer}
+  .tchips button span{display:block; font-size:8.5px; font-weight:600; color:var(--dim);
+    margin-top:2px; line-height:1.2; white-space:normal; word-break:keep-all}
+  .tchips button[aria-pressed="true"]{border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
+  .tchips button[aria-pressed="true"] span{color:var(--accent)}
 
   /* ---------- 스캔 모드 (등락률 +3% / +3%·거래대금100 / 거래대금 200) ---------- */
   .scanmode{display:flex; gap:6px; margin:0 0 9px; flex-wrap:wrap}
@@ -842,9 +872,29 @@
       <div class="livewarn" id="tlivewarn" hidden>
         <b>⚠️ 실전(실계좌) 모드입니다.</b> 키움 계좌로 <b>진짜 주문</b>이 나갑니다.
         지금 설정은 1종목 <b id="tlivebudget">10만원</b> · 최대 <b id="tlivepos">3종목</b> · 손절 <b id="tlivecut">-3%</b>예요.
+        <div class="pinrow" id="tlivepinrow">
+          <label for="tlivepin">🔐 실전 잠금 PIN</label>
+          <input id="tlivepin" type="password" inputmode="numeric" maxlength="12"
+                 autocomplete="current-password" placeholder="PIN">
+        </div>
+        <div class="pinhint" id="tlivenopin" hidden>🔐 실전 잠금 PIN이 아직 없어요 — 아래 <b>🔐 실전 잠금 PIN</b> 카드에서 먼저 정해 주세요.</div>
+        <div class="pinerr" id="tliveerr" hidden></div>
         <div class="wb">
           <button type="button" id="tlivecancel">취소</button>
           <button type="button" class="yes" id="tliveok">실전으로 전환</button>
+        </div>
+      </div>
+      <div class="livewarn" id="tonpinwrap" hidden>
+        <b>🔐 실전 가동에는 PIN이 필요합니다.</b> 키움 계좌로 진짜 주문이 나갑니다.
+        <div class="pinrow">
+          <label for="tonpin">PIN</label>
+          <input id="tonpin" type="password" inputmode="numeric" maxlength="12"
+                 autocomplete="current-password" placeholder="PIN">
+        </div>
+        <div class="pinerr" id="tonpinerr" hidden></div>
+        <div class="wb">
+          <button type="button" id="tonpincancel">취소</button>
+          <button type="button" class="yes" id="tonpinok">🔴 실전 가동 시작</button>
         </div>
       </div>
     </div>
@@ -861,8 +911,55 @@
         <input id="tlimit" type="number" inputmode="numeric" min="-1000000" step="10000"><span class="unit">원</span></div>
       <label class="tgrow"><input type="checkbox" id="tHdomino">
         <span>🔗 <b>도미노 2개 이상</b>이면 15:15에 팔지 않고 <b>다음 날까지 보유</b></span></label>
+      <div class="tfield">
+        <div class="flab">매수 시작 시간 <b id="tentrystart">09:15</b>
+          <span class="dim">— 실전 주문은 KRX 09:00부터</span></div>
+        <div class="tchips" id="tentrychips">
+          <button type="button" data-start="08:00">08:00<span>넥스트장 테스트</span></button>
+          <button type="button" data-start="09:00">09:00<span>장 시작</span></button>
+          <button type="button" data-start="09:15">09:15<span>추천 · 시초가 회피</span></button>
+        </div>
+        <div class="thint" id="tentryhint"></div>
+      </div>
+      <div class="pinrow" id="tsavepinrow" hidden>
+        <label for="tsavepin">🔐 PIN (실전 설정 변경)</label>
+        <input id="tsavepin" type="password" inputmode="numeric" maxlength="12"
+               autocomplete="current-password" placeholder="PIN">
+      </div>
       <button class="sbtn" id="tsave" type="button">💾 설정 저장</button>
       <div class="thint">상한: 1종목 <b>50만원</b> · 최대 <b>5종목</b> — 서버가 강제합니다(넘기면 자동으로 깎여요). 일일 손실한도 0 = 사용 안 함.</div>
+    </div>
+
+    <div class="tcard" id="tpincard">
+      <div class="ct">🔐 실전 잠금 PIN</div>
+      <div id="tpinsetup">
+        <div class="pinerr ask" id="tpinneed" hidden>👉 <b>실전 잠금 PIN을 먼저 설정하세요</b> — 여기서 정하면 바로 💰 실전을 쓸 수 있어요.</div>
+        <div class="thint" style="margin-top:0">아직 PIN이 없습니다. <b>💰 실전(실계좌)</b>을 쓰려면 먼저 정해 주세요 — 4~12자리 숫자·영문.</div>
+        <div class="pinrow">
+          <label for="tnewpin">새 PIN (4자리 이상)</label>
+          <input id="tnewpin" type="password" inputmode="numeric" maxlength="12"
+                 autocomplete="new-password" placeholder="4자리 이상">
+        </div>
+        <button class="sbtn" id="tpinsetbtn" type="button">🔐 PIN 설정</button>
+        <div class="thint">PIN은 <b>솔트 + SHA-256 해시</b>로만 서버에 저장되고, 화면·API에는 나가지 않아요.</div>
+      </div>
+      <div id="tpinset" hidden>
+        <div class="pinok">PIN 설정됨 🔒 <span class="dim">— 실전 전환·가동·설정 변경 때 물어봅니다.</span></div>
+        <button class="sbtn ghost" id="tpinedit" type="button">PIN 변경</button>
+        <div id="tpinform" hidden>
+          <div class="pinrow">
+            <label for="toldpin">지금 PIN</label>
+            <input id="toldpin" type="password" inputmode="numeric" maxlength="12"
+                   autocomplete="current-password" placeholder="지금 PIN">
+          </div>
+          <div class="pinrow">
+            <label for="tnewpin2">새 PIN (4~12자리)</label>
+            <input id="tnewpin2" type="password" inputmode="numeric" maxlength="12"
+                   autocomplete="new-password" placeholder="새 PIN">
+          </div>
+          <button class="sbtn" id="tpinsave2" type="button">🔐 PIN 변경 저장</button>
+        </div>
+      </div>
     </div>
 
     <div class="tcard">
@@ -882,6 +979,8 @@
       <div id="tlog"></div>
     </div>
 
+    <label class="tgrow" id="tkeeprow"><input type="checkbox" id="tkeepdom">
+      <span>☑ <b>도미노 2개 이상은 남기고</b> 나머지만 청산 — 긴급 청산 옵션</span></label>
     <button class="panic" id="tpanic" type="button">🚨 긴급 전체 청산 &amp; OFF</button>
     <button class="rbtn ghost" id="treset" type="button">🧪 가상 계좌 초기화</button>
     <div class="errbox" id="terr"></div>
@@ -2740,12 +2839,21 @@
   }
 
   /* ================= 🤖 자동매매 ================= */
-  var T = {data:null, poll:null, pendingLive:false, dirty:false, arm:0};
+  var T = {data:null, poll:null, pendingLive:false, pendingOn:false, pinNeed:false,
+           dirty:false, arm:0, entryStart:null};
 
   function tErr(msg){
     var b = $("terr"); if (!b) return;
     if (!msg){ b.className = "errbox"; b.textContent = ""; return; }
     b.className = "errbox on"; b.textContent = msg;
+  }
+  function tLiveErr(msg){
+    var b = $("tliveerr"); if (!b) return;
+    b.hidden = !msg; b.textContent = msg || "";
+  }
+  function tOnPinErr(msg){
+    var b = $("tonpinerr"); if (!b) return;
+    b.hidden = !msg; b.textContent = msg || "";
   }
   function tLoad(silent){
     return api("GET", "trader/status").then(function(d){
@@ -2756,6 +2864,23 @@
     });
   }
   function tSet(id, v){ var el = $(id); if (el && document.activeElement !== el) el.value = v; }
+
+  /* 매수 시작 시간 — 지금 고른 값(저장 전이면 화면의 선택) */
+  function tEntryStart(){
+    if (T.entryStart != null) return T.entryStart;
+    return (T.data && T.data.settings && T.data.settings.entry_start) || "09:15";
+  }
+  function tEntryChips(){
+    var cur = tEntryStart(), live = !!(T.data && T.data.mode === "live");
+    $("tentrystart").textContent = cur;
+    var bs = $("tentrychips").querySelectorAll("button[data-start]");
+    for (var i = 0; i < bs.length; i++)
+      bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-start") === cur ? "true" : "false");
+    $("tentryhint").textContent = cur < "09:00"
+      ? (live ? "💰 실전은 KRX 정규장 09:00 전까지 주문하지 않고 기다려요."
+              : "🧪 가상은 08:00부터 매매합니다 (넥스트장 테스트).")
+      : "";
+  }
 
   function tRender(){
     var d = T.data; if (!d) return;
@@ -2772,6 +2897,8 @@
     if (d.enabled){
       sub = (live ? "💰 실전 · " : "🧪 가상 · ") + s.entry_start + "~" + s.entry_end +
             " 매수 탐색 · 손절 " + s.stop_pct + "% · " + s.eod_exit + " 청산";
+      if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
+      if (live && s.entry_start < "09:00") sub += " · KRX 09:00 대기";
       if (d.engine && d.engine.buy_busy) sub += " · 후보 판정 중…";
     } else if (d.off_reason){
       sub = "자동 OFF — " + d.off_reason;
@@ -2790,6 +2917,21 @@
     $("tlivepos").textContent = s.max_positions + "종목";
     $("tlivecut").textContent = s.stop_pct + "%";
     $("tlivewarn").hidden = !T.pendingLive;
+
+    /* 🔐 PIN — 미설정이면 설정 폼, 설정됨이면 'PIN 설정됨 🔒' + 접히는 변경 폼 */
+    var hasPin = !!d.pin_configured;
+    $("tpinsetup").hidden = hasPin;
+    $("tpinset").hidden = !hasPin;
+    $("tlivepinrow").hidden = !hasPin;
+    $("tlivenopin").hidden = hasPin;
+    $("tliveok").disabled = !hasPin;
+    $("tsavepinrow").hidden = !(live && hasPin);
+    $("tonpinwrap").hidden = !T.pendingOn;
+    if (!T.pendingLive) tLiveErr("");
+    if (!T.pendingOn) tOnPinErr("");
+    $("tpinneed").hidden = hasPin || !T.pinNeed;
+    if (!T.dirty) T.entryStart = s.entry_start;
+    tEntryChips();
 
     if (!T.dirty){
       tSet("tbudget", s.budget_per_stock);
@@ -2833,7 +2975,7 @@
       if (e.side === "buy") tag = '<span class="tag buy">매수</span>';
       else if (e.side === "sell") tag = '<span class="tag sell">매도</span>';
       else if (e.side === "error") tag = '<span class="tag sell">오류</span>';
-      else tag = '<span class="tag sys">' + esc({on:"ON", off:"OFF", mode:"모드", reset:"초기화", skip:"건너"}[e.side] || "알림") + '</span>';
+      else tag = '<span class="tag sys">' + esc({on:"ON", off:"OFF", mode:"모드", reset:"초기화", skip:"건너", pin:"PIN", wait:"대기"}[e.side] || "알림") + '</span>';
       var am = "";
       if (e.side === "sell" && e.pnl != null)
         am = '<span class="am ' + (e.pnl > 0 ? "up" : (e.pnl < 0 ? "down" : "")) + '">' + sign(e.pnl, 0) + '원</span>';
@@ -2877,21 +3019,70 @@
 
   function tSaveSettings(){
     T.dirty = false;
+    var d = T.data || {};
     var body = {settings: {
       budget_per_stock: Number($("tbudget").value || 0),
       max_positions: Number($("tmaxpos").value || 0),
       stop_pct: Number($("tstop").value || 0),
       daily_loss_limit: Number($("tlimit").value || 0),
-      hold_domino_overnight: !!$("tHdomino").checked
+      hold_domino_overnight: !!$("tHdomino").checked,
+      entry_start: tEntryStart()
     }};
+    var live = d.mode === "live" && d.pin_configured;
+    if (live) body.pin = ($("tsavepin").value || "").trim();   /* 실전은 설정 변경에도 PIN */
     tErr("");
     var b = $("tsave"); b.disabled = true; b.textContent = "💾 저장 중…";
-    return api("POST", "trader/toggle", body).then(function(d){
-      if (!d || !d.ok){ tErr((d && d.error) || "설정을 못 저장했어요"); return; }
-      T.data = d; tRender(); b.textContent = "💾 저장됨 (상한 넘은 값은 자동으로 깎임)";
+    return api("POST", "trader/toggle", body).then(function(r){
+      if (!r || !r.ok){
+        T.dirty = true;
+        tErr((r && r.error) || "설정을 못 저장했어요");
+        return;
+      }
+      T.data = r; T.entryStart = null;
+      $("tsavepin").value = "";
+      tRender(); b.textContent = "💾 저장됨 (상한 넘은 값은 자동으로 깎임)";
       setTimeout(function(){ b.textContent = "💾 설정 저장"; }, 2200);
-    }).catch(function(e){ tErr("저장 오류: " + (e && e.message ? e.message : e)); })
+    }).catch(function(e){ tErr("저장 오류: " + (e && e.message ? e.message : e)); T.dirty = true; })
       .then(function(){ b.disabled = false; });
+  }
+
+  /* 🔐 PIN 설정 / 변경 */
+  function tSetPin(){
+    var pin = ($("tnewpin").value || "").trim();
+    if (pin.length < 4){ tErr("PIN은 4자리 이상으로 정해 주세요"); return; }
+    tErr("");
+    var b = $("tpinsetbtn"); b.disabled = true; b.textContent = "🔐 설정 중…";
+    api("POST", "trader/set_pin", {new_pin: pin}).then(function(d){
+      if (!d || !d.ok){ tErr((d && d.error) || "PIN을 못 정했어요"); return; }
+      $("tnewpin").value = "";
+      T.pinNeed = false;
+      T.data = d; tRender();
+      $("tstatesub").textContent = "🔐 실전 잠금 PIN을 설정했어요 — 이제 💰 실전을 쓸 수 있습니다.";
+    }).catch(function(e){ tErr("PIN 설정 오류: " + (e && e.message ? e.message : e)); })
+      .then(function(){ b.disabled = false; b.textContent = "🔐 PIN 설정"; });
+  }
+  function tChangePin(){
+    var oldp = ($("toldpin").value || "").trim();
+    var newp = ($("tnewpin2").value || "").trim();
+    if (!oldp){ tErr("지금 쓰는 PIN을 넣어 주세요"); return; }
+    if (newp.length < 4){ tErr("새 PIN은 4자리 이상으로 정해 주세요"); return; }
+    tErr("");
+    var b = $("tpinsave2"); b.disabled = true; b.textContent = "🔐 바꾸는 중…";
+    api("POST", "trader/set_pin", {old_pin: oldp, new_pin: newp}).then(function(d){
+      if (!d || !d.ok){ tErr((d && d.error) || "PIN을 못 바꿨어요"); return; }
+      $("toldpin").value = ""; $("tnewpin2").value = "";
+      $("tpinform").hidden = true;
+      T.data = d; tRender();
+      $("tstatesub").textContent = "🔐 실전 잠금 PIN을 바꿨어요";
+    }).catch(function(e){ tErr("PIN 변경 오류: " + (e && e.message ? e.message : e)); })
+      .then(function(){ b.disabled = false; b.textContent = "🔐 PIN 변경 저장"; });
+  }
+  function tPinNeeded(){
+    T.pinNeed = true; T.pendingLive = false; T.pendingOn = false;
+    tRender();
+    var c = $("tpincard");
+    if (c && c.scrollIntoView) c.scrollIntoView({behavior:"smooth", block:"center"});
+    setTimeout(function(){ var el = $("tnewpin"); if (el) el.focus(); }, 80);
   }
 
   function tEnter(){
@@ -2917,7 +3108,7 @@
   });
 
   /* 🤖 자동매매 화면 조작 */
-  function tArm(btn, label, fn){
+  function tArm(btn, label, fn, armedLabel){
     if (btn.getAttribute("data-armed") === "1"){
       clearTimeout(T.armTimer);
       btn.removeAttribute("data-armed");
@@ -2926,14 +3117,25 @@
       return;
     }
     btn.setAttribute("data-armed", "1");
-    btn.textContent = "⚠️ 한 번 더 누르면 실행합니다 (4초)";
+    btn.textContent = armedLabel || "⚠️ 한 번 더 누르면 실행합니다 (4초)";
     T.armTimer = setTimeout(function(){
       btn.removeAttribute("data-armed");
       btn.textContent = label;
     }, 4000);
   }
+  function tPanicLabel(){
+    return $("tkeepdom").checked ? "🚨 도미노 2+ 빼고 청산 & OFF" : "🚨 긴급 전체 청산 & OFF";
+  }
   $("tswitch").addEventListener("click", function(){
     var d = T.data; if (!d) return;
+    tErr("");
+    if (!d.enabled && d.mode === "live"){
+      if (!d.pin_configured){ tPinNeeded(); return; }
+      T.pendingLive = false; T.pendingOn = true; tRender();
+      setTimeout(function(){ var el = $("tonpin"); if (el) el.focus(); }, 60);
+      return;
+    }
+    T.pendingOn = false;
     tToggle(!d.enabled);
   });
   $("tmodes").addEventListener("click", function(e){
@@ -2942,22 +3144,65 @@
     var m = b.getAttribute("data-mode");
     if (m === T.data.mode) return;
     tErr("");
-    if (m === "live"){ T.pendingLive = true; tRender(); return; }   /* 실전은 한 번 확인 */
+    T.pendingOn = false;
+    if (m === "live"){                      /* 실전은 한 번 확인 + 🔐 PIN */
+      if (!T.data.pin_configured){ T.pendingLive = false; tRender(); tPinNeeded(); return; }
+      T.pendingLive = true; tRender(); return;
+    }
     T.pendingLive = false;
     api("POST", "trader/toggle", {mode: m}).then(function(d){
       if (d && d.ok){ T.data = d; tRender(); }
       else tErr((d && d.error) || "모드를 못 바꿨어요");
     }).catch(function(e){ tErr("전환 오류: " + (e && e.message ? e.message : e)); });
   });
-  $("tlivecancel").addEventListener("click", function(){ T.pendingLive = false; tRender(); });
+  $("tlivecancel").addEventListener("click", function(){
+    T.pendingLive = false; $("tlivepin").value = ""; tRender();
+  });
   $("tliveok").addEventListener("click", function(){
+    var d = T.data || {};
+    var pin = ($("tlivepin").value || "").trim();
+    tLiveErr("");
+    if (d.pin_configured && !pin){ tLiveErr("🔐 PIN을 입력해 주세요"); return; }
+    tErr("");
     var b = $("tliveok"); b.disabled = true; b.textContent = "전환 중…";
-    api("POST", "trader/toggle", {mode: "live"}).then(function(d){
-      if (d && d.ok){ T.data = d; T.pendingLive = false; tRender(); }
-      else tErr((d && d.error) || "실전 모드로 못 바꿨어요");
-    }).catch(function(e){ tErr("전환 오류: " + (e && e.message ? e.message : e)); })
+    api("POST", "trader/toggle", {mode: "live", pin: pin}).then(function(r){
+      if (r && r.ok){ $("tlivepin").value = ""; T.data = r; T.pendingLive = false; tRender(); }
+      else {
+        tLiveErr((r && r.error) || "실전 모드로 못 바꿨어요");
+        if (r && r.pin_configured === false){ T.pendingLive = false; tRender(); tPinNeeded(); }
+      }
+    }).catch(function(e){ tLiveErr("전환 오류: " + (e && e.message ? e.message : e)); })
       .then(function(){ b.disabled = false; b.textContent = "실전으로 전환"; });
   });
+  $("tonpincancel").addEventListener("click", function(){
+    T.pendingOn = false; $("tonpin").value = ""; tOnPinErr(""); tRender();
+  });
+  $("tonpinok").addEventListener("click", function(){
+    var pin = ($("tonpin").value || "").trim();
+    tOnPinErr("");
+    if (!pin){ tOnPinErr("🔐 PIN을 입력해 주세요"); return; }
+    tErr("");
+    var b = $("tonpinok"); b.disabled = true; b.textContent = "켜는 중…";
+    api("POST", "trader/toggle", {enabled: true, pin: pin}).then(function(d){
+      if (d && d.ok){ $("tonpin").value = ""; T.pendingOn = false; T.data = d; tRender(); }
+      else tOnPinErr((d && d.error) || "실전 가동을 못 켰어요");
+    }).catch(function(e){ tOnPinErr("가동 오류: " + (e && e.message ? e.message : e)); })
+      .then(function(){ b.disabled = false; b.textContent = "🔴 실전 가동 시작"; });
+  });
+  $("tentrychips").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-start]");
+    if (!b || !T.data) return;
+    T.entryStart = b.getAttribute("data-start");
+    T.dirty = true;
+    tErr("");
+    tRender();
+  });
+  $("tpinsetbtn").addEventListener("click", tSetPin);
+  $("tpinedit").addEventListener("click", function(){
+    var f = $("tpinform"); f.hidden = !f.hidden;
+    if (!f.hidden){ var el = $("toldpin"); if (el) el.focus(); }
+  });
+  $("tpinsave2").addEventListener("click", tChangePin);
   ["tbudget", "tmaxpos", "tstop", "tlimit"].forEach(function(id){
     $(id).addEventListener("input", function(){ T.dirty = true; });
   });
@@ -2971,17 +3216,31 @@
       .then(function(){ b.disabled = false; b.textContent = "📡 키움 계좌 연결 테스트"; });
   });
   $("tpanic").addEventListener("click", function(){
-    tArm($("tpanic"), "🚨 긴급 전체 청산 & OFF", function(){
+    var keep = $("tkeepdom").checked;
+    var label = tPanicLabel();
+    var armed = keep ? "⚠️ 한 번 더 누르면 도미노 2+ 빼고 청산합니다 (4초)"
+                     : "⚠️ 한 번 더 누르면 전부 청산합니다 (4초)";
+    tArm($("tpanic"), label, function(){
       tErr("");
       var b = $("tpanic"); b.disabled = true;
-      api("POST", "trader/flatten", {}).then(function(d){
+      api("POST", "trader/flatten", {keep_domino2: keep}).then(function(d){
         if (!d || !d.ok){ tErr((d && d.error) || "청산에 실패했어요"); return; }
         T.data = d; tRender();
-        $("tstatesub").textContent = "🚨 긴급 청산 — " + ((d.sold || []).length) +
-          "종목 정리하고 OFF 했어요" + ((d.left || 0) ? " (못 팔린 " + d.left + "종목 있음)" : "");
+        var sold = (d.sold || []).length, kept = (d.kept || []).length;
+        var failed = (d.failed || []).length;
+        $("tstatesub").textContent = (keep ? "🚨 긴급 청산(도미노 2+ 제외) — " : "🚨 긴급 청산 — ") +
+          sold + "종목 정리하고 OFF 했어요" +
+          (kept ? " · 도미노 2+ " + kept + "종목은 남김" : "") +
+          (failed ? " (못 팔린 " + failed + "종목 있음)" : "");
       }).catch(function(e){ tErr("청산 오류: " + (e && e.message ? e.message : e)); })
-        .then(function(){ b.disabled = false; });
-    });
+        .then(function(){ b.disabled = false; b.textContent = tPanicLabel(); });
+    }, armed);
+  });
+  $("tkeepdom").addEventListener("change", function(){
+    var b = $("tpanic");
+    clearTimeout(T.armTimer);
+    b.removeAttribute("data-armed");
+    b.textContent = tPanicLabel();
   });
   $("treset").addEventListener("click", function(){
     tArm($("treset"), "🧪 가상 계좌 초기화", function(){

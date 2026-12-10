@@ -1635,19 +1635,40 @@ def api_trader_status():
 
 @app.post("/api/trader/toggle")
 def api_trader_toggle():
-    """ON/OFF 스위치 · 가상/실전 모드 전환 · 안전 설정 저장."""
+    """ON/OFF 스위치 · 가상/실전 모드 전환 · 안전 설정 저장 — 실전에 닿는 것은 `pin` 필요."""
     body = request.get_json(silent=True) or {}
-    if isinstance(body.get("settings"), dict):
-        trader.update_settings(body["settings"])
-    if str(body.get("mode") or "") in ("paper", "live"):
-        trader.set_mode(str(body["mode"]))
-    out = {}
-    if "enabled" in body:
-        out = trader.set_enabled(bool(body["enabled"]),
-                                 reason=str(body.get("reason") or "")[:80])
-    else:
-        out = trader.snapshot()
+    pin = body.get("pin")
+    try:
+        if isinstance(body.get("settings"), dict):
+            trader.update_settings(body["settings"], pin=pin)
+        if str(body.get("mode") or "") in ("paper", "live"):
+            trader.set_mode(str(body["mode"]), pin=pin)
+        if "enabled" in body:
+            out = trader.set_enabled(bool(body["enabled"]),
+                                     reason=str(body.get("reason") or "")[:80], pin=pin)
+        else:
+            out = trader.snapshot()
+    except trader.PinError as e:
+        return jsonify(ok=False, error=e.message,
+                       pin_configured=trader.pin_configured()), e.status
     return jsonify(out)
+
+
+@app.post("/api/trader/set_pin")
+def api_trader_set_pin():
+    """🔐 실전 잠금 PIN 최초 설정 / 변경 — 솔트 + SHA-256 해시로만 저장.
+
+    미설정: `{new_pin}` 만. 설정됨: `{old_pin, new_pin}`.
+    """
+    body = request.get_json(silent=True) or {}
+    try:
+        out = trader.set_pin(body.get("new_pin"), body.get("old_pin"))
+    except trader.PinError as e:
+        return jsonify(ok=False, error=e.message,
+                       pin_configured=trader.pin_configured()), e.status
+    snap = trader.snapshot()
+    snap.update({"changed": bool(out.get("changed"))})
+    return jsonify(snap)
 
 
 @app.post("/api/trader/test_account")
@@ -1662,14 +1683,22 @@ def api_trader_test_account():
 
 @app.post("/api/trader/flatten")
 def api_trader_flatten():
-    """🚨 긴급 전체 청산 + 즉시 OFF."""
+    """🚨 긴급 전체 청산 + 즉시 OFF.
+
+    `{keep_domino2: true}` 면 🔗 도미노 2개 이상 종목은 남기고 나머지만 청산한다(둘 다 PIN 불필요).
+    """
+    body = request.get_json(silent=True) or {}
+    keep = str(body.get("keep_domino2") or "").strip().lower() in ("1", "true", "yes", "on")
     try:
-        out = trader.flatten()
+        out = trader.flatten(reason=("🚨 긴급 청산 (도미노 2+ 제외)" if keep
+                                     else "🚨 긴급 전체 청산"), keep_domino2=keep)
     except Exception as e:  # noqa: BLE001
         app.logger.warning("긴급 청산 실패: %s", e)
         return jsonify(ok=False, error=str(e)[:200])
     snap = trader.snapshot()
     snap.update({"sold": out.get("sold") or [], "left": out.get("left", 0),
+                 "kept": out.get("kept") or [], "failed": out.get("failed") or [],
+                 "keep_domino2": bool(keep),
                  "note": out.get("note") or snap.get("note")})
     return jsonify(snap)
 

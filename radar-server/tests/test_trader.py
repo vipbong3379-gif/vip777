@@ -13,6 +13,8 @@
  7) 실전 주문 오류 → 즉시 자동 OFF
  8) 🚨 긴급 전체 청산(매도 후 OFF) · 🧪 가상 계좌 초기화
  9) 키움 kt00004(계좌) · kt10000(매수) · kt10001(매도) mock 검증
+10) 🔐 실전 잠금 PIN — 실전 차단·해시 저장·5회 잠금·PIN 으로 전환/ON·끄기/청산은 PIN 없이
+11) 🚨 긴급 청산 `keep_domino2` — 도미노 2+ 만 남기고 나머지 매도 + OFF
 
 실행:  python3 tests/test_trader.py      (또는 pytest tests -q)
 """
@@ -25,6 +27,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -93,10 +96,20 @@ def hooks(cands=None, res=None, price=10000, scan_calls=None):
         trader._scan_fn = _scan
 
 
-def on(now=None):
+def on(now=None, pin=None):
     now = now or at(9, 30)
-    trader.set_enabled(True)
+    trader.set_enabled(True, pin=pin)
     return now
+
+
+PIN = "1234"
+
+
+def live_on(pin=PIN):
+    """PIN 을 정하고 💰 실전 모드까지 바꿔 둔다(실전 테스트 공통 준비)."""
+    trader.set_pin(pin)
+    trader.set_mode("live", pin=pin)
+    return pin
 
 
 # --------------------------------------------------------------------- 1) 기본값
@@ -136,7 +149,8 @@ def test_on_off_and_mode():
     assert trader.snapshot()["enabled"] is False
     s = trader.set_enabled(True)
     assert s["enabled"] is True
-    s = trader.set_mode("live")
+    trader.set_pin(PIN)
+    s = trader.set_mode("live", pin=PIN)
     assert s["mode"] == "live"
     s = trader.set_enabled(False)
     assert s["enabled"] is False
@@ -412,7 +426,7 @@ def test_kiwoom_account_and_orders_mock():
 
 def test_live_order_error_turns_off():
     fresh()
-    trader.set_mode("live")
+    pin = live_on()
 
     class BadClient:
         def buy_market(self, code, qty, dmst_stex_tp="KRX"):
@@ -423,7 +437,7 @@ def test_live_order_error_turns_off():
 
     trader._client_factory = lambda: BadClient()
     hooks(res=ultra_res())
-    on()
+    on(pin=pin)
     acts = trader._buy_pass(at(9, 30))
     assert acts == []
     snap = trader.snapshot()
@@ -448,9 +462,9 @@ def test_live_buy_then_sell():
             return "0000124"
 
     trader._client_factory = lambda: OkClient()
-    trader.set_mode("live")
+    pin = live_on()
     hooks(res=ultra_res(price=10000))
-    on()
+    on(pin=pin)
     trader._buy_pass(at(9, 30))
     pos = trader.snapshot()["positions"][0]
     assert pos["mode"] == "live" and pos["ord_no"] == "0000123"
@@ -475,6 +489,270 @@ def test_flatten_sells_all_and_off():
     assert snap["enabled"] is False and snap["count"] == 0
     assert snap["today"]["realized"] == 2000, snap["today"]     # (10100-10000)*10*2
     print("  ✓ 🚨 긴급 전체 청산 → 2종목 매도 후 OFF")
+
+
+def test_flatten_keep_domino2():
+    """keep_domino2=True — 도미노 2개 이상은 남기고 0~1개만 매도 + OFF."""
+    fresh(budget_per_stock=100000, max_positions=3)
+    trader._candidates_fn = lambda: [cand("000001"), cand("000002"), cand("000003")]
+    trader._price_fn = lambda code, market=None: 10000
+    dom = {"000001": ("10_5", "15_10", "30_15"),     # 도미노 3/4
+           "000002": ("10_5",),                       # 1/4
+           "000003": ("10_5", "15_10")}                # 2/4
+    trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=dom[code])
+    on()
+    trader._buy_pass(at(9, 30))
+    snap = trader.snapshot()
+    assert snap["count"] == 3, snap["count"]
+    assert {p["code"]: p["domino"] for p in snap["positions"]} == {
+        "000001": 3, "000002": 1, "000003": 2}
+
+    trader._price_fn = lambda code, market=None: 10100
+    out = trader.flatten(keep_domino2=True)
+    assert out["ok"] is True
+    assert [a["code"] for a in out["sold"]] == ["000002"], out["sold"]
+    assert sorted(k["code"] for k in out["kept"]) == ["000001", "000003"], out["kept"]
+    snap = trader.snapshot()
+    assert snap["enabled"] is False, "남기는 종목이 있어도 자동매매는 OFF"
+    assert sorted(p["code"] for p in snap["positions"]) == ["000001", "000003"]
+    assert "도미노 2+" in snap["note"], snap["note"]
+    assert snap["today"]["realized"] == 1000, snap["today"]     # (10100-10000)*10
+
+    out2 = trader.flatten()                                   # 옵션 없이는 남은 것까지 전량
+    assert sorted(a["code"] for a in out2["sold"]) == ["000001", "000003"]
+    assert out2["left"] == 0 and out2["kept"] == []
+    print("  ✓ 긴급 청산 keep_domino2 — 도미노 2+ 2종목 유지 · 1종목만 매도 · OFF")
+
+
+# --------------------------------------------------------------------- 7) 🔐 PIN
+def test_pin_not_configured_blocks_live():
+    """PIN 이 없으면 실전 전환·실전 가동·실전 설정 변경은 서버가 403 으로 막는다."""
+    fresh()
+    snap = trader.snapshot()
+    assert snap["pin_configured"] is False
+    try:
+        trader.set_mode("live")
+        raise AssertionError("PIN 없이 실전이 열렸어요")
+    except trader.PinError as e:
+        assert e.status == 403 and "실전 잠금 PIN을 먼저 설정하세요" in e.message, e.message
+    try:
+        trader.set_enabled(True, mode="live")
+        raise AssertionError("PIN 없이 실전 가동이 됐어요")
+    except trader.PinError as e:
+        assert e.status == 403
+    assert trader.snapshot()["mode"] == "paper"
+
+    # 예전 버전에서 모드를 live 로 두고 쓰던 서버를 이 버전으로 올린 상황도 실전 동작은 막힌다
+    trader._state()["mode"] = "live"
+    trader._save()
+    for call in (lambda: trader.set_enabled(True),
+                 lambda: trader.update_settings({"budget_per_stock": 200000})):
+        try:
+            call()
+            raise AssertionError("PIN 없이 실전이 열렸어요")
+        except trader.PinError as e:
+            assert e.status == 403 and "실전 잠금 PIN을 먼저 설정하세요" in e.message, e.message
+    snap = trader.snapshot()
+    assert snap["enabled"] is False
+    assert snap["settings"]["budget_per_stock"] == 100000
+    print("  ✓ PIN 미설정 → 실전 전환·실전 가동·실전 설정 변경 403 차단")
+
+
+def test_pin_stored_hashed_only():
+    """PIN 은 솔트 + SHA-256 해시로만 저장되고 상태 API 에는 bool 만 나간다."""
+    fresh()
+    out = trader.set_pin(PIN)
+    assert out["ok"] is True and out["changed"] is False
+    assert trader.pin_configured() is True
+    snap = trader.snapshot()
+    assert snap["pin_configured"] is True
+    body = json.dumps(snap, ensure_ascii=False)
+    assert PIN not in body and "pin_hash" not in body and "pin_salt" not in body, body[:300]
+    raw = open(trader.store_path(), encoding="utf-8").read()
+    assert PIN not in raw, "평문 PIN 이 파일에 남으면 안 됨"
+    sec = json.load(open(trader.store_path(), encoding="utf-8"))["security"]
+    assert len(sec["pin_salt"]) >= 16 and len(sec["pin_hash"]) == 64
+    assert sec["pin_hash"] != sec["pin_salt"] and sec["pin_set_at"]
+    print("  ✓ PIN = 솔트 + SHA-256 해시로만 저장 · 상태 API 는 pin_configured bool 만")
+
+
+def test_pin_format_rejected():
+    fresh()
+    for bad in ("", "123", "1234567890123", "12 34", "12-34", None):
+        try:
+            trader.set_pin(bad)
+            raise AssertionError(f"잘못된 PIN 이 통과했어요: {bad!r}")
+        except trader.PinError as e:
+            assert e.status == 400
+    assert trader.pin_configured() is False
+    trader.set_pin("a1b2")                      # 문자 섮인 4자리 OK
+    assert trader.pin_configured() is True
+    print("  ✓ PIN 은 4~12자리 숫자·영문만 (그 외 400)")
+
+
+def test_wrong_pin_and_lockout():
+    """출린 PIN 은 403, 5회 연속이면 60초 잠금(그 동안 정확한 PIN 도 거부)."""
+    fresh()
+    trader.set_pin(PIN)
+    for i in range(4):
+        try:
+            trader.set_mode("live", pin="0000")
+            raise AssertionError("출린 PIN 이 통과됐어요")
+        except trader.PinError as e:
+            assert e.status == 403 and "PIN이 맞지 않습니다" in e.message, (i, e.message)
+        assert trader.snapshot()["mode"] == "paper"
+    try:
+        trader.set_mode("live", pin="0000")          # 5회째 → 잠금
+        raise AssertionError("5회째에 잠기지 않았어요")
+    except trader.PinError as e:
+        assert e.status == 429 and "5회" in e.message, e.message
+    try:
+        trader.set_mode("live", pin=PIN)             # 잠금 중엔 정확한 PIN 도 거부
+        raise AssertionError("잠금 중인데 통과됐어요")
+    except trader.PinError as e:
+        assert e.status == 429 and "초" in e.message, e.message
+    old, trader.PIN_LOCK_S = trader.PIN_LOCK_S, 1
+    try:
+        trader._sec()["pin_lock_until"] = time.time() - 1        # 잠금이 풀린 상황
+        trader._save()
+        assert trader.set_mode("live", pin=PIN)["mode"] == "live"
+    finally:
+        trader.PIN_LOCK_S = old
+    print("  ✓ 출린 PIN 403 · 5회 실패 60초 잠금 · 잠금 풀린 뒤 정확한 PIN 통과")
+
+
+def test_live_transition_and_on_with_pin():
+    """정확한 PIN 이면 실전 전환·실전 ON 이 되고, 끄기는 PIN 없이 된다."""
+    fresh()
+    trader.set_pin(PIN)
+    assert trader.set_mode("live", pin=PIN)["mode"] == "live"
+    snap = trader.set_enabled(True, pin=PIN)
+    assert snap["enabled"] is True and snap["mode"] == "live"
+    assert trader.set_enabled(False)["enabled"] is False         # 끄기는 PIN 불필요
+    try:
+        trader.set_enabled(True)                                # 다시 켜기는 PIN 필요
+        raise AssertionError("PIN 없이 실전 가동이 됐어요")
+    except trader.PinError as e:
+        assert e.status == 403
+    assert trader.snapshot()["enabled"] is False
+    assert trader.set_mode("paper")["mode"] == "paper"           # 가상 복귀도 PIN 불필요
+    assert trader.set_enabled(True)["enabled"] is True            # 가상 가동은 PIN 불필요
+    print("  ✓ PIN 으로 실전 전환·ON · 끄기·가상 복귀·가상 가동은 PIN 없이")
+
+
+def test_live_settings_change_needs_pin():
+    fresh()
+    trader.set_pin(PIN)
+    trader.set_mode("live", pin=PIN)
+    for patch in ({"budget_per_stock": 200000}, {"max_positions": 5}, {"stop_pct": -5}):
+        try:
+            trader.update_settings(patch)
+            raise AssertionError(f"PIN 없이 실전 설정이 바뀌었어요: {patch}")
+        except trader.PinError as e:
+            assert e.status == 403
+    assert trader.settings()["budget_per_stock"] == 100000
+    s = trader.update_settings({"budget_per_stock": 200000, "stop_pct": -5}, pin=PIN)
+    assert s["budget_per_stock"] == 200000 and s["stop_pct"] == -5.0
+    trader.set_mode("paper")
+    assert trader.update_settings({"budget_per_stock": 150000})["budget_per_stock"] == 150000
+    print("  ✓ 실전 상태 설정 변경은 PIN 필수 · 가상에서는 PIN 없이 저장")
+
+
+def test_flatten_and_off_without_pin_in_live():
+    """비상 시 바로 멈출 수 있게 — 실전 가동 중에도 OFF·긴급 청산은 PIN 없이."""
+    fresh(max_positions=2)
+    hooks(cands=[cand("000001"), cand("000002")], res=ultra_res(price=10000))
+    on()                                                       # 🧪 가상으로 먼저 매수해 두고
+    trader._buy_pass(at(9, 30))
+    pin = live_on()                                            # 💰 실전으로 넘어간 상태
+    snap = trader.snapshot()
+    assert snap["mode"] == "live" and snap["enabled"] is True and snap["count"] == 2
+    out = trader.flatten(keep_domino2=True)                    # 도미노 2/4 → 둘 다 남김
+    assert out["ok"] and out["sold"] == [] and out["left"] == 2
+    assert trader.snapshot()["enabled"] is False
+    out2 = trader.flatten()                                    # 옵션 없으면 전량
+    assert len(out2["sold"]) == 2 and out2["left"] == 0
+    assert pin  # PIN 을 한 번도 요구하지 않았다
+    print("  ✓ 실전 가동 중에도 OFF·🚨 긴급 청산(옵션 무관)은 PIN 없이")
+
+
+def test_pin_change():
+    """PIN 변경 — old_pin 검증이 필요하고, 바꾸면 옛 PIN 은 통하지 않는다."""
+    fresh()
+    trader.set_pin(PIN)
+    try:
+        trader.set_pin("5678")
+        raise AssertionError("old_pin 없이 PIN 이 바뀌었어요")
+    except trader.PinError as e:
+        assert e.status == 400
+    try:
+        trader.set_pin("5678", old_pin="9999")
+        raise AssertionError("출린 old_pin 인데 바뀌었어요")
+    except trader.PinError as e:
+        assert e.status == 403
+    out = trader.set_pin("5678", old_pin=PIN)
+    assert out["changed"] is True and trader.pin_configured() is True
+    try:
+        trader.set_mode("live", pin=PIN)
+        raise AssertionError("옛 PIN 이 통과됐어요")
+    except trader.PinError as e:
+        assert e.status == 403
+    assert trader.set_mode("live", pin="5678")["mode"] == "live"
+    assert trader.set_pin("5678", old_pin="5678")["changed"] is True
+    print("  ✓ PIN 변경은 old_pin 검증 필수 · 바꾸면 옛 PIN 폐기")
+
+
+def test_entry_start_0800_paper_buys_live_waits():
+    """매수 시작 08:00 — 🧪 가상은 08:00부터 매수, 💰 실전은 KRX 09:00 전 대기."""
+    class OkClient:
+        def buy_market(self, code, qty, dmst_stex_tp="KRX"):
+            return "0000999"
+
+        def sell_market(self, code, qty, dmst_stex_tp="KRX"):
+            return "0001000"
+
+    # ① 🧪 가상: 08:10 에도 매수
+    fresh(entry_start="08:00")
+    assert trader.settings()["entry_start"] == "08:00"
+    hooks(res=ultra_res(price=10000))
+    on()
+    acts = trader._buy_pass(at(8, 10))
+    assert len(acts) == 1, "가상은 08:00부터 매매해야 한다"
+    assert trader.snapshot()["count"] == 1
+
+    # ② 💰 실전: 08:10 은 주문 없이 대기 + 로그, 09:00 부터 매수
+    fresh(entry_start="08:00")
+    trader._client_factory = lambda: OkClient()
+    pin = live_on()
+    hooks(res=ultra_res(price=10000))
+    trader.set_enabled(True, pin=pin)
+    assert trader._buy_pass(at(8, 10)) == [], "실전은 09:00 전에 주문하지 않는다"
+    snap = trader.snapshot()
+    assert snap["count"] == 0 and snap["mode"] == "live"
+    assert "KRX 정규장 09:00~ 대기" in snap["note"], snap["note"]
+    waits = [e for e in snap["log"] if e.get("side") == "wait"]
+    assert len(waits) == 1 and "KRX 정규장 09:00~ 대기" in waits[0]["why"], waits
+    trader._buy_pass(at(8, 20))                       # 같은 날 두 번째 회차
+    assert len([e for e in trader.snapshot()["log"] if e.get("side") == "wait"]) == 1, \
+        "대기 로그는 하루 한 번만"
+    acts = trader._buy_pass(at(9, 1))
+    assert len(acts) == 1, "09:00 이후에는 실전 매수도 나간다"
+    assert trader.snapshot()["count"] == 1
+    print("  ✓ entry_start=08:00 — 🧪 가상 08:00 매수 · 💰 실전 09:00 전 대기(로그) 후 매수")
+
+
+def test_pin_survives_reload():
+    """서버가 다시 시작해도 PIN 해시는 남고, 자동매매는 여전히 OFF."""
+    fresh()
+    trader.set_pin(PIN)
+    trader.set_mode("live", pin=PIN)
+    trader.set_enabled(True, pin=PIN)
+    trader.reload()
+    snap = trader.snapshot()
+    assert snap["pin_configured"] is True
+    assert snap["mode"] == "live" and snap["enabled"] is False
+    assert trader.set_enabled(True, pin=PIN)["enabled"] is True
+    print("  ✓ PIN 해시는 재시작 뒤에도 남고 자동매매는 OFF")
 
 
 def test_reset_paper():
