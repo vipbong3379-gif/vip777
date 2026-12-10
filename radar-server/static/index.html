@@ -2750,7 +2750,7 @@
       var w = Math.min(100, Math.abs(s.avg_ret || 0) / maxAbs * 100);
       h += '<div class="tfr' + (s.best ? ' best' : '') + '">' +
         '<div class="top"><span class="nm">' + (s.best ? '👑 ' : '') + esc(tfLabel(s.tf)) + '</span>' +
-        '<span class="n">' + s.caught + '/' + s.scanned + '종목</span>' +
+        '<span class="n">' + s.caught + '/' + s.scanned + ' 포착</span>' +
         '<span class="rt ' + pctCls(s.avg_ret) + '">' + fmtPct(s.avg_ret) + '</span></div>' +
         '<div class="sub"><span>승률 <b>' + (s.win_rate === null ? "—" : s.win_rate + "%") + '</b></span>' +
         '<span>평균최고 <b class="' + pctCls(s.avg_max) + '">' + fmtPct(s.avg_max) + '</b></span>' +
