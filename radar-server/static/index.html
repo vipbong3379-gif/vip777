@@ -874,7 +874,7 @@
         지금 설정은 1종목 <b id="tlivebudget">10만원</b> · 최대 <b id="tlivepos">3종목</b> · 손절 <b id="tlivecut">-3%</b>예요.
         <div class="pinrow" id="tlivepinrow">
           <label for="tlivepin">🔐 실전 잠금 PIN</label>
-          <input id="tlivepin" type="password" inputmode="numeric" maxlength="12"
+          <input id="tlivepin" type="password" inputmode="text" maxlength="12"
                  autocomplete="current-password" placeholder="PIN">
         </div>
         <div class="pinhint" id="tlivenopin" hidden>🔐 실전 잠금 PIN이 아직 없어요 — 아래 <b>🔐 실전 잠금 PIN</b> 카드에서 먼저 정해 주세요.</div>
@@ -888,7 +888,7 @@
         <b>🔐 실전 가동에는 PIN이 필요합니다.</b> 키움 계좌로 진짜 주문이 나갑니다.
         <div class="pinrow">
           <label for="tonpin">PIN</label>
-          <input id="tonpin" type="password" inputmode="numeric" maxlength="12"
+          <input id="tonpin" type="password" inputmode="text" maxlength="12"
                  autocomplete="current-password" placeholder="PIN">
         </div>
         <div class="pinerr" id="tonpinerr" hidden></div>
@@ -923,7 +923,7 @@
       </div>
       <div class="pinrow" id="tsavepinrow" hidden>
         <label for="tsavepin">🔐 PIN (실전 설정 변경)</label>
-        <input id="tsavepin" type="password" inputmode="numeric" maxlength="12"
+        <input id="tsavepin" type="password" inputmode="text" maxlength="12"
                autocomplete="current-password" placeholder="PIN">
       </div>
       <button class="sbtn" id="tsave" type="button">💾 설정 저장</button>
@@ -937,7 +937,7 @@
         <div class="thint" style="margin-top:0">아직 PIN이 없습니다. <b>💰 실전(실계좌)</b>을 쓰려면 먼저 정해 주세요 — 4~12자리 숫자·영문.</div>
         <div class="pinrow">
           <label for="tnewpin">새 PIN (4자리 이상)</label>
-          <input id="tnewpin" type="password" inputmode="numeric" maxlength="12"
+          <input id="tnewpin" type="password" inputmode="text" maxlength="12"
                  autocomplete="new-password" placeholder="4자리 이상">
         </div>
         <button class="sbtn" id="tpinsetbtn" type="button">🔐 PIN 설정</button>
@@ -949,12 +949,12 @@
         <div id="tpinform" hidden>
           <div class="pinrow">
             <label for="toldpin">지금 PIN</label>
-            <input id="toldpin" type="password" inputmode="numeric" maxlength="12"
+            <input id="toldpin" type="password" inputmode="text" maxlength="12"
                    autocomplete="current-password" placeholder="지금 PIN">
           </div>
           <div class="pinrow">
             <label for="tnewpin2">새 PIN (4~12자리)</label>
-            <input id="tnewpin2" type="password" inputmode="numeric" maxlength="12"
+            <input id="tnewpin2" type="password" inputmode="text" maxlength="12"
                    autocomplete="new-password" placeholder="새 PIN">
           </div>
           <button class="sbtn" id="tpinsave2" type="button">🔐 PIN 변경 저장</button>
