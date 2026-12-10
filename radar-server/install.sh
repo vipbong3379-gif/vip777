@@ -112,6 +112,9 @@ print("  relay token:", ("있음 (" + out["token"][:4] + "…)") if out["token"]
 if not (out["app_key"] and out["secret_key"]):
     print("  ! 키움 키를 찾지 못했습니다. 나중에", conf_path, "에 app_key/secret_key 를 넣고")
     print("    sudo systemctl restart radar 를 실행해 주세요.")
+if not out["token"]:
+    print("  ! 중계 토큰을 찾지 못했습니다 — 피클 미니앱의 /chart 호출이 401 이 될 수 있어요.")
+    print("    확인 : sudo grep -n -i 'token' /opt/kiwoom_relay.py | head")
 PY
 ok "설정 저장: $CONF"
 
