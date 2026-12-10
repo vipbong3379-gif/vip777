@@ -39,7 +39,12 @@ if ! command -v curl >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; th
 fi
 command -v curl >/dev/null 2>&1 || die "curl 을 설치하지 못했습니다"
 command -v python3 >/dev/null 2>&1 || die "python3 를 설치하지 못했습니다"
-ok "curl·python3 확인"
+if [ -z "$(swapon --show 2>/dev/null || true)" ] && [ ! -f /swapfile ]; then
+  fallocate -l 1G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+  chmod 600 /swapfile && mkswap /swapfile >/dev/null 2>&1 && swapon /swapfile 2>/dev/null || true
+  grep -q '/swapfile' /etc/fstab 2>/dev/null || echo '/swapfile none swap sw 0 0' >> /etc/fstab || true
+fi
+ok "curl·python3·메모리(스왑) 확인"
 
 say "2/6 키움 키 찾기 (기존 중계에서 자동 추출)"
 mkdir -p "$APP_DIR/static" "$DATA_DIR"
@@ -169,6 +174,11 @@ done
 systemctl stop "$OLD_SVC" >/dev/null 2>&1 || true
 systemctl disable "$OLD_SVC" >/dev/null 2>&1 || true
 
+RADAR_PORT=80
+if systemctl is-active --quiet caddy 2>/dev/null; then
+  RADAR_PORT=8080
+fi
+
 cat > "/etc/systemd/system/$SVC.service" <<UNIT
 [Unit]
 Description=짝선 레이더 (PWA + 키움 중계 + 백그라운드 스캔 + 백테스트)
@@ -178,7 +188,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$APP_DIR
-Environment=PORT=80
+Environment=PORT=$RADAR_PORT
 Environment=DATA_DIR=$DATA_DIR
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/env python3 $APP_DIR/server.py
@@ -213,7 +223,7 @@ say "6/6 정상 동작 확인"
 TOKEN=$(python3 -c "import json;print((json.load(open('$CONF')) or {}).get('token',''))" 2>/dev/null || echo "")
 HEALTH=""
 for _try in 1 2 3 4 5; do
-  HEALTH=$(curl -s --max-time 8 http://127.0.0.1/health || true)
+  HEALTH=$(curl -s --max-time 8 "http://127.0.0.1:$RADAR_PORT/health" || true)
   case "$HEALTH" in
     *'"ok": true'*|*'"ok":true'*) break ;;
   esac
@@ -231,7 +241,7 @@ case "$HEALTH" in
     die "설치 중단 (예전 중계는 그대로 동작합니다)" ;;
 esac
 
-CHART=$(curl -s --max-time 20 -X POST http://127.0.0.1/chart \
+CHART=$(curl -s --max-time 20 -X POST "http://127.0.0.1:$RADAR_PORT/chart" \
   -H 'Content-Type: application/json' -H "X-Relay-Token: $TOKEN" \
   -d '{"path":"/api/dostk/chart","api_id":"ka10080","list_key":"stk_min_pole_chart_qry","pages":1,"payload":{"stk_cd":"005930_AL","tic_scope":"60","upd_stkpc_tp":"1"}}' || true)
 case "$CHART" in
@@ -239,8 +249,8 @@ case "$CHART" in
   *) warn "/chart 응답: ${CHART:0:180}" ;;
 esac
 
-PAGE=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1/ || true)
-ICON=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1/icon-192.png || true)
+PAGE=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$RADAR_PORT/" || true)
+ICON=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$RADAR_PORT/icon-192.png" || true)
 ok "화면 / → HTTP $PAGE · 아이콘 → HTTP $ICON"
 
 IP=$(curl -s --max-time 5 https://api.ipify.org 2>/dev/null || true)

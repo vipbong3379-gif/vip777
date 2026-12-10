@@ -245,9 +245,41 @@ def pick_targets(date_iso, mode="up3", limit=0, report=None, should_stop=None):
     """
     stocks = market_universe(report=report)
     total = len(stocks)
-    daily = {}
+def _pick_row(s, bars, wanted):
+    """한 종목의 일봉에서 기준일 D 요약 dict를 뽑고 일봉 메모리는 즉시 버릴 수 있게 한다."""
+    if not bars:
+        return None
+    by_day = {_day(b["t"]).isoformat(): b for b in bars}
+    if wanted not in by_day:
+        return None
+    prev = None
+    for d in sorted(by_day):
+        if d < wanted:
+            prev = by_day[d]
+    if prev is None:
+        return None
+    today_bar = by_day[wanted]
+    chg = (today_bar["c"] / prev["c"] - 1.0) * 100.0 if prev["c"] else 0.0
+    return {
+        "code": s["code"], "name": s["name"], "market": s["market"],
+        "chg": round(chg, 2),
+        "tv": round(today_bar["c"] * (today_bar["v"] or 0), 0),
+        "close": today_bar["c"], "prev_close": prev["c"],
+    }
+
+
+def pick_targets(date_iso, mode="up3", limit=0, report=None, should_stop=None):
+    """기준일 D의 스캔 대상 -> ([stock dict], meta, daily_sel).
+
+    전 시장(2,600+종목) 일봉을 동시에 메모리에 쌓으면 512MB 서버에서 OOM이 나므로
+    종목별로 기준일 요약만 뽑아 바로 버리고, 선정된 종목만 캐시에서 다시 읽는다.
+    """
+    stocks = market_universe(report=report)
+    total = len(stocks)
+    wanted = str(date_iso)[:10]
+    picked, skipped = [], 0
     done = 0
-    with ThreadPoolExecutor(max_workers=16) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:
         futs = {ex.submit(daily_bars, s["code"], s["market"]): s for s in stocks}
         for fu in as_completed(futs):
             s = futs[fu]
@@ -255,16 +287,34 @@ def pick_targets(date_iso, mode="up3", limit=0, report=None, should_stop=None):
                 bars = fu.result()
             except Exception:  # noqa: BLE001
                 bars = None
-            if bars:
-                daily[s["code"]] = bars
+            row = _pick_row(s, bars, wanted)
+            if row:
+                picked.append(row)
+            else:
+                skipped += 1
+            del bars
             done += 1
             if report and (done % 25 == 0 or done == total):
                 report(phase="daily", done=done, total=total)
             if should_stop and should_stop():
-                return [], {"stopped": True}, daily
-    wanted = str(date_iso)[:10]
-    sel, meta = select_from_daily(stocks, daily, wanted, mode, limit)
-    meta["universe"] = total
+                return [], {"stopped": True}, {}
+    mode_s = str(mode or "up3")
+    if mode_s == "up3":
+        sel = [x for x in picked if x["chg"] >= 3.0]
+        sel.sort(key=lambda x: -x["chg"])
+    else:
+        top_n = 100 if "100" in mode_s else 200
+        sel = sorted(picked, key=lambda x: -x["tv"])[:top_n]
+    meta = {"mode": mode_s, "priced": len(picked), "skipped": skipped,
+            "selected": len(sel), "date": wanted, "universe": total}
+    if limit and len(sel) > limit:
+        sel = sel[:limit]
+        meta["limited"] = limit
+    daily = {}
+    for x in sel:
+        bars = daily_bars(x["code"], x["market"])
+        if bars:
+            daily[x["code"]] = bars
     return sel, meta, daily
 
 
@@ -276,29 +326,11 @@ def select_from_daily(stocks, daily, wanted, mode="up3", limit=0):
     """
     picked, skipped = [], 0
     for s in stocks:
-        bars = daily.get(s["code"])
-        if not bars:
+        row = _pick_row(s, daily.get(s["code"]), wanted)
+        if row:
+            picked.append(row)
+        else:
             skipped += 1
-            continue
-        by_day = {_day(b["t"]).isoformat(): b for b in bars}
-        if wanted not in by_day:
-            skipped += 1
-            continue
-        prev = None
-        for d in sorted(by_day):
-            if d < wanted:
-                prev = by_day[d]
-        if prev is None:
-            skipped += 1
-            continue
-        today_bar = by_day[wanted]
-        chg = (today_bar["c"] / prev["c"] - 1.0) * 100.0 if prev["c"] else 0.0
-        picked.append({
-            "code": s["code"], "name": s["name"], "market": s["market"],
-            "chg": round(chg, 2),
-            "tv": round(today_bar["c"] * (today_bar["v"] or 0), 0),
-            "close": today_bar["c"], "prev_close": prev["c"],
-        })
     mode = str(mode or "up3")
     if mode == "up3":
         sel = [x for x in picked if x["chg"] >= 3.0]
