@@ -18,7 +18,7 @@ set -uo pipefail
 RAW="${RADAR_RAW:-https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-server}"
 APP_DIR="${RADAR_DIR:-/opt/radar}"
 DATA_DIR="$APP_DIR/data"
-CONF="$APP_DIR/config.json"
+CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
 FILES="server.py engine.py backtest.py kiwoom.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
