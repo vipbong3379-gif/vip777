@@ -1,0 +1,506 @@
+"""🤖 자동매매 — ON/OFF 스위치 · 소액 안전장치 · 키움 주문/계좌 단위 테스트.
+
+네트워크를 타지 않는다. 시세·후보·판정은 trader.setup() 의 훅을 가짜로 바꿔 끼우고,
+키움 주문/계좌는 HTTP 세션(_sess)을 가짜로 바꿔 실제 요청 본문까지 검사한다.
+
+검증 항목
+ 1) 기본 상태 = OFF + 🧪 가상 · 안전 상한(1종목 50만원·최대 5종목) 강제
+ 2) ON/OFF 토글 · 가상/실전 모드 전환
+ 3) ⚡ 초단타 안전픽만 매수 · 등락 +3% 이상 후보 제외 · 중복 매수 차단 · 최대 보유 초과 금지
+ 4) 1종목 금액 상한(수량 = 금액 // 현재가)
+ 5) -3% 손절 · 장마감 15:15 청산 · 🔗 도미노 2+ 다음날 보유
+ 6) 일일 손실한도 도달 → 자동 OFF
+ 7) 실전 주문 오류 → 즉시 자동 OFF
+ 8) 🚨 긴급 전체 청산(매도 후 OFF) · 🧪 가상 계좌 초기화
+ 9) 키움 kt00004(계좌) · kt10000(매수) · kt10001(매도) mock 검증
+
+실행:  python3 tests/test_trader.py      (또는 pytest tests -q)
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+
+os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="radar-trader-"))
+os.environ["KIWOOM_API_GAP"] = "0.05"
+
+import engine  # noqa: E402
+import kiwoom  # noqa: E402
+import trader  # noqa: E402
+
+KST = engine.KST
+trader.AUTOLOOP = False          # 테스트는 스레드 없이 _buy_pass/_sell_pass 를 직접 부른다
+
+
+# --------------------------------------------------------------------- 도우미
+def fresh(**settings):
+    """빈 데이터 폴더 + 기본 설정으로 초기화."""
+    d = tempfile.mkdtemp(prefix="radar-trader-")
+    os.environ["DATA_DIR"] = d
+    trader.reload()
+    trader._candidates_fn = None
+    trader._price_fn = None
+    trader._scan_fn = None
+    trader._busy_fn = None
+    trader._client_factory = None
+    if settings:
+        trader.update_settings(settings)
+    return d
+
+
+def at(hh, mm, day=11):
+    return dt.datetime(2026, 12, day, hh, mm, tzinfo=KST)
+
+
+def ultra_res(price=10000, prev_close=9900, domino_tfs=(("10_5", "15_10"))):
+    """engine.scan_stock 결과 모양 — ⚡ 초단타 안전픽 조건을 모두 만족."""
+    res = {"price": price, "prev_close": prev_close, "daily_align": "rev",
+           "today_tv_eok": 12.0, "last_time": "09:30", "source": "test"}
+    for key, _lab, _h, _l in engine.TF_SPECS:
+        res[key] = {"hits": [], "htf_align": None}
+    res["tf_5_3"]["hits"] = [{"n": 11, "n2": 22}]
+    for key in ("tf_15_10", "tf_30_15", "tf_60_30"):
+        res[key]["htf_align"] = "rev"
+    for k in domino_tfs:
+        res["tf_" + k]["hits"] = [{"n": 11, "n2": 22}]
+    return res
+
+
+def cand(code="000001", name="가짜종목", chg=1.2, tv=1e11, market="KOSPI"):
+    return {"code": code, "name": name, "market": market, "chg": chg,
+            "tv": tv, "price": 10000}
+
+
+def hooks(cands=None, res=None, price=10000, scan_calls=None):
+    """후보·판정·시세 훅을 한 번에 꽂는다."""
+    cands = cands if cands is not None else [cand()]
+    trader._candidates_fn = lambda: cands
+    trader._scan_fn = lambda code, market: res if isinstance(res, dict) else ultra_res()
+    trader._price_fn = lambda code, market=None: price
+    if scan_calls is not None:
+        def _scan(code, market):
+            scan_calls.append(code)
+            return res if isinstance(res, dict) else ultra_res()
+        trader._scan_fn = _scan
+
+
+def on(now=None):
+    now = now or at(9, 30)
+    trader.set_enabled(True)
+    return now
+
+
+# --------------------------------------------------------------------- 1) 기본값
+def test_defaults_are_safe():
+    fresh()
+    s = trader.snapshot()
+    assert s["enabled"] is False, "서버 시작 상태는 반드시 OFF"
+    assert s["mode"] == "paper", "서버 시작 상태는 반드시 🧪 가상"
+    st = s["settings"]
+    assert st["budget_per_stock"] == 100000
+    assert st["max_positions"] == 3
+    assert st["stop_pct"] == -3.0
+    assert st["daily_loss_limit"] == -30000
+    assert st["entry_start"] == "09:15" and st["entry_end"] == "14:50"
+    assert st["eod_exit"] == "15:15"
+    print("  ✓ 기본 = OFF · 🧪 가상 · 10만원/3종목/-3%/-3만원")
+
+
+def test_hard_limits_cannot_be_exceeded():
+    fresh()
+    s = trader.update_settings({"budget_per_stock": 9999999, "max_positions": 99,
+                                "stop_pct": -99, "daily_loss_limit": -5,
+                                "entry_start": "99:99"})
+    assert s["budget_per_stock"] == 500000, "1종목 금액 상한 50만원 강제"
+    assert s["max_positions"] == 5, "최대 보유 상한 5종목 강제"
+    assert s["stop_pct"] == -20.0
+    assert s["daily_loss_limit"] == -1000
+    assert s["entry_start"] == "09:15", "잘못된 시각은 기본값으로"
+    s2 = trader.update_settings({"budget_per_stock": 1000})
+    assert s2["budget_per_stock"] == trader.MIN_BUDGET
+    print("  ✓ 설정 상한(50만원·5종목) 서버가 강제 · 잘못된 값은 기본값")
+
+
+# --------------------------------------------------------------------- 2) 토글
+def test_on_off_and_mode():
+    fresh()
+    assert trader.snapshot()["enabled"] is False
+    s = trader.set_enabled(True)
+    assert s["enabled"] is True
+    s = trader.set_mode("live")
+    assert s["mode"] == "live"
+    s = trader.set_enabled(False)
+    assert s["enabled"] is False
+    s = trader.set_mode("paper")
+    assert s["mode"] == "paper"
+    modes = [e["side"] for e in trader.snapshot()["log"]]
+    assert "on" in modes and "off" in modes and "mode" in modes
+    print("  ✓ ON/OFF 토글 · 🧪/💰 모드 전환 로그")
+
+
+# --------------------------------------------------------------------- 3) 매수
+def test_buy_only_ultra_and_once():
+    fresh()
+    calls = []
+    hooks(res=ultra_res(), scan_calls=calls)
+    now = on()
+    acts = trader._buy_pass(now)
+    assert len(acts) == 1 and acts[0]["code"] == "000001"
+    assert trader.snapshot()["count"] == 1
+    # 같은 회차·다음 회차에도 같은 종목은 다시 안 산다
+    again = trader._buy_pass(at(9, 35))
+    assert again == [], "오늘 이미 진입한 종목은 중복 매수 금지"
+    assert trader.snapshot()["count"] == 1
+    print("  ✓ ⚡ 초단타 안전픽 1건 매수 · 같은 종목 중복 매수 차단")
+
+
+def test_non_ultra_and_chg_filter():
+    fresh()
+    hooks(res=ultra_res())
+    on()
+    # ① 후보 등락이 +3% 이상이면 아예 판정하지 않는다
+    trader._candidates_fn = lambda: [cand(code="000002", chg=4.5)]
+    assert trader._buy_pass(at(9, 30)) == []
+    # ② 등락은 괜찮아도 초단타 조건이 깨지면(HTF 혼조) 안 산다
+    res = ultra_res()
+    res["tf_30_15"]["htf_align"] = "mix"
+    trader._scan_fn = lambda code, market: res
+    trader._candidates_fn = lambda: [cand(code="000003", chg=1.0)]
+    assert trader._buy_pass(at(9, 30)) == []
+    assert trader.snapshot()["count"] == 0
+    print("  ✓ 등락 +3%↑·HTF 혼조는 매수 안 함")
+
+
+def test_max_positions_and_budget_cap():
+    fresh(budget_per_stock=50000, max_positions=1)
+    hooks(cands=[cand("000010"), cand("000011")], res=ultra_res(price=10000))
+    on()
+    trader.set_enabled(True)
+    acts = trader._buy_pass(at(9, 30))
+    assert len(acts) == 1, "최대 보유(1종목)를 넘지 않는다"
+    pos = trader.snapshot()["positions"][0]
+    assert pos["qty"] == 5, f"5만원 // 1만원 = 5주 (실제 {pos['qty']})"
+    assert pos["qty"] * pos["entry_price"] <= 50000
+    print("  ✓ 최대 보유 초과 금지 · 수량 = 1종목 금액 // 현재가")
+
+
+def test_no_buy_outside_entry_window():
+    fresh()
+    hooks()
+    on()
+    assert trader._buy_pass(at(9, 0)) == [], "09:15 이전에는 매수 안 함"
+    assert trader._buy_pass(at(15, 0)) == [], "14:50 이후에는 매수 안 함"
+    print("  ✓ 매수 탐색은 09:15~14:50 안에서만")
+
+
+def test_paper_cash_runs_out():
+    fresh(budget_per_stock=300000, paper_cash=250000)
+    hooks(res=ultra_res(price=50000))
+    on()
+    assert trader._buy_pass(at(9, 30)) == [], "가상 예수금(25만)보다 큰 주문은 안 낸다"
+    print("  ✓ 가상 예수금이 모자라면 매수하지 않음")
+
+
+# --------------------------------------------------------------------- 4) 매도
+def _buy_one(price=10000, domino=("10_5", "15_10")):
+    hooks(res=ultra_res(price=price, domino_tfs=domino))
+    now = on()
+    acts = trader._buy_pass(now)
+    assert len(acts) == 1
+    return trader.snapshot()["positions"][0]
+
+
+def test_stop_loss_minus_3pct():
+    fresh()
+    pos = _buy_one(price=10000)
+    assert pos["entry_price"] == 10000
+    trader._price_fn = lambda code, market=None: 9700          # -3.00%
+    acts = trader._sell_pass(at(10, 0))
+    assert len(acts) == 1 and "손절" in acts[0]["why"], acts
+    snap = trader.snapshot()
+    assert snap["count"] == 0
+    assert snap["today"]["realized"] == -3000, snap["today"]
+    assert snap["paper"]["cash"] > 0
+    sell = [e for e in snap["log"] if e["side"] == "sell"][0]
+    assert sell["ret"] == -3.0 and sell["pnl"] == -3000
+    print("  ✓ -3% 손절 → 가상 매도 · 실현손익 -3,000원")
+
+
+def test_no_stop_loss_above_line():
+    fresh()
+    _buy_one(price=10000)
+    trader._price_fn = lambda code, market=None: 9750          # -2.5%
+    assert trader._sell_pass(at(10, 0)) == []
+    assert trader.snapshot()["count"] == 1
+    print("  ✓ -2.5% 는 아직 손절 아님")
+
+
+def test_eod_exit_and_domino_overnight():
+    fresh()
+    _buy_one(price=10000, domino=("10_5", "15_10"))            # 도미노 2/4
+    # 기본값(다음날 보유 OFF) → 15:15 이후 청산
+    acts = trader._sell_pass(at(15, 16))
+    assert len(acts) == 1 and acts[0]["why"] == "장마감 청산", acts
+    assert trader.snapshot()["count"] == 0
+
+    fresh(hold_domino_overnight=True)
+    pos = _buy_one(price=10000, domino=("10_5", "15_10"))
+    assert pos["domino"] == 2
+    assert trader._sell_pass(at(15, 16)) == [], "도미노 2+ & 다음날 보유면 청산 안 함"
+    assert trader.snapshot()["count"] == 1
+
+    fresh(hold_domino_overnight=True)
+    _buy_one(price=10000, domino=("15_10",))                   # 도미노 1/4
+    acts = trader._sell_pass(at(15, 16))
+    assert len(acts) == 1, "도미노가 1개뿐이면 다음날 보유 설정이어도 청산"
+    print("  ✓ 15:15 장마감 청산 · 🔗 도미노 2+ 만 다음날 보유")
+
+
+def test_daily_loss_limit_auto_off():
+    fresh(budget_per_stock=100000, daily_loss_limit=-3000)
+    _buy_one(price=10000, domino=())                            # 10주 = 10만원
+    trader._price_fn = lambda code, market=None: 9600           # -4% → -4,000원
+    acts = trader._sell_pass(at(11, 0))
+    assert len(acts) == 1
+    snap = trader.snapshot()
+    assert snap["enabled"] is False, "일일 손실한도 도달 → 자동 OFF"
+    assert "손실한도" in snap["off_reason"]
+    assert any(e.get("auto") for e in snap["log"] if e["side"] == "off")
+    print("  ✓ 일일 손실한도(-3,000원) 도달 → 자동 OFF · 사유 기록")
+
+
+# --------------------------------------------------------------------- 5) 실전
+class FakeResp:
+    def __init__(self, payload, status=200, headers=None):
+        self._p = payload
+        self.status_code = status
+        self.headers = headers or {}
+        self.text = json.dumps(payload, ensure_ascii=False)
+
+    def json(self):
+        return self._p
+
+
+class FakeSess:
+    """키움 HTTP 세션 대역 — 실제 요청 본문·헤더를 기록한다."""
+
+    def __init__(self, routes):
+        self.routes = routes        # [(url_suffix, fn(body, headers) -> FakeResp)]
+        self.calls = []
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.calls.append({"url": url, "body": json or {}, "headers": headers or {}})
+        for suffix, fn in self.routes:
+            if str(url).endswith(suffix):
+                return fn(json or {}, headers or {})
+        return FakeResp({"return_code": 404, "return_msg": "no route"}, 404)
+
+    def of(self, api_id):
+        return [c for c in self.calls if c["headers"].get("api-id") == api_id]
+
+
+def fake_client(routes):
+    c = kiwoom.Client("app-key", "secret-key")
+    sess = FakeSess(routes)
+    c._tl.s = sess                      # 토큰 요청도 같은 가짜 세션으로
+    c._token, c._exp = "T", 9e9          # 토큰 발급 생략
+    return c, sess
+
+
+TOKEN_ROUTE = ("/oauth2/token",
+               lambda body, hdr: FakeResp({"return_code": 0, "token": "T",
+                                           "expires_dt": "20991231235959"}))
+
+
+def test_kiwoom_account_and_orders_mock():
+    """kt00004 · kt10000 · kt10001 — 경로·api-id·본문 규격까지 확인."""
+    def acnt(body, hdr):
+        assert body["qry_tp"] == "0" and body["dmst_stex_tp"] == "KRX", body
+        return FakeResp({
+            "return_code": 0, "acnt_nm": "김규봉",
+            "entr": "000000000500000",
+            "prsm_dpst_aset_amt": "000000000512345",
+            "tot_est_amt": "000000000012345",
+            "stk_acnt_evlt_prst": [
+                {"stk_cd": "A005930", "stk_nm": "삼성전자", "rmnd_qty": "000000000000010",
+                 "avg_prc": "000000000071000", "cur_prc": "000000000072000",
+                 "evlt_amt": "000000000720000", "pl_rt": "1.41"},
+                {"stk_cd": "A000660", "stk_nm": "SK하이닉스", "rmnd_qty": "000000000000000",
+                 "avg_prc": "0", "cur_prc": "0", "evlt_amt": "0", "pl_rt": "0.00"},
+            ]})
+
+    def order(expect_id):
+        def _fn(body, hdr):
+            assert body["dmst_stex_tp"] == "KRX"
+            assert body["ord_uv"] == "" and body["trde_tp"] == "3", body
+            assert body["cond_uv"] == ""
+            assert isinstance(body["ord_qty"], str)
+            return FakeResp({"return_code": 0, "ord_no": "0000455",
+                             "return_msg": "KRX 매수주문이 완료되었습니다"})
+        return _fn
+
+    c, sess = fake_client([TOKEN_ROUTE,
+                           ("/api/dostk/acnt", acnt),
+                           ("/api/dostk/ordr", order("kt10000"))])
+
+    # --- 계좌(kt00004) ---
+    fresh()
+    trader.setup(client_factory=lambda: c)
+    acct = trader.test_account()
+    calls = sess.of("kt00004")
+    assert len(calls) == 1 and calls[0]["url"].endswith("/api/dostk/acnt"), calls
+    assert acct["entr"] == 500000 and acct["prsm_dpst_aset_amt"] == 512345
+    assert len(acct["holdings"]) == 1, "보유수량 0 종목은 빼고"
+    h = acct["holdings"][0]
+    assert h["code"] == "005930" and h["qty"] == 10 and h["avg_price"] == 71000
+    assert h["pl_rt"] == 1.41
+
+    # --- 매수(kt10000) / 매도(kt10001) ---
+    c2, sess2 = fake_client([TOKEN_ROUTE, ("/api/dostk/ordr", order("kt10000"))])
+    assert c2.buy_market("005930", 10) == "0000455"
+    buy = sess2.of("kt10000")
+    assert len(buy) == 1 and buy[0]["body"]["stk_cd"] == "005930"
+    assert buy[0]["body"]["ord_qty"] == "10"
+
+    c3, sess3 = fake_client([TOKEN_ROUTE, ("/api/dostk/ordr", order("kt10001"))])
+    assert c3.sell_market("005930", 3) == "0000455"
+    sell = sess3.of("kt10001")
+    assert len(sell) == 1 and sell[0]["body"]["ord_qty"] == "3"
+
+    # --- 거부·주문번호 없음은 KiwoomError ---
+    c4, _s4 = fake_client([TOKEN_ROUTE,
+                           ("/api/dostk/ordr",
+                            lambda b, h: FakeResp({"return_code": 5,
+                                                   "return_msg": "주문가능금액이 부족합니다"}))])
+    try:
+        c4.buy_market("005930", 1)
+        raise AssertionError("주문 거부인데 예외가 안 났어요")
+    except kiwoom.KiwoomError as e:
+        assert "주문가능금액" in str(e)
+
+    c5, _s5 = fake_client([TOKEN_ROUTE,
+                           ("/api/dostk/ordr", lambda b, h: FakeResp({"return_code": 0,
+                                                                      "ord_no": ""}))])
+    try:
+        c5.buy_market("005930", 1)
+        raise AssertionError("주문번호가 없는데 예외가 안 났어요")
+    except kiwoom.KiwoomError:
+        pass
+    print("  ✓ kt00004/kt10000/kt10001 규격 · 거부·주문번호 없음 → KiwoomError")
+
+
+def test_live_order_error_turns_off():
+    fresh()
+    trader.set_mode("live")
+
+    class BadClient:
+        def buy_market(self, code, qty, dmst_stex_tp="KRX"):
+            raise kiwoom.KiwoomError("주문가능금액이 부족합니다")
+
+        def sell_market(self, *a, **k):
+            raise kiwoom.KiwoomError("매도 실패")
+
+    trader._client_factory = lambda: BadClient()
+    hooks(res=ultra_res())
+    on()
+    acts = trader._buy_pass(at(9, 30))
+    assert acts == []
+    snap = trader.snapshot()
+    assert snap["enabled"] is False, "실전 주문 오류 → 즉시 자동 OFF"
+    assert snap["count"] == 0
+    assert "주문 오류" in snap["off_reason"]
+    assert any(e["side"] == "error" for e in snap["log"])
+    print("  ✓ 실전 매수 오류 → 즉시 자동 OFF · 오류 로그")
+
+
+def test_live_buy_then_sell():
+    """실전 모드: 주문번호가 포지션·로그에 남고, 손절도 매도 주문으로 나간다."""
+    fresh()
+    sold = []
+
+    class OkClient:
+        def buy_market(self, code, qty, dmst_stex_tp="KRX"):
+            return "0000123"
+
+        def sell_market(self, code, qty, dmst_stex_tp="KRX"):
+            sold.append((code, qty))
+            return "0000124"
+
+    trader._client_factory = lambda: OkClient()
+    trader.set_mode("live")
+    hooks(res=ultra_res(price=10000))
+    on()
+    trader._buy_pass(at(9, 30))
+    pos = trader.snapshot()["positions"][0]
+    assert pos["mode"] == "live" and pos["ord_no"] == "0000123"
+    trader._price_fn = lambda code, market=None: 9500
+    acts = trader._sell_pass(at(10, 0))
+    assert len(acts) == 1 and sold == [("000001", pos["qty"])]
+    assert trader.snapshot()["count"] == 0
+    print("  ✓ 실전 모드 주문번호 기록 · 손절은 시장가 매도 주문")
+
+
+# --------------------------------------------------------------------- 6) 긴급
+def test_flatten_sells_all_and_off():
+    fresh(budget_per_stock=100000, max_positions=2)
+    hooks(cands=[cand("000001"), cand("000002")], res=ultra_res(price=10000))
+    on()
+    trader._buy_pass(at(9, 30))
+    assert trader.snapshot()["count"] == 2, "2종목 보유 상태에서"
+    trader._price_fn = lambda code, market=None: 10100
+    out = trader.flatten()
+    assert out["ok"] and len(out["sold"]) == 2 and out["left"] == 0
+    snap = trader.snapshot()
+    assert snap["enabled"] is False and snap["count"] == 0
+    assert snap["today"]["realized"] == 2000, snap["today"]     # (10100-10000)*10*2
+    print("  ✓ 🚨 긴급 전체 청산 → 2종목 매도 후 OFF")
+
+
+def test_reset_paper():
+    fresh()
+    _buy_one(price=10000)
+    trader.set_enabled(False)
+    out = trader.reset_paper()
+    assert out["ok"] and out["cleared"] == 1
+    snap = trader.snapshot()
+    assert snap["count"] == 0 and snap["paper"]["cash"] == snap["paper"]["start"]
+    trader.set_enabled(True)
+    out2 = trader.reset_paper()
+    assert out2["ok"] is False, "가동 중에는 초기화 금지"
+    print("  ✓ 🧪 가상 계좌 초기화 · 가동 중엔 거부")
+
+
+def test_settings_survive_reload_and_off_on_restart():
+    fresh(budget_per_stock=200000, stop_pct=-2.0, hold_domino_overnight=True)
+    trader.set_enabled(True)
+    trader._candidates_fn = None
+    trader.reload()                                  # 서버 재시작과 같은 상황
+    snap = trader.snapshot()
+    assert snap["settings"]["budget_per_stock"] == 200000
+    assert snap["settings"]["stop_pct"] == -2.0
+    assert snap["settings"]["hold_domino_overnight"] is True
+    assert snap["enabled"] is False, "재시작 뒤에는 반드시 OFF"
+    assert "다시 시작" in snap["off_reason"]
+    print("  ✓ 설정은 남고 재시작 뒤 자동매매는 OFF")
+
+
+def main():
+    tests = [v for k, v in sorted(globals().items())
+             if k.startswith("test_") and callable(v)]
+    for t in tests:
+        print(f"\n▶ {t.__name__}")
+        t()
+    print(f"\n✅ 자동매매 테스트 {len(tests)}개 모두 통과")
+
+
+if __name__ == "__main__":
+    main()

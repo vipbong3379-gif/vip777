@@ -1,0 +1,944 @@
+"""🤖 자동매매 — ⚡ 초단타 안전픽 자동 진입 · 손절 · 장마감 청산 엔진.
+
+짝선 레이더가 이미 계산하는 `engine.ultra_safe_ok`(⚡ 초단타 안전픽)가 성립한 종목만
+소액으로 사고, 정해진 손절선·일일 손실한도·장마감 시각에 자동으로 정리한다.
+
+안전 최우선 기본값
+  · 서버가 켜지면 항상 **OFF(정지)** + **🧪 가상(모의)** 모드로 시작한다.
+  · 1종목 매수 금액 상한 **50만원** · 최대 보유 **5종목** — 설정에서도 이 위로 못 올린다.
+  · 이미 보유 중이거나 **오늘 이미 진입한 종목**은 다시 사지 않는다(중복 매수 금지).
+  · 손절 기본 **-3%** · 일일 실현손익 한도 기본 **-3만원** → 닿으면 **자동 OFF**.
+  · 💰 실전(실계좌) 주문이 한 번이라도 실패하면 **즉시 자동 OFF** + 로그.
+  · 🚨 긴급 전체 청산 = 보유 전량 시장가 매도 후 **즉시 OFF**.
+
+이 모듈은 화면(server.py)과 분리돼 있고, 바깥 세계와 닿는 부분은 전부 훅으로 주입받는다.
+    setup(client_factory=, candidates_fn=, price_fn=, scan_fn=, busy_fn=)
+테스트는 훅만 가짜로 바꿔 네트워크 없이 그대로 돌린다(tests/test_trader.py).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import threading
+import time
+import traceback
+
+import engine
+import kiwoom
+
+KST = engine.KST
+
+# ================================================================= 설정 기본값
+DEFAULTS = {
+    "budget_per_stock": 100000,     # 1종목당 매수 금액(원)
+    "max_positions": 3,             # 최대 동시 보유 종목 수
+    "stop_pct": -3.0,               # 손절 %
+    "entry_start": "09:15",         # 매수 탐색 시작
+    "entry_end": "14:50",           # 매수 탐색 종료
+    "eod_exit": "15:15",            # 장마감 전량 청산 시각
+    "hold_domino_overnight": False,  # 🔗 도미노 2개 이상이면 다음 날까지 보유
+    "daily_loss_limit": -30000,     # 일일 실현손익 한도(원) — 0 이면 끔
+    "paper_cash": 500000,           # 🧪 가상 계좌 시작 예수금
+    "sell_every_s": 30,             # 매도(손절) 감시 주기
+    "buy_every_s": 180,             # 매수 탐색 주기
+    "scan_per_cycle": 12,           # 매수 탐색 1회에 판정할 후보 수
+    "cycle_budget_s": 150,          # 매수 탐색 1회 시간 예산
+}
+
+# 서버가 강제하는 안전 상한 — 사용자가 설정으로도 넘을 수 없다
+HARD_MAX_BUDGET = 500000
+HARD_MAX_POSITIONS = 5
+MIN_BUDGET = 10000
+MIN_LOSS_LIMIT = -1000000
+CANDIDATES_N = 100                  # 거래대금 상위 100종목에서 고른다
+CHG_MAX = 3.0                       # 당일 등락 +3% 이상은 이미 오른 종목이라 건너뛴다
+QUOTE_TTL_S = 20                    # 시세 캐시(초)
+LOG_KEEP = 300
+
+TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
+BOOL_KEYS = ("hold_domino_overnight",)
+
+# ================================================================= 외부 훅
+_client_factory = None      # () -> kiwoom.Client
+_candidates_fn = None       # () -> [{code,name,market,chg,tv}]
+_price_fn = None            # (code, market) -> 현재가
+_scan_fn = None             # (code, market) -> engine.scan_stock 결과
+_busy_fn = None             # () -> True 이면 스캔·백테스트가 도는 중 (양보)
+
+AUTOLOOP = True             # 테스트는 False 로 두고 _sell_pass/_buy_pass 를 직접 부른다
+
+
+def setup(client_factory=None, candidates_fn=None, price_fn=None, scan_fn=None, busy_fn=None):
+    """바깥 세계와의 연결점을 꽂는다(server.py 가 시작할 때 한 번)."""
+    global _client_factory, _candidates_fn, _price_fn, _scan_fn, _busy_fn
+    if client_factory is not None:
+        _client_factory = client_factory
+    if candidates_fn is not None:
+        _candidates_fn = candidates_fn
+    if price_fn is not None:
+        _price_fn = price_fn
+    if scan_fn is not None:
+        _scan_fn = scan_fn
+    if busy_fn is not None:
+        _busy_fn = busy_fn
+
+
+# ================================================================= 작은 도우미
+def _now():
+    return dt.datetime.now(KST)
+
+
+def _num(v):
+    """키움처럼 '000000017598258' · '-00000000196888' 로 오는 값을 부호 살려 숫자로."""
+    if v is None:
+        return None
+    s = str(v).replace(",", "").strip()
+    if not s or s in ("-", "+"):
+        return None
+    neg = s.startswith("-")
+    try:
+        f = float(s.lstrip("+-") or 0)
+    except (TypeError, ValueError):
+        return None
+    return -f if neg else f
+
+
+def _int(v):
+    f = _num(v)
+    return int(f) if f is not None else None
+
+
+def _hm(txt, default):
+    s = str(txt or "").strip()
+    try:
+        h, m = s.split(":")
+        h, m = int(h), int(m)
+        if 0 <= h <= 23 and 0 <= m <= 59:
+            return f"{h:02d}:{m:02d}"
+    except (ValueError, TypeError):
+        pass
+    return default
+
+
+def _t(txt, default):
+    """"09:15" → datetime.time."""
+    s = _hm(txt, default)
+    h, m = s.split(":")
+    return dt.time(int(h), int(m))
+
+
+def _clampf(v, lo, hi, dflt):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return dflt
+    if f != f:  # NaN
+        return dflt
+    return max(lo, min(hi, f))
+
+
+def _clampi(v, lo, hi, dflt):
+    f = _clampf(v, lo, hi, dflt)
+    return int(round(f))
+
+
+def _bool(v):
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on", "y")
+    return bool(v)
+
+
+def normalize_settings(raw):
+    """들어온 설정을 기본값 + 안전 상한 안으로 접어 넣는다."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(DEFAULTS)
+    out["budget_per_stock"] = _clampi(raw.get("budget_per_stock", DEFAULTS["budget_per_stock"]),
+                                      MIN_BUDGET, HARD_MAX_BUDGET, DEFAULTS["budget_per_stock"])
+    out["max_positions"] = _clampi(raw.get("max_positions", DEFAULTS["max_positions"]),
+                                   1, HARD_MAX_POSITIONS, DEFAULTS["max_positions"])
+    out["stop_pct"] = round(_clampf(raw.get("stop_pct", DEFAULTS["stop_pct"]),
+                                    -20.0, -0.5, DEFAULTS["stop_pct"]), 2)
+    lim = _num(raw.get("daily_loss_limit", DEFAULTS["daily_loss_limit"]))
+    if lim is None:
+        lim = DEFAULTS["daily_loss_limit"]
+    lim = 0 if lim == 0 else int(max(MIN_LOSS_LIMIT, min(-1000, lim)))
+    out["daily_loss_limit"] = lim
+    out["paper_cash"] = _clampi(raw.get("paper_cash", DEFAULTS["paper_cash"]),
+                                0, 100000000, DEFAULTS["paper_cash"])
+    out["hold_domino_overnight"] = _bool(raw.get("hold_domino_overnight",
+                                                 DEFAULTS["hold_domino_overnight"]))
+    for k in TIME_KEYS:
+        out[k] = _hm(raw.get(k), DEFAULTS[k])
+    out["sell_every_s"] = _clampi(raw.get("sell_every_s", DEFAULTS["sell_every_s"]),
+                                  10, 600, DEFAULTS["sell_every_s"])
+    out["buy_every_s"] = _clampi(raw.get("buy_every_s", DEFAULTS["buy_every_s"]),
+                                 30, 1800, DEFAULTS["buy_every_s"])
+    out["scan_per_cycle"] = _clampi(raw.get("scan_per_cycle", DEFAULTS["scan_per_cycle"]),
+                                    1, 40, DEFAULTS["scan_per_cycle"])
+    out["cycle_budget_s"] = _clampi(raw.get("cycle_budget_s", DEFAULTS["cycle_budget_s"]),
+                                    20, 600, DEFAULTS["cycle_budget_s"])
+    return out
+
+
+# ================================================================= 저장(JSON)
+_lock = threading.RLock()
+_exec_lock = threading.RLock()      # 청산·진입 상태 변경(중복 주문 방지)
+_store = None
+_quote_cache = {}
+_last_sell_at = 0.0
+_last_buy_at = 0.0
+_buy_busy = threading.Event()
+_thread = None
+_stop_evt = threading.Event()
+
+
+def _data_dir():
+    return os.environ.get("DATA_DIR") or os.getcwd()
+
+
+def store_path():
+    return os.path.join(_data_dir(), "trader.json")
+
+
+def _blank_state():
+    return {
+        "enabled": False, "mode": "paper",
+        "positions": [], "log": [],
+        "day": "", "realized": 0.0, "entered": [],
+        "paper_cash": None, "cursor": 0,
+        "off_reason": "", "note": "",
+        "last_trade_at": "",
+    }
+
+
+def _ensure():
+    """디스크에서 한 번 읽어 온다. (서버 재시작이면 자동매매는 반드시 OFF)"""
+    global _store
+    with _lock:
+        if _store is not None:
+            return _store
+        raw = {}
+        try:
+            with open(store_path(), encoding="utf-8") as f:
+                raw = json.load(f) or {}
+        except Exception:  # noqa: BLE001
+            raw = {}
+        settings = normalize_settings(raw.get("settings") or {})
+        st = _blank_state()
+        saved = raw.get("state") or {}
+        for k in st:
+            if k in saved and saved[k] is not None:
+                st[k] = saved[k]
+        st["positions"] = [p for p in (st.get("positions") or []) if isinstance(p, dict)]
+        st["log"] = [e for e in (st.get("log") or []) if isinstance(e, dict)]
+        st["entered"] = [str(c) for c in (st.get("entered") or [])]
+        st["mode"] = "live" if str(st.get("mode")) == "live" else "paper"
+        was_on = bool(st.get("enabled"))
+        st["enabled"] = False
+        if was_on:
+            st["off_reason"] = "서버가 다시 시작돼 안전하게 OFF 로 돌려 뒀어요"
+        if st.get("paper_cash") is None:
+            st["paper_cash"] = float(settings["paper_cash"])
+        _store = {"settings": settings, "state": st}
+        return _store
+
+
+def reload():
+    """테스트·초기화용 — 다음 접근 때 디스크에서 다시 읽는다."""
+    global _store, _last_sell_at, _last_buy_at
+    with _lock:
+        _store = None
+        _quote_cache.clear()
+        _last_sell_at = 0.0
+        _last_buy_at = 0.0
+    return _ensure()
+
+
+def _save():
+    with _lock:
+        if _store is None:
+            return
+        p = store_path()
+        tmp = p + ".tmp"
+        try:
+            os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(_store, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, p)
+        except Exception:  # noqa: BLE001
+            try:
+                os.remove(tmp)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def _state():
+    return _ensure()["state"]
+
+
+def settings():
+    return dict(_ensure()["settings"])
+
+
+def _log(side, **kw):
+    st = _state()
+    _roll_day(_now())
+    e = {"t": _now().strftime("%H:%M:%S"), "day": _now().strftime("%Y-%m-%d"),
+         "side": side, "mode": st.get("mode") or "paper"}
+    e.update(kw)
+    st["log"].append(e)
+    if len(st["log"]) > LOG_KEEP:
+        st["log"] = st["log"][-LOG_KEEP:]
+    _save()
+    return e
+
+
+def _note(msg):
+    _state()["note"] = str(msg or "")[:200]
+
+
+def _roll_day(now):
+    """날짜가 바뀌면 일일 실현손익·오늘 진입 목록을 새로 시작한다."""
+    st = _state()
+    day = now.strftime("%Y-%m-%d")
+    if st.get("day") != day:
+        st["day"] = day
+        st["realized"] = 0.0
+        st["entered"] = []
+        _save()
+
+
+# ================================================================= 시세
+NAVER_POLL = "https://polling.finance.naver.com/api/realtime/domestic/stock/%s"
+
+
+def naver_price(code, market=None):
+    """네이버 현재가 한 방 조회(키움 호출 한도 안 씀). 실패하면 None."""
+    import requests
+    try:
+        r = requests.get(NAVER_POLL % str(code), headers=engine.UA, timeout=4)
+        if r.status_code != 200:
+            return None
+        d = (r.json() or {}).get("datas") or []
+        if not d:
+            return None
+        return _num(d[0].get("closePrice"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def default_price(code, market=None):
+    """현재가 — 네이버 우선, 실패하면 키움 분봉(engine.watch_quote)."""
+    p = naver_price(code, market)
+    if p:
+        return p
+    try:
+        q = engine.watch_quote(code, market or "KOSPI")
+        if q.get("intraday"):
+            return float(q["intraday"][-1]["c"])
+        if q.get("daily"):
+            return float(q["daily"][-1]["c"])
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _quote(code, market, fresh=False):
+    now = time.time()
+    if not fresh:
+        hit = _quote_cache.get(code)
+        if hit and now - hit[0] < QUOTE_TTL_S:
+            return hit[1]
+    fn = _price_fn or default_price
+    p = None
+    try:
+        p = fn(code, market)
+    except Exception:  # noqa: BLE001
+        p = None
+    if p is None:
+        try:
+            p = default_price(code, market)
+        except Exception:  # noqa: BLE001
+            p = None
+    if p:
+        p = float(p)
+        _quote_cache[code] = (now, p)
+        return p
+    return None
+
+
+# ================================================================= 계좌(키움)
+def client():
+    if _client_factory is None:
+        raise kiwoom.KiwoomError("키움 키가 설정되지 않았습니다")
+    c = _client_factory()
+    if c is None:
+        raise kiwoom.KiwoomError("키움 키가 설정되지 않았습니다")
+    return c
+
+
+def test_account():
+    """kt00004 계좌평가현황 — 주문은 내지 않는다."""
+    c = client()
+    j = c.account_eval()
+    holdings = []
+    for h in (j.get("stk_acnt_evlt_prst") or []):
+        if not isinstance(h, dict):
+            continue
+        code = str(h.get("stk_cd") or "")[-6:]
+        qty = _int(h.get("rmnd_qty")) or 0
+        if not code or qty <= 0:
+            continue
+        holdings.append({
+            "code": code, "name": str(h.get("stk_nm") or code),
+            "qty": qty, "avg_price": _int(h.get("avg_prc")) or 0,
+            "price": _int(h.get("cur_prc")) or 0,
+            "pl_rt": _num(h.get("pl_rt")),
+            "evlt_amt": _int(h.get("evlt_amt")) or 0,
+        })
+    return {
+        "ok": True,
+        "acnt_nm": str(j.get("acnt_nm") or ""),
+        "entr": _int(j.get("entr")),
+        "prsm_dpst_aset_amt": _int(j.get("prsm_dpst_aset_amt")),
+        "tot_est_amt": _int(j.get("tot_est_amt")),
+        "holdings": holdings,
+        "checked_at": _now().isoformat(timespec="seconds"),
+    }
+
+
+# ================================================================= 상태
+def _ret(pos, price):
+    try:
+        entry = float(pos.get("entry_price") or 0)
+        if entry <= 0 or not price:
+            return 0.0
+        return (float(price) / entry - 1.0) * 100.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _pos_view(p, fresh=False):
+    price = _quote(p["code"], p.get("market"), fresh=fresh)
+    ret = _ret(p, price) if price else _ret(p, p.get("price"))
+    qty = int(p.get("qty") or 0)
+    entry = float(p.get("entry_price") or 0)
+    use = float(price) if price else entry
+    return {
+        "code": p.get("code"), "name": p.get("name"), "market": p.get("market"),
+        "qty": qty, "entry_price": round(entry, 2),
+        "price": round(use, 2) if use else None,
+        "price_stale": price is None,
+        "ret_pct": round(ret, 2),
+        "pnl": int(round((use - entry) * qty)) if entry else 0,
+        "value": int(round(use * qty)) if use else 0,
+        "domino": int(p.get("domino") or 0),
+        "tfs": p.get("tfs") or "",
+        "mode": p.get("mode") or "paper",
+        "entry_at": p.get("entry_at"), "entry_day": p.get("entry_day"),
+        "ord_no": p.get("ord_no") or "",
+    }
+
+
+def snapshot(include_account=False, fresh_quotes=False):
+    """화면·API 공통 상태. 보유 종목은 현재가·수익률까지 붙여 준다."""
+    s = settings()
+    st = _state()
+    positions = [_pos_view(p, fresh=fresh_quotes) for p in st["positions"]]
+    day = st.get("day") or ""
+    today_log = [e for e in st["log"] if e.get("day") == day] if day else []
+    out = {
+        "ok": True,
+        "enabled": bool(st["enabled"]),
+        "mode": st.get("mode") or "paper",
+        "settings": s,
+        "limits": {"max_budget": HARD_MAX_BUDGET, "max_positions": HARD_MAX_POSITIONS,
+                   "min_budget": MIN_BUDGET},
+        "positions": positions,
+        "count": len(positions),
+        "invested": sum(p["value"] for p in positions),
+        "today": {
+            "day": day,
+            "realized": int(round(float(st.get("realized") or 0))),
+            "count": len([e for e in today_log if e.get("side") in ("buy", "sell")]),
+            "entered": list(st.get("entered") or []),
+            "loss_limit": s["daily_loss_limit"],
+        },
+        "log": list(reversed(today_log[-60:])),
+        "paper": {"cash": int(round(float(st.get("paper_cash") or 0))),
+                  "start": s["paper_cash"]},
+        "off_reason": st.get("off_reason") or "",
+        "note": st.get("note") or "",
+        "engine": {
+            "running": bool(st["enabled"]) and bool(_thread and _thread.is_alive()),
+            "buy_busy": _buy_busy.is_set(),
+            "entry_start": s["entry_start"], "entry_end": s["entry_end"],
+            "eod_exit": s["eod_exit"],
+        },
+        "now": _now().isoformat(timespec="seconds"),
+    }
+    if include_account:
+        try:
+            out["account"] = test_account()
+        except Exception as e:  # noqa: BLE001
+            out["account"] = {"ok": False, "error": str(e)[:160]}
+    return out
+
+
+# ================================================================= 켜기/끄기
+def set_enabled(on, mode=None, reason=""):
+    """ON/OFF 스위치. 켜면 백그라운드 감시 스레드가 돌기 시작한다."""
+    global _last_sell_at, _last_buy_at
+    with _lock:
+        st = _state()
+        if mode in ("paper", "live"):
+            st["mode"] = mode
+        on = bool(on)
+        if on and not st["enabled"]:
+            st["enabled"] = True
+            st["off_reason"] = ""
+            _last_sell_at = 0.0
+            _last_buy_at = 0.0
+            st["note"] = ("🟢 가동 시작 — " + ("🧪 가상" if st["mode"] == "paper"
+                                            else "💰 실전"))
+            _log("on", why=reason or "수동 ON")
+        elif (not on) and st["enabled"]:
+            st["enabled"] = False
+            st["note"] = ("⏸️ 정지됨 (OFF)" if not st["positions"] else
+                          f"⏸️ 정지됨 (OFF) — 보유 {len(st['positions'])}종목은 자동 감시 없이 남아 있어요")
+            _log("off", why=reason or "수동 OFF", holding=len(st["positions"]))
+        _save()
+    _stop_evt.clear() if _state()["enabled"] else _stop_evt.set()
+    if _state()["enabled"] and AUTOLOOP:
+        _ensure_loop()
+    return snapshot()
+
+
+def _ensure_loop():
+    global _thread
+    with _lock:
+        if _thread and _thread.is_alive():
+            return
+        _stop_evt.clear()
+        _thread = threading.Thread(target=_loop, daemon=True, name="trader-loop")
+        _thread.start()
+
+
+def _loop():
+    """1초마다 깨어나 매도 감시(30초)·매수 탐색(3분)을 각자 주기대로 돌린다."""
+    global _last_sell_at, _last_buy_at
+    while not _stop_evt.is_set():
+        st = _state()
+        if not st["enabled"]:
+            break
+        now = _now()
+        try:
+            _roll_day(now)
+            s = settings()
+            if time.time() - _last_sell_at >= float(s["sell_every_s"]):
+                _last_sell_at = time.time()
+                _sell_pass(now)
+            if (time.time() - _last_buy_at >= float(s["buy_every_s"])
+                    and not _buy_busy.is_set()):
+                _last_buy_at = time.time()
+                _buy_busy.set()
+                threading.Thread(target=_buy_worker, args=(now,), daemon=True,
+                                 name="trader-buy").start()
+        except Exception:  # noqa: BLE001
+            _note("엔진 오류: " + traceback.format_exc(limit=1).splitlines()[-1][:120])
+        _stop_evt.wait(1.0)
+
+
+def _buy_worker(now):
+    try:
+        _buy_pass(now)
+    except Exception:  # noqa: BLE001
+        _note("매수 탐색 오류: " + traceback.format_exc(limit=1).splitlines()[-1][:120])
+    finally:
+        _buy_busy.clear()
+
+
+def _off(reason):
+    """자동 OFF — 손실한도·주문오류 등 스스로 멈춰야 할 때."""
+    st = _state()
+    if st["enabled"]:
+        st["enabled"] = False
+        st["off_reason"] = str(reason)[:160]
+        st["note"] = "⏸️ 자동 OFF — " + str(reason)[:80]
+        _log("off", why=str(reason)[:120], auto=True)
+    else:
+        st["off_reason"] = str(reason)[:160]
+    _save()
+    _stop_evt.set()
+
+
+# ================================================================= 매도
+def _should_eod_exit(now, pos, s):
+    """15:15 이후 — 도미노 2+ & 다음날 보유 설정이면 들고 간다."""
+    if now.time() < _t(s["eod_exit"], DEFAULTS["eod_exit"]):
+        return False
+    if s["hold_domino_overnight"] and int(pos.get("domino") or 0) >= 2:
+        return False
+    return True
+
+
+def _sell_pass(now=None, force=False):
+    """보유 종목 손절·장마감 청산. (테스트는 now 를 직접 준다)"""
+    now = now or _now()
+    s = settings()
+    st = _state()
+    acts = []
+    if not force and not st["enabled"]:
+        return acts
+    _roll_day(now)
+    for pos in list(st["positions"]):
+        price = _quote(pos["code"], pos.get("market"), fresh=True)
+        if not price:
+            _note(f"{pos.get('name')} 시세를 못 받아 손절 감시를 건너뜀")
+            continue
+        ret = _ret(pos, price)
+        pos["price"] = round(price, 2)
+        pos["ret_pct"] = round(ret, 2)
+        why = ""
+        if ret <= float(s["stop_pct"]):
+            why = f"손절 {s['stop_pct']:+.1f}%"
+            if ret < float(s["stop_pct"]):
+                why = f"손절 (수익률 {ret:+.2f}%)"
+        elif _should_eod_exit(now, pos, s):
+            why = "장마감 청산"
+        if why:
+            act = _exit(pos, price, why)
+            if act:
+                acts.append(act)
+            if not _state()["enabled"]:
+                break
+    _save()
+    return acts
+
+
+def _exit(pos, price, why):
+    """포지션 하나를 청산한다(가상=장부 기록, 실전=시장가 매도 주문)."""
+    qty = int(pos.get("qty") or 0)
+    entry = float(pos.get("entry_price") or 0)
+    mode = pos.get("mode") or "paper"
+    ord_no = ""
+    with _exec_lock:
+        st = _state()
+        # 이미 다른 경로(긴급 청산·장마감)에서 빠졌거나 청산 중이면 다시 주문하지 않는다
+        if not any(p is pos for p in st["positions"]) or pos.get("_selling"):
+            return None
+        pos["_selling"] = True
+    if qty <= 0:
+        with _exec_lock:
+            st["positions"] = [p for p in st["positions"] if p is not pos]
+            _save()
+        return None
+    if mode == "live":
+        try:
+            ord_no = client().sell_market(pos["code"], qty)
+        except Exception as e:  # noqa: BLE001
+            pos.pop("_selling", None)
+            _log("error", code=pos.get("code"), name=pos.get("name"), qty=qty,
+                 price=round(price, 2), why=f"매도 주문 실패: {str(e)[:80]}", mode=mode)
+            _off(f"실전 매도 주문 오류 — {str(e)[:60]}")
+            return None
+    pnl = int(round((float(price) - entry) * qty))
+    with _exec_lock:
+        st = _state()
+        if mode == "paper":
+            st["paper_cash"] = float(st.get("paper_cash") or 0) + float(price) * qty
+        st["realized"] = float(st.get("realized") or 0) + pnl
+        st["positions"] = [p for p in st["positions"] if p is not pos]
+        st["last_trade_at"] = _now().isoformat(timespec="seconds")
+        _log("sell", code=pos.get("code"), name=pos.get("name"), qty=qty,
+             price=round(float(price), 2), entry=round(entry, 2), pnl=pnl,
+             ret=round(_ret(pos, price), 2), why=why, mode=mode, ord_no=ord_no)
+        _save()
+    _check_daily_limit()
+    return {"code": pos.get("code"), "name": pos.get("name"), "qty": qty,
+            "price": round(float(price), 2), "pnl": pnl, "why": why, "mode": mode,
+            "ord_no": ord_no}
+
+
+def _check_daily_limit():
+    s = settings()
+    lim = float(s["daily_loss_limit"])
+    if lim >= 0:
+        return False
+    st = _state()
+    if float(st.get("realized") or 0) <= lim:
+        _off(f"일일 손실한도 도달 ({int(st['realized']):,}원 ≤ {int(lim):,}원) — 자동 OFF")
+        return True
+    return False
+
+
+# ================================================================= 매수
+def _in_entry_window(now):
+    s = settings()
+    t = now.time()
+    return _t(s["entry_start"], DEFAULTS["entry_start"]) <= t <= _t(s["entry_end"],
+                                                                   DEFAULTS["entry_end"])
+
+
+def judge(res):
+    """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값)."""
+    tfs = [lab for key, lab, _h, _l in engine.TF_SPECS
+           if (res.get(key) or {}).get("hits")]
+    htf = {lab: (res.get(key) or {}).get("htf_align")
+           for key, lab, _h, _l in engine.TF_SPECS}
+    chg = engine.chg_pct(res.get("price"), res.get("prev_close"))
+    dom, dom_tfs = engine.domino_count(tfs)
+    ultra = engine.ultra_safe_ok(tfs, htf, chg, res.get("daily_align"),
+                                 res.get("today_tv_eok"))
+    return {"ultra": bool(ultra), "tfs": tfs, "tfs_str": ",".join(tfs),
+            "domino": dom, "domino_tfs": dom_tfs, "chg": chg}
+
+
+def _candidates():
+    if _candidates_fn is None:
+        return []
+    try:
+        rows = _candidates_fn() or []
+    except Exception as e:  # noqa: BLE001
+        _note(f"후보 목록을 못 받았어요: {str(e)[:80]}")
+        return []
+    out, seen = [], set()
+    for c in rows:
+        code = str(c.get("code") or "")
+        if len(code) != 6 or code in seen:
+            continue
+        seen.add(code)
+        out.append(c)
+    return out
+
+
+def _buy_pass(now=None):
+    """거래대금 상위 100 → 등락 +3% 미만 → engine 초단타 안전픽 → 매수."""
+    now = now or _now()
+    s = settings()
+    st = _state()
+    acts = []
+    if not st["enabled"]:
+        return acts
+    _roll_day(now)
+    if not _in_entry_window(now):
+        return acts
+    if _busy_fn is not None:
+        try:
+            if _busy_fn():
+                _note("스캔·백테스트가 도는 중이라 매수 탐색을 잠시 양보했어요")
+                return acts
+        except Exception:  # noqa: BLE001
+            pass
+    if len(st["positions"]) >= int(s["max_positions"]):
+        return acts
+
+    held = {p.get("code") for p in st["positions"]}
+    entered = set(st.get("entered") or [])
+    pool = []
+    for c in _candidates():
+        code = c["code"]
+        if code in held or code in entered:
+            continue
+        chg = _num(c.get("chg"))
+        if chg is not None and chg >= CHG_MAX:
+            continue          # 이미 +3% 넘게 오른 종목은 초단타 대상이 아니다
+        pool.append(c)
+    if not pool:
+        return acts
+
+    # 회차마다 이어서 본다(앞에서부터 계속 같은 종목만 보지 않도록 커서 회전)
+    if not _buy_busy.is_set():
+        _buy_busy.set()      # _loop 밖에서 직접 부른 경우(테스트·수동)도 잠금
+        own_lock = True
+    else:
+        own_lock = False
+    try:
+        start = int(st.get("cursor") or 0) % len(pool)
+        order = pool[start:] + pool[:start]
+        batch = order[:int(s["scan_per_cycle"])]
+        t0 = time.time()
+        done = 0
+        for c in batch:
+            st = _state()
+            if not st["enabled"]:
+                break
+            if len(st["positions"]) >= int(s["max_positions"]):
+                break
+            if time.time() - t0 > float(s["cycle_budget_s"]):
+                break
+            code = c["code"]
+            name = str(c.get("name") or code)
+            market = str(c.get("market") or "KOSPI")
+            done += 1
+            try:
+                res = (_scan_fn or _default_scan)(code, market)
+            except Exception as e:  # noqa: BLE001
+                _note(f"{name} 판정 실패: {str(e)[:60]}")
+                continue
+            j = judge(res)
+            if not j["ultra"]:
+                continue
+            price = float(res.get("price") or 0)
+            if price <= 0:
+                price = _quote(code, market) or 0
+            if price <= 0:
+                continue
+            qty = int(int(s["budget_per_stock"]) // price)
+            if qty < 1:
+                _log("skip", code=code, name=name, price=round(price, 2),
+                     why=f"1주 값({int(price):,}원)이 1종목 금액({int(s['budget_per_stock']):,}원)보다 커요")
+                continue
+            act = _enter(now, c, price, qty, j)
+            if act:
+                acts.append(act)
+            if not _state()["enabled"]:
+                break
+        # 커서를 이번에 살펴본 만큼 앞으로
+        with _lock:
+            _state()["cursor"] = (start + done) % max(1, len(pool))
+            _save()
+    finally:
+        if own_lock:
+            _buy_busy.clear()
+    return acts
+
+
+def _default_scan(code, market):
+    return engine.scan_stock(code, market, timeout=18.0, chart_points=0,
+                             chart_if_hits=False)
+
+
+def _enter(now, cand, price, qty, j):
+    """한 종목 매수(가상=장부, 실전=시장가 주문). 중복 매수는 잠금 안에서 다시 확인한다."""
+    s = settings()
+    code = str(cand["code"])
+    with _exec_lock:
+        st = _state()
+        if any(p.get("code") == code for p in st["positions"]):
+            return None
+        if code in set(st.get("entered") or []):
+            return None
+        if len(st["positions"]) >= int(s["max_positions"]):
+            return None
+        cost = float(price) * qty
+        if cost > float(s["budget_per_stock"]) + 1e-6:
+            return None                  # 1종목 금액 상한 넘김 — 안전상 매수 안 함
+        mode = st.get("mode") or "paper"
+        ord_no = ""
+        if mode == "paper":
+            cash = float(st.get("paper_cash") or 0)
+            if cash < cost:
+                _log("skip", code=code, name=cand.get("name"), price=round(float(price), 2),
+                     why=f"가상 예수금 부족 ({int(cash):,}원 < {int(cost):,}원)")
+                return None
+            st["paper_cash"] = cash - cost
+        else:
+            try:
+                ord_no = client().buy_market(code, qty)
+            except Exception as e:  # noqa: BLE001
+                _log("error", code=code, name=cand.get("name"), qty=qty,
+                     price=round(float(price), 2), why=f"매수 주문 실패: {str(e)[:80]}",
+                     mode=mode)
+                _off(f"실전 매수 주문 오류 — {str(e)[:60]}")
+                return None
+        pos = {
+            "code": code, "name": str(cand.get("name") or code),
+            "market": str(cand.get("market") or "KOSPI"),
+            "qty": int(qty), "entry_price": round(float(price), 2),
+            "entry_at": now.isoformat(timespec="seconds"),
+            "entry_day": now.strftime("%Y-%m-%d"),
+            "mode": mode, "domino": int(j.get("domino") or 0),
+            "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
+            "price": round(float(price), 2), "ret_pct": 0.0,
+        }
+        st["positions"].append(pos)
+        entered = list(st.get("entered") or [])
+        if code not in entered:
+            entered.append(code)
+        st["entered"] = entered[-100:]
+        st["last_trade_at"] = now.isoformat(timespec="seconds")
+        _log("buy", code=code, name=pos["name"], qty=int(qty), price=pos["entry_price"],
+             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4)", mode=mode, ord_no=ord_no,
+             tfs=pos["tfs"])
+        _save()
+    return {"code": code, "name": pos["name"], "qty": int(qty),
+            "price": pos["entry_price"], "why": "⚡ 초단타 안전픽", "mode": mode,
+            "ord_no": ord_no}
+
+
+# ================================================================= 수동 제어
+def set_mode(mode):
+    """🧪 가상 ↔ 💰 실전 전환. 보유 종목은 각자 진입했을 때의 모드로 청산된다."""
+    if str(mode) not in ("paper", "live"):
+        return snapshot()
+    with _lock:
+        st = _state()
+        if st.get("mode") != mode:
+            st["mode"] = mode
+            st["note"] = ("💰 실전(실계좌) 모드로 바꿨어요 — 주문이 진짜 나갑니다"
+                          if mode == "live" else "🧪 가상(모의) 모드로 바꿨어요")
+            _log("mode", why=st["note"], mode=mode)
+            _save()
+    return snapshot()
+
+
+def update_settings(patch):
+    """안전 상한 안으로 접어서 저장하고, 접힌 결과를 돌려준다."""
+    with _lock:
+        cur = settings()
+        cur.update({k: v for k, v in (patch or {}).items() if k in DEFAULTS})
+        new = normalize_settings(cur)
+        _ensure()["settings"] = new
+        if _state().get("paper_cash") is None:
+            _state()["paper_cash"] = float(new["paper_cash"])
+        _save()
+    return new
+
+
+def flatten(reason="🚨 긴급 전체 청산"):
+    """보유 전량 시장가 매도 + 즉시 OFF. (가상은 장부 청산)"""
+    st = _state()
+    s = settings()
+    acts = []
+    for pos in list(st["positions"]):
+        price = _quote(pos["code"], pos.get("market"), fresh=True)
+        if not price:
+            price = float(pos.get("price") or pos.get("entry_price") or 0)
+        if price <= 0:
+            _log("error", code=pos.get("code"), name=pos.get("name"),
+                 why="긴급 청산: 시세를 못 받았어요")
+            continue
+        act = _exit(pos, price, reason)
+        if act:
+            acts.append(act)
+    st = _state()
+    st["enabled"] = False
+    st["off_reason"] = reason
+    st["note"] = "⏸️ 정지됨 (OFF) — " + ("전량 청산 완료" if not st["positions"]
+                                         else f"{len(st['positions'])}종목 청산 실패")
+    _log("off", why=reason, cleared=len(acts))
+    _save()
+    _stop_evt.set()
+    return {"ok": True, "sold": acts, "left": len(st["positions"]),
+            "settings": s, "note": st["note"]}
+
+
+def reset_paper():
+    """🧪 가상 계좌 초기화 — 가상 보유·예수금·오늘 실현손익을 처음으로."""
+    st = _state()
+    if st["enabled"]:
+        return {"ok": False, "error": "먼저 OFF 로 멈춘 뒤 초기화해 주세요"}
+    s = settings()
+    paper_pos = [p for p in st["positions"] if (p.get("mode") or "paper") == "paper"]
+    st["positions"] = [p for p in st["positions"] if (p.get("mode") or "paper") != "paper"]
+    st["paper_cash"] = float(s["paper_cash"])
+    if (st.get("mode") or "paper") == "paper":
+        st["realized"] = 0.0
+        st["entered"] = []
+    _log("reset", why=f"가상 계좌 초기화 ({len(paper_pos)}종목)", mode="paper")
+    _save()
+    return {"ok": True, "cleared": len(paper_pos),
+            "paper_cash": int(st["paper_cash"])}

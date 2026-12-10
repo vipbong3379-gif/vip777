@@ -29,6 +29,13 @@ CHART_PATH = "/api/dostk/chart"
 CHART_API_ID = "ka10080"
 CHART_LIST_KEY = "stk_min_pole_chart_qry"
 
+# 🤖 자동매매 — 계좌(kt00004) · 주문(kt10000 매수 / kt10001 매도)
+ACNT_PATH = "/api/dostk/acnt"
+ACNT_API_ID = "kt00004"
+ORDR_PATH = "/api/dostk/ordr"
+BUY_API_ID = "kt10000"
+SELL_API_ID = "kt10001"
+
 
 class KiwoomError(RuntimeError):
     def __init__(self, msg, code=None, status=None):
@@ -142,6 +149,40 @@ class Client:
                 return self.call(path, api_id, payload, cont_yn, next_key, retry_auth=False)
             raise KiwoomError(msg, code=rc, status=r.status_code)
         return j, r.headers
+
+    # ------------------------------------------------------------- 계좌·주문
+    def account_eval(self, qry_tp="0", dmst_stex_tp="KRX"):
+        """kt00004 계좌평가현황 — 예수금(entr)·추정예탁자산·보유종목. 주문 없음."""
+        body = {"qry_tp": str(qry_tp), "dmst_stex_tp": str(dmst_stex_tp)}
+        j, _hdr = self.call(ACNT_PATH, ACNT_API_ID, body)
+        return j
+
+    def _order_market(self, api_id, code, qty, dmst_stex_tp="KRX"):
+        """시장가 주문 공통(kt10000/kt10001). 주문번호(ord_no)를 돌려준다."""
+        q = int(qty)
+        if q < 1:
+            raise KiwoomError("주문 수량이 0입니다")
+        code = str(code or "").strip()
+        if len(code) != 6 or not code.isdigit():
+            raise KiwoomError(f"종목코드가 이상합니다: {code[:12]}")
+        body = {"dmst_stex_tp": str(dmst_stex_tp), "stk_cd": code,
+                "ord_qty": str(q), "ord_uv": "", "trde_tp": "3", "cond_uv": ""}
+        j, _hdr = self.call(ORDR_PATH, api_id, body)
+        rc = j.get("return_code")
+        if rc not in (None, 0, "0"):
+            raise KiwoomError(str(j.get("return_msg") or "주문 거부")[:200], code=rc)
+        ord_no = str(j.get("ord_no") or "").strip()
+        if not ord_no:
+            raise KiwoomError(f"주문 응답에 주문번호가 없습니다: {str(j.get('return_msg') or '')[:120]}")
+        return ord_no
+
+    def buy_market(self, code, qty, dmst_stex_tp="KRX"):
+        """kt10000 주식 매수주문 — 시장가(trde_tp=3)."""
+        return self._order_market(BUY_API_ID, code, qty, dmst_stex_tp)
+
+    def sell_market(self, code, qty, dmst_stex_tp="KRX"):
+        """kt10001 주식 매도주문 — 시장가(trde_tp=3)."""
+        return self._order_market(SELL_API_ID, code, qty, dmst_stex_tp)
 
     # ----------------------------------------------------------------- chart
     def chart_pages(self, payload, pages, list_key=None):

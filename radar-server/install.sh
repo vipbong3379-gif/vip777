@@ -21,7 +21,7 @@ DATA_DIR="$APP_DIR/data"
 CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
-FILES="server.py engine.py backtest.py kiwoom.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+FILES="server.py engine.py backtest.py kiwoom.py trader.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
 
 say()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
@@ -253,6 +253,12 @@ PAGE=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$RA
 ICON=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$RADAR_PORT/icon-192.png" || true)
 ok "화면 / → HTTP $PAGE · 아이콘 → HTTP $ICON"
 
+TRADER=$(curl -s --max-time 10 "http://127.0.0.1:$RADAR_PORT/api/trader/status" || true)
+case "$TRADER" in
+  *'"enabled":false'*) ok "🤖 자동매매 API 정상 · 시작 상태 OFF" ;;
+  *) warn "🤖 자동매매 API 응답: ${TRADER:0:160}" ;;
+esac
+
 IP=$(curl -s --max-time 5 https://api.ipify.org 2>/dev/null || true)
 cat <<DONE
 
@@ -262,8 +268,9 @@ cat <<DONE
    폰 크롬에서 여세요 :  http://${IP:-<서버IP>}/
    홈 화면에 추가      :  크롬 오른쪽 위 ⋮ → 「홈 화면에 추가」
 
-   · 포착 레이더 / 관심종목 / 📊 수익률 테스트 3개 탭
+   · 포착 레이더 / 관심종목 / 📊 수익률 테스트 / 🤖 자동매매 4개 탭
    · 스캔은 이 서버가 직접 끝까지 돌립니다 (폰 꺼도 계속)
+   · 🤖 자동매매는 설치 직후 «OFF + 🧪 가상» — 앱에서 직접 켜야 돕니다
    · 예전 키움 중계(/health, /chart)도 이 서버가 그대로 받습니다
 
    다시 설치 :  curl -fsSL $RAW/install.sh | sudo bash

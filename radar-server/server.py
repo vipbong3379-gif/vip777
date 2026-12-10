@@ -33,6 +33,7 @@ from flask import Flask, jsonify, request, send_from_directory
 import backtest
 import engine
 import kiwoom
+import trader
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
@@ -326,6 +327,14 @@ def _num(txt):
         return 0.0
 
 
+def _num_none(txt):
+    """숫자가 아니면 0 이 아니라 None — '등락률 모름'과 '0%'를 구분해야 할 때."""
+    try:
+        return float(str(txt).replace(",", ""))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _fetch_market_list(market: str, pages=2):
     out = []
     for p in range(1, pages + 1):
@@ -353,6 +362,9 @@ def _fetch_market_list(market: str, pages=2):
                 "tv": _num(s.get("accumulatedTradingValue")),
                 "mv": _num(s.get("marketValue")),
                 "price": _num(s.get("closePrice")),
+                # 🤖 자동매매 후보 필터용 당일 등락률(%) — 없으면 None
+                "chg": _num_none(s.get("fluctuationsRatio")),
+                "tradable": str(s.get("tradableStatus") or ""),
             })
     return out
 
@@ -1590,6 +1602,87 @@ def api_backtest_list():
         pass
     out.sort(key=lambda x: x.get("saved_at") or "", reverse=True)
     return jsonify(ok=True, results=out[:20])
+
+
+# ================================================================= 🤖 자동매매
+def trader_candidates():
+    """🤖 자동매매 매수 후보 — 거래대금(네이버 랭킹) 상위 100종목."""
+    u = get_universe()
+    rows = [dict(s) for s in (u.get("stocks") or [])
+            if str(s.get("tradable") or "tradable") in ("", "tradable")]
+    rows.sort(key=lambda s: -(s.get("tv") or 0))
+    return rows[:trader.CANDIDATES_N]
+
+
+def _trader_busy():
+    """스캔·백테스트가 돌고 있으면 자동매매는 양보한다(키움 호출 한도 나눠쓰기 방지)."""
+    return bool(_scan.get("running") or _bt.get("running"))
+
+
+trader.setup(client_factory=kiwoom_client, candidates_fn=trader_candidates,
+             busy_fn=_trader_busy)
+
+
+@app.get("/api/trader/status")
+def api_trader_status():
+    acct = str(request.args.get("account") or "").lower() in ("1", "true", "yes")
+    try:
+        return jsonify(trader.snapshot(include_account=acct))
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("trader status 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
+@app.post("/api/trader/toggle")
+def api_trader_toggle():
+    """ON/OFF 스위치 · 가상/실전 모드 전환 · 안전 설정 저장."""
+    body = request.get_json(silent=True) or {}
+    if isinstance(body.get("settings"), dict):
+        trader.update_settings(body["settings"])
+    if str(body.get("mode") or "") in ("paper", "live"):
+        trader.set_mode(str(body["mode"]))
+    out = {}
+    if "enabled" in body:
+        out = trader.set_enabled(bool(body["enabled"]),
+                                 reason=str(body.get("reason") or "")[:80])
+    else:
+        out = trader.snapshot()
+    return jsonify(out)
+
+
+@app.post("/api/trader/test_account")
+def api_trader_test_account():
+    """📡 키움 계좌 연결 테스트 — kt00004 조회만(주문 없음)."""
+    try:
+        return jsonify(trader.test_account())
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("계좌 테스트 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200])
+
+
+@app.post("/api/trader/flatten")
+def api_trader_flatten():
+    """🚨 긴급 전체 청산 + 즉시 OFF."""
+    try:
+        out = trader.flatten()
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("긴급 청산 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200])
+    snap = trader.snapshot()
+    snap.update({"sold": out.get("sold") or [], "left": out.get("left", 0),
+                 "note": out.get("note") or snap.get("note")})
+    return jsonify(snap)
+
+
+@app.post("/api/trader/reset_paper")
+def api_trader_reset_paper():
+    """🧪 가상 계좌 초기화."""
+    out = trader.reset_paper()
+    if not out.get("ok"):
+        return jsonify(out)
+    snap = trader.snapshot()
+    snap.update({"cleared": out.get("cleared", 0)})
+    return jsonify(snap)
 
 
 # ================================================================= 정적 파일(PWA)
