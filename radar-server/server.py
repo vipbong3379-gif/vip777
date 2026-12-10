@@ -1643,6 +1643,9 @@ def api_trader_toggle():
             trader.update_settings(body["settings"], pin=pin)
         if str(body.get("mode") or "") in ("paper", "live"):
             trader.set_mode(str(body["mode"]), pin=pin)
+        if "pause_new_buys" in body:
+            out = trader.set_pause(bool(body["pause_new_buys"]),
+                                   reason=str(body.get("reason") or "")[:80], pin=pin)
         if "enabled" in body:
             out = trader.set_enabled(bool(body["enabled"]),
                                      reason=str(body.get("reason") or "")[:80], pin=pin)
@@ -1686,19 +1689,23 @@ def api_trader_flatten():
     """🚨 긴급 전체 청산 + 즉시 OFF.
 
     `{keep_domino2: true}` 면 🔗 도미노 2개 이상 종목은 남기고 나머지만 청산한다(둘 다 PIN 불필요).
+    `{keep_monitor: true}` 를 함께 주면 남은 종목의 손절·롤링 익절 감시를 계속 돌린다
+    (enabled=True + 신규 매수만 정지).
     """
     body = request.get_json(silent=True) or {}
     keep = str(body.get("keep_domino2") or "").strip().lower() in ("1", "true", "yes", "on")
+    monitor = str(body.get("keep_monitor") or "").strip().lower() in ("1", "true", "yes", "on")
     try:
         out = trader.flatten(reason=("🚨 긴급 청산 (도미노 2+ 제외)" if keep
-                                     else "🚨 긴급 전체 청산"), keep_domino2=keep)
+                                     else "🚨 긴급 전체 청산"),
+                             keep_domino2=keep, keep_monitor=(keep and monitor))
     except Exception as e:  # noqa: BLE001
         app.logger.warning("긴급 청산 실패: %s", e)
         return jsonify(ok=False, error=str(e)[:200])
     snap = trader.snapshot()
     snap.update({"sold": out.get("sold") or [], "left": out.get("left", 0),
                  "kept": out.get("kept") or [], "failed": out.get("failed") or [],
-                 "keep_domino2": bool(keep),
+                 "keep_domino2": bool(keep), "keep_monitor": bool(keep and monitor),
                  "note": out.get("note") or snap.get("note")})
     return jsonify(snap)
 

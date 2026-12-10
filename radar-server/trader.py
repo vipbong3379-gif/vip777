@@ -8,8 +8,11 @@
   · 1종목 매수 금액 상한 **50만원** · 최대 보유 **5종목** — 설정에서도 이 위로 못 올린다.
   · 이미 보유 중이거나 **오늘 이미 진입한 종목**은 다시 사지 않는다(중복 매수 금지).
   · 손절 기본 **-3%** · 일일 실현손익 한도 기본 **-3만원** → 닿으면 **자동 OFF**.
+  · 📈 롤링(트레일링) 익절 기본: **+5%** 닿으면 감시 시작 → **보유 중 최고 수익률(peak) 대비 -2%p**
+    내려오면 시장가 익절(예: 고점 +8.5% → +6.5% 이하에서 청산). 시작값 0 이면 끔.
+  · ⏸️ 신규 매수만 정지(`pause_new_buys`) = 매수 탐색만 멈추고 **보유 손절·롤링·장마감 청산은 계속**.
   · 💰 실전(실계좌) 주문이 한 번이라도 실패하면 **즉시 자동 OFF** + 로그.
-  · 🚨 긴급 전체 청산 = 보유 전량 시장가 매도 후 **즉시 OFF**.
+  · 🚨 긴급 전체 청산 = 보유 전량 시장가 매도 후 **즉시 OFF**(도미노 2+ 남기기·감시 유지 옵션).
 
 🔐 실전 잠금 PIN
   · PIN 을 정하기 전에는 💰 실전 전환도, 실전 가동(ON)도 서버가 403 으로 막는다.
@@ -50,6 +53,9 @@ DEFAULTS = {
     "entry_end": "14:50",           # 매수 탐색 종료
     "eod_exit": "15:15",            # 장마감 전량 청산 시각
     "hold_domino_overnight": False,  # 🔗 도미노 2개 이상이면 다음 날까지 보유
+    "rolling_trigger_pct": 5.0,     # 📈 +5% 닿으면 롤링(트레일링) 익절 감시 시작 — 0 이면 끔
+    "rolling_drop_pct": 2.0,        # 📈 고점(peak) 대비 -2.0%p 내려오면 시장가 익절
+    "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
     "daily_loss_limit": -30000,     # 일일 실현손익 한도(원) — 0 이면 끔
     "paper_cash": 500000,           # 🧪 가상 계좌 시작 예수금
     "sell_every_s": 30,             # 매도(손절) 감시 주기
@@ -70,7 +76,7 @@ LOG_KEEP = 300
 KRX_OPEN = dt.time(9, 0)            # 💰 실전 주문은 KRX 정규장 09:00 부터 (그 전엔 대기)
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
-BOOL_KEYS = ("hold_domino_overnight",)
+BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys")
 
 # ================================================================= 🔐 실전 잠금 PIN
 PIN_MIN = 4                 # 최소 4자리
@@ -197,6 +203,13 @@ def normalize_settings(raw):
                                 0, 100000000, DEFAULTS["paper_cash"])
     out["hold_domino_overnight"] = _bool(raw.get("hold_domino_overnight",
                                                  DEFAULTS["hold_domino_overnight"]))
+    out["pause_new_buys"] = _bool(raw.get("pause_new_buys", DEFAULTS["pause_new_buys"]))
+    out["rolling_trigger_pct"] = round(_clampf(
+        raw.get("rolling_trigger_pct", DEFAULTS["rolling_trigger_pct"]),
+        0.0, 30.0, DEFAULTS["rolling_trigger_pct"]), 2)
+    out["rolling_drop_pct"] = round(_clampf(
+        raw.get("rolling_drop_pct", DEFAULTS["rolling_drop_pct"]),
+        0.5, 15.0, DEFAULTS["rolling_drop_pct"]), 2)
     for k in TIME_KEYS:
         out[k] = _hm(raw.get(k), DEFAULTS[k])
     out["sell_every_s"] = _clampi(raw.get("sell_every_s", DEFAULTS["sell_every_s"]),
@@ -273,6 +286,8 @@ def _ensure():
         st["enabled"] = False
         if was_on:
             st["off_reason"] = "서버가 다시 시작돼 안전하게 OFF 로 돌려 뒀어요"
+        # OFF 로 시작하니 ⏸️ 매수만 정지도 함께 풀어 둔다(다음 ON 은 정상 매수)
+        settings["pause_new_buys"] = False
         if st.get("paper_cash") is None:
             st["paper_cash"] = float(settings["paper_cash"])
         sec = _blank_security()
@@ -558,11 +573,19 @@ def _ret(pos, price):
 
 
 def _pos_view(p, fresh=False):
+    s = settings()
     price = _quote(p["code"], p.get("market"), fresh=fresh)
     ret = _ret(p, price) if price else _ret(p, p.get("price"))
     qty = int(p.get("qty") or 0)
     entry = float(p.get("entry_price") or 0)
     use = float(price) if price else entry
+    try:
+        peak = round(float(p.get("peak_pct")), 2) if p.get("peak_pct") is not None else 0.0
+    except (TypeError, ValueError):
+        peak = 0.0
+    trig = float(s.get("rolling_trigger_pct") or 0)
+    drop = float(s.get("rolling_drop_pct") or 0)
+    rolling = bool(p.get("rolling_active")) and trig > 0
     return {
         "code": p.get("code"), "name": p.get("name"), "market": p.get("market"),
         "qty": qty, "entry_price": round(entry, 2),
@@ -576,6 +599,11 @@ def _pos_view(p, fresh=False):
         "mode": p.get("mode") or "paper",
         "entry_at": p.get("entry_at"), "entry_day": p.get("entry_day"),
         "ord_no": p.get("ord_no") or "",
+        "peak_pct": peak,
+        "rolling_active": rolling,
+        "rolling_trigger_pct": trig,
+        "rolling_drop_pct": drop,
+        "rolling_line": round(peak - drop, 2) if rolling else None,
     }
 
 
@@ -589,6 +617,7 @@ def snapshot(include_account=False, fresh_quotes=False):
     out = {
         "ok": True,
         "enabled": bool(st["enabled"]),
+        "paused": bool(s.get("pause_new_buys")),
         "mode": st.get("mode") or "paper",
         "pin_configured": pin_configured(),     # 이 bool 만 — 해시·평문은 절대 안 보낸다
         "settings": s,
@@ -612,6 +641,7 @@ def snapshot(include_account=False, fresh_quotes=False):
         "engine": {
             "running": bool(st["enabled"]) and bool(_thread and _thread.is_alive()),
             "buy_busy": _buy_busy.is_set(),
+            "paused": bool(s.get("pause_new_buys")),
             "entry_start": s["entry_start"], "entry_end": s["entry_end"],
             "eod_exit": s["eod_exit"],
         },
@@ -642,9 +672,15 @@ def set_enabled(on, mode=None, reason="", pin=None):
             st["mode"] = mode
         if on and not st["enabled"] and st.get("mode") == "live":
             _require_live_pin(pin)              # 실전 상태에서 켜기 = PIN
+        if on and st["enabled"] and _ensure()["settings"].get("pause_new_buys"):
+            # 가동 중인데 ⏸️ 매수만 정지 상태에서 ON → 완전 가동(매수 재개)
+            _ensure()["settings"]["pause_new_buys"] = False
+            st["note"] = "▶️ 신규 매수 재개"
+            _log("resume", why=reason or "완전 가동(매수 재개)")
         if on and not st["enabled"]:
             st["enabled"] = True
             st["off_reason"] = ""
+            _ensure()["settings"]["pause_new_buys"] = False   # 완전 가동이면 매수도 재개
             _last_sell_at = 0.0
             _last_buy_at = 0.0
             st["note"] = ("🟢 가동 시작 — " + ("🧪 가상" if st["mode"] == "paper"
@@ -652,6 +688,7 @@ def set_enabled(on, mode=None, reason="", pin=None):
             _log("on", why=reason or "수동 ON")
         elif (not on) and st["enabled"]:
             st["enabled"] = False
+            _ensure()["settings"]["pause_new_buys"] = False   # 다음 ON 은 정상 매수로
             st["note"] = ("⏸️ 정지됨 (OFF)" if not st["positions"] else
                           f"⏸️ 정지됨 (OFF) — 보유 {len(st['positions'])}종목은 자동 감시 없이 남아 있어요")
             _log("off", why=reason or "수동 OFF", holding=len(st["positions"]))
@@ -659,6 +696,46 @@ def set_enabled(on, mode=None, reason="", pin=None):
     _stop_evt.clear() if _state()["enabled"] else _stop_evt.set()
     if _state()["enabled"] and AUTOLOOP:
         _ensure_loop()
+    return snapshot()
+
+
+def set_pause(pause, pin=None, reason=""):
+    """⏸️ 신규 매수만 정지 / 재개 — 끌 때까지 보유 감시(손절·롤링·장마감 청산)는 계속 돈다.
+
+    정지(True)는 위험을 줄이는 쪽이라 PIN 없이 바로 된다(필요하면 감시 엔진도 켜 준다).
+    💰 실전에서 **매수 재개(False)** 는 새 주문이 나갈 수 있는 쪽이라 🔐 PIN 이 필요하다.
+    """
+    global _last_sell_at, _last_buy_at
+    pause = bool(pause)
+    with _lock:
+        st = _state()
+        s = _ensure()["settings"]
+        if pause:
+            if not st["enabled"] and (st.get("mode") or "paper") == "live":
+                _require_live_pin(pin)
+            if not st["enabled"]:
+                st["enabled"] = True
+                st["off_reason"] = ""
+                _last_sell_at = 0.0
+                _last_buy_at = 0.0
+            s["pause_new_buys"] = True
+            st["note"] = ("⏸️ 신규 매수만 정지 — 보유 " + str(len(st["positions"])) +
+                          "종목 손절·롤링 익절은 계속 감시해요")
+            _log("pause", why=reason or "신규 매수만 정지 (보유 감시 중)",
+                 holding=len(st["positions"]))
+        else:
+            if not s["pause_new_buys"]:
+                return snapshot()
+            if st["enabled"] and (st.get("mode") or "paper") == "live":
+                _require_live_pin(pin)
+            s["pause_new_buys"] = False
+            st["note"] = "▶️ 신규 매수 재개"
+            _log("resume", why=reason or "신규 매수 재개", holding=len(st["positions"]))
+        _save()
+    if _state()["enabled"]:
+        _stop_evt.clear()
+        if AUTOLOOP:
+            _ensure_loop()
     return snapshot()
 
 
@@ -689,9 +766,10 @@ def _loop():
             if (time.time() - _last_buy_at >= float(s["buy_every_s"])
                     and not _buy_busy.is_set()):
                 _last_buy_at = time.time()
-                _buy_busy.set()
-                threading.Thread(target=_buy_worker, args=(now,), daemon=True,
-                                 name="trader-buy").start()
+                if not s["pause_new_buys"]:      # ⏸️ 신규 매수만 정지 → 감시만 돌린다
+                    _buy_busy.set()
+                    threading.Thread(target=_buy_worker, args=(now,), daemon=True,
+                                     name="trader-buy").start()
         except Exception:  # noqa: BLE001
             _note("엔진 오류: " + traceback.format_exc(limit=1).splitlines()[-1][:120])
         _stop_evt.wait(1.0)
@@ -711,6 +789,7 @@ def _off(reason):
     st = _state()
     if st["enabled"]:
         st["enabled"] = False
+        _ensure()["settings"]["pause_new_buys"] = False
         st["off_reason"] = str(reason)[:160]
         st["note"] = "⏸️ 자동 OFF — " + str(reason)[:80]
         _log("off", why=str(reason)[:120], auto=True)
@@ -731,7 +810,7 @@ def _should_eod_exit(now, pos, s):
 
 
 def _sell_pass(now=None, force=False):
-    """보유 종목 손절·장마감 청산. (테스트는 now 를 직접 준다)"""
+    """보유 종목 손절·📈 롤링(트레일링) 익절·장마감 청산. (테스트는 now 를 직접 준다)"""
     now = now or _now()
     s = settings()
     st = _state()
@@ -739,19 +818,37 @@ def _sell_pass(now=None, force=False):
     if not force and not st["enabled"]:
         return acts
     _roll_day(now)
+    trig = float(s["rolling_trigger_pct"])
+    drop = float(s["rolling_drop_pct"])
     for pos in list(st["positions"]):
         price = _quote(pos["code"], pos.get("market"), fresh=True)
         if not price:
             _note(f"{pos.get('name')} 시세를 못 받아 손절 감시를 건너뜀")
             continue
         ret = _ret(pos, price)
+        ret_r = round(ret, 2)
         pos["price"] = round(price, 2)
-        pos["ret_pct"] = round(ret, 2)
+        pos["ret_pct"] = ret_r
+        # 📈 보유 중 최고 수익률(peak) 추적 — 롤링 익절의 기준선
+        try:
+            peak = float(pos.get("peak_pct") or 0.0)
+        except (TypeError, ValueError):
+            peak = 0.0
+        peak = round(max(peak, ret_r, 0.0), 2)
+        pos["peak_pct"] = peak
+        line = round(peak - drop, 2)
+        if trig > 0 and peak >= trig and not pos.get("rolling_active"):
+            pos["rolling_active"] = True
+            _log("rolling", code=pos.get("code"), name=pos.get("name"), mode=pos.get("mode"),
+                 peak=peak, line=line,
+                 why=f"📈 롤링 시작 — 고점 {peak:+.2f}% · 청산선 {line:+.2f}%")
         why = ""
-        if ret <= float(s["stop_pct"]):
+        if ret_r <= float(s["stop_pct"]):
             why = f"손절 {s['stop_pct']:+.1f}%"
-            if ret < float(s["stop_pct"]):
-                why = f"손절 (수익률 {ret:+.2f}%)"
+            if ret_r < float(s["stop_pct"]):
+                why = f"손절 (수익률 {ret_r:+.2f}%)"
+        elif pos.get("rolling_active") and trig > 0 and ret_r <= line:
+            why = f"📈 롤링 익절 (고점 {peak:+.2f}% → {ret_r:+.2f}%)"
         elif _should_eod_exit(now, pos, s):
             why = "장마감 청산"
         if why:
@@ -869,6 +966,8 @@ def _buy_pass(now=None):
     if not st["enabled"]:
         return acts
     _roll_day(now)
+    if s["pause_new_buys"]:
+        return acts          # ⏸️ 신규 매수만 정지 — 보유 감시(_sell_pass)는 계속 돈다
     if not _in_entry_window(now):
         return acts
     if (st.get("mode") or "paper") == "live" and now.time() < KRX_OPEN:
@@ -1010,6 +1109,7 @@ def _enter(now, cand, price, qty, j):
             "mode": mode, "domino": int(j.get("domino") or 0),
             "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
             "price": round(float(price), 2), "ret_pct": 0.0,
+            "peak_pct": 0.0, "rolling_active": False,
         }
         st["positions"].append(pos)
         entered = list(st.get("entered") or [])
@@ -1067,11 +1167,14 @@ def update_settings(patch, pin=None):
     return new
 
 
-def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False):
+def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False, keep_monitor=False):
     """보유 전량 시장가 매도 + 즉시 OFF. (가상은 장부 청산)
 
     `keep_domino2=True` 면 🔗 도미노 2개 이상 종목은 **남기고** 나머지만 청산한다
-    (급히 정리하되 연쇄가 강한 종목은 들고 가고 싶을 때). 끄는 것은 언제나 그대로.
+    (급히 정리하되 연쇄가 강한 종목은 들고 가고 싶을 때).
+    `keep_monitor=True` 면 남긴 종목의 감시를 끄지 않는다 — `enabled=True` +
+    `pause_new_buys=True` 로 두어 **손절·롤링 익절·장마감 청산만 계속** 돌고 신규 매수는 안 한다.
+    옵션을 주지 않으면 예전처럼 즉시 완전 OFF.
     """
     st = _state()
     s = settings()
@@ -1093,8 +1196,6 @@ def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False):
     kept = [p for p in st["positions"] if keep_domino2 and int(p.get("domino") or 0) >= 2]
     kept_ids = {id(p) for p in kept}
     failed = [p for p in st["positions"] if id(p) not in kept_ids]
-    st["enabled"] = False
-    st["off_reason"] = reason
     parts = []
     if acts:
         parts.append(f"{len(acts)}종목 청산")
@@ -1102,16 +1203,36 @@ def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False):
         parts.append(f"도미노 2+ {len(kept)}종목은 남김")
     if failed:
         parts.append(f"{len(failed)}종목 청산 실패")
-    st["note"] = "⏸️ 정지됨 (OFF) — " + (" · ".join(parts) if parts else "보유 없음")
-    _log("off", why=reason, cleared=len(acts), kept=len(kept))
+    # 이미 일일 손실한도로 자동 OFF 된 경우에는 감시 유지로 되살리지 않는다
+    limit_hit = "손실한도" in (st.get("off_reason") or "")
+    monitor = bool(kept) and bool(keep_monitor) and not limit_hit
+    if monitor:
+        st["enabled"] = True
+        _ensure()["settings"]["pause_new_buys"] = True
+        st["off_reason"] = ""
+        st["note"] = ("⏸️ 신규 매수만 정지 — " + (" · ".join(parts) if parts else "보유 없음") +
+                      " · 남은 종목 손절·롤링 익절은 계속 감시해요")
+        _log("pause", why="긴급 청산 뒤 감시 유지 (신규 매수만 정지)", kept=len(kept))
+    else:
+        st["enabled"] = False
+        _ensure()["settings"]["pause_new_buys"] = False
+        st["off_reason"] = reason
+        st["note"] = "⏸️ 정지됨 (OFF) — " + (" · ".join(parts) if parts else "보유 없음")
+        _log("off", why=reason, cleared=len(acts), kept=len(kept))
     _save()
-    _stop_evt.set()
+    if st["enabled"]:
+        _stop_evt.clear()
+        if AUTOLOOP:
+            _ensure_loop()
+    else:
+        _stop_evt.set()
     return {"ok": True, "sold": acts, "left": len(st["positions"]),
+            "enabled": bool(st["enabled"]), "paused": bool(st["enabled"]),
             "kept": [{"code": p.get("code"), "name": p.get("name"),
                       "qty": int(p.get("qty") or 0),
                       "domino": int(p.get("domino") or 0)} for p in kept],
             "failed": [{"code": p.get("code"), "name": p.get("name")} for p in failed],
-            "keep_domino2": bool(keep_domino2),
+            "keep_domino2": bool(keep_domino2), "keep_monitor": bool(keep_monitor),
             "settings": s, "note": st["note"]}
 
 

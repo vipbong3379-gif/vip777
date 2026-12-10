@@ -506,6 +506,9 @@
   .posrow .rt{flex:0 0 auto; text-align:right; font-family:"JetBrains Mono",ui-monospace,monospace;
     font-size:13.5px; font-weight:800}
   .posrow .rt small{display:block; font-size:9.5px; color:var(--dim); font-weight:600}
+  .posrow .nm small.roll{display:block; margin-top:3px; color:var(--accent); font-size:9.5px;
+    font-weight:800; font-family:"JetBrains Mono",ui-monospace,monospace; white-space:normal; line-height:1.4}
+  .posrow .nm small.roll.dim{color:var(--dim); font-weight:600}
   .logrow{display:flex; gap:7px; align-items:baseline; font-size:11px; padding:5px 0;
     border-top:1px solid var(--line); color:var(--muted)}
   .logrow:first-child{border-top:0}
@@ -526,6 +529,16 @@
   .empty2{padding:16px 4px; text-align:center; color:var(--dim); font-size:11.5px; line-height:1.6}
   .rbtn.ghost{width:100%; margin-top:8px; margin-bottom:6px; background:var(--panel); color:var(--muted)}
   .sbtn.ghost{background:transparent; color:var(--muted)}
+  .alertopts{margin-top:6px}
+  .pausewrap{margin-top:11px; border-top:1px solid var(--line); padding-top:10px}
+  .pausebtn{width:100%; border:1px solid rgba(255,176,32,.45); background:rgba(255,176,32,.10);
+    color:var(--accent); font-family:inherit; font-size:12px; font-weight:800; padding:10px 6px;
+    border-radius:10px; cursor:pointer; line-height:1.35}
+  .pausebtn:active{transform:scale(.995)}
+  .pausebtn[aria-pressed="true"]{border-color:rgba(46,230,168,.55); background:rgba(46,230,168,.12); color:var(--ok)}
+  .pausewrap .thint{font-size:10px; color:var(--dim); margin-top:6px; line-height:1.5}
+  .pausewrap .thint b{color:var(--text)}
+  .tstate.on-live .pausebtn{border-color:rgba(255,176,32,.5)}
 
   /* ---------- 🔐 실전 잠금 PIN · 매수 시작 시간 ---------- */
   .pinrow{display:flex; align-items:center; gap:8px; margin-top:8px}
@@ -897,6 +910,16 @@
           <button type="button" class="yes" id="tonpinok">🔴 실전 가동 시작</button>
         </div>
       </div>
+      <div class="pausewrap" id="tpausewrap" hidden>
+        <button type="button" class="pausebtn" id="tpause" aria-pressed="false">⏸️ 신규 매수만 정지 (보유 감시 중)</button>
+        <div class="thint" id="tpausehint">켜면 새 종목은 안 사고, 보유 종목 <b>손절·📈 롤링 익절·15:15 청산</b>만 계속 감시해요.</div>
+        <div class="pinrow" id="tresumepinrow" hidden>
+          <label for="tresumepin">🔐 PIN (매수 재개)</label>
+          <input id="tresumepin" type="password" inputmode="text" maxlength="12"
+                 autocomplete="current-password" placeholder="PIN">
+        </div>
+        <div class="pinerr" id="tpauseerr" hidden></div>
+      </div>
     </div>
 
     <div class="tcard">
@@ -907,6 +930,11 @@
         <input id="tmaxpos" type="number" inputmode="numeric" min="1" max="5" step="1"><span class="unit">개</span></div>
       <div class="frow"><label for="tstop">손절 기준</label>
         <input id="tstop" type="number" inputmode="decimal" min="-20" max="-0.5" step="0.5"><span class="unit">%</span></div>
+      <div class="frow"><label for="trolltrig">📈 롤링 익절 시작</label>
+        <input id="trolltrig" type="number" inputmode="decimal" min="0" max="30" step="0.5"><span class="unit">%</span></div>
+      <div class="frow"><label for="trolldrop">📈 고점 대비 하락</label>
+        <input id="trolldrop" type="number" inputmode="decimal" min="0.5" max="15" step="0.5"><span class="unit">%p</span></div>
+      <div class="thint" id="trollhint">예: 시작 <b>+5%</b> · 하락 <b>-2%p</b> → <b>+8.5%</b>까지 올랐다가 <b>+6.5%</b> 이하로 내려오면 시장가 익절. 시작 0 = 롤링 끔.</div>
       <div class="frow"><label for="tlimit">일일 손실한도</label>
         <input id="tlimit" type="number" inputmode="numeric" min="-1000000" step="10000"><span class="unit">원</span></div>
       <label class="tgrow"><input type="checkbox" id="tHdomino">
@@ -979,9 +1007,13 @@
       <div id="tlog"></div>
     </div>
 
-    <label class="tgrow" id="tkeeprow"><input type="checkbox" id="tkeepdom">
-      <span>☑ <b>도미노 2개 이상은 남기고</b> 나머지만 청산 — 긴급 청산 옵션</span></label>
-    <button class="panic" id="tpanic" type="button">🚨 긴급 전체 청산 &amp; OFF</button>
+    <div class="alertopts" id="talertopts">
+      <label class="tgrow" id="tkeeprow"><input type="checkbox" id="tkeepdom">
+        <span>☑ <b>도미노 2개 이상은 남기고</b> 나머지만 청산 — 긴급 청산 옵션</span></label>
+      <label class="tgrow" id="tkeepmonrow" hidden><input type="checkbox" id="tkeepmon" checked>
+        <span>남은 도미노 종목 <b>감시 유지</b> — 신규 매수만 정지하고 손절·롤링 익절은 계속 (해제하면 완전 OFF)</span></label>
+      <button class="panic" id="tpanic" type="button">🚨 긴급 전체 청산 &amp; OFF</button>
+    </div>
     <button class="rbtn ghost" id="treset" type="button">🧪 가상 계좌 초기화</button>
     <div class="errbox" id="terr"></div>
   </div>
@@ -2855,6 +2887,10 @@
     var b = $("tonpinerr"); if (!b) return;
     b.hidden = !msg; b.textContent = msg || "";
   }
+  function tPauseErr(msg){
+    var b = $("tpauseerr"); if (!b) return;
+    b.hidden = !msg; b.textContent = msg || "";
+  }
   function tLoad(silent){
     return api("GET", "trader/status").then(function(d){
       if (!d || !d.ok) throw new Error((d && d.error) || "상태를 못 받았어요");
@@ -2885,18 +2921,27 @@
   function tRender(){
     var d = T.data; if (!d) return;
     var s = d.settings, live = d.mode === "live";
+    var paused = !!d.paused && !!d.enabled;
     var st = $("tstate"), lbl = $("tstatelabel"), sw = $("tswitch");
     st.className = "tstate " + (d.enabled ? (live ? "on-live" : "on-paper") : "off");
     lbl.textContent = d.enabled
-      ? (live ? "🔴 실전 가동 중 (실계좌)" : "🟢 가동 중 (가상)")
+      ? (paused ? (live ? "⏸️ 실전 · 신규 매수 정지" : "⏸️ 신규 매수만 정지 (보유 감시 중)")
+                : (live ? "🔴 실전 가동 중 (실계좌)" : "🟢 가동 중 (가상)"))
       : "⏸️ 정지됨 (OFF)";
     sw.setAttribute("aria-pressed", d.enabled ? "true" : "false");
     sw.setAttribute("aria-checked", d.enabled ? "true" : "false");
     sw.setAttribute("aria-label", d.enabled ? "자동매매 끄기" : "자동매매 켜기");
     var sub;
-    if (d.enabled){
+    if (d.enabled && paused){
+      sub = "⏸️ 신규 매수만 정지 — 보유 " + num(d.count) + "종목 손절·📈 롤링 익절·" +
+            s.eod_exit + " 청산은 계속 감시 중";
+      sub += (live ? " · 💰 실전" : " · 🧪 가상");
+      if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
+    } else if (d.enabled){
       sub = (live ? "💰 실전 · " : "🧪 가상 · ") + s.entry_start + "~" + s.entry_end +
             " 매수 탐색 · 손절 " + s.stop_pct + "% · " + s.eod_exit + " 청산";
+      if (Number(s.rolling_trigger_pct) > 0)
+        sub += " · 📈 롤링 +" + s.rolling_trigger_pct + "%→-" + s.rolling_drop_pct + "%p";
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
       if (live && s.entry_start < "09:00") sub += " · KRX 09:00 대기";
       if (d.engine && d.engine.buy_busy) sub += " · 후보 판정 중…";
@@ -2909,6 +2954,18 @@
       sub = "스위치를 켜면 3분마다 후보를 찾아 매수합니다." + (live ? " (💰 실전 모드 선택됨)" : "");
     }
     $("tstatesub").textContent = sub;
+
+    /* ⏸️ 신규 매수만 정지 — 가동 중일 때만 보인다 */
+    $("tpausewrap").hidden = !d.enabled;
+    var pb = $("tpause");
+    pb.setAttribute("aria-pressed", paused ? "true" : "false");
+    pb.textContent = paused ? (live ? "▶️ 신규 매수 재개 (🔐 PIN)" : "▶️ 신규 매수 재개")
+                            : "⏸️ 신규 매수만 정지 (보유 감시 중)";
+    $("tresumepinrow").hidden = !(paused && live);
+    $("tpausehint").textContent = paused
+      ? "지금은 새 종목을 사지 않고, 남은 종목의 손절·📈 롤링 익절·" + s.eod_exit + " 청산만 감시 중이에요."
+      : "켜면 새 종목은 안 사고, 보유 종목 손절·📈 롤링 익절·15:15 청산만 계속 감시해요.";
+    if (!paused){ $("tresumepin").value = ""; tPauseErr(""); }
 
     var mb = $("tmodes").querySelectorAll("button[data-mode]");
     for (var i = 0; i < mb.length; i++)
@@ -2937,6 +2994,8 @@
       tSet("tbudget", s.budget_per_stock);
       tSet("tmaxpos", s.max_positions);
       tSet("tstop", s.stop_pct);
+      tSet("trolltrig", s.rolling_trigger_pct);
+      tSet("trolldrop", s.rolling_drop_pct);
       tSet("tlimit", s.daily_loss_limit);
       $("tHdomino").checked = !!s.hold_domino_overnight;
     }
@@ -2951,10 +3010,17 @@
     } else {
       box.innerHTML = ps.map(function(p){
         var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
+        var roll = "";
+        if (p.rolling_active)
+          roll = '<small class="roll">📈 롤링 활성(고점 ' + sign(p.peak_pct) + '% → 청산선 ' +
+                 sign(p.rolling_line) + '%)</small>';
+        else if (p.peak_pct >= 1)
+          roll = '<small class="roll dim">📈 고점 ' + sign(p.peak_pct) + '% (롤링 +' +
+                 p.rolling_trigger_pct + '%부터)</small>';
         return '<div class="posrow"><div class="nm">' + esc(p.name) +
           '<small>' + esc(p.code) + ' · ' + num(p.qty) + '주 · 평단 ' + num(p.entry_price) + '원' +
           (p.domino ? ' · 🔗' + p.domino + '/4' : '') + (p.mode === "live" ? ' · 💰실전' : '') +
-          (p.price_stale ? ' · 시세지연' : '') + '</small></div>' +
+          (p.price_stale ? ' · 시세지연' : '') + '</small>' + roll + '</div>' +
           '<div class="rt ' + cls + '">' + sign(p.ret_pct) + '%' +
           '<small>' + sign(p.pnl, 0) + '원 · ' + num(p.price) + '원</small></div></div>';
       }).join("");
@@ -2975,7 +3041,7 @@
       if (e.side === "buy") tag = '<span class="tag buy">매수</span>';
       else if (e.side === "sell") tag = '<span class="tag sell">매도</span>';
       else if (e.side === "error") tag = '<span class="tag sell">오류</span>';
-      else tag = '<span class="tag sys">' + esc({on:"ON", off:"OFF", mode:"모드", reset:"초기화", skip:"건너", pin:"PIN", wait:"대기"}[e.side] || "알림") + '</span>';
+      else tag = '<span class="tag sys">' + esc({on:"ON", off:"OFF", mode:"모드", reset:"초기화", skip:"건너", pin:"PIN", wait:"대기", rolling:"롤링", pause:"매수정지", resume:"매수재개"}[e.side] || "알림") + '</span>';
       var am = "";
       if (e.side === "sell" && e.pnl != null)
         am = '<span class="am ' + (e.pnl > 0 ? "up" : (e.pnl < 0 ? "down" : "")) + '">' + sign(e.pnl, 0) + '원</span>';
@@ -3024,6 +3090,8 @@
       budget_per_stock: Number($("tbudget").value || 0),
       max_positions: Number($("tmaxpos").value || 0),
       stop_pct: Number($("tstop").value || 0),
+      rolling_trigger_pct: Number($("trolltrig").value || 0),
+      rolling_drop_pct: Number($("trolldrop").value || 0),
       daily_loss_limit: Number($("tlimit").value || 0),
       hold_domino_overnight: !!$("tHdomino").checked,
       entry_start: tEntryStart()
@@ -3124,7 +3192,9 @@
     }, 4000);
   }
   function tPanicLabel(){
-    return $("tkeepdom").checked ? "🚨 도미노 2+ 빼고 청산 & OFF" : "🚨 긴급 전체 청산 & OFF";
+    if (!$("tkeepdom").checked) return "🚨 긴급 전체 청산 & OFF";
+    return $("tkeepmon").checked ? "🚨 도미노 2+ 빼고 청산 (감시 유지)"
+                                   : "🚨 도미노 2+ 빼고 청산 & OFF";
   }
   $("tswitch").addEventListener("click", function(){
     var d = T.data; if (!d) return;
@@ -3137,6 +3207,34 @@
     }
     T.pendingOn = false;
     tToggle(!d.enabled);
+  });
+  $("tpause").addEventListener("click", function(){
+    var d = T.data; if (!d) return;
+    tErr(""); tPauseErr("");
+    var live = d.mode === "live";
+    var paused = !!d.paused;
+    function send(pin){
+      var b = $("tpause"); b.disabled = true;
+      var body = {pause_new_buys: !paused};
+      if (pin) body.pin = pin;
+      api("POST", "trader/toggle", body).then(function(r){
+        if (!r || !r.ok){ tPauseErr((r && r.error) || "바꾸지 못했어요"); return; }
+        $("tresumepin").value = "";
+        T.data = r; tRender();
+      }).catch(function(e){ tPauseErr("오류: " + (e && e.message ? e.message : e)); })
+        .then(function(){ b.disabled = false; tRender(); });
+    }
+    if (!paused){ send(null); return; }          /* ⏸️ 정지 = 위험을 줄이는 쪽 → PIN 없이 */
+    if (live){
+      var pin = ($("tresumepin").value || "").trim();
+      if (!pin){
+        $("tresumepinrow").hidden = false;
+        tPauseErr("🔐 실전 매수 재개는 PIN이 필요해요");
+        setTimeout(function(){ var el = $("tresumepin"); if (el) el.focus(); }, 40);
+        return;
+      }
+      send(pin);
+    } else send(null);
   });
   $("tmodes").addEventListener("click", function(e){
     var b = e.target.closest("button[data-mode]");
@@ -3203,7 +3301,7 @@
     if (!f.hidden){ var el = $("toldpin"); if (el) el.focus(); }
   });
   $("tpinsave2").addEventListener("click", tChangePin);
-  ["tbudget", "tmaxpos", "tstop", "tlimit"].forEach(function(id){
+  ["tbudget", "tmaxpos", "tstop", "trolltrig", "trolldrop", "tlimit"].forEach(function(id){
     $(id).addEventListener("input", function(){ T.dirty = true; });
   });
   $("tHdomino").addEventListener("change", function(){ T.dirty = true; });
@@ -3217,20 +3315,23 @@
   });
   $("tpanic").addEventListener("click", function(){
     var keep = $("tkeepdom").checked;
+    var monitor = keep && $("tkeepmon").checked;
     var label = tPanicLabel();
-    var armed = keep ? "⚠️ 한 번 더 누르면 도미노 2+ 빼고 청산합니다 (4초)"
+    var armed = keep ? (monitor ? "⚠️ 한 번 더 누르면 도미노 2+ 빼고 청산 · 남은 종목은 감시 계속 (4초)"
+                                : "⚠️ 한 번 더 누르면 도미노 2+ 빼고 청산합니다 (4초)")
                      : "⚠️ 한 번 더 누르면 전부 청산합니다 (4초)";
     tArm($("tpanic"), label, function(){
       tErr("");
       var b = $("tpanic"); b.disabled = true;
-      api("POST", "trader/flatten", {keep_domino2: keep}).then(function(d){
+      api("POST", "trader/flatten", {keep_domino2: keep, keep_monitor: monitor}).then(function(d){
         if (!d || !d.ok){ tErr((d && d.error) || "청산에 실패했어요"); return; }
         T.data = d; tRender();
         var sold = (d.sold || []).length, kept = (d.kept || []).length;
         var failed = (d.failed || []).length;
         $("tstatesub").textContent = (keep ? "🚨 긴급 청산(도미노 2+ 제외) — " : "🚨 긴급 청산 — ") +
-          sold + "종목 정리하고 OFF 했어요" +
+          sold + "종목 정리했어요" +
           (kept ? " · 도미노 2+ " + kept + "종목은 남김" : "") +
+          (d.enabled && d.paused ? " · 감시 계속(신규 매수만 정지)" : " · OFF") +
           (failed ? " (못 팔린 " + failed + "종목 있음)" : "");
       }).catch(function(e){ tErr("청산 오류: " + (e && e.message ? e.message : e)); })
         .then(function(){ b.disabled = false; b.textContent = tPanicLabel(); });
@@ -3241,6 +3342,10 @@
     clearTimeout(T.armTimer);
     b.removeAttribute("data-armed");
     b.textContent = tPanicLabel();
+    $("tkeepmonrow").hidden = !$("tkeepdom").checked;
+  });
+  $("tkeepmon").addEventListener("change", function(){
+    $("tpanic").textContent = tPanicLabel();
   });
   $("treset").addEventListener("click", function(){
     tArm($("treset"), "🧪 가상 계좌 초기화", function(){

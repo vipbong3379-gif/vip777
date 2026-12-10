@@ -15,6 +15,9 @@
  9) 키움 kt00004(계좌) · kt10000(매수) · kt10001(매도) mock 검증
 10) 🔐 실전 잠금 PIN — 실전 차단·해시 저장·5회 잠금·PIN 으로 전환/ON·끄기/청산은 PIN 없이
 11) 🚨 긴급 청산 `keep_domino2` — 도미노 2+ 만 남기고 나머지 매도 + OFF
+12) 📈 롤링(트레일링) 익절 — +5% 활성 → 고점 대비 -2%p 에서 매도 · 0 이면 끔
+13) ⏸️ 신규 매수만 정지(`pause_new_buys`) — 매수만 건너뛰고 손절·롤링 감시는 계속 · 실전 재개는 PIN
+14) 🚨 긴급 청산 `keep_monitor` — 남긴 도미노 종목 감시 유지(신규 매수만 정지)
 
 실행:  python3 tests/test_trader.py      (또는 pytest tests -q)
 """
@@ -132,15 +135,18 @@ def test_hard_limits_cannot_be_exceeded():
     fresh()
     s = trader.update_settings({"budget_per_stock": 9999999, "max_positions": 99,
                                 "stop_pct": -99, "daily_loss_limit": -5,
-                                "entry_start": "99:99"})
+                                "entry_start": "99:99", "rolling_trigger_pct": 99,
+                                "rolling_drop_pct": 0})
     assert s["budget_per_stock"] == 500000, "1종목 금액 상한 50만원 강제"
     assert s["max_positions"] == 5, "최대 보유 상한 5종목 강제"
     assert s["stop_pct"] == -20.0
     assert s["daily_loss_limit"] == -1000
     assert s["entry_start"] == "09:15", "잘못된 시각은 기본값으로"
+    assert s["rolling_trigger_pct"] == 30.0, "롤링 시작 상한 30%"
+    assert s["rolling_drop_pct"] == 0.5, "롤링 하락 하한 0.5%p"
     s2 = trader.update_settings({"budget_per_stock": 1000})
     assert s2["budget_per_stock"] == trader.MIN_BUDGET
-    print("  ✓ 설정 상한(50만원·5종목) 서버가 강제 · 잘못된 값은 기본값")
+    print("  ✓ 설정 상한(50만원·5종목·롤링 30%/0.5%p) 서버가 강제 · 잘못된 값은 기본값")
 
 
 # --------------------------------------------------------------------- 2) 토글
@@ -781,6 +787,227 @@ def test_settings_survive_reload_and_off_on_restart():
     assert snap["enabled"] is False, "재시작 뒤에는 반드시 OFF"
     assert "다시 시작" in snap["off_reason"]
     print("  ✓ 설정은 남고 재시작 뒤 자동매매는 OFF")
+
+
+# --------------------------------------------------------------------- 8) 📈 롤링
+
+def test_rolling_breakeven_sequence():
+    """+4.9% 미활성 → +6.0% 활성 → +4.5% 유지 → +4.0% 익절 매도."""
+    fresh()
+    _buy_one(price=10000)                                     # 10주 = 10만원
+
+    def px(p):
+        trader._price_fn = lambda code, market=None: p
+
+    px(10490)                                                 # +4.9%
+    assert trader._sell_pass(at(10, 0)) == []
+    p = trader.snapshot()["positions"][0]
+    assert p["rolling_active"] is False and p["peak_pct"] == 4.9, p
+
+    px(10600)                                                 # +6.0% → 롤링 시작
+    assert trader._sell_pass(at(10, 1)) == []
+    p = trader.snapshot()["positions"][0]
+    assert p["rolling_active"] is True and p["peak_pct"] == 6.0, p
+    assert p["rolling_line"] == 4.0, p
+    rolled = [e for e in trader.snapshot()["log"] if e["side"] == "rolling"]
+    assert len(rolled) == 1 and "롤링 시작" in rolled[0]["why"], rolled
+
+    px(10450)                                                 # +4.5% — 청산선 위
+    assert trader._sell_pass(at(10, 2)) == [], "청산선(+4.0%) 위에서는 들고 간다"
+    assert trader.snapshot()["positions"][0]["peak_pct"] == 6.0
+
+    px(10400)                                                 # +4.0% → 익절
+    acts = trader._sell_pass(at(10, 3))
+    assert len(acts) == 1 and "롤링" in acts[0]["why"], acts
+    snap = trader.snapshot()
+    assert snap["count"] == 0
+    assert snap["today"]["realized"] == 4000, snap["today"]
+    print("  ✓ +4.9% 미활성 → +6.0% 활성(청산선 +4.0%) → +4.5% 유지 → +4.0% 롤링 익절")
+
+
+def test_rolling_peak_keeps_rising():
+    """고점이 더 올라가면 청산선도 같이 올라간다(고점 +8.5% → +6.5%)."""
+    fresh()
+    _buy_one(price=10000)
+    trader._price_fn = lambda code, market=None: 10600
+    trader._sell_pass(at(10, 0))
+    trader._price_fn = lambda code, market=None: 10850
+    trader._sell_pass(at(10, 1))
+    p = trader.snapshot()["positions"][0]
+    assert p["peak_pct"] == 8.5 and p["rolling_line"] == 6.5, p
+    trader._price_fn = lambda code, market=None: 10800           # +8.0% — 아직
+    assert trader._sell_pass(at(10, 2)) == []
+    trader._price_fn = lambda code, market=None: 10650           # +6.5% — 청산선
+    acts = trader._sell_pass(at(10, 3))
+    assert len(acts) == 1 and "고점 +8.50%" in acts[0]["why"], acts
+    print("  ✓ 고점 갱신 +8.5% → 청산선 +6.5% · +6.5% 에서 익절")
+
+
+def test_rolling_disabled_when_trigger_zero():
+    fresh(rolling_trigger_pct=0)
+    _buy_one(price=10000)
+    for p in (10800, 10400, 10200):
+        trader._price_fn = lambda code, market=None, _p=p: _p
+        assert trader._sell_pass(at(10, 0)) == [], "롤링 시작 0 = 롤링 끔"
+    snap = trader.snapshot()
+    assert snap["count"] == 1 and snap["positions"][0]["rolling_active"] is False
+    print("  ✓ rolling_trigger_pct=0 — 롤링 익절 끔(손절·장마감만)")
+
+
+# --------------------------------------------------------------------- 9) ⏸️ 매수만 정지
+
+def test_pause_new_buys_skips_buy_but_keeps_stop_loss():
+    fresh()
+    hooks(cands=[cand("000001")], res=ultra_res(price=10000))
+    on()
+    assert len(trader._buy_pass(at(9, 30))) == 1
+    snap = trader.set_pause(True)
+    assert snap["enabled"] is True and snap["paused"] is True, snap["note"]
+    assert snap["engine"]["paused"] is True
+
+    trader._candidates_fn = lambda: [cand("000009")]          # 새 후보가 와도
+    assert trader._buy_pass(at(9, 35)) == [], "신규 매수만 정지 → 매수 안 함"
+    assert trader.snapshot()["count"] == 1
+    assert any(e["side"] == "pause" for e in trader.snapshot()["log"])
+
+    trader._price_fn = lambda code, market=None: 9700           # -3%
+    acts = trader._sell_pass(at(10, 0))
+    assert len(acts) == 1 and "손절" in acts[0]["why"], acts
+    snap = trader.snapshot()
+    assert snap["count"] == 0 and snap["paused"] is True, "감시는 매도 뒤에도 계속"
+
+    assert trader.set_pause(False)["paused"] is False            # 🧪 가상 재개는 PIN 없이
+    print("  ✓ ⏸️ 매수만 정지 — 매수 건너뜀 · 손절 감시 계속 · 가상 재개는 PIN 없이")
+
+
+def test_pause_keeps_rolling_exit():
+    fresh()
+    _buy_one(price=10000)
+    trader.set_pause(True)
+    trader._price_fn = lambda code, market=None: 10600
+    trader._sell_pass(at(10, 0))
+    p = trader.snapshot()["positions"][0]
+    assert p["rolling_active"] is True
+    trader._price_fn = lambda code, market=None: 10350           # +3.5% < +4.0%
+    acts = trader._sell_pass(at(10, 1))
+    assert len(acts) == 1 and "롤링" in acts[0]["why"], acts
+    print("  ✓ 매수 정지 중에도 📈 롤링 익절은 그대로 돌아간다")
+
+
+def test_pause_reset_by_main_switch():
+    fresh()
+    _buy_one(price=10000)
+    trader.set_pause(True)
+    assert trader.snapshot()["paused"] is True
+    trader.set_enabled(False)
+    snap = trader.snapshot()
+    assert snap["enabled"] is False and snap["paused"] is False, "OFF 면 매수 정지도 풀린다"
+    trader.set_pause(True)                                       # OFF 상태에서 감시만 켜기
+    snap = trader.snapshot()
+    assert snap["enabled"] is True and snap["paused"] is True
+    trader.set_enabled(True)                                     # 완전 가동 = 매수 재개
+    snap = trader.snapshot()
+    assert snap["enabled"] is True and snap["paused"] is False
+    print("  ✓ OFF → 매수 정지 해제 · OFF에서 감시만 켜기 가능 · 다시 ON 은 매수 재개")
+
+
+def test_pause_live_resume_needs_pin():
+    fresh()
+    hooks(res=ultra_res(price=10000))
+    on()
+    trader._buy_pass(at(9, 30))
+    pin = live_on()                                              # 💰 실전으로 전환
+    assert trader.snapshot()["enabled"] is True
+    assert trader.set_pause(True)["paused"] is True              # 정지는 PIN 없이
+    try:
+        trader.set_pause(False)
+        raise AssertionError("PIN 없이 실전 매수가 재개됐어요")
+    except trader.PinError as e:
+        assert e.status == 403
+    assert trader.snapshot()["paused"] is True
+    assert trader.set_pause(False, pin=pin)["paused"] is False
+
+    trader.set_enabled(False)
+    try:
+        trader.set_pause(True)                                   # 실전에서 감시 엔진 새로 켜기
+        raise AssertionError("PIN 없이 실전 감시가 켜졌어요")
+    except trader.PinError as e:
+        assert e.status == 403
+    snap = trader.set_pause(True, pin=pin)
+    assert snap["enabled"] is True and snap["paused"] is True
+    print("  ✓ 실전: 매수 정지는 PIN 없이 · 매수 재개·감시 새로 켜기는 🔐 PIN")
+
+
+# --------------------------------------------------------------------- 10) 긴급 청산 + 감시 유지
+
+def test_flatten_keep_domino2_keep_monitor():
+    fresh(max_positions=3)
+    trader._candidates_fn = lambda: [cand("000001"), cand("000002"), cand("000003")]
+    trader._price_fn = lambda code, market=None: 10000
+    dom = {"000001": ("10_5", "15_10", "30_15"),     # 3/4
+           "000002": ("10_5",),                       # 1/4
+           "000003": ("10_5", "15_10")}                # 2/4
+    trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=dom[code])
+    on()
+    trader._buy_pass(at(9, 30))
+    assert trader.snapshot()["count"] == 3
+
+    trader._price_fn = lambda code, market=None: 10100
+    out = trader.flatten(keep_domino2=True, keep_monitor=True)
+    assert out["ok"] and [a["code"] for a in out["sold"]] == ["000002"], out["sold"]
+    assert out["enabled"] is True and out["paused"] is True, out
+    snap = trader.snapshot()
+    assert snap["enabled"] is True and snap["paused"] is True
+    assert sorted(p["code"] for p in snap["positions"]) == ["000001", "000003"]
+    assert "감시" in snap["note"], snap["note"]
+    assert any(e["side"] == "pause" for e in snap["log"])
+
+    trader._candidates_fn = lambda: [cand("000010")]            # 남았어도 신규 매수는 안 함
+    assert trader._buy_pass(at(10, 0)) == []
+
+    trader._price_fn = lambda code, market=None: 9700           # -3% → 둘 다 손절
+    acts = trader._sell_pass(at(10, 5))
+    assert len(acts) == 2 and all("손절" in a["why"] for a in acts), acts
+    snap = trader.snapshot()
+    assert snap["count"] == 0 and snap["enabled"] is True and snap["paused"] is True
+    print("  ✓ 긴급 청산 keep_monitor — 도미노 2+ 2종목만 남기고 계속 감시 · 매수는 정지")
+
+
+def test_flatten_keep_domino_no_monitor_is_off():
+    fresh(max_positions=2)
+    hooks(cands=[cand("000001"), cand("000003")], res=ultra_res(price=10000))
+    on()
+    trader._buy_pass(at(9, 30))
+    out = trader.flatten(keep_domino2=True)                      # 감시 유지 없이 = 완전 OFF
+    assert out["enabled"] is False and trader.snapshot()["enabled"] is False
+    assert trader.snapshot()["paused"] is False
+    print("  ✓ keep_monitor 없이 남긴 종목은 예전처럼 자동 감시 꺼짐(OFF)")
+
+
+def test_rolling_settings_live_need_pin():
+    fresh()
+    trader.set_pin(PIN)
+    trader.set_mode("live", pin=PIN)
+    for patch in ({"rolling_trigger_pct": 6}, {"rolling_drop_pct": 1.5}):
+        try:
+            trader.update_settings(patch)
+            raise AssertionError(f"PIN 없이 실전 롤링 설정이 바뀌었어요: {patch}")
+        except trader.PinError as e:
+            assert e.status == 403
+    s = trader.update_settings({"rolling_trigger_pct": 6, "rolling_drop_pct": 1.5}, pin=PIN)
+    assert s["rolling_trigger_pct"] == 6.0 and s["rolling_drop_pct"] == 1.5
+    print("  ✓ 실전에서 📈 롤링 설정 변경도 🔐 PIN 필수")
+
+
+def test_rolling_state_survives_reload():
+    fresh()
+    _buy_one(price=10000)
+    trader._price_fn = lambda code, market=None: 10600
+    trader._sell_pass(at(10, 0))
+    trader.reload()
+    p = trader.snapshot()["positions"][0]
+    assert p["peak_pct"] == 6.0 and p["rolling_active"] is True, p
+    print("  ✓ 고점(peak)·롤링 활성 상태는 서버 재시작 뒤에도 남는다")
 
 
 def main():
