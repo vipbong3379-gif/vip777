@@ -1942,7 +1942,8 @@
         syncTfbar();
       }
       rstHint(scope === "all" ? "포착 목록을 모두 비웠어요."
-        : ("리셋했어요 · " + tfs.map(tfLabel).join("·") + " 결과를 지웠어요"));
+        : (d.changed ? ("리셋했어요 · " + tfs.map(tfLabel).join("·") + " 결과를 지웠어요")
+                     : (tfs.map(tfLabel).join("·") + " 포착은 이 스캔에 없어요")));
       render();
     }).catch(function(){ showErr("리셋하지 못했어요. 연결을 확인해 주세요."); });
   }
