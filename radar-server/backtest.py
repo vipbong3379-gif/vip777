@@ -4,8 +4,10 @@
  1. 전 시장 종목 목록(네이버) → 종목별 일봉(야후, 3개월) 을 받아 캐시에 둔다.
  2. 기준 날짜(D)의 등락률(+3% 이상) · 그 중 거래대금 상위 100 · 거래대금 상위 100/200
     으로 대상 종목을 고른다.
- 3. 대상 종목마다 키움 통합차트 분봉(5·10·15·30·60분)을 받아 **D일 15:30 봉까지만 잘라**
+ 3. 대상 종목마다 키움 통합차트 분봉(1·3·5·10·15·30·60분)을 받아 **D일 15:30 봉까지만 잘라**
     그 시점의 짝선 포착 여부를 판정한다(engine._run_plan 재사용).
+    1분봉은 최대 5페이지(약 4,500봉 = 최근 약 6일)까지만 닿아서, 더 오래된 날짜에서는
+    5↔3·3↔1 판정을 건너뛰고 결과에 한계로 표시한다.
  4. D일 종가(진입가) 대비 현재가 수익률·최고 수익률·최대 낙폭을 계산하고
     타임프레임별로 포착 수·승률·평균 수익률을 집계한다.
 
@@ -36,8 +38,9 @@ UNIV_TTL = 3600 * 6               # 전 시장 목록 6시간
 BT_CACHE_TTL = 3600 * 12          # 백테스트 분봉 캐시 12시간(과거 봉은 안 바뀐다)
 
 # 분봉별 '하루 봉 수' (통합차트 08~20시) — 필요한 페이지 수 계산용
-BARS_PER_DAY = {"5": 144, "10": 72, "15": 48, "30": 24, "60": 12}
-MAX_PAIR_LOW = {"5": 1110, "10": 1110, "15": 1110, "30": 1110, "60": 198}
+BARS_PER_DAY = {"5": 144, "3": 240, "1": 720, "10": 72, "15": 48, "30": 24, "60": 12}
+MAX_PAIR_LOW = {"5": 1110, "3": 1110, "1": 1665, "10": 1110, "15": 1110,
+                "30": 1110, "60": 198}
 
 UA = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -233,7 +236,10 @@ def _trading_days_between(d1, d2):
 
 
 def pages_for(tic, gap_days):
-    need = MAX_PAIR_LOW.get(str(tic), 400) + BARS_PER_DAY.get(str(tic), 48) * max(0, gap_days)
+    # 기준일 당일 봉(BARS_PER_DAY)도 필요한 양에 넣는다 — 1분봉 555↔1665 는
+    # MA(1,665) 를 당일 첫 봉에서도 봐야 해서 1,665 + 당일 720봉이 필요하다.
+    need = (MAX_PAIR_LOW.get(str(tic), 400)
+            + BARS_PER_DAY.get(str(tic), 48) * (1 + max(0, gap_days)))
     return max(1, min(5, int(math.ceil((need + 60) / 900.0))))
 
 
@@ -391,10 +397,20 @@ def _ret_stats(entry, daily_after, intra_after, cur_price=None):
     return out
 
 
+def _limit_why(key, sliced):
+    """그날 1분/3분봉이 없어 판정을 건너뛴 이유 — 화면에 한계로 적어 준다."""
+    if key in ("tf_5_3", "tf_3_1"):
+        one = len(sliced.get("1m") or [])
+        three = len(sliced.get("3m") or [])
+        if one <= 20 or (key == "tf_5_3" and three <= 20):
+            return ("1분봉 도달 한계 — 키움 1분봉 최대 5페이지(약 4,500봉 = 최근 약 6일)까지만")
+    return "봉 부족 (상장·거래일 부족)"
+
+
 def judge_stock(st, date_iso, day_gap, daily):
-    """한 종목: D일 15:30 까지로 잘라 7개 TF 판정 + 그 뒤 수익률."""
+    """한 종목: D일 15:30 까지로 잘라 9개 TF 판정 + 그 뒤 수익률."""
     code, market = st["code"], st["market"]
-    tics = tuple((t, pages_for(t, day_gap)) for t in ("60", "30", "15", "10", "5"))
+    tics = tuple((t, pages_for(t, day_gap)) for t in ("60", "30", "15", "10", "5", "3", "1"))
     try:
         kbars, source, errs = engine.fetch_kiwoom_bars(
             code, timeout=12.0, tics=tics, cache_ttl=BT_CACHE_TTL, cache_ns="bt")
@@ -409,6 +425,8 @@ def judge_stock(st, date_iso, day_gap, daily):
         "15m": [b for b in (kbars.get("15") or []) if b["t"] <= ct],
         "10m": [b for b in (kbars.get("10") or []) if b["t"] <= ct],
         "5m": [b for b in (kbars.get("5") or []) if b["t"] <= ct],
+        "3m": [b for b in (kbars.get("3") or []) if b["t"] <= ct],
+        "1m": [b for b in (kbars.get("1") or []) if b["t"] <= ct],
         "1d": [b for b in (daily or []) if _day(b["t"]) <= cut_date],
     }
     if not sliced["5m"] or not sliced["60m"]:
@@ -434,6 +452,7 @@ def judge_stock(st, date_iso, day_gap, daily):
             "bars": [(d or {}).get("bars_h"), (d or {}).get("bars_l")],
             "pairs_ok": len(supported),
             "pairs_all": len(rows),
+            "why": "" if supported else _limit_why(key, sliced),
         }
     entry = st.get("close")
     daily_after = [b for b in (daily or []) if _day(b["t"]) > cut_date]
@@ -475,6 +494,10 @@ def aggregate(rows):
             "avg_dd": round(sum(dds) / len(dds), 2) if dds else None,
             "today_break": len([r for r in caught if r["tfs_map"][lab].get("today")]),
             "status": "ok" if cands else "부족",
+            "why": "" if cands else next(
+                (str(((r.get("tfs_map") or {}).get(lab) or {}).get("why") or "")
+                 for r in rows
+                 if ((r.get("tfs_map") or {}).get(lab) or {}).get("why")), ""),
         })
     return out
 

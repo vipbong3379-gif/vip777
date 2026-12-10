@@ -82,18 +82,18 @@
   .tfbar{display:flex; flex-wrap:wrap; gap:5px; margin:12px 0 0; padding:4px; background:var(--panel);
     border:1px solid var(--line); border-radius:13px}
   .tfbar button{
-    flex:1 1 calc(25% - 5px); min-width:0; border:0; background:transparent; color:var(--muted);
-    padding:9px 1px; border-radius:9px; font-size:11.5px; font-weight:700;
-    letter-spacing:-.03em;
+    flex:1 1 calc(20% - 4.4px); min-width:0; border:0; background:transparent; color:var(--muted);
+    padding:9px 0; border-radius:9px; font-size:11px; font-weight:700;
+    letter-spacing:-.04em;
     font-family:inherit; cursor:pointer; transition:.15s; white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis;
     display:flex; align-items:center; justify-content:center; gap:3px;
   }
   /* 탭마다 몇 종목이 포착됐는지 숫자 뱃지 */
   .tfbar .tfcnt{
-    flex:0 0 auto; min-width:15px; padding:0 3px; border-radius:5px;
+    flex:0 0 auto; min-width:14px; padding:0 2px; border-radius:5px;
     font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-    font-size:9.5px; font-weight:800; letter-spacing:0; line-height:14px;
+    font-size:9px; font-weight:800; letter-spacing:0; line-height:14px;
     background:var(--panel2); color:var(--dim); text-align:center;
   }
   .tfbar button[aria-pressed="true"] .tfcnt{background:rgba(0,0,0,.18); color:inherit; opacity:.9}
@@ -242,6 +242,8 @@
   .tf-tag.t30{color:#34d399; border-color:rgba(52,211,153,.42); background:rgba(52,211,153,.11)}
   .tf-tag.t15{color:#60a5fa; border-color:rgba(96,165,250,.42); background:rgba(96,165,250,.11)}
   .tf-tag.t10{color:#f472b6; border-color:rgba(244,114,182,.42); background:rgba(244,114,182,.11)}
+  .tf-tag.t5{color:#fb923c; border-color:rgba(251,146,60,.42); background:rgba(251,146,60,.11)}
+  .tf-tag.t3{color:#facc15; border-color:rgba(250,204,21,.38); background:rgba(250,204,21,.10)}
   .cbt.tf2{color:#a78bfa; border-color:rgba(167,139,250,.45); background:rgba(167,139,250,.10)}
   .pair{font-size:12px; font-weight:700}
   .pair .ar{color:var(--up)}
@@ -519,6 +521,8 @@
   .tfr .sub b{font-family:"JetBrains Mono",ui-monospace,monospace; font-weight:800; color:var(--text)}
   .tfr .sub b.up{color:var(--up)} .tfr .sub b.down{color:var(--down)}
   .tfr .barw{height:4px; border-radius:3px; background:var(--panel2); margin-top:7px; overflow:hidden}
+  .btmiss{margin:2px 2px 0; padding:8px 10px; border:1px dashed var(--line2); border-radius:10px;
+    font-size:10.5px; line-height:1.55; color:var(--dim)}
   .tfr .barw i{display:block; height:100%; border-radius:3px; background:var(--up)}
   .tfr .barw i.down{background:var(--down)}
   .tfr .crown{position:absolute; top:8px; right:10px; font-size:13px}
@@ -576,7 +580,7 @@
       </div>
       <div style="min-width:0">
         <h1>짝선 레이더</h1>
-        <div class="sub">8가중 이평선 · 주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5</div>
+        <div class="sub">8가중 이평선 · 주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5 · 5↔3 · 3↔1</div>
       </div>
     </div>
     <div class="badge-note live">
@@ -601,6 +605,8 @@
     <button data-tf="30_15" aria-pressed="false">30↔15<b class="tfcnt">0</b></button>
     <button data-tf="15_10" aria-pressed="false">15↔10<b class="tfcnt">0</b></button>
     <button data-tf="10_5" aria-pressed="false">10↔5<b class="tfcnt">0</b></button>
+    <button data-tf="5_3" aria-pressed="false">5↔3<b class="tfcnt">0</b></button>
+    <button data-tf="3_1" aria-pressed="false">3↔1<b class="tfcnt">0</b></button>
   </div>
   <div class="tfmatchwrap" id="tfmatchwrap" hidden>
     <button class="tfmatch" id="tfmatch" type="button" data-mode="and" aria-pressed="true">
@@ -696,13 +702,14 @@
       기준: 그날 <b>15:30 정규장 마감</b>까지의 봉으로 짝선 포착을 판정하고 <b>그날 종가에 진입</b>했다고 봅니다.<br>
       포착은 <b>당일 처음으로 상위TF 이평선을 아래→위로 뚫은 경우</b>만 — 당일 위에 있었다가 빠져 재돌파한 것·전일부터 위였던 것은 빠집니다.<br>
       수익률은 오늘 종가(장중이면 현재가) 기준 · 최고 수익률은 다음 날부터 오늘까지의 고가 · 최대 낙폭은 그 사이 최저가 기준입니다.<br>
-      5·10분봉은 과거 봉 수 한계(약 2~4주) 때문에 그보다 오래된 날짜는 일부 쌍이 <b>데이터 부족</b>으로 빠집니다. 참고용이며 투자 판단의 책임은 본인에게 있습니다.
+      5·10분봉은 과거 봉 수 한계(약 2~4주), 3분봉은 약 2주, <b>1분봉은 최대 5페이지(약 4,500봉 = 최근 약 6일)</b>까지만 닿아서
+      그보다 오래된 날짜는 <b>5↔3·3↔1</b>이 <b>데이터 부족</b>으로 빠집니다(성적표 아래에 한계 표시). 참고용이며 투자 판단의 책임은 본인에게 있습니다.
     </div>
   </div>
 
   <footer>
     8가중 이평선 = 거래량 × (1+모멘텀+추세+방향+이탈) 가중 이동평균<br>
-    7개 타임프레임(주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5) · 분봉은 키움 통합차트(KRX+NXT) 직접 수신<br>
+    9개 타임프레임(주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5 · 5↔3 · 3↔1) · 분봉은 키움 통합차트(KRX+NXT) 직접 수신<br>
     포착: 당일 처음 상위TF 종가가 MA(N)을 아래→위로 돌파 &amp; 하위TF 종가 &lt; MA(2N) · 당일 위→아래 재돌파·전일부터 위는 제외 · 참고용이며 투자 판단의 책임은 본인에게 있습니다.
   </footer>
 </div>
@@ -726,13 +733,16 @@
 (function(){
   "use strict";
   var BATCH = 10, WORKERS = 8;
-  var TF_ORDER = ["w_d", "d_120", "120_60", "60_30", "30_15", "15_10", "10_5"];
+  var TF_ORDER = ["w_d", "d_120", "120_60", "60_30", "30_15", "15_10", "10_5", "5_3", "3_1"];
   var TF_LABEL = {"w_d": "주↔일", "d_120": "일↔120", "120_60": "120↔60", "60_30": "60↔30",
-                  "30_15": "30↔15", "15_10": "15↔10", "10_5": "10↔5"};
+                  "30_15": "30↔15", "15_10": "15↔10", "10_5": "10↔5",
+                  "5_3": "5↔3", "3_1": "3↔1"};
   var TF_SHORT = {"w_d": "주봉", "d_120": "일봉", "120_60": "120분", "60_30": "60분",
-                  "30_15": "30분", "15_10": "15분", "10_5": "10분"};
+                  "30_15": "30분", "15_10": "15분", "10_5": "10분",
+                  "5_3": "5분", "3_1": "3분"};
   var TF_CLS = {"w_d": "tw", "d_120": "td", "120_60": "t120", "60_30": "t60",
-                "30_15": "t30", "15_10": "t15", "10_5": "t10"};
+                "30_15": "t30", "15_10": "t15", "10_5": "t10",
+                "5_3": "t5", "3_1": "t3"};
 
   /* 선택한 타임프레임 목록 — 비어 있으면 '전체' */
   function loadTfs(){
@@ -1553,7 +1563,7 @@
     $("sheet").setAttribute("aria-hidden", "false");
     $("sheet-title").textContent = "불러오는 중…";
     $("sheet-sub").textContent = code || "";
-    $("sheet-body").innerHTML = '<div class="loading"><span class="dotspin"></span>7개 타임프레임 짝선 전부 계산하는 중이에요</div>';
+    $("sheet-body").innerHTML = '<div class="loading"><span class="dotspin"></span>9개 타임프레임 짝선 전부 계산하는 중이에요</div>';
     D = { stock: null, tf: null, pairs: {}, cached: false,
           viewHi: D.viewHi || freshView(), viewLo: D.viewLo || freshView() };
     var today = todayStr();
@@ -3034,6 +3044,20 @@
         (s.today_break ? '<span>그날돌파 <b>' + s.today_break + '</b></span>' : '') + '</div>' +
         '<div class="barw"><i class="' + pctCls(s.avg_ret) + '" style="width:' + w.toFixed(1) + '%"></i></div>' +
         '</div>';
+    }
+    /* 산출이 안 된 타임프레임(1분봉 도달 한계 등)은 이유를 따로 적어 준다 */
+    var miss = (r.summary || []).filter(function(s){ return s.status !== "ok"; });
+    if (miss.length){
+      var byWhy = {};
+      miss.forEach(function(s){
+        var k = s.why || "봉 부족";
+        (byWhy[k] = byWhy[k] || []).push(tfLabel(s.tf));
+      });
+      var mh = "";
+      Object.keys(byWhy).forEach(function(k){
+        mh += '<div>• ' + esc(byWhy[k].join(" · ")) + ' — ' + esc(k) + '</div>';
+      });
+      h += '<div class="btmiss">이 날짜에서 산출하지 못한 타임프레임<br>' + mh + '</div>';
     }
     h += '</div>';
 

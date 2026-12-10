@@ -1,10 +1,11 @@
 """8가중 이평선 짝선 종가배팅 계산 엔진.
 
-- 야후 파이낸스에서 일봉(15년) + 60/30/15/5분봉을 받아
-  (10분봉은 5분봉에서, 주봉은 일봉에서 자체 집계)
+- 야후 파이낸스에서 일봉(15년) + 60/30/15/5분봉(+1분봉 7일)을 받아
+  (10분봉은 5분봉에서, 3분봉은 1분봉에서, 주봉은 일봉에서 자체 집계)
 - 8가중 이평선(거래량 x 모멘텀/추세/방향 가중)을 계산하고
-- 7개 타임프레임(주↔일 5배수, 일↔120 6배수, 120↔60, 60↔30,
-  30↔15, 15↔10, 10↔5)의 짝선(상위TF N ↔ 하위TF kN) 포착 여부를 판정한다.
+- 9개 타임프레임(주↔일 5배수, 일↔120 6배수, 120↔60, 60↔30,
+  30↔15, 15↔10, 10↔5, 5↔3(2배수), 3↔1(3배수))의 짝선(상위TF N ↔ 하위TF kN)
+  포착 여부를 판정한다.
 
 외부 의존성: requests 만 사용.
 """
@@ -31,6 +32,12 @@ PAIRS = [
     (111, 222), (222, 444), (333, 666), (444, 888), (555, 1110),
 ]
 PAIRS_12 = PAIRS[:12]          # 333↔666 까지 (30분봉 60일 한계)
+# 3분봉↔1분봉 (3배수) — 초단타용
+PAIRS_3_1 = [
+    (11, 33), (22, 66), (33, 99), (44, 132), (55, 165), (66, 198),
+    (77, 231), (88, 264), (99, 297),
+    (111, 333), (222, 666), (333, 999), (444, 1332), (555, 1665),
+]
 
 # 주봉↔일봉 (5배수)
 PAIRS_W = [
@@ -52,6 +59,7 @@ RANGE_MISMATCH_NOTE = "야후 60일(약 720봉) 제한 — 키움 API 연동 시
 NOTE_30M_60D = "30분봉 60일 한계 — 키움 API 연동 시 지원"
 NOTE_120M = "120분봉 60일 한계 — 키움 API 연동 시 지원"
 NOTE_120M_KC = "120분봉 한계 (키움 60분봉 3페이지 = 1,340봉)"
+NOTE_YH_1M = "야후 1분봉 7일 제한 — 키움 API 연동 시 지원"
 
 # 타임프레임 쌍 정의: 키, 라벨, 상위봉 길이(분), 하위봉 길이(분)
 TF_SPECS = (
@@ -62,6 +70,8 @@ TF_SPECS = (
     ("tf_30_15", "30_15", 30, 15),
     ("tf_15_10", "15_10", 15, 10),
     ("tf_10_5", "10_5", 10, 5),
+    ("tf_5_3", "5_3", 5, 3),
+    ("tf_3_1", "3_1", 3, 1),
 )
 TF_LABELS = {k: lab for k, lab, _h, _l in TF_SPECS}
 
@@ -146,8 +156,12 @@ def _day(ts: int) -> _dt.date:
 # 통합차트(ka10080, _AL = KRX+NXT)를 서울 중계 서버에서 받아 쓴다.
 # 토큰은 프론트엔드에 절대 넣지 않고, 백엔드 환경변수 또는 데이터 폴더의
 # relay.json(서버 내부 설정)에서만 읽는다.
-KC_TICS = (("60", 3), ("30", 2), ("15", 2), ("10", 2), ("5", 2))
-KC_MIN_PAGES = {"60": 2, "30": 2, "15": 2, "10": 2, "5": 2}
+# 3분봉은 555↔1110(1,110봉)+당일 240봉 → 2페이지(1,800봉)면 충분.
+# 1분봉은 555↔1665(1,665봉)+당일 720봉 → 3페이지(2,700봉)가 필요하다.
+KC_TICS = (("60", 3), ("30", 2), ("15", 2), ("10", 2), ("5", 2),
+           ("3", 2), ("1", 3))
+KC_MIN_PAGES = {"60": 2, "30": 2, "15": 2, "10": 2, "5": 2, "3": 1, "1": 2}
+KC_ROWS_PER_PAGE = 900        # ka10080 한 페이지 봉 수
 
 _relay_lock = threading.Lock()
 _relay_cfg = {}
@@ -317,10 +331,13 @@ def _kc_cache_ttl():
         return 300.0
 
 
-def _kc_cache_get(code, tic, ttl=None, ns=""):
+def _kc_cache_get(code, tic, ttl=None, ns="", min_pages=0, min_bars=0):
     """분봉 파일 캐시(짧은 TTL). 요청이 10초에서 끊겨도 받은 봉은 남겨 재사용한다.
 
     백테스트는 ns="bt" · 12시간 TTL 로 같은 종목 봉을 여러 날짜에 재사용한다.
+    다만 캐시 파일은 (종목, 분봉)만으로 구분되므로 **페이지 수도 함께 저장**하고,
+    요청한 페이지(min_pages)보다 짧게 받아 둔 파일은 과거 날짜에 재사용하지 않는다.
+    (짧은 최근 캐시를 먼 날짜에 쓰면 봉이 모자라 0봉으로 판정되는 결함 방지)
     """
     if ttl is None:
         ttl = _kc_cache_ttl()
@@ -335,16 +352,24 @@ def _kc_cache_get(code, tic, ttl=None, ns=""):
             return None
         with open(p, encoding="utf-8") as f:
             raw = json.load(f)
+        if min_pages:
+            try:
+                if int(raw.get("pages") or 0) < int(min_pages):
+                    return None
+            except Exception:  # noqa: BLE001
+                return None
         bars = [{"t": int(a[0]), "o": a[1], "h": a[2], "l": a[3], "c": a[4], "v": a[5]}
                 for a in raw.get("bars") or []]
         if not bars:
+            return None
+        if min_bars and len(bars) < int(min_bars):
             return None
         return bars, str(raw.get("code") or "")
     except Exception:  # noqa: BLE001
         return None
 
 
-def _kc_cache_put(code, tic, code_used, bars, ns=""):
+def _kc_cache_put(code, tic, code_used, bars, ns="", pages=0):
     d = _kc_cache_dir(ns)
     if not d or not bars:
         return
@@ -352,7 +377,7 @@ def _kc_cache_put(code, tic, code_used, bars, ns=""):
     tmp = p + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"code": code_used,
+            json.dump({"code": code_used, "pages": int(pages or 0), "n": len(bars),
                        "bars": [[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]] for b in bars]}, f)
         os.replace(tmp, p)
     except Exception:  # noqa: BLE001
@@ -428,14 +453,18 @@ def fetch_kiwoom_bars(code, timeout=5.0, deadline=None, tics=None,
                                       attempts=attempts, deadline=deadline))
         if len(b) < 30:
             raise ValueError(f"empty{len(b)}")
-        _kc_cache_put(code, tic, cd, b, ns=cache_ns)
+        # 실제로 받은 봉으로 덮은 페이지 수를 적는다 (중간에 cont-yn 이 끊긴 부분 캐시가
+        # '전부 받은 캐시'로 둔갑하지 않게).
+        implied = max(1, -(-len(b) // KC_ROWS_PER_PAGE))
+        _kc_cache_put(code, tic, cd, b, ns=cache_ns, pages=min(int(pages), implied))
         return b
 
     def wave(cd, items, attempts=3):
         got, err = {}, {}
         cached = {}
         for tic, pages in items:
-            c = _kc_cache_get(code, tic, ttl=cache_ttl, ns=cache_ns)
+            # 받아 둔 페이지가 요청보다 짧으면 백테스트처럼 과거 날짜로 쓰면 안 된다
+            c = _kc_cache_get(code, tic, ttl=cache_ttl, ns=cache_ns, min_pages=pages)
             if c:
                 cached[tic] = c
         got.update({t: v[0] for t, v in cached.items()})
@@ -660,6 +689,33 @@ def _merge(a, b):
         "c": b["c"],
         "v": a["v"] + b["v"],
     }
+
+
+def aggregate3(bars1):
+    """1분봉 -> 3분봉 (정각 3분 격자: 09:00, 09:03, …).
+
+    야후는 3분봉을 주지 않으므로 1분봉에서 직접 집는다. KST 는 UTC+9(540분 = 3의 배수)라
+    epoch 를 180초로 나눠도 한국시각 분 격자와 일치한다.
+    """
+    if not bars1:
+        return []
+    out = []
+    key = None
+    for b in bars1:
+        k = b["t"] - (b["t"] % 180)
+        if k != key:
+            out.append({"t": k, "o": b["o"], "h": b["h"], "l": b["l"],
+                        "c": b["c"], "v": b["v"]})
+            key = k
+            continue
+        m = out[-1]
+        if b["h"] > m["h"]:
+            m["h"] = b["h"]
+        if b["l"] < m["l"]:
+            m["l"] = b["l"]
+        m["c"] = b["c"]
+        m["v"] += b["v"]
+    return out
 
 
 # ---------------------------------------------------------------- indicators
@@ -1317,25 +1373,30 @@ def trade_value(bars_day, intraday=None):
 
 
 def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
-    """7개 타임프레임 판정. mode=kiwoom 이면 10분봉을 직접 쓰고 쌍 제한이 없다."""
+    """9개 타임프레임 판정. mode=kiwoom 이면 10분봉을 직접 쓰고 쌍 제한이 없다."""
     bars5 = bars.get("5m")
     bars15 = bars.get("15m")
     bars30 = bars.get("30m")
     bars60 = bars.get("60m")
+    bars1 = bars.get("1m")
     bars_day = bars.get("1d")
     if mode == "kiwoom":
         bars10 = bars.get("10m")
+        bars3 = bars.get("3m")
         bars120 = aggregate_grid(bars60, 120) if bars60 else None
         note_d120, lim_d120 = NOTE_120M_KC, 11
         note_60_30, lim_60_30 = None, None
         note_30_15, lim_30_15 = None, None
+        note_5_3, note_3_1 = None, None
         hi60 = aggregate_grid(bars30, 60) if bars30 else None
     else:
         bars10 = aggregate10(bars5) if bars5 else None
+        bars3 = bars.get("3m") or (aggregate3(bars1) if bars1 else None)
         bars120 = aggregate2(bars60) if bars60 else None
         note_d120, lim_d120 = NOTE_120M, 10
         note_60_30, lim_60_30 = RANGE_MISMATCH_NOTE, 12
         note_30_15, lim_30_15 = NOTE_30M_60D, 12
+        note_5_3, note_3_1 = NOTE_YH_1M, None    # 야후 1분봉은 7일(약 910 3분봉)까지만
         hi60 = aggregate2(bars30) if bars30 else None
     bars_wk = aggregate_week(bars_day) if bars_day else None
     # (tf키, 상위봉, 하위봉, 상위분, 하위분, 쌍, note, limit, 상위 kind, 하위 kind)
@@ -1349,6 +1410,8 @@ def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
          "intraday", "intraday"),
         ("tf_15_10", bars15, bars10, 15, 10, PAIRS, None, None, "intraday", "intraday"),
         ("tf_10_5", bars10, bars5, 10, 5, PAIRS, None, None, "intraday", "intraday"),
+        ("tf_5_3", bars5, bars3, 5, 3, PAIRS, note_5_3, None, "intraday", "intraday"),
+        ("tf_3_1", bars3, bars1, 3, 1, PAIRS_3_1, note_3_1, None, "intraday", "intraday"),
     )
     for key, hi, lo, hi_min, lo_min, pairs, note, limit, k_hi, k_lo in plan:
         if not hi or not lo or len(hi) <= 20 or len(lo) <= 20:
@@ -1367,16 +1430,18 @@ def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
 
 def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
                 chart_if_hits=False, code=None):
-    """야후 분봉으로 한 종목의 7개 타임프레임 + 일봉 거래대금."""
+    """야후 분봉으로 한 종목의 9개 타임프레임 + 일봉 거래대금."""
     out = {"symbol": symbol, "market": market, "errors": []}
     t0 = time.time()
     attempts = 3 if deadline is None else 2
-    with ThreadPoolExecutor(max_workers=5) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         jobs = {
             "60m": ex.submit(fetch_bars, symbol, "60m", "250d", timeout, attempts, deadline),
             "30m": ex.submit(fetch_bars, symbol, "30m", "60d", timeout, attempts, deadline),
             "15m": ex.submit(fetch_bars, symbol, "15m", "60d", timeout, attempts, deadline),
             "5m": ex.submit(fetch_bars, symbol, "5m", "60d", timeout, attempts, deadline),
+            # 1분봉은 야후도 7일까지만 준다 (3분봉은 이걸로 직접 집계)
+            "1m": ex.submit(fetch_bars, symbol, "1m", "7d", timeout, attempts, deadline),
             "1d": ex.submit(fetch_bars, symbol, "1d", "15y", timeout, attempts, deadline),
         }
         got = {}
@@ -1385,10 +1450,10 @@ def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
                 got[key] = fu.result()
             except Exception as e:  # noqa: BLE001
                 got[key] = None
-                if key != "1d":          # 거래대금 실패는 화면에서 '—'로만
+                if key not in ("1d", "1m"):      # 거래대금·초단타 실패는 화면에서 '—'로만
                     out["errors"].append(f"{key}:{e}")
     bars = {"60m": got.get("60m"), "30m": got.get("30m"), "15m": got.get("15m"),
-            "5m": got.get("5m"), "1d": got.get("1d")}
+            "5m": got.get("5m"), "1m": got.get("1m"), "1d": got.get("1d")}
     out["fetch_s"] = round(time.time() - t0, 2)
     out["source"] = "yahoo"
     tv = daily_trade_value(bars["1d"]) if bars["1d"] else {}
@@ -1415,7 +1480,8 @@ def scan_kiwoom(code, market, timeout=4.5, chart_points=0, deadline=None,
         out["source"] = source
         out["errors"].extend(ferr)
         bars = {"60m": kbars.get("60"), "30m": kbars.get("30"), "15m": kbars.get("15"),
-                "10m": kbars.get("10"), "5m": kbars.get("5"), "1d": None}
+                "10m": kbars.get("10"), "5m": kbars.get("5"),
+                "3m": kbars.get("3"), "1m": kbars.get("1"), "1d": None}
         try:
             bars["1d"] = daily_fu.result()
         except Exception as e:  # noqa: BLE001

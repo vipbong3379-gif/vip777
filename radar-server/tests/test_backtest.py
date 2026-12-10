@@ -64,6 +64,7 @@ def day_range(n, end=None):
 
 DAYS = day_range(300, dt.date(2026, 12, 9))     # 일봉·주봉용 (주↔일까지 보려면 길게)
 MIN_DAYS = DAYS[-60:]                           # 분봉용 (최근 60거래일)
+SHORT_DAYS = MIN_DAYS[-6:]                      # 초단타(3·1분)용 — 1분봉 MA(1,665)+당일 720봉
 TARGET = DAYS[-1]                               # 기준일 = 마지막 날
 
 
@@ -74,6 +75,8 @@ def synth_set():
         "15": make_bars(15, MIN_DAYS, seed=3),
         "30": make_bars(30, MIN_DAYS, seed=4),
         "60": make_bars(60, MIN_DAYS, seed=5),
+        "3": make_bars(3, SHORT_DAYS, seed=6),
+        "1": make_bars(1, SHORT_DAYS, seed=7),
     }
 
 
@@ -138,19 +141,33 @@ def test_slice_ignores_bars_after_cutoff():
         assert a.get("pairs") == b.get("pairs"), f"{lab}: 미래 봉이 쌍을 바꿨다"
         assert a.get("ok") == b.get("ok"), f"{lab}: 산출 가능 여부가 달라졌다"
     assert clean["entry"] == dirty["entry"]
-    print("  ✓ 15:30 이후 봉은 판정에 쓰이지 않는다 (7개 TF 동일)")
+    print("  ✓ 15:30 이후 봉은 판정에 쓰이지 않는다 (9개 TF 동일)")
 
 
 def test_all_tfs_evaluated():
     daily = daily_set()
     r = run_judge(synth_set(), daily, TARGET)
     ok = [lab for lab in backtest.TF_ORDER if (r["tfs_map"].get(lab) or {}).get("ok")]
-    assert len(ok) == 7, f"7개 TF가 모두 산출되어야 하는데 {ok}"
+    assert len(ok) == 9, f"9개 TF가 모두 산출되어야 하는데 {ok}"
     for lab in backtest.TF_ORDER:
         m = r["tfs_map"][lab]
         assert m["pairs_all"] > 0
         assert isinstance(m["pairs"], list)
-    print("  ✓ 합성 봉(일봉 300일·분봉 60일)으로 7개 타임프레임 모두 판정")
+    print("  ✓ 합성 봉(일봉 300일·분봉 60일·초단타 6일)으로 9개 타임프레임 모두 판정")
+
+
+def test_short_tf_skips_without_1m():
+    """1분봉이 없으면 5↔3·3↔1 은 크래시 없이 건너뛰고 한계를 적는다."""
+    bars = synth_set()
+    bars.pop("1")
+    bars.pop("3")
+    r = run_judge(bars, daily_set(), TARGET)
+    for lab in ("5_3", "3_1"):
+        m = r["tfs_map"][lab]
+        assert m["ok"] is False and m["hit"] is False
+        assert "1분봉" in (m.get("why") or ""), m
+    assert r.get("return_pct") is not None
+    print("  ✓ 1분봉 없으면 5↔3·3↔1 건너뛰고 '한계' 표시 (크래시 없음)")
 
 
 def test_return_stats():
@@ -280,11 +297,14 @@ def test_aggregate():
 def test_pages_for():
     assert backtest.pages_for("5", 0) >= 2
     assert backtest.pages_for("5", 14) >= backtest.pages_for("5", 0)
-    for tic in ("5", "10", "15", "30", "60"):
+    for tic in ("5", "3", "1", "10", "15", "30", "60"):
         for gap in (0, 5, 14, 30):
             p = backtest.pages_for(tic, gap)
             assert 1 <= p <= 5, (tic, gap, p)
     assert backtest.pages_for("60", 0) == 1
+    # 1분봉은 555↔1665(1,665봉)+당일 720봉 → 3페이지(2,700봉)가 필요하다
+    assert backtest.pages_for("1", 0) == 3
+    assert backtest.pages_for("3", 0) == 2
     print("  ✓ 분봉 페이지 수 계산 (1~5)")
 
 
@@ -319,7 +339,7 @@ def test_payload_shape():
                                 [r], 0.0)
     assert payload["ok"] and payload["date"] == "2026-12-09"
     assert payload["cut"] == "15:30"
-    assert len(payload["summary"]) == 7
+    assert len(payload["summary"]) == 9
     assert payload["overall"]["caught"] >= 0
     for s in payload["summary"]:
         assert set(("tf", "caught", "scanned", "win_rate", "avg_ret", "best")) <= set(s)
