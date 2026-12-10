@@ -907,34 +907,55 @@ def _low_ranges(low_ts, t_hi, hi_min, lo_min):
     return out
 
 
+# 당일 돌파 상태 — 포착은 '당일 처음 아래→위 돌파'(BREAK_FIRST)만 인정한다.
+BREAK_FIRST = "first"       # 당일 시작 전 이평선 아래 → 당일 처음 위로 돌파
+BREAK_REBOUND = "rebound"   # 당일 위에 있다가 아래로 빠진 뒤 다시 올라탐 (제외)
+BREAK_HELD = "held"         # 전일(직전 봉)부터 이미 이평선 위 (제외)
+BREAK_NONE = "none"         # 당일 아직 돌파 없음 / 현재 이평선 아래
+
+
 def day_break_check(wm_h, wm_l, n, n2, first_today, over, low_by_t=None,
                     hi_min=60, lo_min=30, low_ts=None, fmt=None):
-    """오늘(최신 거래일) 상위 봉에서 처음으로 기준선을 아래→위로 넘었고,
+    """오늘(최신 거래일) 상위 봉에서 **당일 처음** 기준선을 아래→위로 넘었고,
     그 봉과 같은 시간대(구간이 겹치는) 하위 봉들이 모두 짝선 MA(n2) 아래인지.
 
-    반환: (today_break, break_time, mark_times)
+    '위에 있다가 밑으로 빠졌다 다시 큰 봉만 올라타는' 경우는 돌파로 보지 않는다.
+      · 전일(직전 상위 봉) 종가가 그 시점 이평선 위 → 이미 위(held) → 제외
+      · 당일 첫 돌파 이전 봉의 종가 또는 시가가 이평선 위 → 위→아래(rebound) → 제외
+    그래서 통과하는 것은 '당일 시작부터 이평선 아래에 있다가 오늘 처음 위로 뚫은' 경우뿐이다.
+
+    반환: (today_break, break_time, mark_times, state)
     mark_times: 확인한 하위 봉 시각 문자열 목록(차트 주황 띠용)
     """
-    if not over or first_today >= wm_h.n:
-        return False, None, []
+    if first_today <= 0 or first_today >= wm_h.n:
+        return False, None, [], BREAK_NONE
     ch = wm_h.closes
+    op = [b["o"] for b in wm_h.bars]
+    # 전일(직전 봉) 종가가 그때의 이평선 아래에서 출발해야 '당일 처음 돌파'다
+    pma = wm_h.ma(n, first_today - 1)
+    if pma is None:
+        return False, None, [], BREAK_NONE
+    if ch[first_today - 1] > pma:
+        return False, None, [], BREAK_HELD
+    # 당일 장 시작(첫 봉 시가)부터 이평선 위에서 출발한 경우 → 위→아래 재돌파 계열
+    ma_first = wm_h.ma(n, first_today)
+    if ma_first is None:
+        return False, None, [], BREAK_NONE
+    if op[first_today] > ma_first:
+        return False, None, [], BREAK_REBOUND
     break_idx = None
-    below_seen = False
-    if first_today > 0:
-        pma = wm_h.ma(n, first_today - 1)
-        if pma is not None and ch[first_today - 1] < pma:
-            below_seen = True
     for i in range(first_today, wm_h.n):
         mi = wm_h.ma(n, i)
         if mi is None:
             continue
-        if ch[i] < mi:
-            below_seen = True
-        elif below_seen:
+        if ch[i] > mi:
             break_idx = i
             break
-    if break_idx is None:
-        return False, None, []
+        if op[i] > mi:
+            # 당일 봉이 이평선 위에서 출발/머물다 아래로 내려온 뒤의 재돌파 → 제외
+            return False, None, [], BREAK_REBOUND
+    if break_idx is None or not over:
+        return False, None, [], BREAK_NONE
     bt = wm_h.bars[break_idx]["t"]
     break_time = hhmm(bt)
     if low_ts is None:
@@ -948,13 +969,13 @@ def day_break_check(wm_h, wm_l, n, n2, first_today, over, low_by_t=None,
     idxs = [k for k in _low_ranges(low_ts, bt, hi_min, lo_min)
             if 0 <= k < wm_l.n and (not same_day or _day(wm_l.bars[k]["t"]) == bd)]
     if not idxs:
-        return False, break_time, []
+        return False, break_time, [], BREAK_NONE
     marks = [_fmt(wm_l.bars[k]["t"]) for k in idxs]
     for k in idxs:
         mk = wm_l.ma(n2, k)
         if mk is None or wm_l.closes[k] >= mk:
-            return False, break_time, marks
-    return True, break_time, marks
+            return False, break_time, marks, BREAK_NONE
+    return True, break_time, marks, BREAK_FIRST
 
 
 def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=40,
@@ -1012,22 +1033,26 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
         room = (ma_l / last_l - 1.0) * 100.0 if last_l else 0.0
         new_break = bool(prev_h is not None and prev_ma_h is not None
                          and prev_h < prev_ma_h and over)
-        # 오늘(최신 거래일) 첫 아래→위 돌파 + 같은 시간대 하위 봉 미돌파
-        today_break, break_time, mark_low = day_break_check(
+        # 당일 시작 전 아래 → 당일 처음 아래→위 돌파 + 같은 시간대 하위 봉 미돌파
+        today_break, break_time, mark_low, break_state = day_break_check(
             wm_h, wm_l, n, n2, first_today, over, low_by_t,
             hi_min=hi_min, lo_min=lo_min, low_ts=low_ts,
             fmt=(hhmm if kind_low == "intraday" else daystr))
+        if break_state == BREAK_FIRST and not under:
+            break_state = BREAK_NONE            # 상위는 당일 첫 돌파지만 하위가 이미 돌파
         row.update({
             "supported": True,
             "ma_h": round(ma_h, 2),
             "ma_l": round(ma_l, 2),
             "over": over,
             "under": under,
-            "matched": bool(over and under),
+            # 포착 = 당일 처음 아래→위 돌파 + 하위 짝선 미돌파 (위→아래 재돌파는 제외)
+            "matched": bool(over and under and today_break),
             "gap": round(gap, 2),
             "room": round(room, 2),
             "new_break": new_break,
             "today_break": bool(today_break and under),
+            "break_state": break_state,
             "break_time": break_time,
             "mark_low": mark_low,
             "prev_over": bool(prev_h is not None and prev_ma_h is not None and prev_h >= prev_ma_h),

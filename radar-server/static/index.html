@@ -172,6 +172,8 @@
   .chip.hot[aria-pressed="true"]{border-color:#ff7a45; color:#ff8a5c; background:rgba(255,122,69,.15)}
   .chip.sort[aria-pressed="true"]{border-color:var(--ok); color:var(--ok); background:rgba(46,230,168,.12)}
   .chip.tday[aria-pressed="true"]{border-color:#ff7a45; color:#ff8a5c; background:rgba(255,122,69,.16)}
+  .chip.only{cursor:default; border-color:#ff7a45; color:#ff8a5c; background:rgba(255,122,69,.16)}
+  .wbreb{font-size:8.5px; font-weight:700; margin-left:4px; padding:0 3px; border-radius:3px; color:var(--dim); background:var(--panel2); white-space:nowrap}
   .cbt.today{color:#ff8a5c; border-color:rgba(255,122,69,.5); background:rgba(255,122,69,.14)}
   .cbt.keep{color:var(--dim)}
   .newb.t{background:#ff7a45; color:#1a0d00}
@@ -619,7 +621,7 @@
     <button class="chip" data-pair="mid" aria-pressed="false">중장기 111~555</button>
   </div>
   <div class="filters conds" id="conds">
-    <button class="chip tday" data-cond="today" aria-pressed="true">⚡ 오늘 돌파만</button>
+    <span class="chip tday only" title="당일 처음으로 상위TF 이평선을 아래→위로 뚫은 경우만 포착합니다">⚡ 당일 첫 돌파만</span>
     <button class="chip hot" data-cond="min2" aria-pressed="false">🔥 2쌍 이상</button>
     <button class="chip" data-cond="both" aria-pressed="false">⇄ 2개 이상 TF</button>
     <button class="chip sort" data-sort="count" aria-pressed="false">📊 성립 많은 순</button>
@@ -669,6 +671,7 @@
     <div id="btresult"></div>
     <div class="btnote">
       기준: 그날 <b>15:30 정규장 마감</b>까지의 봉으로 짝선 포착을 판정하고 <b>그날 종가에 진입</b>했다고 봅니다.<br>
+      포착은 <b>당일 처음으로 상위TF 이평선을 아래→위로 뚫은 경우</b>만 — 당일 위에 있었다가 빠져 재돌파한 것·전일부터 위였던 것은 빠집니다.<br>
       수익률은 오늘 종가(장중이면 현재가) 기준 · 최고 수익률은 다음 날부터 오늘까지의 고가 · 최대 낙폭은 그 사이 최저가 기준입니다.<br>
       5·10분봉은 과거 봉 수 한계(약 2~4주) 때문에 그보다 오래된 날짜는 일부 쌍이 <b>데이터 부족</b>으로 빠집니다. 참고용이며 투자 판단의 책임은 본인에게 있습니다.
     </div>
@@ -677,7 +680,7 @@
   <footer>
     8가중 이평선 = 거래량 × (1+모멘텀+추세+방향+이탈) 가중 이동평균<br>
     7개 타임프레임(주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5) · 분봉은 키움 통합차트(KRX+NXT) 직접 수신<br>
-    포착: 상위TF 종가 ≥ MA(N) &amp; 하위TF 종가 &lt; MA(2N) · 참고용이며 투자 판단의 책임은 본인에게 있습니다.
+    포착: 당일 처음 상위TF 종가가 MA(N)을 아래→위로 돌파 &amp; 하위TF 종가 &lt; MA(2N) · 당일 위→아래 재돌파·전일부터 위는 제외 · 참고용이며 투자 판단의 책임은 본인에게 있습니다.
   </footer>
 </div>
 
@@ -1048,7 +1051,6 @@
       box.innerHTML = '<div class="empty"><b>이 조건에 맞는 종목이 없어요</b>' +
         (orN ? '`선택 TF: 모두 동시`를 `하나라도`로 바꾸면 ' + orN + '종목이 보여요.<br>' :
          (orN === 0 ? '지금 고른 TF는 `모두 동시`·`하나라도` 둘 다 결과가 없어요.<br>' : '')) +
-        (S.today ? '`⚡ 오늘 돌파만`을 끄면 오늘 유지 중인 종목까지 볼 수 있어요.<br>' : '') +
         (S.min2 || S.both ? '조건 칩(2쌍 이상 · 2개 이상 TF)을 끄거나 ' : '') +
         (S.market !== "all" ? "시장을 '전체 시장'으로 바꾸거나 " : '') +
         '타임프레임·짝선 필터를 바꿔 보세요.</div>';
@@ -1075,14 +1077,14 @@
     var ntf = uniqTf(hits).length;
     var hasToday = hits.some(function(h){ return h.today_break; });
     var badge = '<span class="cbt' + (multi ? " hot" : "") + '">' + (multi ? "🔥 " : "") + nAll + '쌍 성립</span>';
-    var tBadge = hasToday ? '<span class="cbt today">⚡ 오늘 돌파</span>' : '<span class="cbt keep">유지</span>';
+    var tBadge = hasToday ? '<span class="cbt today">⚡ 당일 첫 돌파</span>' : '<span class="cbt keep">유지</span>';
     var bothBadge = ntf >= 2 ? '<span class="cbt tf2">⇄ ' + ntf + '개 TF 동시</span>' : "";
     var rows = hits.slice(0, 4).map(function(h){
       var tfc = tfCls(h.tf);
       return '<div class="hitline">' +
         '<span class="tf-tag ' + tfc + '">' + tfShort(h.tf) + '</span>' +
         '<span class="pair"><span class="ar">' + h.n + ' ↑</span> · <span class="wt">' + h.n2 + ' 대기</span></span>' +
-        (h.today_break ? '<span class="newb t">⚡오늘</span>' : '') +
+        (h.today_break ? '<span class="newb t">⚡첫돌파</span>' : '') +
         (h.new_break ? '<span class="newb">신규돌파</span>' : '') +
         '<span class="mini">이격 <b>' + sign(h.gap) + '%</b> · 여력 <b>' + sign(h.room) + '%</b></span>' +
       '</div>';
@@ -1493,7 +1495,7 @@
     D.cached = !!opt.cached;
     var cands = candsOf(s);
 
-    // 차트 기본 타임프레임: 오늘 돌파 → 포착 → 기본 순
+    // 차트 기본 타임프레임: 당일 첫 돌파 → 포착 → 기본 순
     var rank = function(x){
       if (!x.d.default_pair) return 9;
       if (x.d.hits_today > 0) return 0;
@@ -1530,7 +1532,7 @@
       '<span class="cbt' + (nHit >= 2 ? " hot" : "") + '" style="font-size:9.5px">' +
         (nHit >= 2 ? "🔥 " : "") + nHit + '쌍</span>' +
       (tfsWith.length >= 2 ? '<span class="cbt tf2" style="font-size:9px">' + tfsWith.length + '개 TF</span>' : '') +
-      (s.has_today ? '<span class="cbt today" style="font-size:9px">⚡ 오늘 돌파</span>' : '') +
+      (s.has_today ? '<span class="cbt today" style="font-size:9px">⚡ 당일 첫 돌파</span>' : '') +
       (s.last_time ? '<span><span class="num">' + esc(String(s.last_time).split(" ").pop()) + '</span> 기준</span>' : '') +
       (opt.cached ? '<span style="font-size:9px">저장값 → 실시간 갱신중</span>' : '');
 
@@ -1550,7 +1552,7 @@
     }
     html += '<div class="note">포착 = 상위TF 종가 ≥ MA(N) 이고 하위TF 종가 &lt; MA(2N). ' +
             '이격 = 상위TF 종가가 기준선에서 떨어진 정도, 여력 = 하위TF 짝선까지 남은 상승 여지. ' +
-            '차트의 반투명 띠가 아직 못 넘은 짝선과의 간격, 주황 띠가 오늘 돌파한 상위봉과 시간이 겹치는 하위봉입니다.</div>';
+            '차트의 반투명 띠가 아직 못 넘은 짝선과의 간격, 주황 띠가 당일 처음 돌파한 상위봉과 시간이 겹치는 하위봉입니다.</div>';
     body.innerHTML = html;
     body.scrollTop = scrollTop;
     bindChartGestures($("chartwrap"));
@@ -1639,10 +1641,13 @@
              esc(r.why || "계산 불가") + '</td></tr>';
         continue;
       }
+      var bstate = r.matched ? "" :
+        (r.break_state === "rebound" ? '<span class="wbreb">위→재돌파</span>' :
+         (r.break_state === "held" ? '<span class="wbreb">전일부터 위</span>' : ""));
       h += '<tr class="prow' + (r.matched ? " matched" : "") + '" data-tf="' + tfKey + '" data-n="' + r.n + '" data-n2="' + r.n2 + '">' +
         '<td class="num">' + r.n + ' / ' + r.n2 +
           (r.matched ? '<span class="tstat ' + (r.today_break ? "t" : "k") + '">' +
-            (r.today_break ? "⚡오늘" : "유지") + '</span>' : '') + '</td>' +
+            (r.today_break ? "⚡첫돌파" : "유지") + '</span>' : '') + bstate + '</td>' +
         '<td class="num">' + maNum(r.ma_h) + '</td>' +
         '<td><span class="st ' + (r.over ? "up" : "dn") + '">' + (r.over ? "위" : "아래") +
           (r.new_break ? " ·신규" : "") + '</span></td>' +
@@ -1801,7 +1806,7 @@
           (loUnder ? "여력 " + sign((loM / loC - 1) * 100) + "%" : "넘음") + '</em>') +
       '</span>' +
       (row && row.matched ? '<span style="border-color:var(--accent);color:var(--accent)">포착</span>' : '') +
-      (row && row.today_break ? '<span style="border-color:#ff7a45;color:#ff8a5c">⚡ 오늘 돌파</span>' :
+      (row && row.today_break ? '<span style="border-color:#ff7a45;color:#ff8a5c">⚡ 당일 첫 돌파</span>' :
         (row && row.matched ? '<span style="color:var(--dim)">기존 유지</span>' : '')) +
     '</div>';
     if (statEl && !only) statEl.innerHTML = stat;

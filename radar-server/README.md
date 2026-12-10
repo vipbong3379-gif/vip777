@@ -52,6 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `static/` | `index.html`(단독 앱 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
 | `install.sh` | AWS 원클릭 설치 |
 | `tests/test_backtest.py` | 백테스트 엔진 단위 테스트 10개 (네트워크 없음) |
+| `tests/test_today_break.py` | 당일 첫 돌파(밑→위) 판정 테스트 10개 (위→아래 재돌파·전일부터 위 제외) |
 | `tests/test_server_modes.py` | 서버 스캔 모드(`up3`·`up3_top100`·`top200`) 단위 테스트 5개 |
 
 ## API
@@ -117,6 +118,22 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 
 ## 알아둘 점
 
+### 포착 기준 — 당일 첫 돌파(밑→위)만
+
+포착은 **당일 처음으로 상위TF 종가가 이평선 MA(N)을 아래→위로 뚫은 경우** 하나뿐입니다
+(실시간 스캔·백테스트 공통, `engine.day_break_check`).
+
+- 전일(직전 상위 봉) 종가가 그 시점 이평선 **아래**에서 출발해야 합니다.
+- 당일 첫 봉 시가가 이평선 **위**면(갭 출발) 제외 — 장 시작부터 이미 위였던 것으로 봅니다.
+- 첫 돌파 이전 당일 봉의 종가·시가 중 하나라도 이평선 위였으면 제외 —
+  "위에 있다가 밑으로 빠졌다 다시 올라타는" 재돌파입니다.
+- 그 뒤는 기존 규칙 그대로: 같은 시간대 하위 분봉 짝선 MA(2N) **미돌파**(아직 아래) +
+  현재 하위 짝선 아래. 돌파한 봉과 시간이 겹치는 하위 봉은 차트에 주황 띠로 표시됩니다.
+
+판정 결과에는 쌍마다 `break_state` 가 붙습니다 — `first`(당일 첫 돌파·포착),
+`rebound`(당일 위→아래 재돌파·제외), `held`(전일부터 이미 위·제외), `none`(미돌파/현재 아래).
+상세 화면의 짝선 표에서 제외된 이유를 볼 수 있습니다.
+
 - 키움 REST 초당 호출 제한(4회/초) 때문에 **서버가 직접 간격을 벌립니다**(`KIWOOM_API_GAP`, 기본 0.26초).
   전 시장 `+3%` 스캔은 약 200~400종목 · 10분 안팎, **`up3_top100` 은 100종목만 돌아 3~5분**,
   백테스트는 첫 실행 10~15분 정도 걸립니다.
@@ -134,6 +151,7 @@ cd radar-server
 mkdir -p data && echo '{"host":"http://127.0.0.1:8099","token":"<토큰>"}' > data/config.json
 PORT=8099 DATA_DIR=./data python3 server.py
 python3 tests/test_backtest.py      # 엔진 단위 테스트
+python3 tests/test_today_break.py   # 당일 첫 돌파 판정 테스트
 python3 tests/test_server_modes.py  # 서버 모드(up3 / up3_top100 / top200) 테스트
 ```
 
