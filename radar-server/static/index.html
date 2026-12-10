@@ -2969,7 +2969,7 @@
 
   /* ================= 🤖 자동매매 ================= */
   var T = {data:null, poll:null, tick:null, pendingLive:false, pendingOn:false, pinNeed:false,
-           dirty:false, arm:0, entryStart:null, nextAt:null};
+           dirty:false, arm:0, entryStart:null, nextAt:null, feedSig:""};
 
   function tErr(msg){
     var b = $("terr"); if (!b) return;
@@ -3090,6 +3090,10 @@
     var ls = (T.data && T.data.scan_feed) || [], box = $("tfeed"), n = $("tfeedn");
     if (n) n.textContent = ls.length;
     if (!box) return;
+    var sig = ls.length ? (ls[0].t + "|" + ls[0].code + "|" + ls.length) : "";
+    if (sig === T.feedSig) return;          /* 바뀐 게 없으면 다시 그리지 않음(스크롤 유지) */
+    T.feedSig = sig;
+    var keep = box.scrollTop;
     if (!ls.length){
       box.innerHTML = '<div class="empty2">아직 탐색 기록이 없어요.<br>스위치를 켜면 3분마다 후보를 훑고 여기에 한 줄씩 남겨요.</div>';
       return;
@@ -3102,6 +3106,7 @@
         '<span class="px">' + (pass ? "통과" : "제외") + '</span>' +
         '<span class="rs">' + esc(e.reason || "") + '</span></div>';
     }).join("");
+    box.scrollTop = keep;
   }
 
   function tRender(){
