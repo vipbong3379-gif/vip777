@@ -766,22 +766,31 @@ def _row_from_result(r, name, market, code):
 def _store_row(c, run, row, detail=None):
     if detail:
         put_detail(run, row["code"], detail)
-    c.execute(
-        """INSERT OR REPLACE INTO rows
-           (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
-            today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source,
-            daily_align,align_ma5,align_ma20,align_ma60,chg,rec,domino,domino_tfs,ultra)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (run, row["code"], row.get("name"), row.get("market"), row.get("price"),
-         row.get("prev_close"), row.get("last_time"),
-         json.dumps(row.get("hits") or [], ensure_ascii=False),
-         row.get("tfs") or "", row.get("tf120", 0), row.get("tf60", 0),
-         row.get("err") or "", row.get("ms", 0),
-         row.get("today_tv_eok"), row.get("avg60_tv_eok"), row.get("tv_ratio_60"),
-         row.get("tv_day"), None, row.get("source"),
-         row.get("daily_align"), row.get("align_ma5"), row.get("align_ma20"),
-         row.get("align_ma60"), row.get("chg"), row.get("rec"),
-         row.get("domino"), row.get("domino_tfs"), row.get("ultra")))
+    vals = (run, row["code"], row.get("name"), row.get("market"), row.get("price"),
+            row.get("prev_close"), row.get("last_time"),
+            json.dumps(row.get("hits") or [], ensure_ascii=False),
+            row.get("tfs") or "", row.get("tf120", 0), row.get("tf60", 0),
+            row.get("err") or "", row.get("ms", 0),
+            row.get("today_tv_eok"), row.get("avg60_tv_eok"), row.get("tv_ratio_60"),
+            row.get("tv_day"), None, row.get("source"),
+            row.get("daily_align"), row.get("align_ma5"), row.get("align_ma20"),
+            row.get("align_ma60"), row.get("chg"), row.get("rec"))
+    try:
+        c.execute(
+            """INSERT OR REPLACE INTO rows
+               (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
+                today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source,
+                daily_align,align_ma5,align_ma20,align_ma60,chg,rec,domino,domino_tfs,ultra)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            vals + (row.get("domino"), row.get("domino_tfs"), row.get("ultra")))
+    except sqlite3.OperationalError:
+        # 옛 DB 에 새 열(domino·domino_tfs·ultra)이 없을 때 — 예전 열만으로 저장한다
+        c.execute(
+            """INSERT OR REPLACE INTO rows
+               (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
+                today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source,
+                daily_align,align_ma5,align_ma20,align_ma60,chg,rec)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", vals)
 
 
 # ================================================================= 백그라운드 스캔
@@ -1091,11 +1100,20 @@ def api_load():
             if not run:
                 return jsonify(scan=None, has=False, watch=watch, modes=have,
                                scan_state=_scan_state())
-            rows = c.execute(
-                """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
-                          today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
-                          daily_align,chg,rec,domino,domino_tfs,ultra FROM rows
-                   WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()
+            rows = None
+            try:
+                rows = c.execute(
+                    """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
+                              today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
+                              daily_align,chg,rec,domino,domino_tfs,ultra FROM rows
+                       WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()
+            except sqlite3.OperationalError:
+                # 옛 DB 에 새 열이 없을 때(ALTER 실패) — 예전 열만으로 읽고 새 값은 빈 값으로
+                rows = [dict(r, domino=None, domino_tfs=None, ultra=None) for r in c.execute(
+                    """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
+                              today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
+                              daily_align,chg,rec FROM rows
+                       WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()]
             total_rows = c.execute("SELECT COUNT(*) n FROM rows WHERE run=?",
                                    (run["run"],)).fetchone()["n"]
         hits = []

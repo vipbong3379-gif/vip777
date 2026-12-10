@@ -195,6 +195,43 @@ def test_row_and_api_payload():
     print("  ✓ (e) 스캔 행 → /api/load [.., chg, domino, domino_tfs, ultra] · 옛 기록 안전")
 
 
+def test_legacy_db_without_new_columns():
+    """옛 DB(domino·domino_tfs·ultra 열 없음)에서도 스캔 저장·목록이 깨지지 않는다."""
+    import sqlite3
+    import tempfile
+    d = tempfile.mkdtemp(prefix="radar-legacy-")
+    old_db, old_ready = server.DB_PATH, server._schema_ready
+    try:
+        server.DB_PATH = os.path.join(d, "old.db")
+        server._schema_ready = True          # ALTER 를 건너뛴다 = 새 열이 없는 옛 DB
+        with server._db_lock, server._conn() as c:
+            c.execute("DROP TABLE IF EXISTS rows")
+            c.execute("""CREATE TABLE rows(
+                run TEXT, code TEXT, name TEXT, market TEXT, price REAL, prev_close REAL,
+                last_time TEXT, hits TEXT, tf120 INTEGER, tf60 INTEGER, err TEXT, ms REAL,
+                tfs TEXT, detail TEXT, today_tv_eok REAL, avg60_tv_eok REAL,
+                tv_ratio_60 REAL, tv_day TEXT, source TEXT, daily_align TEXT,
+                align_ma5 REAL, align_ma20 REAL, align_ma60 REAL, chg REAL, rec INTEGER,
+                PRIMARY KEY(run, code))""")
+            cols = [r[1] for r in c.execute("PRAGMA table_info(rows)")]
+            assert "domino" not in cols and "ultra" not in cols, cols
+            c.execute("ALTER TABLE runs ADD COLUMN mode TEXT")
+            run = "20261210120000-legacy"
+            c.execute("INSERT OR REPLACE INTO runs(run,started_at,total,scanned,finished,mode) "
+                      "VALUES(?,?,?,?,1,'top200')", (run, server._now_iso(), 1, 1))
+            row = server._row_from_result(_ultra_res(), "옛DB", "KOSPI", "000777")
+            server._store_row(c, run, row)                    # 새 열이 없어도 저장된다
+            n = c.execute("SELECT COUNT(*) n FROM rows WHERE run=?", (run,)).fetchone()["n"]
+            assert n == 1, n
+        body = server.app.test_client().get("/api/load?mode=top200").get_json()
+        got = {h[0]: h for h in body["scan"]["hits"]}
+        assert got["000777"][9] == "rev" and got["000777"][11] is not None, got["000777"]
+        assert got["000777"][12] is None and got["000777"][14] is None, got["000777"]
+    finally:
+        server.DB_PATH, server._schema_ready = old_db, old_ready
+    print("  ✓ 옛 DB(새 열 없음) — 저장·/api/load 모두 안전(새 값은 빈 값)")
+
+
 def test_detail_payload_fields():
     p = server._detail_payload(_ultra_res(tfs=("5_3", "10_5", "15_10", "30_15"),
                                          htf_rev=("10_5", "15_10", "30_15", "60_30")),
