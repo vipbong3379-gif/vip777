@@ -448,6 +448,14 @@
     color:var(--muted); font-family:inherit; font-size:12px; font-weight:800; letter-spacing:-.02em;
     padding:9px 4px; border-radius:10px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .btmode button[aria-pressed="true"]{border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
+  .btlist{display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 4px}
+  .btlist .hd{width:100%; font-size:11px; font-weight:800; color:var(--muted); margin-bottom:2px}
+  .btlist button{border:1px solid var(--line2); background:var(--panel); color:var(--muted);
+    font-family:inherit; font-size:11.5px; font-weight:800; padding:6px 10px; border-radius:999px; cursor:pointer;
+    white-space:nowrap}
+  .btlist button[aria-pressed="true"]{border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
+  .days .d.has-bt::after{content:""; display:inline-block; width:5px; height:5px; border-radius:50%;
+    background:var(--good); margin-left:3px; vertical-align:middle}
   .days{display:flex; gap:5px; overflow-x:auto; padding:8px 2px 9px; margin:0 -2px;
     -webkit-overflow-scrolling:touch; scrollbar-width:none}
   .days::-webkit-scrollbar{display:none}
@@ -643,6 +651,7 @@
       <div class="stopper"><button id="btstop">중지</button></div>
     </div>
     <div class="errbox" id="bterr"></div>
+    <div class="btlist" id="btlist"></div>
     <div id="btresult"></div>
     <div class="btnote">
       기준: 그날 <b>15:30 정규장 마감</b>까지의 봉으로 짝선 포착을 판정하고 <b>그날 종가에 진입</b>했다고 봅니다.<br>
@@ -2539,7 +2548,7 @@
   });
 
   /* ================= 📊 수익률 테스트 (백테스트) ================= */
-  var B = {days: [], date: null, mode: sessionStorage.getItem("btmode") || "up3",
+  var B = {days: [], saved: [], date: null, mode: localStorage.getItem("btmode") || "up3",
            running: false, timer: null, result: null};
 
   function btErr(msg){
@@ -2557,6 +2566,7 @@
   }
 
   function loadDays(){
+    loadBtList();
     return api("GET", "days?n=14").then(function(r){
       if (!r || !r.ok) return;
       B.days = r.days || [];
@@ -2566,13 +2576,67 @@
     }).catch(function(){});
   }
 
+  function btModeShort(m){
+    return m === "up3" ? "+3%" : (m === "top100" ? "100" : "200");
+  }
+
+  function loadBtList(){
+    return api("GET", "backtest_list").then(function(r){
+      if (!r || !r.ok) return;
+      B.saved = (r.results || []).slice().sort(function(a, b){
+        return String(b.date || "").localeCompare(String(a.date || "")) ||
+               String(b.saved_at || "").localeCompare(String(a.saved_at || ""));
+      });
+      renderBtList();
+      renderBtDays();
+      if (!B.result && B.saved.length){
+        var cur = null;
+        for (var i = 0; i < B.saved.length; i++){
+          if (B.saved[i].date === B.date && B.saved[i].mode === B.mode){ cur = B.saved[i]; break; }
+        }
+        var pick = cur || B.saved[0];
+        B.date = pick.date; B.mode = pick.mode;
+        syncBtMode(); renderBtDays(); loadSaved();
+      }
+    }).catch(function(){});
+  }
+
+  function renderBtList(){
+    var box = $("btlist");
+    if (!box) return;
+    if (!B.saved.length){ box.innerHTML = ""; return; }
+    var h = '<div class="hd">📂 저장된 시뮬 기록 (' + B.saved.length + '건 · 눌러서 바로 보기)</div>';
+    for (var i = 0; i < B.saved.length; i++){
+      var it = B.saved[i];
+      var active = B.result && B.result.date === it.date && B.result.mode === it.mode;
+      var lb = String(it.date || "").slice(5).replace("-", "/") + " · " + btModeShort(it.mode) +
+               " (" + (it.caught || 0) + ")";
+      h += '<button data-btpick="' + i + '" aria-pressed="' + (active ? "true" : "false") + '">' +
+           esc(lb) + '</button>';
+    }
+    box.innerHTML = h;
+    var bs = box.querySelectorAll("button[data-btpick]");
+    for (var j = 0; j < bs.length; j++) bs[j].addEventListener("click", function(){
+      var it = B.saved[parseInt(this.getAttribute("data-btpick"), 10)];
+      if (!it) return;
+      B.date = it.date;
+      B.mode = it.mode;
+      localStorage.setItem("btmode", B.mode);
+      syncBtMode();
+      renderBtDays();
+      loadSaved();
+    });
+  }
+
   function renderBtDays(){
     var box = $("btdays");
     if (!B.days.length){ box.innerHTML = '<div class="btnote" style="margin:2px">거래일 불러오는 중…</div>'; return; }
+    var savedDates = {};
+    for (var k = 0; k < B.saved.length; k++) savedDates[B.saved[k].date] = true;
     var h = "";
     for (var i = 0; i < B.days.length; i++){
       var d = B.days[i];
-      h += '<button class="d" data-btdate="' + esc(d.date) + '" aria-pressed="' +
+      h += '<button class="d' + (savedDates[d.date] ? " has-bt" : "") + '" data-btdate="' + esc(d.date) + '" aria-pressed="' +
            (B.date === d.date ? "true" : "false") + '">' + esc(d.label) +
            '<small>' + esc(d.wd) + '</small></button>';
     }
@@ -2595,7 +2659,7 @@
 
   function setBtMode(m){
     B.mode = m;
-    sessionStorage.setItem("btmode", m);
+    localStorage.setItem("btmode", m);
     syncBtMode();
     loadSaved();
   }
@@ -2611,6 +2675,7 @@
       } else {
         B.result = null;
       }
+      renderBtList();
       renderBtResult();
     }).catch(function(){});
   }
@@ -2646,7 +2711,6 @@
       var st = (r && r.bt) || {};
       if (st.running){
         B.running = true;
-        if (st.date) B.date = st.date;
         $("btrun").disabled = true;
         $("btrun").textContent = "계산 중…";
         $("btprog").className = "prog on";
@@ -2660,7 +2724,14 @@
         $("btrun").textContent = "🔍 백테스트 실행";
         $("btprog").className = "prog";
         if (st.error){ btErr("백테스트 오류: " + st.error); }
-        else { loadSaved(); }
+        else {
+          if (st.date) B.date = st.date;
+          if (st.mode) B.mode = st.mode;
+          syncBtMode();
+          renderBtDays();
+          loadBtList();
+          loadSaved();
+        }
       }
     }).catch(function(){ if (B.running) scheduleBtPoll(5000); });
   }
