@@ -1178,6 +1178,89 @@ def _merge_today_daily(bars_day, intraday):
     return list(bars_day) + [bar]
 
 
+# ------------------------------------------------------- 일봉 배열(5·20·60일선)
+ALIGN_REV = "rev"       # 역배열  MA5 < MA20 < MA60
+ALIGN_FWD = "fwd"       # 정배열  MA5 > MA20 > MA60
+ALIGN_MIX = "mix"       # 혼조
+
+# 🎯 오늘의 추천 — 일봉 역배열 바닥권 + 당일 등락 +5~15%
+REC_MIN_CHG = 5.0
+REC_MAX_CHG = 15.0
+REC_PAIR_TF = "15_10"   # 15↔10 포착이면 1쌍이어도 추천
+
+
+def _sma(vals, n):
+    if len(vals) < n or n <= 0:
+        return None
+    return sum(vals[-n:]) / float(n)
+
+
+def daily_align(bars_day):
+    """일봉 종가 단순이평(5·20·60일선)으로 배열을 판정한다.
+
+    rev  = 5일선 < 20일선 < 60일선 (역배열)
+    fwd  = 5일선 > 20일선 > 60일선 (정배열)
+    mix  = 그 밖(혼조)
+    60봉이 모자라면 daily_align 은 None (판정 불가) — 옛 저장 결과와 같은 빈 값이다.
+    """
+    closes = [float(b["c"]) for b in (bars_day or []) if b.get("c")]
+    ma5 = _sma(closes, 5)
+    ma20 = _sma(closes, 20)
+    ma60 = _sma(closes, 60)
+    align = None
+    if ma5 is not None and ma20 is not None and ma60 is not None:
+        if ma5 < ma20 < ma60:
+            align = ALIGN_REV
+        elif ma5 > ma20 > ma60:
+            align = ALIGN_FWD
+        else:
+            align = ALIGN_MIX
+    return {
+        "daily_align": align,
+        "ma5": round(ma5, 2) if ma5 is not None else None,
+        "ma20": round(ma20, 2) if ma20 is not None else None,
+        "ma60": round(ma60, 2) if ma60 is not None else None,
+        "align_bars": len(closes),
+    }
+
+
+def chg_pct(price, prev_close):
+    """등락률(%) — 현재가 / 전일 종가."""
+    try:
+        p, pc = float(price), float(prev_close)
+    except (TypeError, ValueError):
+        return None
+    if not p or not pc:
+        return None
+    return (p / pc - 1.0) * 100.0
+
+
+def recommend_ok(align, tfs, pairs, chg, today_break=True):
+    """🎯 오늘의 추천 조건 (실시간 스캔·백테스트 공통).
+
+    일봉 역배열(5<20<60)  +  (15↔10 포착 포함 또는 2쌍 이상)
+    +  기준일 등락 +5~15%  +  당일 첫 돌파(포착)
+    """
+    if align != ALIGN_REV:
+        return False
+    if not today_break:
+        return False
+    try:
+        c = float(chg)
+    except (TypeError, ValueError):
+        return False
+    if not (REC_MIN_CHG <= c <= REC_MAX_CHG):
+        return False
+    tfs = list(tfs or [])
+    if REC_PAIR_TF in tfs:
+        return True
+    try:
+        n = int(pairs or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return n >= 2
+
+
 def _prices(out, bars):
     """최신가·직전 종가를 분봉(가장 잘게) 기준으로 채운다.
 
@@ -1311,6 +1394,7 @@ def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
     tv = daily_trade_value(bars["1d"]) if bars["1d"] else {}
     if tv:
         out.update(tv)
+    out.update(daily_align(bars["1d"]))
     _prices(out, bars)
     return _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo")
 
@@ -1341,6 +1425,7 @@ def scan_kiwoom(code, market, timeout=4.5, chart_points=0, deadline=None,
     tv = trade_value(bars["1d"], bars["5m"]) if bars["1d"] else {}
     if tv:
         out.update(tv)
+    out.update(daily_align(bars["1d"]))
     _prices(out, bars)
     return _run_plan(out, bars, chart_points, chart_if_hits, mode="kiwoom")
 

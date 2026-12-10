@@ -439,9 +439,18 @@ def judge_stock(st, date_iso, day_gap, daily):
     daily_after = [b for b in (daily or []) if _day(b["t"]) > cut_date]
     intra_after = [b for b in (kbars.get("5") or []) if b["t"] > ct]
     stat = _ret_stats(entry, daily_after, intra_after)
+    # 일봉 배열은 **기준일 D 시점**의 일봉으로 판정한다 (역배열 바닥권에서 돌파했는지)
+    al = engine.daily_align(sliced["1d"])
+    hit_tfs = [lab for lab in TF_ORDER if (tfs_map.get(lab) or {}).get("hit")]
+    pair_n = sum(len((tfs_map.get(lab) or {}).get("pairs") or []) for lab in TF_ORDER)
+    rec = engine.recommend_ok(al["daily_align"], hit_tfs, pair_n, st.get("chg"),
+                              any((tfs_map.get(lab) or {}).get("today") for lab in TF_ORDER))
     return {"code": code, "name": st["name"], "market": market,
             "entry": round(float(entry), 2) if entry else None,
             "chg": st.get("chg"), "tv": st.get("tv"),
+            "daily_align": al["daily_align"], "ma5": al["ma5"],
+            "ma20": al["ma20"], "ma60": al["ma60"],
+            "rec": 1 if rec else 0,
             "source": source, "tfs_map": tfs_map, "errors": list(errs or [])[:2], **stat}
 
 
@@ -561,6 +570,9 @@ def _payload(date_iso, mode, meta, rows, t0):
             "return_pct": r.get("return_pct"), "max_return_pct": r.get("max_return_pct"),
             "max_drawdown_pct": r.get("max_drawdown_pct"),
             "chg": r.get("chg"),
+            "daily_align": r.get("daily_align"),
+            "ma5": r.get("ma5"), "ma20": r.get("ma20"), "ma60": r.get("ma60"),
+            "rec": None if r.get("rec") is None else int(r["rec"]),
             "tfs": [lab for lab in TF_ORDER if (r["tfs_map"].get(lab) or {}).get("hit")],
             "pairs": {lab: (r["tfs_map"].get(lab) or {}).get("pairs") or []
                       for lab in TF_ORDER

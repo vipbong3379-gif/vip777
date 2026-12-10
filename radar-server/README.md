@@ -54,6 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_backtest.py` | 백테스트 엔진 단위 테스트 10개 (네트워크 없음) |
 | `tests/test_today_break.py` | 당일 첫 돌파(밑→위) 판정 테스트 10개 (위→아래 재돌파·전일부터 위 제외) |
 | `tests/test_server_modes.py` | 서버 스캔 모드(`up3`·`up3_top100`·`top200`) 단위 테스트 5개 |
+| `tests/test_recommend.py` | 일봉 배열(5·20·60일선)·🎯 오늘의 추천 필터 테스트 5개 |
 
 ## API
 
@@ -113,6 +114,35 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 목록 정렬 칩: `📊 성립 많은 순` · `💰 거래대금 % 순` · `📈 등락률 순`(현재가/전일종가 내림차순,
 `sessionStorage` 에 유지).
 
+## 🎯 오늘의 추천 · 📉 역배열 (일봉 배열)
+
+**일봉 배열** — 종목마다 일봉 종가 단순이평 `MA5 · MA20 · MA60` 으로 판정해
+`daily_align` 을 함께 저장합니다(`engine.daily_align`).
+
+| 값 | 의미 | 카드 배지 |
+|---|---|---|
+| `rev` | 역배열 `MA5 < MA20 < MA60` | `📉 역배열` |
+| `fwd` | 정배열 `MA5 > MA20 > MA60` | `📈 정배열` |
+| `mix` | 혼조 | `➖ 혼조` |
+| 빈 값 | 일봉 60봉 미만(신규상장 등) 또는 옛 저장 결과 | 배지 없음 |
+
+**🎯 오늘의 추천** — `실시간 스캔`·`수익률 테스트` 두 탭 모두에 있는 원터치 토글.
+켜면 아래 네 조건을 **모두** 만족하는 종목만 남습니다(`engine.recommend_ok`).
+
+1. `daily_align === 'rev'` — 일봉 역배열(5일선 < 20일선 < 60일선)
+2. `15↔10` 포착 포함 **또는** 2쌍 이상 동시 성립
+3. 기준일(당일) 등락률 `+5% ~ +15%`
+4. 당일 첫 돌파(포착) — 기존 `day_break_check` 기준 그대로
+
+- 켜면 TF·짝선·2쌍 칩 대신 추천 조건만 적용되고, 카드에는 걸러진 쌍을 모두 보여 줍니다.
+- `📉 역배열만` 칩은 역배열 종목만 따로 보는 단독 필터입니다(다른 칩과 같이 쓸 수 있음).
+- 안내 줄에 조건과 걸러진 종목 수(`🎯 3종목 · 역배열 · 15↔10/2쌍+ · +5~15%`)를 표시합니다.
+- 선택은 실시간 스캔 `sessionStorage`(`rec`·`rev`) · 수익률 테스트 `localStorage`
+  (`btrec`·`btrev`) 에 남습니다.
+- **하위 호환**: `daily_align`·`rec`·`chg` 가 없는 옛 스캔 DB/백테스트 JSON 도 그대로 열립니다
+  (DB 는 `ALTER TABLE` 로 열만 추가, 옛 값은 `NULL` → 배지 없음·필터 0종목 +
+  "예전 기록이라 일봉 배열이 없어요" 안내). 다시 스캔/백테스트를 돌리면 채워집니다.
+
 > 분봉 캐시(`data/kcache/bt`)는 12시간 유지되므로, 같은 종목이면 두 번째 날짜부터는
 > 계산이 훨씬 빠릅니다.
 
@@ -153,6 +183,7 @@ PORT=8099 DATA_DIR=./data python3 server.py
 python3 tests/test_backtest.py      # 엔진 단위 테스트
 python3 tests/test_today_break.py   # 당일 첫 돌파 판정 테스트
 python3 tests/test_server_modes.py  # 서버 모드(up3 / up3_top100 / top200) 테스트
+python3 tests/test_recommend.py     # 일봉 배열·🎯 오늘의 추천 필터 테스트
 ```
 
 ## 문제가 생기면

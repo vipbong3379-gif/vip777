@@ -179,7 +179,9 @@ _wal_ready = False
 
 TV_COLS = (("today_tv_eok", "REAL"), ("avg60_tv_eok", "REAL"),
            ("tv_ratio_60", "REAL"), ("tv_day", "TEXT"),
-           ("tfs", "TEXT"), ("detail", "TEXT"), ("source", "TEXT"))
+           ("tfs", "TEXT"), ("detail", "TEXT"), ("source", "TEXT"),
+           ("daily_align", "TEXT"), ("align_ma5", "REAL"), ("align_ma20", "REAL"),
+           ("align_ma60", "REAL"), ("chg", "REAL"), ("rec", "INTEGER"))
 RUN_COLS = (("mode", "TEXT"),)
 
 WATCH_DDL = """CREATE TABLE IF NOT EXISTS watchlist(
@@ -679,6 +681,8 @@ def _detail_payload(res, code, name, market):
         "price": res.get("price"), "prev_close": res.get("prev_close"),
         "last_time": res.get("last_time"),
         "source": res.get("source"),
+        "daily_align": res.get("daily_align"),
+        "ma5": res.get("ma5"), "ma20": res.get("ma20"), "ma60": res.get("ma60"),
         "today_tv_eok": res.get("today_tv_eok"),
         "avg60_tv_eok": res.get("avg60_tv_eok"),
         "tv_ratio_60": res.get("tv_ratio_60"),
@@ -693,11 +697,19 @@ def _detail_payload(res, code, name, market):
 
 def _row_from_result(r, name, market, code):
     hits, tfs = _compact_hits(r)
+    chg = engine.chg_pct(r.get("price"), r.get("prev_close"))
+    align = r.get("daily_align")
     out = {
         "code": code, "name": name, "market": market,
         "source": r.get("source"),
         "price": r.get("price"),
         "prev_close": r.get("prev_close"),
+        "chg": round(chg, 2) if chg is not None else None,
+        "daily_align": align,
+        "align_ma5": r.get("ma5"), "align_ma20": r.get("ma20"),
+        "align_ma60": r.get("ma60"),
+        "rec": 1 if engine.recommend_ok(align, [h["tf"] for h in hits], len(hits), chg,
+                                        any(h.get("today_break") for h in hits)) else 0,
         "last_time": r.get("last_time"),
         "today_tv_eok": r.get("today_tv_eok"),
         "avg60_tv_eok": r.get("avg60_tv_eok"),
@@ -728,15 +740,18 @@ def _store_row(c, run, row, detail=None):
     c.execute(
         """INSERT OR REPLACE INTO rows
            (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
-            today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source,
+            daily_align,align_ma5,align_ma20,align_ma60,chg,rec)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (run, row["code"], row.get("name"), row.get("market"), row.get("price"),
          row.get("prev_close"), row.get("last_time"),
          json.dumps(row.get("hits") or [], ensure_ascii=False),
          row.get("tfs") or "", row.get("tf120", 0), row.get("tf60", 0),
          row.get("err") or "", row.get("ms", 0),
          row.get("today_tv_eok"), row.get("avg60_tv_eok"), row.get("tv_ratio_60"),
-         row.get("tv_day"), None, row.get("source")))
+         row.get("tv_day"), None, row.get("source"),
+         row.get("daily_align"), row.get("align_ma5"), row.get("align_ma20"),
+         row.get("align_ma60"), row.get("chg"), row.get("rec")))
 
 
 # ================================================================= 백그라운드 스캔
@@ -1048,7 +1063,8 @@ def api_load():
                                scan_state=_scan_state())
             rows = c.execute(
                 """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
-                          today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day FROM rows
+                          today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
+                          daily_align,chg,rec FROM rows
                    WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()
             total_rows = c.execute("SELECT COUNT(*) n FROM rows WHERE run=?",
                                    (run["run"],)).fetchone()["n"]
@@ -1061,6 +1077,9 @@ def api_load():
                  _num_out(r["price"]), _num_out(r["prev_close"]),
                  _num_out(r["today_tv_eok"]), _num_out(r["avg60_tv_eok"]),
                  _num_out(r["tv_ratio_60"])],
+                r["daily_align"],
+                None if r["rec"] is None else int(r["rec"]),
+                _num_out(r["chg"]),
             ))
         hits.sort(key=lambda x: (0 if any(h[5] for h in x[0]) else 1,
                                  0 if any(h[6] for h in x[0]) else 1,
@@ -1075,7 +1094,7 @@ def api_load():
             "universe": run["total"] or 0,
             "partial": bool(partial or not run["finished"]),
             "today_count": sum(1 for h in hits if any(x[5] for x in h[0])),
-            "hits": [h[1] + [h[0]] for h in hits],
+            "hits": [h[1] + [h[0], h[2], h[3], h[4]] for h in hits],
         }, has=True, watch=watch, modes=have, scan_state=_scan_state())
     except Exception as e:  # noqa: BLE001
         return jsonify(scan=None, has=False, error=str(e)[:120], watch=[])
