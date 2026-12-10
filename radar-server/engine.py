@@ -1133,6 +1133,9 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
             pick = min(sup, key=lambda r: r["room"])
             default_pair = {"n": pick["n"], "n2": pick["n2"]}
 
+    # 상위 분봉 8가중 배열(11·22·55) — 종목 JSON 에 함께 남겨 ⚡ 초단타 안전픽·🔗 연쇄에 쓴다
+    tf_align = htf_align(wm_h)
+
     chart = None
     if chart_points and chart_points > 0 and (hits or not chart_if_hits):
         ns_h = sorted({r["n"] for r in rows})
@@ -1148,6 +1151,7 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
         "default_pair": default_pair,
         "rows": rows,
         "hits": hits,
+        "htf_align": tf_align,
         "hits_today": len([h for h in hits if h.get("today_break")]),
         "has_today": any(h.get("today_break") for h in hits),
         "today_day": _day(bars_high[-1]["t"]).isoformat() if bars_high else None,
@@ -1243,6 +1247,78 @@ ALIGN_MIX = "mix"       # 혼조
 REC_MIN_CHG = 5.0
 REC_MAX_CHG = 15.0
 REC_PAIR_TF = "15_10"   # 15↔10 포착이면 1쌍이어도 추천
+
+# ------------------------------------------- 상위 분봉 8가중 배열(11·22·55)
+HTF_MA = (11, 22, 55)                       # 8가중 이평선 배열 기준
+# 🔗 도미노 연쇄 — 아래에서 위로 이어지는 상위 분봉 4단 (10↔5 → 60↔30)
+DOMINO_TFS = ("10_5", "15_10", "30_15", "60_30")
+DOMINO_MAX = len(DOMINO_TFS)                # 4
+
+# ⚡ 초단타 안전픽 — 2026-12-10 1분봉 시뮬레이션으로 검증한 최종 필터
+ULTRA_TRIGGER_TFS = ("5_3", "3_1")         # 5↔3 또는 3↔1 당일 첫 돌파
+ULTRA_HTF_TFS = ("15_10", "30_15", "60_30")   # 15·30·60분 상위봉 8가중 역배열
+ULTRA_MAX_CHG = 3.0                         # 당일 등락률 < +3.0%
+ULTRA_MIN_TV_EOK = 3.6                      # 당일 거래대금 >= 3.6억
+
+
+def htf_align(wm_h):
+    """상위 분봉 하나의 8가중 이평선(11·22·55) 배열.
+
+    rev = MA11 < MA22 < MA55 (역배열) · fwd = MA11 > MA22 > MA55 (정배열)
+    mix = 그 밖(혼조) · 55봉이 모자라면 None (판정 불가).
+    """
+    vals = []
+    for n in HTF_MA:
+        v = wm_h.ma(n)
+        if v is None:
+            return None
+        vals.append(v)
+    if vals[0] < vals[1] < vals[2]:
+        return ALIGN_REV
+    if vals[0] > vals[1] > vals[2]:
+        return ALIGN_FWD
+    return ALIGN_MIX
+
+
+def domino_count(tfs):
+    """🔗 도미노 연쇄 — 포착된 상위 분봉 4단(10↔5·15↔10·30↔15·60↔30) 개수와 목록."""
+    have = set(tfs or [])
+    lst = [t for t in DOMINO_TFS if t in have]
+    return len(lst), lst
+
+
+def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True):
+    """⚡ 초단타 안전픽 판정 (실시간 스캔·백테스트 공통).
+
+    tfs          : 포착된 타임프레임 라벨 목록 (당일 첫 돌파만 hits 에 들어온다)
+    htf          : {라벨: 'rev'|'fwd'|'mix'} — 각 타임프레임 상위봉 8가중 배열
+    chg          : 당일 등락률(%)
+    daily        : 일봉 배열('rev'|'fwd'|'mix'|None)
+    today_tv_eok : 당일 거래대금(억원)
+
+    조건: ① 5↔3 또는 3↔1 당일 첫 돌파 ② 15·30·60분 모두 8가중 역배열
+          ③ 당일 등락 < +3.0% ④ 일봉 정배열 제외(역배열·혼조) ⑤ 당일 거래대금 3.6억↑
+    """
+    if not today_break:
+        return False
+    if not any(t in ULTRA_TRIGGER_TFS for t in (tfs or [])):
+        return False
+    for t in ULTRA_HTF_TFS:
+        if (htf or {}).get(t) != ALIGN_REV:
+            return False
+    if daily not in (ALIGN_REV, ALIGN_MIX):      # 정배열·판정 불가는 제외
+        return False
+    try:
+        c = float(chg)
+    except (TypeError, ValueError):
+        return False
+    if c >= ULTRA_MAX_CHG:
+        return False
+    try:
+        tv = float(today_tv_eok)
+    except (TypeError, ValueError):
+        return False
+    return tv >= ULTRA_MIN_TV_EOK
 
 
 def _sma(vals, n):

@@ -1,0 +1,262 @@
+"""짝선 레이더 — ⚡ 초단타 안전픽 · 🔗 도미노 연쇄 단위 테스트.
+
+사용자 요구(2026-12-10 밤 1분봉 시뮬레이션 검증 뒤):
+  진입 = `5↔3` 또는 `3↔1` 당일 첫 돌파 + `15·30·60분` 8가중 **모두 역배열**
+        + 당일 등락 **+3% 미만** + **일봉 정배열 제외** + 당일 거래대금 **3.6억↑**
+  배지 = 카드마다 `🔗 연쇄 N/4` (10↔5·15↔10·30↔15·60↔30 중 몇 개 붙었나)
+
+검증 항목
+ a) htf_align: 상승 봉열 = fwd · 하락 봉열 = rev · 널뛰기 = mix · 55봉 미만 = None
+ b) domino_count: 붙은 상위 TF 개수(0~4)와 목록(10↔5 → 60↔30 순)
+ c) ultra_safe_ok 조합 — 트리거·HTF 역배열·등락 +3%·일봉 배열·거래대금 경계
+ d) analyze()/_run_plan 결과마다 htf_align 이 실린다 (9개 TF 전부)
+ e) 실시간 스캔 행(_row_from_result) → /api/load 배열 [.., hits, align, rec, chg,
+    domino, domino_tfs, ultra] 로 나간다 · 옛 기록은 빈 값으로 안전
+ f) 백테스트 stocks[] 에도 domino·domino_tfs·ultra·htf 가 실린다
+
+실행:  python3 tests/test_ultra.py      (또는 pytest tests -q)
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="radar-ultra-"))
+
+import engine  # noqa: E402
+import backtest  # noqa: E402
+import server  # noqa: E402
+
+KST = engine.KST
+TODAY = dt.date(2026, 12, 10)
+
+
+def ts(day, hh, mm=0):
+    return int(dt.datetime.combine(day, dt.time(hh, mm), tzinfo=KST).timestamp())
+
+
+def series(closes, tic=5):
+    """종가 목록 -> 봉 목록 (시가·고·저 = 종가)."""
+    return [{"t": ts(TODAY, 8) + i * tic * 60, "o": c, "h": c, "l": c, "c": float(c),
+             "v": 1000.0} for i, c in enumerate(closes)]
+
+
+# ------------------------------------------------------------------ a)
+def test_htf_align_states():
+    up = series([100 + i for i in range(70)])          # 계속 상승
+    down = series([200 - i for i in range(70)])        # 계속 하락
+    # 35봉 횡보 → 10봉 급등 → 10봉 다시 횡보: MA11 은 낮고 MA22 는 높다(혼조)
+    spike = series([100] * 35 + [200] * 10 + [100] * 10)
+    assert engine.htf_align(engine.WeightedMA(up)) == engine.ALIGN_FWD, "상승 → 정배열"
+    assert engine.htf_align(engine.WeightedMA(down)) == engine.ALIGN_REV, "하락 → 역배열"
+    assert engine.htf_align(engine.WeightedMA(spike)) == engine.ALIGN_MIX, "급등 뒤 꺾임 → 혼조"
+    assert engine.htf_align(engine.WeightedMA(series([100] * 50))) is None, "55봉 미만 → None"
+
+    class _Stub:
+        def ma(self, n, idx=None):
+            return None
+
+    assert engine.htf_align(_Stub()) is None
+    print("  ✓ (a) 상승 fwd · 하락 rev · 급등 뒤 꺾임 mix · 55봉 미만 None")
+
+
+# ------------------------------------------------------------------ b)
+def test_domino_count():
+    assert engine.DOMINO_TFS == ("10_5", "15_10", "30_15", "60_30")
+    assert engine.DOMINO_MAX == 4
+    assert engine.domino_count([]) == (0, [])
+    assert engine.domino_count(["5_3", "3_1"]) == (0, [])          # 초단타는 연쇄 밖
+    assert engine.domino_count(["120_60", "10_5"]) == (1, ["10_5"])
+    assert engine.domino_count(["60_30", "15_10"]) == (2, ["15_10", "60_30"])
+    assert engine.domino_count(["10_5", "15_10", "30_15", "60_30", "5_3"]) == \
+        (4, ["10_5", "15_10", "30_15", "60_30"])
+    print("  ✓ (b) 연쇄 0~4 · 10↔5 → 60↔30 순서")
+
+
+# ------------------------------------------------------------------ c)
+def _htf(*rev):
+    base = {t: engine.ALIGN_FWD for t in engine.ULTRA_HTF_TFS}
+    for t in rev:
+        base[t] = engine.ALIGN_REV
+    return base
+
+
+def test_ultra_safe_matrix():
+    ok = engine.ultra_safe_ok
+    full = _htf(*engine.ULTRA_HTF_TFS)
+    # ① 5↔3 첫 돌파 + ② 15·30·60 역배열 + ③ 등락 +1% + ④ 일봉 역배열 + ⑤ 5억
+    assert ok(["5_3"], full, 1.0, "rev", 5.0) is True
+    # 3↔1 도 트리거
+    assert ok(["3_1"], full, -2.0, "mix", 3.6) is True
+    # ① 트리거 없음 (10↔5 등은 초단타 트리거가 아니다)
+    assert ok(["10_5", "15_10"], full, 1.0, "rev", 50.0) is False
+    # ② 15·30·60 중 하나라도 역배열이 아니면 제외
+    for t in engine.ULTRA_HTF_TFS:
+        assert ok(["5_3"], _htf(*[x for x in engine.ULTRA_HTF_TFS if x != t]),
+                  1.0, "rev", 50.0) is False, t
+    # htf 정보 자체가 없으면 제외
+    assert ok(["5_3"], {}, 1.0, "rev", 50.0) is False
+    # ③ 등락 +3.0% 는 제외, +2.99% 는 통과
+    assert ok(["5_3"], full, 3.0, "rev", 50.0) is False
+    assert ok(["5_3"], full, 2.99, "rev", 50.0) is True
+    assert ok(["5_3"], full, None, "rev", 50.0) is False
+    # ④ 일봉 정배열·판정 불가는 제외
+    assert ok(["5_3"], full, 1.0, "fwd", 50.0) is False
+    assert ok(["5_3"], full, 1.0, None, 50.0) is False
+    # ⑤ 거래대금 3.6억 경계
+    assert ok(["5_3"], full, 1.0, "rev", 3.59) is False
+    assert ok(["5_3"], full, 1.0, "rev", 3.6) is True
+    assert ok(["5_3"], full, 1.0, "rev", None) is False
+    # 당일 첫 돌파가 아니면 제외
+    assert ok(["5_3"], full, 1.0, "rev", 50.0, today_break=False) is False
+    print("  ✓ (c) 트리거·15·30·60 역배열·등락 +3%·일봉·3.6억 경계 전부 맞음")
+
+
+# ------------------------------------------------------------------ d)
+def test_run_plan_carries_htf_align():
+    import test_backtest as tbt
+    ct = int(dt.datetime.combine(tbt.TARGET, dt.time(15, 30), tzinfo=KST).timestamp())
+    synth = tbt.synth_set()
+    daily = [b for b in tbt.daily_set() if engine._day(b["t"]) < tbt.TARGET]
+    sliced = {k + "m": [b for b in synth[k] if b["t"] <= ct] for k in ("5", "10", "15", "30", "60")}
+    sliced["1d"] = daily
+    res = engine._run_plan({}, sliced, 0, False, mode="kiwoom")
+    assert res, "판정 결과가 있어야 한다"
+    for key, lab, _hm, _lm in engine.TF_SPECS:
+        d = res.get(key)
+        if not d:
+            continue
+        assert "htf_align" in d, (lab, d.keys())
+        assert d["htf_align"] in (engine.ALIGN_REV, engine.ALIGN_FWD,
+                                  engine.ALIGN_MIX, None), (lab, d["htf_align"])
+    print("  ✓ (d) 9개 TF 결과마다 htf_align(역/정/혼/None)이 실린다")
+
+
+# ------------------------------------------------------------------ e)
+def _ultra_res(tfs=("5_3",), htf_rev=engine.ULTRA_HTF_TFS, daily="rev",
+               price=10100, prev=10000, tv=5.0):
+    res = {"price": price, "prev_close": prev, "source": "kiwoom",
+           "daily_align": daily, "ma5": 9000, "ma20": 9500, "ma60": 9900,
+           "today_tv_eok": tv, "avg60_tv_eok": 20.0, "tv_ratio_60": 25.0,
+           "today_tv_ratio": 25.0, "errors": []}
+    for key, lab, _h, _l in engine.TF_SPECS:
+        align = engine.ALIGN_REV if lab in htf_rev else None
+        res[key] = {"tf": lab, "htf_align": align,
+                    "rows": [], "chart": None, "default_pair": None,
+                    "last_high": 10100.0, "last_low": 10000.0, "bars_h": 60, "bars_l": 60,
+                    "last_time": "15:30", "today_day": "2026-12-10",
+                    "hi_min": 15, "lo_min": 10, "hits_today": 1,
+                    "hits": ([{"tf": lab, "n": 11, "n2": 22, "gap": 1.0, "room": 0.5,
+                               "new_break": True, "today_break": True}]
+                             if lab in tfs else [])}
+    return res
+
+
+def test_row_and_api_payload():
+    row = server._row_from_result(_ultra_res(), "초단타", "KOSPI", "000001")
+    assert row["domino"] == 0 and row["domino_tfs"] == "", row
+    assert row["ultra"] == 1, row
+    # 연쇄 2개 + 역배열 3개 → domino 2 · 여전히 ultra
+    r2 = server._row_from_result(
+        _ultra_res(tfs=("5_3", "15_10", "30_15")), "연쇄", "KOSPI", "000002")
+    assert r2["domino"] == 2 and r2["domino_tfs"] == "15_10,30_15", r2
+    assert r2["ultra"] == 1
+    # 등락 +4% 면 초단타 아님 (연쇄·첫 돌파는 그대로)
+    r3 = server._row_from_result(_ultra_res(price=10400), "고등락", "KOSPI", "000003")
+    assert r3["ultra"] == 0 and round(r3["chg"], 2) == 4.0
+    # 15분이 역배열이 아니면 초단타 아님
+    r4 = server._row_from_result(
+        _ultra_res(htf_rev=("30_15", "60_30")), "부분역배열", "KOSPI", "000004")
+    assert r4["ultra"] == 0
+
+    c = server.app.test_client()
+    run = "20261210183000-777"
+    with server._db_lock, server._conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO runs(run,started_at,total,scanned,finished,mode) "
+                     "VALUES(?,?,?,?,1,'top200')", (run, server._now_iso(), 2, 2))
+        server._store_row(conn, run, row)
+        server._store_row(conn, run, r2)
+        old = dict(row, code="000009", domino=None, domino_tfs=None, ultra=None)
+        server._store_row(conn, run, old)
+    body = c.get("/api/load?mode=top200").get_json()
+    got = {h[0]: h for h in body["scan"]["hits"]}
+    assert got["000001"][12] == 0 and got["000001"][13] is None and got["000001"][14] == 1, got["000001"]
+    assert got["000002"][12] == 2 and got["000002"][13] == "15_10,30_15", got["000002"]
+    assert got["000009"][12] is None and got["000009"][14] is None, got["000009"]
+    assert body["scan"]["ultra_count"] == 2, body["scan"]["ultra_count"]
+    print("  ✓ (e) 스캔 행 → /api/load [.., chg, domino, domino_tfs, ultra] · 옛 기록 안전")
+
+
+def test_detail_payload_fields():
+    p = server._detail_payload(_ultra_res(tfs=("5_3", "10_5", "15_10", "30_15"),
+                                         htf_rev=("10_5", "15_10", "30_15", "60_30")),
+                               "000001", "상세", "KOSPI")
+    assert p["domino"] == 3 and p["domino_tfs"] == ["10_5", "15_10", "30_15"], p
+    assert p["ultra"] == 1
+    assert p["htf"]["15_10"] == engine.ALIGN_REV and p["htf"]["10_5"] == engine.ALIGN_REV
+    assert p["tf_15_10"]["htf_align"] == engine.ALIGN_REV       # 15분봉 8가중 배열(상세 화면용)
+    assert p["tf_5_3"]["htf_align"] is None                       # 지정 안 한 TF 는 빈 값
+    json.dumps(p, ensure_ascii=False)                          # 저장(JSON) 가능
+    print("  ✓ 상세 payload — 연쇄 목록·초단타·TF별 8가중 배열")
+
+
+# ------------------------------------------------------------------ f)
+def test_backtest_payload_fields():
+    rows = [{
+        "code": "000001", "name": "초단타", "market": "KOSPI", "entry": 10000.0,
+        "chg": 1.5, "tv_eok": 5.0, "daily_align": "rev",
+        "ma5": 9000, "ma20": 9500, "ma60": 9900, "rec": 0,
+        "domino": 2, "domino_tfs": ["15_10", "30_15"], "ultra": 1,
+        "htf": {"15_10": "rev", "30_15": "rev", "60_30": "rev"},
+        "return_pct": 3.0, "max_return_pct": 5.0, "max_drawdown_pct": -1.0,
+        "current_price": 10300.0,
+        "tfs_map": {"5_3": {"ok": True, "hit": True, "pairs": ["11:22"],
+                            "today": True, "bars": [50, 50], "pairs_ok": 14,
+                            "pairs_all": 14, "align": "rev"}},
+    }]
+    p = backtest._payload("2026-12-10", "top200", {"mode": "top200", "selected": 1}, rows, 0)
+    st = p["stocks"][0]
+    assert st["domino"] == 2 and st["ultra"] == 1, st
+    assert st["domino_tfs"] == ["15_10", "30_15"] and st["tv_eok"] == 5.0
+    assert st["htf"]["60_30"] == "rev"
+    # 옛 JSON(필드 없음)도 KeyError 없이 None 으로
+    old = dict(rows[0])
+    for k in ("domino", "domino_tfs", "ultra", "htf", "tv_eok"):
+        old.pop(k, None)
+    p2 = backtest._payload("2026-12-09", "top200", {"mode": "top200", "selected": 1}, [old], 0)
+    st2 = p2["stocks"][0]
+    assert st2["domino"] is None and st2["ultra"] is None and st2["domino_tfs"] == []
+    json.dumps(p2, ensure_ascii=False)
+    print("  ✓ (f) 백테스트 stocks[] — domino·domino_tfs·ultra·htf · 옛 결과 안전")
+
+
+def test_judge_stock_sets_ultra():
+    """judge_stock 이 기준일(D) 값으로 domino·ultra 를 계산해 싣는다."""
+    import test_backtest as tbt
+    bars = {k: [b for b in v if b["t"] <= int(dt.datetime.combine(
+        tbt.TARGET, dt.time(15, 30), tzinfo=KST).timestamp())]
+        for k, v in tbt.synth_set().items()}
+    daily = [b for b in tbt.daily_set() if engine._day(b["t"]) <= tbt.TARGET]
+    row = tbt.run_judge(bars, daily, tbt.TARGET)
+    assert "domino" in row and "ultra" in row and "htf" in row, row.keys()
+    assert 0 <= row["domino"] <= 4, row["domino"]
+    assert row["ultra"] in (0, 1)
+    assert isinstance(row["domino_tfs"], list)
+    assert set(row["htf"]) == set(backtest.TF_ORDER)
+    print(f"  ✓ judge_stock — 연쇄 {row['domino']}/4 · 초단타 {row['ultra']}")
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    print(f"초단타 안전픽·도미노 연쇄 테스트 {len(tests)}개")
+    for t in tests:
+        t()
+    print("전부 통과")

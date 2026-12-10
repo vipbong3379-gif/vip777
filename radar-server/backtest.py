@@ -452,6 +452,7 @@ def judge_stock(st, date_iso, day_gap, daily):
             "bars": [(d or {}).get("bars_h"), (d or {}).get("bars_l")],
             "pairs_ok": len(supported),
             "pairs_all": len(rows),
+            "align": (d or {}).get("htf_align"),      # 상위 분봉 8가중 배열(11·22·55)
             "why": "" if supported else _limit_why(key, sliced),
         }
     entry = st.get("close")
@@ -464,12 +465,18 @@ def judge_stock(st, date_iso, day_gap, daily):
     pair_n = sum(len((tfs_map.get(lab) or {}).get("pairs") or []) for lab in TF_ORDER)
     rec = engine.recommend_ok(al["daily_align"], hit_tfs, pair_n, st.get("chg"),
                               any((tfs_map.get(lab) or {}).get("today") for lab in TF_ORDER))
+    # 🔗 도미노 연쇄·⚡ 초단타 안전픽 — 기준일(D) 시점 값으로 판정
+    htf = {lab: (tfs_map.get(lab) or {}).get("align") for lab in TF_ORDER}
+    dom, dom_tfs = engine.domino_count(hit_tfs)
+    tv_eok = round(float(st.get("tv") or 0) / engine.E8, 2)
+    ultra = engine.ultra_safe_ok(hit_tfs, htf, st.get("chg"), al["daily_align"], tv_eok)
     return {"code": code, "name": st["name"], "market": market,
             "entry": round(float(entry), 2) if entry else None,
-            "chg": st.get("chg"), "tv": st.get("tv"),
+            "chg": st.get("chg"), "tv": st.get("tv"), "tv_eok": tv_eok,
             "daily_align": al["daily_align"], "ma5": al["ma5"],
             "ma20": al["ma20"], "ma60": al["ma60"],
-            "rec": 1 if rec else 0,
+            "rec": 1 if rec else 0, "domino": dom, "domino_tfs": dom_tfs,
+            "ultra": 1 if ultra else 0, "htf": htf,
             "source": source, "tfs_map": tfs_map, "errors": list(errs or [])[:2], **stat}
 
 
@@ -596,6 +603,11 @@ def _payload(date_iso, mode, meta, rows, t0):
             "daily_align": r.get("daily_align"),
             "ma5": r.get("ma5"), "ma20": r.get("ma20"), "ma60": r.get("ma60"),
             "rec": None if r.get("rec") is None else int(r["rec"]),
+            "domino": r.get("domino"),
+            "domino_tfs": r.get("domino_tfs") or [],
+            "ultra": (None if r.get("ultra") is None else int(r["ultra"])),
+            "htf": r.get("htf") or {},
+            "tv_eok": r.get("tv_eok"),
             "tfs": [lab for lab in TF_ORDER if (r["tfs_map"].get(lab) or {}).get("hit")],
             "pairs": {lab: (r["tfs_map"].get(lab) or {}).get("pairs") or []
                       for lab in TF_ORDER

@@ -181,7 +181,9 @@ TV_COLS = (("today_tv_eok", "REAL"), ("avg60_tv_eok", "REAL"),
            ("tv_ratio_60", "REAL"), ("tv_day", "TEXT"),
            ("tfs", "TEXT"), ("detail", "TEXT"), ("source", "TEXT"),
            ("daily_align", "TEXT"), ("align_ma5", "REAL"), ("align_ma20", "REAL"),
-           ("align_ma60", "REAL"), ("chg", "REAL"), ("rec", "INTEGER"))
+           ("align_ma60", "REAL"), ("chg", "REAL"), ("rec", "INTEGER"),
+           # 🔗 도미노 연쇄·⚡ 초단타 안전픽 (옛 DB 는 아래 ALTER 로 채운다)
+           ("domino", "INTEGER"), ("domino_tfs", "TEXT"), ("ultra", "INTEGER"))
 RUN_COLS = (("mode", "TEXT"),)
 
 WATCH_DDL = """CREATE TABLE IF NOT EXISTS watchlist(
@@ -672,7 +674,24 @@ def _slim_tf(d):
         "hi_min": d.get("hi_min"), "lo_min": d.get("lo_min"),
         "hits": len(d["hits"]),
         "hits_today": d.get("hits_today", 0),
+        # 상위봉 8가중 배열(11·22·55) — 'rev'(역배열)·'fwd'·'mix'·None
+        "htf_align": d.get("htf_align"),
     }
+
+
+def htf_map(res):
+    """{TF 라벨: 상위봉 8가중 배열} — 스캔 결과(engine._run_plan out)에서."""
+    return {lab: (res.get(key) or {}).get("htf_align")
+            for key, lab, _hm, _lm in engine.TF_SPECS}
+
+
+def chain_flags(res, tfs_list, chg, daily):
+    """🔗 도미노 연쇄·⚡ 초단타 안전픽 — 실시간 스캔·상세 공통 계산."""
+    htf = htf_map(res)
+    dom, dom_tfs = engine.domino_count(tfs_list)
+    ultra = engine.ultra_safe_ok(tfs_list, htf, chg, daily, res.get("today_tv_eok"))
+    return {"htf": htf, "domino": dom, "domino_tfs": dom_tfs,
+            "ultra": 1 if ultra else 0}
 
 
 def _detail_payload(res, code, name, market):
@@ -690,6 +709,11 @@ def _detail_payload(res, code, name, market):
         "has_today": any((res.get(k) or {}).get("has_today") for k in TF_KEYS),
         "errors": res.get("errors") or [],
     }
+    tfs_list = [lab for key, lab, _hm, _lm in engine.TF_SPECS
+                if (res.get(key) or {}).get("hits")]
+    chg = engine.chg_pct(res.get("price"), res.get("prev_close"))
+    flags = chain_flags(res, tfs_list, chg, res.get("daily_align"))
+    out.update(flags)
     for k in TF_KEYS:
         out[k] = _slim_tf(res.get(k))
     return out
@@ -720,6 +744,11 @@ def _row_from_result(r, name, market, code):
         "tf60": 1 if "60_30" in tfs.split(",") else 0,
         "err": "; ".join(r.get("errors") or [])[:160],
     }
+    # 🔗 도미노 연쇄(0~4)·⚡ 초단타 안전픽(0/1) — 카드 배지·필터용
+    flags = chain_flags(r, [h["tf"] for h in hits], out["chg"], align)
+    out["domino"] = flags["domino"]
+    out["domino_tfs"] = ",".join(flags["domino_tfs"])
+    out["ultra"] = flags["ultra"]
     best = None
     for key in TF_KEYS:
         d = r.get(key)
@@ -741,8 +770,8 @@ def _store_row(c, run, row, detail=None):
         """INSERT OR REPLACE INTO rows
            (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
             today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source,
-            daily_align,align_ma5,align_ma20,align_ma60,chg,rec)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            daily_align,align_ma5,align_ma20,align_ma60,chg,rec,domino,domino_tfs,ultra)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (run, row["code"], row.get("name"), row.get("market"), row.get("price"),
          row.get("prev_close"), row.get("last_time"),
          json.dumps(row.get("hits") or [], ensure_ascii=False),
@@ -751,7 +780,8 @@ def _store_row(c, run, row, detail=None):
          row.get("today_tv_eok"), row.get("avg60_tv_eok"), row.get("tv_ratio_60"),
          row.get("tv_day"), None, row.get("source"),
          row.get("daily_align"), row.get("align_ma5"), row.get("align_ma20"),
-         row.get("align_ma60"), row.get("chg"), row.get("rec")))
+         row.get("align_ma60"), row.get("chg"), row.get("rec"),
+         row.get("domino"), row.get("domino_tfs"), row.get("ultra")))
 
 
 # ================================================================= 백그라운드 스캔
@@ -1064,7 +1094,7 @@ def api_load():
             rows = c.execute(
                 """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
                           today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
-                          daily_align,chg,rec FROM rows
+                          daily_align,chg,rec,domino,domino_tfs,ultra FROM rows
                    WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()
             total_rows = c.execute("SELECT COUNT(*) n FROM rows WHERE run=?",
                                    (run["run"],)).fetchone()["n"]
@@ -1080,6 +1110,9 @@ def api_load():
                 r["daily_align"],
                 None if r["rec"] is None else int(r["rec"]),
                 _num_out(r["chg"]),
+                None if r["domino"] is None else int(r["domino"]),
+                r["domino_tfs"] or None,
+                None if r["ultra"] is None else int(r["ultra"]),
             ))
         hits.sort(key=lambda x: (0 if any(h[5] for h in x[0]) else 1,
                                  0 if any(h[6] for h in x[0]) else 1,
@@ -1094,7 +1127,8 @@ def api_load():
             "universe": run["total"] or 0,
             "partial": bool(partial or not run["finished"]),
             "today_count": sum(1 for h in hits if any(x[5] for x in h[0])),
-            "hits": [h[1] + [h[0], h[2], h[3], h[4]] for h in hits],
+            "ultra_count": sum(1 for h in hits if h[7] == 1),
+            "hits": [h[1] + [h[0], h[2], h[3], h[4], h[5], h[6], h[7]] for h in hits],
         }, has=True, watch=watch, modes=have, scan_state=_scan_state())
     except Exception as e:  # noqa: BLE001
         return jsonify(scan=None, has=False, error=str(e)[:120], watch=[])
