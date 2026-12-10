@@ -1,0 +1,1514 @@
+"""짝선 레이더 — 단독 PWA + 백그라운드 스캔 서버 (포트 80).
+
+한 프로세스가 세 가지를 함께 맡는다.
+  1) 예전 키움 중계(`/health`, `/chart`) — 피클 미니앱도 그대로 계속 쓴다.
+  2) 단독 앱 화면(PWA) — `/`, `/manifest.json`, `/sw.js`, 아이콘.
+  3) 스캔·관심종목·백테스트 API — `/api/...`
+
+스캔과 백테스트는 **서버 안 스레드**에서 돌기 때문에 사용자가 폰을 꺼도 끝까지 진행되고,
+결과는 sqlite(스캔)·JSON(백테스트)으로 남는다. 새 스캔이 100% 끝나기 전에는
+직전 완료 목록을 절대 지우지 않는다.
+
+실행:  PORT=80 DATA_DIR=/opt/radar/data python3 server.py
+설정:  $DATA_DIR/config.json  {"app_key": …, "secret_key": …, "token": …}
+       (없으면 환경변수 KIWOOM_APP_KEY / KIWOOM_SECRET_KEY / RELAY_TOKEN)
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import gzip
+import json
+import os
+import shutil
+import sqlite3
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import requests
+from flask import Flask, jsonify, request, send_from_directory
+
+import backtest
+import engine
+import kiwoom
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(HERE, "static")
+
+app = Flask(__name__, static_folder=None)
+
+KST = engine.KST
+TF_KEYS = [k for k, _lab, _h, _l in engine.TF_SPECS]
+TF_LABELS = engine.TF_LABELS
+TF_IDX = {lab: i for i, (_k, lab, _h, _l) in enumerate(engine.TF_SPECS)}
+
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(HERE, "data")
+os.makedirs(DATA_DIR, exist_ok=True)
+DB_PATH = os.path.join(DATA_DIR, "scanner.db")
+UNIV_PATH = os.path.join(DATA_DIR, "universe.json")
+UP3_PATH = os.path.join(DATA_DIR, "up3.json")
+NAME_PATH = os.path.join(DATA_DIR, "names.json")
+CAL_PATH = os.path.join(DATA_DIR, "calendar.json")
+DETAIL_DIR = os.path.join(DATA_DIR, "detail")
+BT_DIR = os.path.join(DATA_DIR, "backtest")
+os.makedirs(BT_DIR, exist_ok=True)
+
+MODES = ("up3", "top200")
+BATCH_DEADLINE_S = 7.0
+MIN_LEFT_S = 1.4
+CHART_BARS = 45
+UNIVERSE_TTL_S = 600
+UNIVERSE_PER_MARKET = 100
+SCAN_WORKERS = 3
+SCAN_CHUNK = 6
+
+
+# ================================================================= 설정
+_cfg_lock = threading.Lock()
+_cfg = {}
+
+
+def load_config():
+    """app_key/secret_key/token — config.json → 환경변수 순."""
+    with _cfg_lock:
+        if _cfg:
+            return _cfg
+    cfg = {}
+    p = os.path.join(DATA_DIR, "config.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            cfg = json.load(f) or {}
+    except Exception:  # noqa: BLE001
+        cfg = {}
+    out = {
+        "app_key": str(os.environ.get("KIWOOM_APP_KEY") or cfg.get("app_key") or "").strip(),
+        "secret_key": str(os.environ.get("KIWOOM_SECRET_KEY") or cfg.get("secret_key") or "").strip(),
+        "token": str(os.environ.get("RELAY_TOKEN") or cfg.get("token")
+                     or cfg.get("relay_token") or "").strip(),
+    }
+    with _cfg_lock:
+        _cfg.update(out)
+        return _cfg
+
+
+_kc_client = None
+_kc_client_lock = threading.Lock()
+
+
+def kiwoom_client():
+    global _kc_client
+    with _kc_client_lock:
+        if _kc_client is None:
+            c = load_config()
+            _kc_client = kiwoom.Client(c["app_key"], c["secret_key"])
+            # 자기 자신에게 /chart HTTP 를 다시 하지 않고 바로 처리 (지연·스레드 낭비 없음)
+            engine.set_local_chart(_local_chart_rows)
+        return _kc_client
+
+
+def _local_chart_rows(body):
+    try:
+        pages = int(body.get("pages") or 1)
+    except (TypeError, ValueError):
+        pages = 1
+    return kiwoom_client().chart_pages(body.get("payload") or {}, pages,
+                                       body.get("list_key") or kiwoom.CHART_LIST_KEY)
+
+
+# ================================================================= 키움 중계 호환
+def _relay_upstream():
+    return (os.environ.get("RELAY_UPSTREAM") or "").strip().rstrip("/")
+
+
+def _relay_chart(body):
+    """예전 /opt/kiwoom_relay.py 와 같은 응답 {"ok":true,"rows":[…]}."""
+    path = str(body.get("path") or kiwoom.CHART_PATH)
+    api_id = str(body.get("api_id") or kiwoom.CHART_API_ID)
+    list_key = str(body.get("list_key") or kiwoom.CHART_LIST_KEY)
+    try:
+        pages = int(body.get("pages") or 1)
+    except (TypeError, ValueError):
+        pages = 1
+    payload = body.get("payload") or {}
+    if not isinstance(payload, dict):
+        return {"ok": False, "error": "payload 형식 오류"}, 400
+    up = _relay_upstream()
+    if up:
+        r = requests.post(up + "/chart", json=body,
+                          headers={"X-Relay-Token": load_config()["token"]}, timeout=40)
+        try:
+            return r.json(), r.status_code
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "error": f"upstream HTTP {r.status_code}"}, 502
+    if api_id == kiwoom.CHART_API_ID and path == kiwoom.CHART_PATH:
+        rows = kiwoom_client().chart_pages(payload, pages, list_key)
+        return {"ok": True, "rows": rows}, 200
+    j, _hdr = kiwoom_client().call(path, api_id, payload)
+    return {"ok": True, "rows": j.get(list_key) or []}, 200
+
+
+@app.get("/health")
+def health():
+    return jsonify(ok=True)
+
+
+@app.post("/chart")
+def chart():
+    tok = (request.headers.get("X-Relay-Token") or "").strip()
+    want = load_config()["token"]
+    if not want or tok != want:
+        return jsonify(error="unauthorized"), 401
+    body = request.get_json(silent=True) or {}
+    try:
+        out, code = _relay_chart(body)
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("chart 실패: %s", e)
+        out, code = {"ok": False, "error": str(e)[:200]}, 502
+    return jsonify(out), code
+
+
+# ================================================================= 저장소
+_db_lock = threading.Lock()
+_schema_ready = False
+_wal_ready = False
+
+TV_COLS = (("today_tv_eok", "REAL"), ("avg60_tv_eok", "REAL"),
+           ("tv_ratio_60", "REAL"), ("tv_day", "TEXT"),
+           ("tfs", "TEXT"), ("detail", "TEXT"), ("source", "TEXT"))
+RUN_COLS = (("mode", "TEXT"),)
+
+WATCH_DDL = """CREATE TABLE IF NOT EXISTS watchlist(
+    code TEXT PRIMARY KEY, name TEXT, market TEXT,
+    added_date TEXT, added_at TEXT, added_price REAL, high_from TEXT, note TEXT,
+    current_price REAL, max_high_since REAL, return_pct REAL, max_return_pct REAL,
+    source TEXT, updated_at TEXT)"""
+
+
+def _conn():
+    global _schema_ready, _wal_ready
+    c = sqlite3.connect(DB_PATH, timeout=8)
+    c.row_factory = sqlite3.Row
+    try:
+        if not _wal_ready:
+            c.execute("PRAGMA journal_mode=WAL")
+            _wal_ready = True
+        c.execute("PRAGMA synchronous=NORMAL")
+        c.execute("PRAGMA busy_timeout=8000")
+    except Exception:  # noqa: BLE001
+        pass
+    c.execute("""CREATE TABLE IF NOT EXISTS runs(
+        run TEXT PRIMARY KEY, started_at TEXT, finished_at TEXT,
+        total INTEGER, scanned INTEGER, finished INTEGER DEFAULT 0)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS rows(
+        run TEXT, code TEXT, name TEXT, market TEXT, price REAL,
+        prev_close REAL, last_time TEXT, hits TEXT, tf120 INTEGER,
+        tf60 INTEGER, err TEXT, ms REAL, tfs TEXT, detail TEXT,
+        PRIMARY KEY(run, code))""")
+    c.execute(WATCH_DDL)
+    if not _schema_ready:
+        have = {r[1] for r in c.execute("PRAGMA table_info(rows)")}
+        for name, typ in TV_COLS:
+            if name in have:
+                continue
+            try:
+                c.execute(f"ALTER TABLE rows ADD COLUMN {name} {typ}")
+            except Exception:  # noqa: BLE001
+                pass
+        rcols = {r[1] for r in c.execute("PRAGMA table_info(runs)")}
+        for name, typ in RUN_COLS:
+            if name in rcols:
+                continue
+            try:
+                c.execute(f"ALTER TABLE runs ADD COLUMN {name} {typ}")
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            if c.execute("SELECT 1 FROM runs WHERE mode IS NULL LIMIT 1").fetchone():
+                c.execute("UPDATE runs SET mode='top200' WHERE mode IS NULL")
+        except Exception:  # noqa: BLE001
+            pass
+        _schema_ready = True
+    return c
+
+
+def _now_iso():
+    return dt.datetime.now(KST).isoformat(timespec="seconds")
+
+
+def _label(iso):
+    try:
+        return dt.datetime.fromisoformat(iso).strftime("%m/%d %H:%M")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _num_out(v):
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return int(f) if f.is_integer() else round(f, 2)
+
+
+def _compact_hit(h):
+    return [TF_IDX.get(h["tf"], 0), h["n"], h["n2"], h["gap"], h["room"],
+            1 if h.get("today_break") else 0, 1 if h.get("new_break") else 0]
+
+
+# ------------------------------------------------------- 상세 캐시(파일)
+def _detail_dir(run):
+    return os.path.join(DETAIL_DIR, str(run))
+
+
+def _detail_path(run, code):
+    return os.path.join(_detail_dir(run), f"{code}.json.gz")
+
+
+def put_detail(run, code, payload):
+    try:
+        d = _detail_dir(run)
+        os.makedirs(d, exist_ok=True)
+        raw = json.dumps(payload, ensure_ascii=False).encode()
+        tmp = _detail_path(run, code) + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(gzip.compress(raw, 5))
+        os.replace(tmp, _detail_path(run, code))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def get_detail(run, code):
+    p = _detail_path(run, code)
+    try:
+        if os.path.exists(p):
+            with open(p, "rb") as f:
+                return json.loads(gzip.decompress(f.read()).decode())
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def cleanup_details(keep=()):
+    keep = {str(x) for x in (keep or []) if x}
+    try:
+        if not os.path.isdir(DETAIL_DIR):
+            return 0
+        n = 0
+        for name in os.listdir(DETAIL_DIR):
+            if str(name) in keep:
+                continue
+            p = os.path.join(DETAIL_DIR, name)
+            if os.path.isdir(p):
+                shutil.rmtree(p, ignore_errors=True)
+                n += 1
+        return n
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+# ================================================================= 종목 목록
+def _num(txt):
+    try:
+        return float(str(txt).replace(",", ""))
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def _fetch_market_list(market: str, pages=2):
+    out = []
+    for p in range(1, pages + 1):
+        url = (f"https://m.stock.naver.com/api/stocks/marketValue/{market}"
+               f"?page={p}&pageSize=100")
+        r = requests.get(url, headers=engine.UA, timeout=6)
+        if r.status_code != 200:
+            break
+        stocks = (r.json() or {}).get("stocks") or []
+        if not stocks:
+            break
+        for s in stocks:
+            code = str(s.get("itemCode") or "")
+            if len(code) != 6 or not code.isdigit():
+                continue
+            end_type = str(s.get("stockEndType") or "")
+            if end_type and end_type not in ("stock",):
+                continue
+            name = str(s.get("stockName") or "").strip()
+            if not name or "ETN" in name.upper():
+                continue
+            out.append({
+                "code": code, "name": name,
+                "market": "KOSDAQ" if market.upper() == "KOSDAQ" else "KOSPI",
+                "tv": _num(s.get("accumulatedTradingValue")),
+                "mv": _num(s.get("marketValue")),
+                "price": _num(s.get("closePrice")),
+            })
+    return out
+
+
+def get_universe(force=False):
+    now = time.time()
+    if not force and os.path.exists(UNIV_PATH):
+        try:
+            with open(UNIV_PATH, encoding="utf-8") as f:
+                cached = json.load(f)
+            if now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks"):
+                cached["cached"] = True
+                return cached
+        except Exception:  # noqa: BLE001
+            pass
+    kospi, kosdaq = [], []
+    try:
+        kospi = _fetch_market_list("KOSPI", 2)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        kosdaq = _fetch_market_list("KOSDAQ", 2)
+    except Exception:  # noqa: BLE001
+        pass
+    stocks = []
+    for lst in (kospi, kosdaq):
+        lst.sort(key=lambda x: x["tv"], reverse=True)
+        stocks.extend(lst[:UNIVERSE_PER_MARKET])
+    if not stocks:
+        if os.path.exists(UNIV_PATH):
+            with open(UNIV_PATH, encoding="utf-8") as f:
+                cached = json.load(f)
+            cached["cached"] = True
+            cached["stale"] = True
+            return cached
+        raise RuntimeError("universe unavailable")
+    payload = {"ts": now, "stocks": stocks, "cached": False}
+    try:
+        with open(UNIV_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        nm = {}
+        if os.path.exists(NAME_PATH):
+            try:
+                with open(NAME_PATH, encoding="utf-8") as f:
+                    nm = json.load(f)
+            except Exception:  # noqa: BLE001
+                nm = {}
+        for s in stocks:
+            nm[s["name"]] = {"code": s["code"], "market": s["market"]}
+        with open(NAME_PATH, "w", encoding="utf-8") as f:
+            json.dump(nm, f, ensure_ascii=False)
+    except Exception:  # noqa: BLE001
+        pass
+    return payload
+
+
+def _remember_name(name, code, market):
+    try:
+        nm = {}
+        if os.path.exists(NAME_PATH):
+            with open(NAME_PATH, encoding="utf-8") as f:
+                nm = json.load(f)
+        nm[name] = {"code": code, "market": market}
+        with open(NAME_PATH, "w", encoding="utf-8") as f:
+            json.dump(nm, f, ensure_ascii=False)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _naver_lookup(q):
+    r = requests.get("https://ac.stock.naver.com/ac",
+                     params={"q": q, "target": "stock"},
+                     headers=engine.UA, timeout=5)
+    if r.status_code != 200:
+        return None
+    items = (r.json() or {}).get("items") or []
+    for it in items:
+        if str(it.get("category")) != "stock":
+            continue
+        code = str(it.get("code") or "")
+        if len(code) != 6:
+            continue
+        tc = str(it.get("typeCode") or "").upper()
+        market = "KOSDAQ" if "KOSDAQ" in tc else ("KOSPI" if "KOSPI" in tc else "")
+        return {"code": code, "name": it.get("name"), "market": market}
+    return None
+
+
+def _probe_market(code):
+    best = ("", 0)
+    for market, suf in (("KOSPI", "KS"), ("KOSDAQ", "KQ")):
+        try:
+            bars = engine.fetch_bars(f"{code}.{suf}", "60m", "1mo",
+                                     timeout=3.0, max_attempts=1)
+        except Exception:  # noqa: BLE001
+            continue
+        if len(bars) < 20:
+            continue
+        age_days = (time.time() - bars[-1]["t"]) / 86400.0
+        if age_days > 10:
+            continue
+        if len(bars) > best[1]:
+            best = (market, len(bars))
+    return best[0]
+
+
+def resolve_stock(q):
+    q = (q or "").strip()
+    if not q:
+        return None
+    if len(q) == 6 and q.isdigit():
+        info = None
+        try:
+            info = _naver_lookup(q)
+        except Exception:  # noqa: BLE001
+            info = None
+        if info and info.get("code") == q and info.get("market") in ("KOSPI", "KOSDAQ"):
+            return info
+        market = _probe_market(q)
+        if not market:
+            return None
+        name = (info.get("name") if info and info.get("code") == q else q) or q
+        return {"code": q, "name": name, "market": market}
+    info = _naver_lookup(q)
+    if info and info.get("market") in ("KOSPI", "KOSDAQ"):
+        return info
+    if info and not info.get("market"):
+        info["market"] = _probe_market(info["code"]) or "KOSPI"
+        return info
+    try:
+        if os.path.exists(NAME_PATH):
+            with open(NAME_PATH, encoding="utf-8") as f:
+                nm = json.load(f)
+            for name, v in nm.items():
+                if q in name:
+                    return {"code": v["code"], "name": name, "market": v["market"]}
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+# ---------------------------------------------------- 등락률 +3% (전 시장)
+def get_up3(force=False):
+    now = time.time()
+    if not force and os.path.exists(UP3_PATH):
+        try:
+            with open(UP3_PATH, encoding="utf-8") as f:
+                cached = json.load(f)
+            if now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks"):
+                cached["cached"] = True
+                return cached
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        stocks = engine.fetch_up3_stocks()
+    except Exception:  # noqa: BLE001
+        if os.path.exists(UP3_PATH):
+            with open(UP3_PATH, encoding="utf-8") as f:
+                cached = json.load(f)
+            cached["cached"] = True
+            cached["stale"] = True
+            return cached
+        raise
+    payload = {"ts": now, "stocks": stocks, "date": _trade_date_iso(), "cached": False}
+    try:
+        with open(UP3_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        nm = {}
+        if os.path.exists(NAME_PATH):
+            try:
+                with open(NAME_PATH, encoding="utf-8") as f:
+                    nm = json.load(f)
+            except Exception:  # noqa: BLE001
+                nm = {}
+        for s in stocks:
+            nm[s["name"]] = {"code": s["code"], "market": s["market"]}
+        with open(NAME_PATH, "w", encoding="utf-8") as f:
+            json.dump(nm, f, ensure_ascii=False)
+    except Exception:  # noqa: BLE001
+        pass
+    return payload
+
+
+def _calendar(force=False):
+    now = time.time()
+    if not force and os.path.exists(CAL_PATH):
+        try:
+            with open(CAL_PATH, encoding="utf-8") as f:
+                d = json.load(f)
+            if now - d.get("ts", 0) < 600 and d.get("latest_trade_date"):
+                return d
+        except Exception:  # noqa: BLE001
+            pass
+    cal = engine.market_calendar()
+    if not cal:
+        return None
+    cal = dict(cal, ts=now)
+    try:
+        with open(CAL_PATH, "w", encoding="utf-8") as f:
+            json.dump(cal, f, ensure_ascii=False)
+    except Exception:  # noqa: BLE001
+        pass
+    return cal
+
+
+def _trade_date_iso():
+    return engine.effective_trade_date(dt.datetime.now(KST), calendar=_calendar())
+
+
+# ================================================================= 관심종목
+def _now_price(q):
+    if q.get("intraday"):
+        return q["intraday"][-1]["c"]
+    if q.get("daily"):
+        return q["daily"][-1]["c"]
+    return None
+
+
+def _watch_rows(c=None):
+    own = c is None
+    if own:
+        c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT * FROM watchlist ORDER BY added_date DESC, added_at DESC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        if own:
+            c.close()
+
+
+def _watch_out(r):
+    return {
+        "code": r.get("code"), "name": r.get("name"), "market": r.get("market"),
+        "added_date": r.get("added_date"), "added_at": r.get("added_at"),
+        "added_price": _num_out(r.get("added_price")),
+        "current_price": _num_out(r.get("current_price")),
+        "max_high_since": _num_out(r.get("max_high_since")),
+        "return_pct": _num_out(r.get("return_pct")),
+        "max_return_pct": _num_out(r.get("max_return_pct")),
+        "note": r.get("note") or "", "source": r.get("source"),
+        "updated_at": r.get("updated_at"),
+    }
+
+
+# ================================================================= 계산/저장
+def _compact_hits(res):
+    hits, tfs = [], []
+    for tf_key in TF_KEYS:
+        label = TF_LABELS[tf_key]
+        d = res.get(tf_key)
+        if not d:
+            continue
+        if d["hits"]:
+            tfs.append(label)
+        for h in d["hits"]:
+            hits.append({
+                "tf": label, "n": h["n"], "n2": h["n2"],
+                "gap": h["gap"], "room": h["room"],
+                "new_break": h["new_break"],
+                "today_break": bool(h.get("today_break")),
+                "break_time": h.get("break_time"),
+            })
+    return hits, ",".join(tfs)
+
+
+def _slim_tf(d):
+    if not d:
+        return None
+    return {
+        "tf": d["tf"], "rows": d["rows"], "chart": d["chart"],
+        "default_pair": d.get("default_pair"),
+        "last_high": d["last_high"], "last_low": d["last_low"],
+        "bars_h": d["bars_h"], "bars_l": d["bars_l"],
+        "last_time": d.get("last_time"),
+        "today_day": d.get("today_day"),
+        "hi_min": d.get("hi_min"), "lo_min": d.get("lo_min"),
+        "hits": len(d["hits"]),
+        "hits_today": d.get("hits_today", 0),
+    }
+
+
+def _detail_payload(res, code, name, market):
+    out = {
+        "code": code, "name": name, "market": market,
+        "price": res.get("price"), "prev_close": res.get("prev_close"),
+        "last_time": res.get("last_time"),
+        "source": res.get("source"),
+        "today_tv_eok": res.get("today_tv_eok"),
+        "avg60_tv_eok": res.get("avg60_tv_eok"),
+        "tv_ratio_60": res.get("tv_ratio_60"),
+        "tv_day": res.get("tv_day"),
+        "has_today": any((res.get(k) or {}).get("has_today") for k in TF_KEYS),
+        "errors": res.get("errors") or [],
+    }
+    for k in TF_KEYS:
+        out[k] = _slim_tf(res.get(k))
+    return out
+
+
+def _row_from_result(r, name, market, code):
+    hits, tfs = _compact_hits(r)
+    out = {
+        "code": code, "name": name, "market": market,
+        "source": r.get("source"),
+        "price": r.get("price"),
+        "prev_close": r.get("prev_close"),
+        "last_time": r.get("last_time"),
+        "today_tv_eok": r.get("today_tv_eok"),
+        "avg60_tv_eok": r.get("avg60_tv_eok"),
+        "tv_ratio_60": r.get("tv_ratio_60"),
+        "tv_day": r.get("tv_day"),
+        "hits": hits, "tfs": tfs,
+        "tf120": 1 if "120_60" in tfs.split(",") else 0,
+        "tf60": 1 if "60_30" in tfs.split(",") else 0,
+        "err": "; ".join(r.get("errors") or [])[:160],
+    }
+    best = None
+    for key in TF_KEYS:
+        d = r.get(key)
+        if d and d.get("best"):
+            if best is None or d["best"]["room"] < best["room"]:
+                best = dict(d["best"], tf=d["tf"])
+    if best:
+        out["best"] = {"tf": best["tf"], "n": best["n"], "n2": best["n2"],
+                       "gap": best["gap"], "room": best["room"],
+                       "new_break": best["new_break"],
+                       "today_break": bool(best.get("today_break"))}
+    return out
+
+
+def _store_row(c, run, row, detail=None):
+    if detail:
+        put_detail(run, row["code"], detail)
+    c.execute(
+        """INSERT OR REPLACE INTO rows
+           (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
+            today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (run, row["code"], row.get("name"), row.get("market"), row.get("price"),
+         row.get("prev_close"), row.get("last_time"),
+         json.dumps(row.get("hits") or [], ensure_ascii=False),
+         row.get("tfs") or "", row.get("tf120", 0), row.get("tf60", 0),
+         row.get("err") or "", row.get("ms", 0),
+         row.get("today_tv_eok"), row.get("avg60_tv_eok"), row.get("tv_ratio_60"),
+         row.get("tv_day"), None, row.get("source")))
+
+
+# ================================================================= 백그라운드 스캔
+_job_lock = threading.Lock()          # 스캔·백테스트는 한 번에 하나
+_scan = {
+    "running": False, "run": None, "mode": None, "done": 0, "total": 0,
+    "hits": 0, "started": 0, "finished": 0, "error": "", "stage": "",
+    "stop": False, "pid": 0,
+}
+_scan_lock = threading.Lock()
+
+
+def _scan_state():
+    with _scan_lock:
+        st = dict(_scan)
+    st.pop("stop", None)
+    if st["running"] and st["started"]:
+        st["elapsed_s"] = int(time.time() - st["started"])
+        done = max(1, st["done"])
+        st["eta_s"] = int((time.time() - st["started"]) / done * max(0, st["total"] - done))
+    return st
+
+
+def _scan_worker(run, mode, stocks):
+    global _scan
+    try:
+        for i in range(0, len(stocks), SCAN_CHUNK):
+            with _scan_lock:
+                if _scan["stop"]:
+                    _scan["stage"] = "중지됨"
+                    break
+            batch = stocks[i:i + SCAN_CHUNK]
+            results = []
+            with ThreadPoolExecutor(max_workers=min(SCAN_WORKERS, len(batch))) as ex:
+                futs = {ex.submit(_scan_one, s): s for s in batch}
+                for fu in as_completed(futs):
+                    s = futs[fu]
+                    try:
+                        results.append(fu.result())
+                    except Exception as e:  # noqa: BLE001
+                        results.append({"code": s["code"], "name": s.get("name"),
+                                        "market": s.get("market"), "hits": [], "tfs": "",
+                                        "err": type(e).__name__})
+            try:
+                with _db_lock, _conn() as c:
+                    for r in results:
+                        detail = r.pop("_detail", None)
+                        _store_row(c, run, r, detail)
+                    done = c.execute("SELECT COUNT(*) n FROM rows WHERE run=?",
+                                     (run,)).fetchone()["n"]
+                    c.execute("UPDATE runs SET scanned=? WHERE run=?", (done, run))
+            except Exception:  # noqa: BLE001
+                done = i + len(results)
+            hitn = 0
+            try:
+                with _db_lock, _conn() as c:
+                    hitn = c.execute(
+                        "SELECT COUNT(*) n FROM rows WHERE run=? AND tfs IS NOT NULL AND tfs<>''",
+                        (run,)).fetchone()["n"]
+            except Exception:  # noqa: BLE001
+                pass
+            with _scan_lock:
+                _scan["done"] = min(len(stocks), i + len(batch))
+                _scan["hits"] = hitn
+    except Exception as e:  # noqa: BLE001
+        with _scan_lock:
+            _scan["error"] = f"{type(e).__name__}: {e}"[:200]
+        app.logger.warning("scan 실패: %s", traceback.format_exc()[:800])
+    finally:
+        stopped = False
+        with _scan_lock:
+            stopped = bool(_scan["stop"])
+        try:
+            with _db_lock, _conn() as c:
+                if stopped:
+                    c.execute("UPDATE runs SET finished=0 WHERE run=?", (run,))
+                    keep = None
+                else:
+                    c.execute("UPDATE runs SET finished=1, finished_at=? WHERE run=?",
+                              (_now_iso(), run))
+                    keep = _prune_runs(c)
+            if keep is not None:
+                cleanup_details(keep)
+        except Exception:  # noqa: BLE001
+            pass
+        with _scan_lock:
+            _scan["running"] = False
+            _scan["finished"] = time.time()
+            _scan["stage"] = "중지됨" if stopped else ("오류" if _scan["error"] else "완료")
+        _job_lock.release()
+
+
+def _scan_one(s):
+    """한 종목 스캔 (서버 내부용 — HTTP 10초 제한 없음)."""
+    code = str(s["code"])
+    name = str(s.get("name") or code)
+    market = str(s.get("market") or "KOSPI")
+    t0 = time.time()
+    deadline = time.time() + 40.0
+    try:
+        res = engine.scan_stock(code, market, timeout=18.0, deadline=deadline,
+                                chart_points=CHART_BARS, chart_if_hits=False)
+    except Exception as e:  # noqa: BLE001
+        return {"code": code, "name": name, "market": market, "hits": [], "tfs": "",
+                "err": f"{type(e).__name__}"}
+    row = _row_from_result(res, name, market, code)
+    row["ms"] = int((time.time() - t0) * 1000)
+    if row["hits"]:
+        row["_detail"] = _detail_payload(res, code, name, market)
+    return row
+
+
+def start_scan(mode):
+    mode = mode if mode in MODES else "up3"
+    if not _job_lock.acquire(blocking=False):
+        return {"ok": False, "error": "이미 스캔이나 백테스트가 실행 중입니다"}
+    try:
+        if mode == "up3":
+            u = get_up3()
+            stocks = [{"code": s["code"], "name": s["name"], "market": s["market"]}
+                      for s in u["stocks"]]
+        else:
+            u = get_universe()
+            stocks = [{"code": s["code"], "name": s["name"], "market": s["market"]}
+                      for s in u["stocks"]]
+    except Exception as e:  # noqa: BLE001
+        _job_lock.release()
+        return {"ok": False, "error": f"종목 목록을 못 가져왔어요: {e}"[:160]}
+    if not stocks:
+        _job_lock.release()
+        return {"ok": False, "error": "스캔할 종목이 없습니다"}
+    run = dt.datetime.now(KST).strftime("%Y%m%d%H%M%S") + f"-{int(time.time()*1000) % 1000:03d}"
+    with _db_lock, _conn() as c:
+        c.execute("INSERT INTO runs(run,started_at,total,scanned,finished,mode) "
+                  "VALUES(?,?,?,0,0,?)", (run, _now_iso(), len(stocks), mode))
+    with _scan_lock:
+        _scan.update({"running": True, "run": run, "mode": mode, "done": 0,
+                      "total": len(stocks), "hits": 0, "started": time.time(),
+                      "finished": 0, "error": "", "stage": "스캔 중", "stop": False})
+    th = threading.Thread(target=_scan_worker, args=(run, mode, stocks), daemon=True,
+                          name=f"scan-{run}")
+    th.start()
+    return {"ok": True, "run": run, "mode": mode, "total": len(stocks)}
+
+
+# ================================================================= 백테스트
+_bt = {
+    "running": False, "id": None, "date": None, "mode": None, "phase": "",
+    "done": 0, "total": 0, "caught": 0, "eta_s": 0, "started": 0, "finished": 0,
+    "error": "", "stop": False, "elapsed_s": 0,
+}
+_bt_lock = threading.Lock()
+
+
+def _bt_state():
+    with _bt_lock:
+        st = dict(_bt)
+    st.pop("stop", None)
+    return st
+
+
+def _bt_path(date_iso, mode):
+    return os.path.join(BT_DIR, f"{mode}_{str(date_iso)[:10]}.json")
+
+
+def _bt_report(**kw):
+    with _bt_lock:
+        if "phase" in kw:
+            _bt["phase"] = kw["phase"]
+        if "done" in kw:
+            _bt["done"] = kw["done"]
+        if "total" in kw and kw["total"]:
+            _bt["total"] = kw["total"]
+        if "caught" in kw:
+            _bt["caught"] = kw["caught"]
+        if "eta_s" in kw:
+            _bt["eta_s"] = kw["eta_s"]
+
+
+def _bt_worker(date_iso, mode, limit):
+    try:
+        res = backtest.run(date_iso, mode=mode, limit=limit,
+                           report=_bt_report,
+                           should_stop=lambda: _bt.get("stop", False))
+        with _bt_lock:
+            _bt["elapsed_s"] = int(time.time() - _bt["started"])
+        if not res.get("ok"):
+            with _bt_lock:
+                _bt["error"] = res.get("error") or "백테스트 실패"
+                if res.get("partial"):
+                    _bt["partial"] = res["partial"]
+        else:
+            p = _bt_path(date_iso, mode)
+            tmp = p + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(res, f, ensure_ascii=False)
+            os.replace(tmp, p)
+            with _bt_lock:
+                _bt["result"] = p
+    except Exception as e:  # noqa: BLE001
+        with _bt_lock:
+            _bt["error"] = f"{type(e).__name__}: {e}"[:200]
+        app.logger.warning("backtest 실패: %s", traceback.format_exc()[:800])
+    finally:
+        with _bt_lock:
+            _bt["running"] = False
+            _bt["finished"] = time.time()
+        _job_lock.release()
+
+
+def start_backtest(date_iso, mode, limit=0):
+    try:
+        dt.date.fromisoformat(str(date_iso)[:10])
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "error": "날짜 형식이 올바르지 않습니다"}, 400
+    mode = mode if mode in ("up3", "top100", "top200") else "up3"
+    if not _job_lock.acquire(blocking=False):
+        return {"ok": False, "error": "이미 스캔이나 백테스트가 실행 중입니다"}
+    with _bt_lock:
+        _bt.update({"running": True, "id": f"{mode}_{str(date_iso)[:10]}",
+                    "date": str(date_iso)[:10], "mode": mode, "phase": "준비",
+                    "done": 0, "total": 0, "caught": 0, "eta_s": 0,
+                    "started": time.time(), "finished": 0, "error": "", "stop": False,
+                    "elapsed_s": 0, "result": None, "partial": None})
+    th = threading.Thread(target=_bt_worker, args=(str(date_iso)[:10], mode, limit),
+                          daemon=True, name=f"bt-{date_iso}")
+    th.start()
+    return {"ok": True, "id": f"{mode}_{str(date_iso)[:10]}"}, 200
+
+
+# ================================================================= run 선택
+PRUNE_KEEP_PER_MODE = 2
+ABANDONED_HOURS = 6
+
+
+def _prune_runs(c):
+    keep = set()
+    for m in MODES:
+        for r in c.execute(
+                "SELECT run FROM runs WHERE finished=1 AND COALESCE(mode,'top200')=? "
+                "ORDER BY rowid DESC LIMIT ?", (m, PRUNE_KEEP_PER_MODE)):
+            keep.add(r["run"])
+    cut = (dt.datetime.now(KST) - dt.timedelta(hours=ABANDONED_HOURS)).isoformat(timespec="seconds")
+    for r in c.execute("SELECT run FROM runs WHERE COALESCE(finished,0)=0 "
+                       "AND COALESCE(started_at,'') >= ?", (cut,)):
+        keep.add(r["run"])
+    drop = [r["run"] for r in c.execute("SELECT run FROM runs") if r["run"] not in keep]
+    if drop:
+        c.executemany("DELETE FROM rows WHERE run=?", [(x,) for x in drop])
+        c.executemany("DELETE FROM runs WHERE run=?", [(x,) for x in drop])
+    return sorted(keep)
+
+
+def _pick_run(c, mode=""):
+    where = "" if not mode else " AND COALESCE(u.mode,'top200')=?"
+    args = () if not mode else (mode,)
+    fin = c.execute(
+        "SELECT u.*, (SELECT COUNT(*) FROM rows r WHERE r.run=u.run) AS nrows FROM runs u "
+        "WHERE u.finished=1" + where + " ORDER BY u.rowid DESC LIMIT 5", args).fetchall()
+    for r in fin:
+        if (r["nrows"] or 0) > 0:
+            return r, False
+    if fin:
+        return fin[0], False
+    fb = c.execute(
+        "SELECT u.*, (SELECT COUNT(*) FROM rows r WHERE r.run=u.run) AS nrows FROM runs u "
+        "WHERE 1=1" + where + " ORDER BY nrows DESC, u.rowid DESC LIMIT 1", args).fetchone()
+    if fb is not None and (fb["nrows"] or 0) > 0:
+        return fb, True
+    return None, False
+
+
+def _mode_summary(c, mode):
+    run, partial = _pick_run(c, mode)
+    if not run:
+        return None
+    return {"run": run["run"],
+            "label": _label(run["finished_at"] or run["started_at"]),
+            "total": run["total"] or 0,
+            "scanned": run["scanned"] or 0,
+            "partial": bool(partial or not run["finished"])}
+
+
+# ================================================================= API
+@app.get("/api/load")
+def api_load():
+    code = (request.args.get("code") or "").strip()
+    if code:
+        return _load_detail(code)
+    mode = (request.args.get("mode") or "").strip()
+    if mode and mode not in MODES:
+        mode = ""
+    try:
+        with _db_lock, _conn() as c:
+            run, partial = _pick_run(c, mode)
+            watch = [_watch_out(r) for r in _watch_rows(c)]
+            have = {}
+            for m in MODES:
+                s = _mode_summary(c, m)
+                if s:
+                    have[m] = s
+            if not run:
+                return jsonify(scan=None, has=False, watch=watch, modes=have,
+                               scan_state=_scan_state())
+            rows = c.execute(
+                """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
+                          today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day FROM rows
+                   WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()
+            total_rows = c.execute("SELECT COUNT(*) n FROM rows WHERE run=?",
+                                   (run["run"],)).fetchone()["n"]
+        hits = []
+        for r in rows:
+            hl = json.loads(r["hits"] or "[]")
+            hits.append((
+                [_compact_hit(x) for x in hl],
+                [r["code"], r["name"], r["market"],
+                 _num_out(r["price"]), _num_out(r["prev_close"]),
+                 _num_out(r["today_tv_eok"]), _num_out(r["avg60_tv_eok"]),
+                 _num_out(r["tv_ratio_60"])],
+            ))
+        hits.sort(key=lambda x: (0 if any(h[5] for h in x[0]) else 1,
+                                 0 if any(h[6] for h in x[0]) else 1,
+                                 min([h[4] for h in x[0]] or [999])))
+        return jsonify(scan={
+            "run": run["run"],
+            "mode": run["mode"] or "top200",
+            "when": run["finished_at"],
+            "label": _label(run["finished_at"] or run["started_at"]),
+            "total": total_rows,
+            "scanned": run["scanned"] or 0,
+            "universe": run["total"] or 0,
+            "partial": bool(partial or not run["finished"]),
+            "today_count": sum(1 for h in hits if any(x[5] for x in h[0])),
+            "hits": [h[1] + [h[0]] for h in hits],
+        }, has=True, watch=watch, modes=have, scan_state=_scan_state())
+    except Exception as e:  # noqa: BLE001
+        return jsonify(scan=None, has=False, error=str(e)[:120], watch=[])
+
+
+def _load_detail(code):
+    try:
+        with _db_lock, _conn() as c:
+            row = c.execute(
+                """SELECT r.run, r.detail, u.finished_at, u.started_at FROM rows r
+                   JOIN runs u ON u.run = r.run
+                   WHERE r.code=? AND u.finished=1
+                   ORDER BY COALESCE(u.finished_at, u.started_at) DESC LIMIT 1""",
+                (code,)).fetchone()
+            if not row:
+                row = c.execute(
+                    """SELECT r.run, r.detail, u.finished_at, u.started_at FROM rows r
+                       JOIN runs u ON u.run = r.run
+                       WHERE r.code=? ORDER BY u.rowid DESC LIMIT 1""", (code,)).fetchone()
+            if not row:
+                return jsonify(ok=False, error="저장된 상세가 없어요")
+        stamp = row["finished_at"] or row["started_at"]
+        stock = get_detail(row["run"], code)
+        if not stock and row["detail"]:
+            raw = row["detail"]
+            try:
+                stock = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
+            except Exception:  # noqa: BLE001
+                stock = None
+        if not stock:
+            return jsonify(ok=False, error="저장된 상세가 없어요")
+        stock["cached"] = True
+        stock["scan_label"] = _label(stamp)
+        td = max([str((stock.get(k) or {}).get("today_day") or "") for k in TF_KEYS] or [""])
+        stock["fresh"] = _is_fresh(stamp, td)
+        return jsonify(ok=True, stock=stock)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=str(e)[:120])
+
+
+def _is_fresh(finished_at, today_day):
+    try:
+        fin = dt.datetime.fromisoformat(str(finished_at))
+        td = dt.date.fromisoformat(str(today_day)[:10])
+        close = dt.datetime.combine(td, dt.time(15, 30), tzinfo=KST)
+        return fin >= close
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@app.get("/api/universe")
+def api_universe():
+    mode = (request.args.get("mode") or "top200").strip()
+    if mode not in MODES:
+        mode = "top200"
+    if mode == "up3":
+        try:
+            u = get_up3(force=request.args.get("force") == "1")
+        except Exception as e:  # noqa: BLE001
+            return jsonify(ok=False, mode=mode,
+                           error=f"등락률 목록을 못 가져왔어요: {e}"[:160]), 200
+        stocks = [{"code": s["code"], "name": s["name"], "market": s["market"],
+                   "chg": s.get("chg")} for s in u["stocks"]]
+        return jsonify(ok=True, mode=mode, stocks=stocks, count=len(stocks),
+                       cached=bool(u.get("cached")), stale=bool(u.get("stale")),
+                       date=u.get("date") or _trade_date_iso(),
+                       fetched_at=_label(dt.datetime.fromtimestamp(u["ts"], KST).isoformat()))
+    try:
+        u = get_universe(force=request.args.get("force") == "1")
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, mode=mode, error=f"종목 목록을 못 가져왔어요: {e}"[:160]), 200
+    stocks = [{"code": s["code"], "name": s["name"], "market": s["market"]}
+              for s in u["stocks"]]
+    return jsonify(ok=True, mode=mode, stocks=stocks, count=len(stocks),
+                   cached=bool(u.get("cached")),
+                   fetched_at=_label(dt.datetime.fromtimestamp(u["ts"], KST).isoformat()))
+
+
+# ------------------------------------------------------------ 백그라운드 스캔 API
+@app.post("/api/scan_bg")
+def api_scan_bg():
+    body = request.get_json(silent=True) or {}
+    mode = str(body.get("mode") or "up3").strip()
+    out = start_scan(mode)
+    return jsonify(out), (200 if out.get("ok") else 409)
+
+
+@app.get("/api/scan_status")
+def api_scan_status():
+    return jsonify(ok=True, scan=_scan_state())
+
+
+@app.post("/api/scan_stop")
+def api_scan_stop():
+    with _scan_lock:
+        if not _scan["running"]:
+            return jsonify(ok=True, scan=_scan_state(), note="실행 중인 스캔 없음")
+        _scan["stop"] = True
+    return jsonify(ok=True, scan=_scan_state())
+
+
+# 예전 방식(앱이 직접 배치를 돌리는) 호환 라우트 — 미니앱·구버전 화면용
+@app.post("/api/scan_start")
+def api_scan_start():
+    body = request.get_json(silent=True) or {}
+    total = int(body.get("total") or 0)
+    mode = str(body.get("mode") or "top200").strip()
+    if mode not in MODES:
+        mode = "top200"
+    run = dt.datetime.now(KST).strftime("%Y%m%d%H%M%S") + f"-{int(time.time()*1000) % 1000:03d}"
+    with _db_lock, _conn() as c:
+        c.execute("INSERT INTO runs(run,started_at,total,scanned,finished,mode) "
+                  "VALUES(?,?,?,0,0,?)", (run, _now_iso(), total, mode))
+    return jsonify(ok=True, run=run, mode=mode)
+
+
+@app.post("/api/scan_batch")
+def api_scan_batch():
+    body = request.get_json(silent=True) or {}
+    run = str(body.get("run") or "")
+    items = body.get("stocks") or []
+    if not run or not isinstance(items, list) or not items:
+        return jsonify(ok=False, error="bad request"), 400
+    if len(items) > 14:
+        items = items[:14]
+    deadline = time.time() + BATCH_DEADLINE_S
+    results = []
+    workers = max(1, min(len(items), int(body.get("workers") or 3), 3))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(_run_one, str(it.get("code")), str(it.get("name") or it.get("code")),
+                          str(it.get("market") or "KOSPI"), deadline): it for it in items}
+        for fu in as_completed(futs):
+            try:
+                results.append(fu.result())
+            except Exception as e:  # noqa: BLE001
+                it = futs[fu]
+                results.append({"code": it.get("code"), "name": it.get("name"),
+                                "market": it.get("market"), "hits": [],
+                                "tf120": 0, "tf60": 0, "err": type(e).__name__})
+    try:
+        with _db_lock, _conn() as c:
+            for r in results:
+                if r.get("pending"):
+                    continue
+                detail = r.pop("_detail", None)
+                _store_row(c, run, r, detail)
+                r.pop("ms", None)
+            done = c.execute("SELECT COUNT(*) n FROM rows WHERE run=?",
+                             (run,)).fetchone()["n"]
+            c.execute("UPDATE runs SET scanned=? WHERE run=?", (done, run))
+    except Exception:  # noqa: BLE001
+        for r in results:
+            r.pop("_detail", None)
+    return jsonify(ok=True, results=results)
+
+
+def _run_one(code, name, market, deadline, with_detail=True):
+    t0 = time.time()
+    left = deadline - time.time()
+    if left < MIN_LEFT_S:
+        return {"code": code, "name": name, "market": market, "pending": True}
+    timeout = max(1.2, min(5.0, left * 0.6))
+    try:
+        res = engine.scan_stock(code, market, timeout=timeout, deadline=deadline,
+                                chart_points=CHART_BARS if with_detail else 0,
+                                chart_if_hits=False)
+    except TimeoutError:
+        return {"code": code, "name": name, "market": market, "pending": True}
+    out = _row_from_result(res, name, market, code)
+    out["ms"] = int((time.time() - t0) * 1000)
+    if with_detail and out["hits"]:
+        out["_detail"] = _detail_payload(res, code, name, market)
+    return out
+
+
+@app.post("/api/scan_finish")
+def api_scan_finish():
+    body = request.get_json(silent=True) or {}
+    run = str(body.get("run") or "")
+    with _db_lock, _conn() as c:
+        c.execute("UPDATE runs SET finished=1, finished_at=? WHERE run=?",
+                  (_now_iso(), run))
+        row = c.execute("SELECT COUNT(*) n FROM rows WHERE run=? AND tfs IS NOT NULL AND tfs<>''",
+                        (run,)).fetchone()
+        keep = _prune_runs(c)
+    cleanup_details(keep)
+    return jsonify(ok=True, hits=row["n"] if row else 0)
+
+
+@app.post("/api/scan_one")
+def api_scan_one():
+    body = request.get_json(silent=True) or {}
+    q = str(body.get("q") or request.args.get("q") or "").strip()
+    if not q:
+        return jsonify(ok=False, error="종목명이나 코드를 입력해 주세요."), 400
+    try:
+        stock = resolve_stock(q)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"종목 조회 실패: {e}"[:160]), 200
+    if not stock:
+        return jsonify(ok=False,
+                       error=f"'{q}' 종목을 찾지 못했어요. 종목명이나 6자리 코드로 다시 시도해 주세요."), 200
+    try:
+        res = engine.scan_stock(stock["code"], stock["market"], timeout=4.5,
+                                chart_points=CHART_BARS, deadline=time.time() + 8.5)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"시세 조회 실패: {e}"[:160]), 200
+    if not any(res.get(k) for k in TF_KEYS):
+        return jsonify(ok=False, error="분봉 데이터를 받지 못했어요. 잠시 뒤 다시 시도해 주세요."), 200
+    _remember_name(stock["name"], stock["code"], stock["market"])
+    live = _detail_payload(res, stock["code"], stock["name"], stock["market"])
+    live["live"] = True
+    return jsonify(ok=True, stock=live)
+
+
+# ------------------------------------------------------------ 관심종목 API
+def _resolve_watch_target(code, name, market):
+    code = (code or "").strip()
+    name = (name or "").strip()
+    market = (market or "").strip().upper()
+    if len(code) == 6 and code.isdigit():
+        if market not in ("KOSPI", "KOSDAQ"):
+            info = None
+            try:
+                info = _naver_lookup(code)
+            except Exception:  # noqa: BLE001
+                info = None
+            market = ((info or {}).get("market") if (info or {}).get("code") == code else "") \
+                or _probe_market(code) or "KOSPI"
+        return {"code": code, "name": name or code, "market": market}
+    return resolve_stock(name or code)
+
+
+@app.post("/api/watch_add")
+def api_watch_add():
+    body = request.get_json(silent=True) or {}
+    try:
+        st = _resolve_watch_target(str(body.get("code") or ""),
+                                   str(body.get("name") or ""),
+                                   str(body.get("market") or ""))
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"종목 확인 실패: {e}"[:160]), 200
+    if not st or not st.get("code"):
+        return jsonify(ok=False, error="종목을 찾지 못했어요."), 200
+    code, market = st["code"], st["market"]
+    name = str(body.get("name") or st.get("name") or code).strip()
+    note = str(body.get("note") or "")[:160]
+    now = dt.datetime.now(KST)
+    today = now.date().isoformat()
+    added_date = engine.effective_trade_date(now, calendar=_calendar(),
+                                             trading_days=engine.recent_trading_days())
+    try:
+        q = engine.watch_quote(code, market, timeout=4.5, deadline=time.time() + 8.0)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"시세를 받지 못했어요: {e}"[:160]), 200
+    high_from = max(added_date, today)
+    stats = engine.watch_stats(q["daily"], q["intraday"], added_date,
+                               high_from=high_from, base_price=_now_price(q))
+    if not stats.get("added_price"):
+        return jsonify(ok=False, error="기준가(종가)를 찾지 못했어요. 잠시 뒤 다시 시도해 주세요."), 200
+    ts = _now_iso()
+    with _db_lock, _conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO watchlist
+               (code,name,market,added_date,added_at,added_price,high_from,note,
+                current_price,max_high_since,return_pct,max_return_pct,source,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (code, name, market, added_date, ts, stats["added_price"], high_from, note,
+             stats["current_price"], stats["max_high_since"], stats["return_pct"],
+             stats["max_return_pct"], q.get("source"), ts))
+        rows = _watch_rows(c)
+    _remember_name(name, code, market)
+    return jsonify(ok=True, added=code, added_date=added_date,
+                   item=_watch_out(next((r for r in rows if r["code"] == code), {})),
+                   watch=[_watch_out(r) for r in rows])
+
+
+@app.post("/api/watch_remove")
+def api_watch_remove():
+    body = request.get_json(silent=True) or {}
+    code = str(body.get("code") or "").strip()
+    if not code:
+        return jsonify(ok=False, error="code 필요"), 400
+    with _db_lock, _conn() as c:
+        c.execute("DELETE FROM watchlist WHERE code=?", (code,))
+        rows = _watch_rows(c)
+    return jsonify(ok=True, removed=code, watch=[_watch_out(r) for r in rows])
+
+
+def _refresh_one(row, deadline):
+    code, market = row["code"], row["market"]
+    try:
+        q = engine.watch_quote(code, market, timeout=4.0, deadline=deadline)
+        stats = engine.watch_stats(q["daily"], q["intraday"], row["added_date"],
+                                   high_from=row.get("high_from") or row["added_date"],
+                                   base_price=row.get("added_price"))
+    except Exception as e:  # noqa: BLE001
+        return {"code": code, "error": str(e)[:80]}
+    if not stats.get("current_price"):
+        return {"code": code, "error": "no quote"}
+    mh = stats["max_high_since"]
+    old = row.get("max_high_since")
+    if old and mh and old > mh:
+        mh = old
+    base = row.get("added_price") or stats["added_price"]
+    out = {
+        "code": code,
+        "current_price": stats["current_price"],
+        "max_high_since": mh,
+        "return_pct": round((stats["current_price"] / base - 1) * 100, 2) if base else None,
+        "max_return_pct": round((mh / base - 1) * 100, 2) if (base and mh) else None,
+        "source": q.get("source"),
+        "updated_at": _now_iso(),
+    }
+    with _db_lock, _conn() as c:
+        c.execute("""UPDATE watchlist SET current_price=?, max_high_since=?, return_pct=?,
+                     max_return_pct=?, source=?, updated_at=? WHERE code=?""",
+                  (out["current_price"], out["max_high_since"], out["return_pct"],
+                   out["max_return_pct"], out["source"], out["updated_at"], code))
+    return out
+
+
+@app.post("/api/watch_refresh")
+def api_watch_refresh():
+    rows = _watch_rows()
+    if not rows:
+        return jsonify(ok=True, watch=[], updated=0)
+    deadline = time.time() + 8.0
+    out = []
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(rows)))) as ex:
+        futs = {ex.submit(_refresh_one, r, deadline): r for r in rows}
+        for fu in as_completed(futs):
+            try:
+                out.append(fu.result())
+            except Exception as e:  # noqa: BLE001
+                out.append({"code": futs[fu]["code"], "error": type(e).__name__})
+    rows = _watch_rows()
+    errs = [x for x in out if x.get("error")]
+    return jsonify(ok=True, watch=[_watch_out(r) for r in rows],
+                   updated=len(out) - len(errs),
+                   errors=[{"code": x["code"], "error": x["error"]} for x in errs][:8])
+
+
+# ------------------------------------------------------------ 백테스트 API
+@app.get("/api/days")
+def api_days():
+    n = request.args.get("n") or 14
+    try:
+        n = max(3, min(40, int(n)))
+    except (TypeError, ValueError):
+        n = 14
+    try:
+        days = backtest.recent_days(n, force=request.args.get("force") == "1")
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=str(e)[:120], days=[])
+    out = []
+    for d in days:
+        try:
+            wd = "월화수목금토일"[dt.date.fromisoformat(d).weekday()]
+        except Exception:  # noqa: BLE001
+            wd = ""
+        out.append({"date": d, "wd": wd, "label": f"{d[5:7]}/{d[8:10]}"})
+    return jsonify(ok=True, days=out)
+
+
+@app.post("/api/backtest_bg")
+def api_backtest_bg():
+    body = request.get_json(silent=True) or {}
+    date_iso = str(body.get("date") or "").strip()
+    mode = str(body.get("mode") or "up3").strip()
+    try:
+        limit = int(body.get("limit") or 0)
+    except (TypeError, ValueError):
+        limit = 0
+    out, code = start_backtest(date_iso, mode, limit)
+    return jsonify(out), code
+
+
+@app.get("/api/backtest_status")
+def api_backtest_status():
+    return jsonify(ok=True, bt=_bt_state())
+
+
+@app.post("/api/backtest_stop")
+def api_backtest_stop():
+    with _bt_lock:
+        if not _bt["running"]:
+            return jsonify(ok=True, bt=_bt_state(), note="실행 중인 백테스트 없음")
+        _bt["stop"] = True
+    return jsonify(ok=True, bt=_bt_state())
+
+
+@app.get("/api/backtest_result")
+def api_backtest_result():
+    mode = (request.args.get("mode") or "").strip()
+    date_iso = (request.args.get("date") or "").strip()[:10]
+    path = _bt_path(date_iso, mode) if (mode and date_iso) else ""
+    if not path or not os.path.exists(path):
+        files = []
+        try:
+            files = [os.path.join(BT_DIR, f) for f in os.listdir(BT_DIR) if f.endswith(".json")]
+        except Exception:  # noqa: BLE001
+            files = []
+        if not files:
+            return jsonify(ok=False, error="저장된 백테스트 결과가 없습니다")
+        path = max(files, key=lambda p: os.path.getmtime(p))
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["saved_at"] = dt.datetime.fromtimestamp(
+            os.path.getmtime(path), KST).isoformat(timespec="seconds")
+        return jsonify(ok=True, result=data)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=str(e)[:120])
+
+
+@app.get("/api/backtest_list")
+def api_backtest_list():
+    out = []
+    try:
+        for f in sorted(os.listdir(BT_DIR)):
+            if not f.endswith(".json"):
+                continue
+            p = os.path.join(BT_DIR, f)
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    d = json.load(fh)
+            except Exception:  # noqa: BLE001
+                continue
+            out.append({"file": f, "date": d.get("date"), "mode": d.get("mode"),
+                        "caught": d.get("caught_total"),
+                        "avg_ret": (d.get("overall") or {}).get("avg_ret"),
+                        "best": d.get("best"),
+                        "saved_at": dt.datetime.fromtimestamp(
+                            os.path.getmtime(p), KST).isoformat(timespec="seconds")})
+    except Exception:  # noqa: BLE001
+        pass
+    out.sort(key=lambda x: x.get("saved_at") or "", reverse=True)
+    return jsonify(ok=True, results=out[:20])
+
+
+# ================================================================= 정적 파일(PWA)
+@app.get("/")
+def index():
+    return send_from_directory(STATIC_DIR, "index.html")
+
+
+@app.get("/manifest.json")
+def manifest():
+    return send_from_directory(STATIC_DIR, "manifest.json",
+                               mimetype="application/manifest+json")
+
+
+@app.get("/sw.js")
+def sw():
+    r = send_from_directory(STATIC_DIR, "sw.js", mimetype="application/javascript")
+    r.headers["Cache-Control"] = "no-cache"
+    r.headers["Service-Worker-Allowed"] = "/"
+    return r
+
+
+@app.get("/<path:name>")
+def static_file(name):
+    p = os.path.join(STATIC_DIR, name)
+    if os.path.isfile(p):
+        return send_from_directory(STATIC_DIR, name)
+    return jsonify(ok=False, error="not found"), 404
+
+
+@app.after_request
+def _cors(resp):
+    resp.headers.setdefault("Access-Control-Allow-Origin", "*")
+    resp.headers.setdefault("Access-Control-Allow-Headers", "Content-Type, X-Relay-Token")
+    resp.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+    return resp
+
+
+@app.errorhandler(404)
+def _404(_e):
+    return jsonify(ok=False, error="not found"), 404
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT") or 80)
+    app.logger.info("짝선 레이더 서버 :%s (DATA_DIR=%s)", port, DATA_DIR)
+    app.run(host="0.0.0.0", port=port, threaded=True, debug=False, use_reloader=False)

@@ -1,0 +1,1640 @@
+"""8가중 이평선 짝선 종가배팅 계산 엔진.
+
+- 야후 파이낸스에서 일봉(15년) + 60/30/15/5분봉을 받아
+  (10분봉은 5분봉에서, 주봉은 일봉에서 자체 집계)
+- 8가중 이평선(거래량 x 모멘텀/추세/방향 가중)을 계산하고
+- 7개 타임프레임(주↔일 5배수, 일↔120 6배수, 120↔60, 60↔30,
+  30↔15, 15↔10, 10↔5)의 짝선(상위TF N ↔ 하위TF kN) 포착 여부를 판정한다.
+
+외부 의존성: requests 만 사용.
+"""
+
+from __future__ import annotations
+
+import bisect
+import re
+import datetime as _dt
+import json
+import math
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import requests
+
+KST = _dt.timezone(_dt.timedelta(hours=9))
+
+PAIRS = [
+    (11, 22), (22, 44), (33, 66), (44, 88), (55, 110), (66, 132),
+    (77, 154), (88, 176), (99, 198),
+    (111, 222), (222, 444), (333, 666), (444, 888), (555, 1110),
+]
+PAIRS_12 = PAIRS[:12]          # 333↔666 까지 (30분봉 60일 한계)
+
+# 주봉↔일봉 (5배수)
+PAIRS_W = [
+    (11, 55), (22, 110), (33, 165), (44, 220), (55, 275), (66, 330),
+    (77, 385), (88, 440), (99, 495),
+    (111, 555), (222, 1110), (333, 1665), (444, 2220), (555, 2775),
+]
+# 일봉↔120분 (6배수) — 120분봉(~750봉) 한계로 111↔666 10쌍까지
+PAIRS_D = [
+    (11, 66), (22, 132), (33, 198), (44, 264), (55, 330), (66, 396),
+    (77, 462), (88, 528), (99, 594),
+    (111, 666), (222, 1332), (333, 1998), (444, 2664), (555, 3330),
+]
+PAIRS_D_10 = PAIRS_D[:10]
+
+SHORT_MAX = 99  # 단기 그룹: 11~99
+
+RANGE_MISMATCH_NOTE = "야후 60일(약 720봉) 제한 — 키움 API 연동 시 지원"
+NOTE_30M_60D = "30분봉 60일 한계 — 키움 API 연동 시 지원"
+NOTE_120M = "120분봉 60일 한계 — 키움 API 연동 시 지원"
+NOTE_120M_KC = "120분봉 한계 (키움 60분봉 3페이지 = 1,340봉)"
+
+# 타임프레임 쌍 정의: 키, 라벨, 상위봉 길이(분), 하위봉 길이(분)
+TF_SPECS = (
+    ("tf_w_d", "w_d", 7 * 24 * 60, 24 * 60),
+    ("tf_d_120", "d_120", 24 * 60, 120),
+    ("tf_120_60", "120_60", 120, 60),
+    ("tf_60_30", "60_30", 60, 30),
+    ("tf_30_15", "30_15", 30, 15),
+    ("tf_15_10", "15_10", 15, 10),
+    ("tf_10_5", "10_5", 10, 5),
+)
+TF_LABELS = {k: lab for k, lab, _h, _l in TF_SPECS}
+
+SESSION_OPEN_MIN = 9 * 60      # 09:00
+SESSION_LAST_10M = 380         # 15:20 (15:20~15:30 마지막 10분봉)
+
+UA = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/122.0 Safari/537.36",
+    "Accept": "application/json,text/plain,*/*",
+}
+
+_session = None
+
+
+def _sess():
+    global _session
+    if _session is None:
+        s = requests.Session()
+        s.headers.update(UA)
+        _session = s
+    return _session
+
+
+# ---------------------------------------------------------------- data fetch
+def yahoo_symbol(code: str, market: str) -> str:
+    suffix = "KQ" if market == "KOSDAQ" else "KS"
+    return f"{code}.{suffix}"
+
+
+def fetch_bars(symbol: str, interval: str, rng: str, timeout: float = 4.5,
+               max_attempts: int = 3, deadline: float | None = None):
+    """야후 60m/30m 차트 -> ascending list of dict(o,h,l,c,v,t)."""
+    host = "query1"
+    attempt = 0
+    last_err = None
+    while attempt < max_attempts:
+        if deadline is not None:
+            left = deadline - time.time()
+            if left < 0.6 and attempt > 0:
+                break
+            timeout = max(0.8, min(timeout, left))
+        host = "query1" if attempt % 2 == 0 else "query2"
+        url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{symbol}"
+               f"?interval={interval}&range={rng}&includePrePost=false")
+        try:
+            r = _sess().get(url, timeout=timeout)
+            if r.status_code != 200:
+                last_err = f"HTTP {r.status_code}"
+                attempt += 1
+                continue
+            res = r.json()["chart"]["result"][0]
+            ts = res.get("timestamp") or []
+            q = res["indicators"]["quote"][0]
+            out = []
+            for i, t in enumerate(ts):
+                c = q["close"][i]
+                h = q["high"][i]
+                lo = q["low"][i]
+                if c is None or h is None or lo is None:
+                    continue
+                o = q["open"][i] if q["open"][i] is not None else c
+                v = q["volume"][i] or 0
+                out.append({"t": int(t), "o": float(o), "h": float(h),
+                            "l": float(lo), "c": float(c), "v": float(v)})
+            if not out:
+                last_err = "empty"
+                attempt += 1
+                continue
+            return out
+        except Exception as e:  # noqa: BLE001
+            last_err = f"{type(e).__name__}"
+            attempt += 1
+    raise RuntimeError(f"yahoo fetch failed: {symbol} {interval} ({last_err})")
+
+
+def _day(ts: int) -> _dt.date:
+    return _dt.datetime.fromtimestamp(ts, KST).date()
+
+
+# ------------------------------------------------------- 키움 REST 중계 서버
+# 통합차트(ka10080, _AL = KRX+NXT)를 서울 중계 서버에서 받아 쓴다.
+# 토큰은 프론트엔드에 절대 넣지 않고, 백엔드 환경변수 또는 데이터 폴더의
+# relay.json(서버 내부 설정)에서만 읽는다.
+KC_TICS = (("60", 3), ("30", 2), ("15", 2), ("10", 2), ("5", 2))
+KC_MIN_PAGES = {"60": 2, "30": 2, "15": 2, "10": 2, "5": 2}
+
+_relay_lock = threading.Lock()
+_relay_cfg = {}
+_local_chart = None        # 서버가 자기 자신이면 /chart HTTP 왕복 없이 바로 처리
+
+
+def set_local_chart(fn):
+    """radar-server 가 등록: body -> rows. 자기 자신에게 HTTP 하지 않고 바로 계산."""
+    global _local_chart
+    _local_chart = fn
+
+
+def _is_local_url(url):
+    try:
+        m = re.match(r"https?://([^/:]+)", url or "")
+        return bool(m) and m.group(1).lower() in ("127.0.0.1", "localhost", "0.0.0.0", "::1")
+    except Exception:  # noqa: BLE001
+        return False
+_kc_lock = threading.Lock()
+_kc_next = 0.0
+_kc_sweep_at = 0.0
+_kc_tl = threading.local()
+
+
+def relay_config():
+    """(url, token) — 중계(같은 서버의 /chart) 주소.
+
+    환경변수 → 데이터 폴더 relay.json/config.json → 코드 옆 relay.json 순.
+    단독 앱(radar-server)에서는 자기 자신이 중계이므로 http://127.0.0.1:PORT 로 붙는다.
+    """
+    with _relay_lock:
+        if "v" in _relay_cfg:
+            return _relay_cfg["v"]
+    url = (os.environ.get("KIWOOM_RELAY_URL") or "").strip().rstrip("/")
+    token = (os.environ.get("KIWOOM_RELAY_TOKEN") or "").strip()
+    if not (url and token):
+        here = os.path.dirname(os.path.abspath(__file__))
+        cands = []
+        dd = os.environ.get("DATA_DIR")
+        if dd:
+            cands.append(os.path.join(dd, "relay.json"))
+            cands.append(os.path.join(dd, "config.json"))
+        cands.append(os.path.join(here, "relay.json"))
+        cands.append("/workspace/work/kiwoom_relay_config.json")
+        for p in cands:
+            try:
+                with open(p, encoding="utf-8") as f:
+                    cfg = json.load(f)
+            except Exception:  # noqa: BLE001
+                continue
+            url = url or str(cfg.get("host") or "").strip().rstrip("/")
+            token = token or str(cfg.get("token") or cfg.get("relay_token") or "").strip()
+            if url and token:
+                break
+    if not url:
+        url = "http://127.0.0.1:%s" % (os.environ.get("PORT") or "80")
+    with _relay_lock:
+        _relay_cfg["v"] = (url, token)
+    return url, token
+
+
+def relay_ready():
+    return bool(relay_config()[1])
+
+
+def _kc_gap():
+    try:
+        return max(0.05, float(os.environ.get("KIWOOM_RELAY_GAP") or 0.24))
+    except Exception:  # noqa: BLE001
+        return 0.24
+
+
+def _kc_reserve(span, deadline=None):
+    """중계 서버(=키움 초당 호출제한) 앞에서 호출 시작 간격을 벌린다."""
+    global _kc_next
+    with _kc_lock:
+        now = time.time()
+        start = _kc_next if _kc_next > now else now
+        if deadline is not None and start > deadline - 0.2:
+            raise TimeoutError("relay budget")
+        _kc_next = start + span
+    d = start - time.time()
+    if d > 0:
+        time.sleep(d)
+
+
+def _kc_sess():
+    s = getattr(_kc_tl, "s", None)
+    if s is None:
+        s = requests.Session()
+        s.headers.update({"Content-Type": "application/json"})
+        _kc_tl.s = s
+    return s
+
+
+def _kc_fatal(msg):
+    """재시도해도 소용없는 오류(토큰 거부·경로 없음)."""
+    m = (msg or "").lower()
+    return any(x in m for x in ("http 401", "http 403", "http 404", "unauthorized"))
+
+
+def _kc_chart(code, tic, pages, timeout=6.0, attempts=3, deadline=None):
+    """중계 서버 /chart 1회(페이지 묶음). rows(최신순) 를 그대로 돌려준다."""
+    url, token = relay_config()
+    if not token:
+        raise RuntimeError("relay 미설정")
+    body = {"path": "/api/dostk/chart", "api_id": "ka10080",
+            "list_key": "stk_min_pole_chart_qry", "pages": int(pages),
+            "payload": {"stk_cd": code, "tic_scope": str(tic), "upd_stkpc_tp": "1"}}
+    if _local_chart is not None and _is_local_url(url):
+        try:
+            return _local_chart(body)          # 속도 제한은 kiwoom 클라이언트가 직접 한다
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(str(e)[:120] or type(e).__name__)
+    headers = {"X-Relay-Token": token}
+    last = ""
+    for i in range(max(1, attempts)):
+        span = _kc_gap() * (1.0 + 0.6 * (int(pages) - 1))
+        _kc_reserve(span, deadline)
+        try:
+            r = _kc_sess().post(url + "/chart", json=body, headers=headers, timeout=timeout)
+            if r.status_code == 200:
+                j = r.json()
+                if j.get("ok"):
+                    return j.get("rows") or []
+                last = str(j.get("error") or "not ok")[:80]
+            else:
+                body_txt = (r.text or "")[:120]
+                last = "429" if "429" in body_txt else f"HTTP {r.status_code}"
+        except TimeoutError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            last = type(e).__name__
+        if i < max(1, attempts) - 1:
+            if _kc_fatal(last):
+                break
+            if "429" in last:
+                time.sleep(0.8 + 0.8 * i)
+            else:
+                time.sleep(0.15)
+    raise RuntimeError(f"{last} {tic}x{pages}")
+
+
+def _kc_num(v):
+    try:
+        return abs(float(str(v).replace(",", "").strip()))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _kc_cache_dir(ns=""):
+    base = os.environ.get("DATA_DIR") or os.getcwd()
+    p = os.path.join(base, "kcache")
+    if ns:
+        p = os.path.join(p, ns)
+    try:
+        os.makedirs(p, exist_ok=True)
+    except Exception:  # noqa: BLE001
+        return None
+    return p
+
+
+def _kc_cache_ttl():
+    try:
+        return max(0.0, float(os.environ.get("KIWOOM_CACHE_TTL") or 300))
+    except Exception:  # noqa: BLE001
+        return 300.0
+
+
+def _kc_cache_get(code, tic, ttl=None, ns=""):
+    """분봉 파일 캐시(짧은 TTL). 요청이 10초에서 끊겨도 받은 봉은 남겨 재사용한다.
+
+    백테스트는 ns="bt" · 12시간 TTL 로 같은 종목 봉을 여러 날짜에 재사용한다.
+    """
+    if ttl is None:
+        ttl = _kc_cache_ttl()
+    if ttl <= 0:
+        return None
+    d = _kc_cache_dir(ns)
+    if not d:
+        return None
+    p = os.path.join(d, f"{code}_{tic}.json")
+    try:
+        if time.time() - os.path.getmtime(p) > ttl:
+            return None
+        with open(p, encoding="utf-8") as f:
+            raw = json.load(f)
+        bars = [{"t": int(a[0]), "o": a[1], "h": a[2], "l": a[3], "c": a[4], "v": a[5]}
+                for a in raw.get("bars") or []]
+        if not bars:
+            return None
+        return bars, str(raw.get("code") or "")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _kc_cache_put(code, tic, code_used, bars, ns=""):
+    d = _kc_cache_dir(ns)
+    if not d or not bars:
+        return
+    p = os.path.join(d, f"{code}_{tic}.json")
+    tmp = p + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"code": code_used,
+                       "bars": [[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]] for b in bars]}, f)
+        os.replace(tmp, p)
+    except Exception:  # noqa: BLE001
+        pass
+    _kc_cache_sweep(d, ttl_hours=(48 if ns else 1))
+
+
+def _kc_cache_sweep(d, ttl_hours=1):
+    """TTL 넘은 분봉 캐시 파일을 가끔 지운다 (디스크 무한 증가 방지)."""
+    global _kc_sweep_at
+    now = time.time()
+    with _kc_lock:
+        if now - _kc_sweep_at < 1800:
+            return
+        _kc_sweep_at = now
+    try:
+        for fn in os.listdir(d):
+            if not fn.endswith(".json"):
+                continue
+            fp = os.path.join(d, fn)
+            try:
+                if now - os.path.getmtime(fp) > 3600 * ttl_hours:
+                    os.remove(fp)
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def kc_rows_to_bars(rows):
+    """키움 분봉 rows(최신순) -> 오름차순 bars. 부호·쉼표 제거, 중복 제거."""
+    by_t = {}
+    for x in rows or []:
+        tm = str(x.get("cntr_tm") or "")
+        if len(tm) < 12 or not tm.isdigit():
+            continue
+        try:
+            d = _dt.datetime(int(tm[0:4]), int(tm[4:6]), int(tm[6:8]),
+                             int(tm[8:10]), int(tm[10:12]), tzinfo=KST)
+        except Exception:  # noqa: BLE001
+            continue
+        o = _kc_num(x.get("open_pric"))
+        h = _kc_num(x.get("high_pric"))
+        lo = _kc_num(x.get("low_pric"))
+        c = _kc_num(x.get("cur_prc"))
+        if o is None or h is None or lo is None or c is None or c <= 0:
+            continue
+        v = _kc_num(x.get("trde_qty")) or 0.0
+        ts = int(d.timestamp())
+        prev = by_t.get(ts)
+        if prev is None or v >= prev["v"]:
+            by_t[ts] = {"t": ts, "o": o, "h": h, "l": lo, "c": c, "v": v}
+    return [by_t[k] for k in sorted(by_t)]
+
+
+def fetch_kiwoom_bars(code, timeout=5.0, deadline=None, tics=None,
+                      cache_ttl=None, cache_ns=""):
+    """통합차트(_AL) 5개 분봉. NXT 데이터가 없으면 일반 KRX 코드로 1회 재시도.
+
+    반환: (bars dict, source, errors)
+      source: "kiwoom_al" (전부 통합) / "kiwoom_krx" (일부 KRX fallback)
+    """
+    todo = [(t, p) for t, p in (tics or KC_TICS)]
+
+    def grab(cd, tic, pages, attempts=3):
+        per_timeout = timeout
+        if deadline is not None:
+            left = deadline - time.time()
+            if left < 0.8:
+                raise TimeoutError("deadline")
+            per_timeout = max(0.9, min(timeout, left))
+        b = kc_rows_to_bars(_kc_chart(cd, tic, pages, timeout=per_timeout,
+                                      attempts=attempts, deadline=deadline))
+        if len(b) < 30:
+            raise ValueError(f"empty{len(b)}")
+        _kc_cache_put(code, tic, cd, b, ns=cache_ns)
+        return b
+
+    def wave(cd, items, attempts=3):
+        got, err = {}, {}
+        cached = {}
+        for tic, pages in items:
+            c = _kc_cache_get(code, tic, ttl=cache_ttl, ns=cache_ns)
+            if c:
+                cached[tic] = c
+        got.update({t: v[0] for t, v in cached.items()})
+        live = [(t, p) for t, p in items if t not in cached]
+        if not live:
+            return got, err
+        with ThreadPoolExecutor(max_workers=len(live)) as ex:
+            futs = {tic: ex.submit(grab, cd, tic, pages, attempts) for tic, pages in live}
+            for tic, fu in futs.items():
+                try:
+                    got[tic] = fu.result()
+                except Exception as e:  # noqa: BLE001
+                    err[tic] = e
+        return got, err
+
+    def _budget_hit(errs):
+        for e in errs.values():
+            if isinstance(e, TimeoutError) or "relay budget" in str(e):
+                return True
+        return False
+
+    bars, errors = {}, []
+    got, err = wave(f"{code}_AL", todo, attempts=3)
+    bars.update(got)
+    for tic, e in err.items():
+        errors.append(f"{tic}:{str(e)[:50] or type(e).__name__}")
+    if any(_kc_fatal(str(e)) for e in err.values()):
+        raise RuntimeError("relay 거부: " + errors[0])
+    if _budget_hit(err):
+        raise TimeoutError("relay budget")
+    retry = [(t, p) for t, p in todo if t in err and not str(err[t]).startswith("empty")]
+    if retry:
+        got2, err2 = wave(f"{code}_AL", retry, attempts=2)
+        bars.update(got2)
+        err = {**err, **err2}
+        if _budget_hit(err2):
+            raise TimeoutError("relay budget")
+    krx = [(t, p) for t, p in todo if t not in bars]
+    krx_used = False
+    if krx:
+        got3, err3 = wave(code, krx, attempts=2)
+        if _budget_hit(err3):
+            raise TimeoutError("relay budget")
+        if got3:
+            krx_used = True
+            bars.update(got3)
+    if "60" not in bars:
+        raise RuntimeError("; ".join(errors)[:160] or "kiwoom empty")
+    if not krx_used:
+        for tic in bars:
+            c = _kc_cache_get(code, tic, ttl=cache_ttl, ns=cache_ns)
+            if c and c[1] and c[1] != f"{code}_AL":
+                krx_used = True
+                break
+    return bars, ("kiwoom_krx" if krx_used else "kiwoom_al"), errors
+
+
+# ------------------------------------------------------------ 거래대금(일봉)
+E8 = 100_000_000.0  # 1억원
+
+
+def daily_trade_value(bars):
+    """일봉 리스트 -> 오늘 거래대금·60일 평균·비율 (억원 단위).
+
+    today_tv_eok  : 최신 거래일 종가 x 거래량
+    avg60_tv_eok  : 직전 60거래일(오늘 제외) 종가 x 거래량 평균 (부족하면 가용 일수)
+    tv_ratio_60   : today / avg60 x 100
+    """
+    if not bars:
+        return {}
+    bars = [b for b in bars if (b.get("v") or 0) > 0 and (b.get("c") or 0) > 0]
+    if not bars:
+        return {}
+    today = bars[-1]
+    today_tv = today["c"] * today["v"]
+    prev = bars[max(0, len(bars) - 61):-1]
+    vals = [b["c"] * b["v"] for b in prev]
+    avg = (sum(vals) / len(vals)) if vals else 0.0
+    return {
+        "today_tv_eok": round(today_tv / E8, 1),
+        "avg60_tv_eok": round(avg / E8, 1),
+        "tv_ratio_60": (round(today_tv / avg * 100.0, 1) if avg > 0 else None),
+        "tv_days": len(vals),
+        "tv_day": _day(today["t"]).isoformat(),
+    }
+
+
+def _bucket10(ts):
+    """한국장(09:00~15:30) 기준 10분 격자 시작 시각. 15:25 이후 봉은 15:20으로."""
+    d = _dt.datetime.fromtimestamp(ts, KST)
+    m = d.hour * 60 + d.minute - SESSION_OPEN_MIN
+    b = SESSION_LAST_10M if m >= SESSION_LAST_10M else (m // 10) * 10
+    base = d.replace(hour=9, minute=0, second=0, microsecond=0) + _dt.timedelta(minutes=b)
+    return int(base.timestamp())
+
+
+def aggregate_week(bars_day):
+    """일봉 -> 주봉 (월요일 00:00 시작, 같은 ISO 주끼리 합산).
+
+    야후 주봉은 진행 중인 주의 봉을 마지막 체결 시각으로 찍어 주므로,
+    일봉에서 직접 묶어 월~일 구간을 정확히 알 수 있게 한다.
+    """
+    out = []
+    cur = None
+    for b in bars_day:
+        d = _dt.datetime.fromtimestamp(b["t"], KST).date()
+        iso = d.isocalendar()
+        key = (iso[0], iso[1])
+        if key != cur:
+            monday = d - _dt.timedelta(days=d.weekday())
+            t0 = int(_dt.datetime.combine(monday, _dt.time(0, 0), tzinfo=KST).timestamp())
+            out.append({"t": t0, "o": b["o"], "h": b["h"], "l": b["l"],
+                        "c": b["c"], "v": b["v"]})
+            cur = key
+            continue
+        m = out[-1]
+        if b["h"] > m["h"]:
+            m["h"] = b["h"]
+        if b["l"] < m["l"]:
+            m["l"] = b["l"]
+        m["c"] = b["c"]
+        m["v"] += b["v"]
+    return out
+
+
+def aggregate10(bars5):
+    """5분봉 -> 한국장 10분봉 (09:00, 09:10, … 15:20 격자)."""
+    out = []
+    cur = None
+    for b in bars5:
+        k = _bucket10(b["t"])
+        if k != cur:
+            out.append({"t": k, "o": b["o"], "h": b["h"], "l": b["l"],
+                        "c": b["c"], "v": b["v"]})
+            cur = k
+            continue
+        m = out[-1]
+        if b["h"] > m["h"]:
+            m["h"] = b["h"]
+        if b["l"] < m["l"]:
+            m["l"] = b["l"]
+        m["c"] = b["c"]
+        m["v"] += b["v"]
+    return out
+
+
+def aggregate_grid(bars, span_min=120):
+    """같은 날 봉을 그날 첫 봉 시각 기준 격자로 묶는다 (120분: 08+09, 10+11 …).
+
+    봉이 하나 빠져도 격자가 밀리지 않게 시각 기준으로 묶고, 남는 봉은 그대로 둔다.
+    """
+    if not bars:
+        return []
+    step = max(1, int(span_min) // 60)
+    out = []
+    day = None
+    first_h = 0
+    key = None
+    for b in bars:
+        d = _day(b["t"])
+        h = _dt.datetime.fromtimestamp(b["t"], KST).hour
+        if d != day:
+            day, first_h, key = d, h, None
+        idx = max(0, (h - first_h) // step)
+        k = (d, first_h + idx * step)
+        if k != key:
+            out.append({"t": b["t"], "o": b["o"], "h": b["h"], "l": b["l"],
+                        "c": b["c"], "v": b["v"]})
+            key = k
+            continue
+        m = out[-1]
+        if b["h"] > m["h"]:
+            m["h"] = b["h"]
+        if b["l"] < m["l"]:
+            m["l"] = b["l"]
+        m["c"] = b["c"]
+        m["v"] += b["v"]
+    return out
+
+
+def aggregate2(bars):
+    """같은 날 봉을 2개씩 묶어 상위 타임프레임 봉 생성 (남는 봉은 마지막 봉에 합산)."""
+    if not bars:
+        return []
+    out = []
+    day_buf = []
+    cur_day = None
+    for b in bars:
+        d = _day(b["t"])
+        if cur_day is not None and d != cur_day:
+            out.extend(_pair_day(day_buf))
+            day_buf = []
+        cur_day = d
+        day_buf.append(b)
+    out.extend(_pair_day(day_buf))
+    return out
+
+
+def _pair_day(day_bars):
+    res = []
+    i = 0
+    n = len(day_bars)
+    while i + 1 < n:
+        a, b = day_bars[i], day_bars[i + 1]
+        res.append(_merge(a, b))
+        i += 2
+    if i < n:  # 홀수로 남은 봉은 직전 봉에 합쳐 종가가 최신 종가가 되게 한다
+        last = day_bars[i]
+        if res:
+            res[-1] = _merge(res[-1], last)
+        else:
+            res.append(dict(last))
+    return res
+
+
+def _merge(a, b):
+    return {
+        "t": a["t"],
+        "o": a["o"],
+        "h": max(a["h"], b["h"]),
+        "l": min(a["l"], b["l"]),
+        "c": b["c"],
+        "v": a["v"] + b["v"],
+    }
+
+
+# ---------------------------------------------------------------- indicators
+def _sma_vol(vols, n=19):
+    """SMA(V,20) 근사 시리즈 (현재 봉 포함 20봉 평균)."""
+    out = [None] * len(vols)
+    s = 0.0
+    for i, v in enumerate(vols):
+        s += v
+        if i >= 20:
+            s -= vols[i - 20]
+        if i >= 19:
+            out[i] = s / 20.0
+    return out
+
+
+def _rsi(closes, n=14):
+    out = [None] * len(closes)
+    if len(closes) <= n:
+        return out
+    gains = 0.0
+    losses = 0.0
+    for i in range(1, n + 1):
+        ch = closes[i] - closes[i - 1]
+        if ch >= 0:
+            gains += ch
+        else:
+            losses -= ch
+    ag = gains / n
+    al = losses / n
+    out[n] = 100.0 if al == 0 else 100.0 - 100.0 / (1.0 + ag / al)
+    for i in range(n + 1, len(closes)):
+        ch = closes[i] - closes[i - 1]
+        g = ch if ch > 0 else 0.0
+        ls = -ch if ch < 0 else 0.0
+        ag = (ag * (n - 1) + g) / n
+        al = (al * (n - 1) + ls) / n
+        out[i] = 100.0 if al == 0 else 100.0 - 100.0 / (1.0 + ag / al)
+    return out
+
+
+def _mfi(h, l, c, v, n=14):
+    out = [None] * len(c)
+    tp = [(h[i] + l[i] + c[i]) / 3.0 for i in range(len(c))]
+    pos = [0.0] * len(c)
+    neg = [0.0] * len(c)
+    for i in range(1, len(c)):
+        mf = tp[i] * v[i]
+        if tp[i] > tp[i - 1]:
+            pos[i] = mf
+        elif tp[i] < tp[i - 1]:
+            neg[i] = mf
+    if len(c) <= n:
+        return out
+    sp = sum(pos[1:n + 1])
+    sn = sum(neg[1:n + 1])
+    for i in range(n, len(c)):
+        if i > n:
+            sp += pos[i] - pos[i - n]
+            sn += neg[i] - neg[i - n]
+        if sp + sn == 0:
+            out[i] = 50.0
+        elif sn == 0:
+            out[i] = 100.0
+        else:
+            out[i] = 100.0 - 100.0 / (1.0 + sp / sn)
+    return out
+
+
+def _ema(vals, n):
+    out = [None] * len(vals)
+    k = 2.0 / (n + 1.0)
+    prev = None
+    for i, v in enumerate(vals):
+        if prev is None:
+            prev = v
+        else:
+            prev = v * k + prev * (1 - k)
+        out[i] = prev
+    return out
+
+
+def _atr_adx(h, l, c, n=14):
+    ln = len(c)
+    atr = [None] * ln
+    adx = [None] * ln
+    if ln < n + 2:
+        return atr, adx
+    tr = [0.0] * ln
+    pdm = [0.0] * ln
+    ndm = [0.0] * ln
+    for i in range(1, ln):
+        tr[i] = max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
+        up = h[i] - h[i - 1]
+        dn = l[i - 1] - l[i]
+        pdm[i] = up if (up > dn and up > 0) else 0.0
+        ndm[i] = dn if (dn > up and dn > 0) else 0.0
+    atr_s = sum(tr[1:n + 1]) / n
+    p_s = sum(pdm[1:n + 1]) / n
+    n_s = sum(ndm[1:n + 1]) / n
+    atr[n] = atr_s
+    dxs = []
+    di_p = 100.0 * p_s / atr_s if atr_s else 0.0
+    di_n = 100.0 * n_s / atr_s if atr_s else 0.0
+    dxs.append(_dx(di_p, di_n))
+    for i in range(n + 1, ln):
+        atr_s = (atr_s * (n - 1) + tr[i]) / n
+        p_s = (p_s * (n - 1) + pdm[i]) / n
+        n_s = (n_s * (n - 1) + ndm[i]) / n
+        atr[i] = atr_s
+        di_p = 100.0 * p_s / atr_s if atr_s else 0.0
+        di_n = 100.0 * n_s / atr_s if atr_s else 0.0
+        dxs.append(_dx(di_p, di_n))
+    # ADX = Wilder smoothing of DX over n periods
+    if len(dxs) >= n:
+        first = sum(dxs[:n]) / n
+        idx = n - 1  # dxs index -> bar index n + idx
+        adx[n + idx] = first
+        prev = first
+        for j in range(n, len(dxs)):
+            prev = (prev * (n - 1) + dxs[j]) / n
+            adx[n + j] = prev
+    return atr, adx
+
+
+def _dx(di_p, di_n):
+    s = di_p + di_n
+    return 0.0 if s == 0 else 100.0 * abs(di_p - di_n) / s
+
+
+def _cci(h, l, c, n=14):
+    ln = len(c)
+    out = [None] * ln
+    tp = [(h[i] + l[i] + c[i]) / 3.0 for i in range(ln)]
+    if ln < n:
+        return out
+    run = sum(tp[:n])
+    for i in range(n - 1, ln):
+        if i >= n:
+            run += tp[i] - tp[i - n]
+        ma = run / n
+        dev = sum(abs(tp[j] - ma) for j in range(i - n + 1, i + 1)) / n
+        out[i] = 0.0 if dev == 0 else (tp[i] - ma) / (0.015 * dev)
+    return out
+
+
+# ---------------------------------------------------------------- 8가중 이평선
+class WeightedMA:
+    """봉 시리즈 하나에 대한 M/W 누적합 + 구간 MA 조회."""
+
+    def __init__(self, bars):
+        self.bars = bars
+        h = [b["h"] for b in bars]
+        l = [b["l"] for b in bars]
+        c = [b["c"] for b in bars]
+        v = [b["v"] for b in bars]
+        ln = len(bars)
+        self.n = ln
+        self.closes = c
+        m = [(h[i] + l[i] + c[i]) / 3.0 for i in range(ln)]
+        self.m = m
+
+        rsi = _rsi(c, 14)
+        mfi = _mfi(h, l, c, v, 14)
+        ema12 = _ema(c, 12)
+        ema26 = _ema(c, 26)
+        atr, adx = _atr_adx(h, l, c, 14)
+        cci = _cci(h, l, c, 14)
+        sma_v = _sma_vol(v, 20)
+
+        w = [0.0] * ln
+        scores = []
+        for i in range(ln):
+            vv = v[i]
+            base_w = vv
+            sv = sma_v[i]
+            if sv is not None and vv > sv * 2 and c[i] * vv > 5_000_000_000:
+                base_w = vv * 2
+            s_m = (1 if (rsi[i] is not None and rsi[i] > 50) else 0) + \
+                  (1 if (mfi[i] is not None and mfi[i] > 50) else 0)
+            s_t = (1 if (ema12[i] is not None and ema26[i] is not None and ema12[i] > ema26[i]) else 0) + \
+                  (1 if (adx[i] is not None and adx[i] > 20) else 0)
+            s_v = 1 if (cci[i] is not None and cci[i] > 100) else 0
+            s_b = 0
+            if i > 0 and atr[i] is not None and atr[i] > 0 and abs(c[i] - c[i - 1]) > atr[i]:
+                s_b = 2
+            w[i] = base_w * (1 + s_m + s_t + s_v + s_b)
+            scores.append((s_m, s_t, s_v, s_b))
+
+        self.w = w
+        cum_mp = [0.0]
+        cum_w = [0.0]
+        acc = 0.0
+        accw = 0.0
+        for i in range(ln):
+            acc += m[i] * w[i]
+            accw += w[i]
+            cum_mp.append(acc)
+            cum_w.append(accw)
+        self.cum_mp = cum_mp
+        self.cum_w = cum_w
+        self.info_last = {
+            "rsi": rsi[-1], "mfi": mfi[-1], "adx": adx[-1], "cci": cci[-1],
+            "score": scores[-1] if scores else None,
+        }
+
+    def ma(self, n, idx=None):
+        """idx번째 봉(기본: 최신) 기준 N봉 8가중 이평선."""
+        if idx is None:
+            idx = self.n - 1
+        end = idx + 1
+        start = end - n
+        if start < 0:
+            return None
+        num = self.cum_mp[end] - self.cum_mp[start]
+        den = self.cum_w[end] - self.cum_w[start]
+        if den <= 0:
+            return None
+        return num / den
+
+    def ma_series(self, n, count):
+        out = []
+        ln = self.n
+        for k in range(max(0, ln - count), ln):
+            val = self.ma(n, k)
+            out.append(None if val is None else round(val, 2))
+        return out
+
+
+# ---------------------------------------------------------------- 판정
+def _low_ranges(low_ts, t_hi, hi_min, lo_min):
+    """상위 봉 [t_hi, t_hi+hi_min분) 과 시간 구간이 겹치는 하위 봉 인덱스 목록.
+
+    30↔15·10↔5 처럼 하위가 정확히 절반이면 2개,
+    15↔10 처럼 격자가 어긋나면 09:00봉 → 09:00·09:10, 09:15봉 → 09:10·09:20.
+    (앞에서 시작해 t_hi를 넘어가는 하위 봉도 포함한다)
+    """
+    end = t_hi + hi_min * 60
+    i = bisect.bisect_left(low_ts, t_hi - (lo_min - 1) * 60)
+    out = []
+    while i < len(low_ts) and low_ts[i] < end:
+        if low_ts[i] + lo_min * 60 > t_hi:
+            out.append(i)
+        i += 1
+    return out
+
+
+def day_break_check(wm_h, wm_l, n, n2, first_today, over, low_by_t=None,
+                    hi_min=60, lo_min=30, low_ts=None, fmt=None):
+    """오늘(최신 거래일) 상위 봉에서 처음으로 기준선을 아래→위로 넘었고,
+    그 봉과 같은 시간대(구간이 겹치는) 하위 봉들이 모두 짝선 MA(n2) 아래인지.
+
+    반환: (today_break, break_time, mark_times)
+    mark_times: 확인한 하위 봉 시각 문자열 목록(차트 주황 띠용)
+    """
+    if not over or first_today >= wm_h.n:
+        return False, None, []
+    ch = wm_h.closes
+    break_idx = None
+    below_seen = False
+    if first_today > 0:
+        pma = wm_h.ma(n, first_today - 1)
+        if pma is not None and ch[first_today - 1] < pma:
+            below_seen = True
+    for i in range(first_today, wm_h.n):
+        mi = wm_h.ma(n, i)
+        if mi is None:
+            continue
+        if ch[i] < mi:
+            below_seen = True
+        elif below_seen:
+            break_idx = i
+            break
+    if break_idx is None:
+        return False, None, []
+    bt = wm_h.bars[break_idx]["t"]
+    break_time = hhmm(bt)
+    if low_ts is None:
+        if low_by_t:
+            low_ts = sorted(low_by_t)
+        else:
+            low_ts = [b["t"] for b in wm_l.bars]
+    bd = _day(bt)
+    same_day = (lo_min < 24 * 60)     # 분봉이면 같은 날짜만, 일봉/주봉은 구간으로 판단
+    _fmt = fmt or hhmm
+    idxs = [k for k in _low_ranges(low_ts, bt, hi_min, lo_min)
+            if 0 <= k < wm_l.n and (not same_day or _day(wm_l.bars[k]["t"]) == bd)]
+    if not idxs:
+        return False, break_time, []
+    marks = [_fmt(wm_l.bars[k]["t"]) for k in idxs]
+    for k in idxs:
+        mk = wm_l.ma(n2, k)
+        if mk is None or wm_l.closes[k] >= mk:
+            return False, break_time, marks
+    return True, break_time, marks
+
+
+def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=40,
+            hi_min=60, lo_min=30, note=None, chart_if_hits=False,
+            kind_high="intraday", kind_low="intraday", limit_note_at=None):
+    """상위TF 봉 + 하위TF 봉으로 14쌍 판정.
+
+    bars_high: 상위 타임프레임 봉 (예: 120분)
+    bars_low:  하위 타임프레임 봉 (예: 60분)
+    """
+    wm_h = WeightedMA(bars_high)
+    wm_l = WeightedMA(bars_low)
+    ch = wm_h.closes
+    cl = wm_l.closes
+    last_h = ch[-1]
+    last_l = cl[-1]
+    prev_h = ch[-2] if len(ch) > 1 else None
+
+    # 최신 거래일(마지막 봉의 날짜)이 시작하는 봉 인덱스
+    days = [_day(b["t"]) for b in bars_high]
+    first_today = len(days)
+    if days:
+        last_day = days[-1]
+        for i in range(len(days) - 1, -1, -1):
+            if days[i] == last_day:
+                first_today = i
+            else:
+                break
+    # 상위 봉 시작시각 -> 하위 봉 시작시각 목록 (같은 시간대 하위 봉을 찾기 위해)
+    low_by_t = {b["t"]: i for i, b in enumerate(bars_low)}
+    low_ts = [b["t"] for b in bars_low]
+
+    rows = []
+    hits = []
+    for pi, (n, n2) in enumerate(pairs):
+        row = {"n": n, "n2": n2}
+        if limit_note_at is not None and pi >= limit_note_at:
+            row.update({"supported": False, "why": note or "봉 부족 (상장·거래일 부족)"})
+            rows.append(row)
+            continue
+        ma_h = wm_h.ma(n)
+        ma_l = wm_l.ma(n2)
+        prev_ma_h = wm_h.ma(n, wm_h.n - 2) if wm_h.n > 1 else None
+        if ma_h is None or ma_l is None:
+            row.update({
+                "supported": False,
+                "why": (note if (note and (max_pair_bars or wm_l.n) >= 500)
+                        else "봉 부족 (상장·거래일 부족)"),
+            })
+            rows.append(row)
+            continue
+        over = last_h >= ma_h
+        under = last_l < ma_l
+        gap = (last_h / ma_h - 1.0) * 100.0 if ma_h else 0.0
+        room = (ma_l / last_l - 1.0) * 100.0 if last_l else 0.0
+        new_break = bool(prev_h is not None and prev_ma_h is not None
+                         and prev_h < prev_ma_h and over)
+        # 오늘(최신 거래일) 첫 아래→위 돌파 + 같은 시간대 하위 봉 미돌파
+        today_break, break_time, mark_low = day_break_check(
+            wm_h, wm_l, n, n2, first_today, over, low_by_t,
+            hi_min=hi_min, lo_min=lo_min, low_ts=low_ts,
+            fmt=(hhmm if kind_low == "intraday" else daystr))
+        row.update({
+            "supported": True,
+            "ma_h": round(ma_h, 2),
+            "ma_l": round(ma_l, 2),
+            "over": over,
+            "under": under,
+            "matched": bool(over and under),
+            "gap": round(gap, 2),
+            "room": round(room, 2),
+            "new_break": new_break,
+            "today_break": bool(today_break and under),
+            "break_time": break_time,
+            "mark_low": mark_low,
+            "prev_over": bool(prev_h is not None and prev_ma_h is not None and prev_h >= prev_ma_h),
+        })
+        rows.append(row)
+        if row["matched"]:
+            hits.append(row)
+
+    best = None
+    if hits:
+        # 오늘 돌파를 먼저, 그다음 짝선까지 여력이 작은(임박한) 순
+        hits_sorted = sorted(hits, key=lambda r: (0 if r.get("today_break") else 1, r["room"]))
+        best = hits_sorted[0]
+
+    # 기본 짝선: 포착이 있으면 가장 임박한 것, 없으면 가장 가까운(여력 최소) 지원쌍
+    default_pair = None
+    if best is not None:
+        default_pair = {"n": best["n"], "n2": best["n2"]}
+    else:
+        sup = [r for r in rows if r.get("supported")]
+        if sup:
+            pick = min(sup, key=lambda r: r["room"])
+            default_pair = {"n": pick["n"], "n2": pick["n2"]}
+
+    chart = None
+    if chart_points and chart_points > 0 and (hits or not chart_if_hits):
+        ns_h = sorted({r["n"] for r in rows})
+        ns_l = sorted({r["n2"] for r in rows})
+        chart = {
+            "bars": chart_points,
+            "pair": default_pair,
+            "high": _ohlc_block(wm_h, ns_h, chart_points, kind_high),
+            "low": _ohlc_block(wm_l, ns_l, chart_points, kind_low),
+        }
+
+    return {
+        "default_pair": default_pair,
+        "rows": rows,
+        "hits": hits,
+        "hits_today": len([h for h in hits if h.get("today_break")]),
+        "has_today": any(h.get("today_break") for h in hits),
+        "today_day": _day(bars_high[-1]["t"]).isoformat() if bars_high else None,
+        "best": best,
+        "chart": chart,
+        "last_high": round(last_h, 2),
+        "last_low": round(last_l, 2),
+        "bars_h": wm_h.n,
+        "bars_l": wm_l.n,
+        "prev_close": round(prev_h, 2) if prev_h else None,
+        "indicators": {
+            "high": {k: (round(x, 2) if isinstance(x, float) else x) for k, x in wm_h.info_last.items() if k != "score"},
+            "low": {k: (round(x, 2) if isinstance(x, float) else x) for k, x in wm_l.info_last.items() if k != "score"},
+        },
+    }
+
+
+def _ohlc_block(wm, ns, count, kind="intraday"):
+    """차트용 마지막 count봉의 OHLC + 짝선별 MA 시계열. kind: intraday|day|week"""
+    ln = wm.n
+    k = min(count, ln)
+    tail = wm.bars[ln - k:]
+    ma = {}
+    for n in ns:
+        ma[str(n)] = [None if v is None else _px(v) for v in wm.ma_series(n, k)]
+    fmt = hhmm if kind == "intraday" else daystr
+    return {
+        "t": [fmt(b["t"]) for b in tail],
+        "kind": kind,
+        "o": [_px(b["o"]) for b in tail],
+        "h": [_px(b["h"]) for b in tail],
+        "l": [_px(b["l"]) for b in tail],
+        "c": [_px(b["c"]) for b in tail],
+        "ma": ma,
+    }
+
+
+def _px(v):
+    """차트용 숫자 — 정수면 정수, 아니면 소수 1자리 (응답 크기 절약)."""
+    r = round(float(v), 1)
+    return int(r) if r == int(r) else r
+
+
+def hhmm(ts):
+    return _dt.datetime.fromtimestamp(ts, KST).strftime("%m/%d %H:%M")
+
+
+def daystr(ts):
+    return _dt.datetime.fromtimestamp(ts, KST).strftime("%y/%m/%d")
+
+
+def _prev_day_close(bars):
+    if not bars:
+        return None
+    last_day = _day(bars[-1]["t"])
+    prev = None
+    for b in reversed(bars):
+        if _day(b["t"]) < last_day:
+            prev = b["c"]
+            break
+    return prev
+
+
+def _merge_today_daily(bars_day, intraday):
+    """야후 일봉이 오늘 봉을 아직 안 줬을 때, 통합차트 분봉으로 오늘 일봉을 만들어 붙인다.
+
+    일↔120 판정과 일봉 차트가 시간외(19:00) 종가까지 포함한 당일 봉을 쓰게 해
+    분봉과 일봉이 자연스럽게 맞물리게 한다.
+    """
+    if not bars_day or not intraday:
+        return bars_day
+    last = _day(intraday[-1]["t"])
+    try:
+        if _day(bars_day[-1]["t"]) >= last:
+            return bars_day
+    except Exception:  # noqa: BLE001
+        return bars_day
+    today = [b for b in intraday if _day(b["t"]) == last]
+    if not today:
+        return bars_day
+    bar = {"t": today[0]["t"], "o": today[0]["o"],
+           "h": max(b["h"] for b in today), "l": min(b["l"] for b in today),
+           "c": today[-1]["c"], "v": sum(b["v"] for b in today)}
+    return list(bars_day) + [bar]
+
+
+def _prices(out, bars):
+    """최신가·직전 종가를 분봉(가장 잘게) 기준으로 채운다.
+
+    직전 종가는 일봉의 직전 거래일 종가(KRX 정규장 종가)를 우선한다.
+    통합차트(_AL)는 장후 19:00봉까지 있어 분봉만 보면 시간외 종가가 잡히기 때문.
+    """
+    base = (bars.get("5m") or bars.get("15m") or bars.get("30m")
+            or bars.get("60m") or bars.get("1d"))
+    if not base:
+        return
+    out["price"] = round(base[-1]["c"], 2)
+    out["last_time"] = hhmm(base[-1]["t"])
+    pc = None
+    last_day = _day(base[-1]["t"])
+    daily = bars.get("1d") or []
+    for b in reversed(daily):
+        if _day(b["t"]) < last_day:
+            pc = b["c"]
+            break
+    if pc is None:
+        pc = _prev_day_close(base)
+        for alt in (bars.get("15m"), bars.get("30m"), bars.get("60m"), daily):
+            if pc is None and alt:
+                pc = _prev_day_close(alt)
+    out["prev_close"] = round(pc, 2) if pc else None
+
+
+def trade_value(bars_day, intraday=None):
+    """오늘 거래대금(분봉 합산 우선) + 직전 60거래일 평균 (억원)."""
+    if not bars_day:
+        return {}
+    daily = [(b, _day(b["t"])) for b in bars_day
+             if (b.get("v") or 0) > 0 and (b.get("c") or 0) > 0]
+    if not daily:
+        return {}
+    today_day = _day(intraday[-1]["t"]) if intraday else daily[-1][1]
+    if intraday:
+        vol = sum(b["v"] for b in intraday if _day(b["t"]) == today_day)
+        last_c = intraday[-1]["c"]
+        today_tv = last_c * vol if vol > 0 else daily[-1][0]["c"] * daily[-1][0]["v"]
+    else:
+        last_c = daily[-1][0]["c"]
+        today_tv = last_c * daily[-1][0]["v"]
+    prev = [b for b, d in daily if d < today_day][-60:]
+    vals = [b["c"] * b["v"] for b in prev]
+    avg = (sum(vals) / len(vals)) if vals else 0.0
+    return {
+        "today_tv_eok": round(today_tv / E8, 1),
+        "avg60_tv_eok": round(avg / E8, 1),
+        "tv_ratio_60": (round(today_tv / avg * 100.0, 1) if avg > 0 else None),
+        "tv_days": len(vals),
+        "tv_day": today_day.isoformat(),
+    }
+
+
+def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
+    """7개 타임프레임 판정. mode=kiwoom 이면 10분봉을 직접 쓰고 쌍 제한이 없다."""
+    bars5 = bars.get("5m")
+    bars15 = bars.get("15m")
+    bars30 = bars.get("30m")
+    bars60 = bars.get("60m")
+    bars_day = bars.get("1d")
+    if mode == "kiwoom":
+        bars10 = bars.get("10m")
+        bars120 = aggregate_grid(bars60, 120) if bars60 else None
+        note_d120, lim_d120 = NOTE_120M_KC, 11
+        note_60_30, lim_60_30 = None, None
+        note_30_15, lim_30_15 = None, None
+        hi60 = aggregate_grid(bars30, 60) if bars30 else None
+    else:
+        bars10 = aggregate10(bars5) if bars5 else None
+        bars120 = aggregate2(bars60) if bars60 else None
+        note_d120, lim_d120 = NOTE_120M, 10
+        note_60_30, lim_60_30 = RANGE_MISMATCH_NOTE, 12
+        note_30_15, lim_30_15 = NOTE_30M_60D, 12
+        hi60 = aggregate2(bars30) if bars30 else None
+    bars_wk = aggregate_week(bars_day) if bars_day else None
+    # (tf키, 상위봉, 하위봉, 상위분, 하위분, 쌍, note, limit, 상위 kind, 하위 kind)
+    plan = (
+        ("tf_w_d", bars_wk, bars_day, 7 * 24 * 60, 24 * 60, PAIRS_W, None, None, "week", "day"),
+        ("tf_d_120", bars_day, bars120, 24 * 60, 120, PAIRS_D, note_d120, lim_d120, "day", "intraday"),
+        ("tf_120_60", bars120, bars60, 120, 60, PAIRS, None, None, "intraday", "intraday"),
+        ("tf_60_30", hi60, bars30, 60, 30, PAIRS, note_60_30, lim_60_30,
+         "intraday", "intraday"),
+        ("tf_30_15", bars30, bars15, 30, 15, PAIRS, note_30_15, lim_30_15,
+         "intraday", "intraday"),
+        ("tf_15_10", bars15, bars10, 15, 10, PAIRS, None, None, "intraday", "intraday"),
+        ("tf_10_5", bars10, bars5, 10, 5, PAIRS, None, None, "intraday", "intraday"),
+    )
+    for key, hi, lo, hi_min, lo_min, pairs, note, limit, k_hi, k_lo in plan:
+        if not hi or not lo or len(hi) <= 20 or len(lo) <= 20:
+            continue
+        res = analyze(hi, lo, pairs=pairs, max_pair_bars=len(lo),
+                      chart_points=chart_points, hi_min=hi_min, lo_min=lo_min,
+                      note=note, chart_if_hits=chart_if_hits,
+                      kind_high=k_hi, kind_low=k_lo, limit_note_at=limit)
+        res["tf"] = TF_LABELS[key]
+        res["hi_min"] = hi_min
+        res["lo_min"] = lo_min
+        res["last_time"] = hhmm(hi[-1]["t"])
+        out[key] = res
+    return out
+
+
+def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
+                chart_if_hits=False, code=None):
+    """야후 분봉으로 한 종목의 7개 타임프레임 + 일봉 거래대금."""
+    out = {"symbol": symbol, "market": market, "errors": []}
+    t0 = time.time()
+    attempts = 3 if deadline is None else 2
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        jobs = {
+            "60m": ex.submit(fetch_bars, symbol, "60m", "250d", timeout, attempts, deadline),
+            "30m": ex.submit(fetch_bars, symbol, "30m", "60d", timeout, attempts, deadline),
+            "15m": ex.submit(fetch_bars, symbol, "15m", "60d", timeout, attempts, deadline),
+            "5m": ex.submit(fetch_bars, symbol, "5m", "60d", timeout, attempts, deadline),
+            "1d": ex.submit(fetch_bars, symbol, "1d", "15y", timeout, attempts, deadline),
+        }
+        got = {}
+        for key, fu in jobs.items():
+            try:
+                got[key] = fu.result()
+            except Exception as e:  # noqa: BLE001
+                got[key] = None
+                if key != "1d":          # 거래대금 실패는 화면에서 '—'로만
+                    out["errors"].append(f"{key}:{e}")
+    bars = {"60m": got.get("60m"), "30m": got.get("30m"), "15m": got.get("15m"),
+            "5m": got.get("5m"), "1d": got.get("1d")}
+    out["fetch_s"] = round(time.time() - t0, 2)
+    out["source"] = "yahoo"
+    tv = daily_trade_value(bars["1d"]) if bars["1d"] else {}
+    if tv:
+        out.update(tv)
+    _prices(out, bars)
+    return _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo")
+
+
+def scan_kiwoom(code, market, timeout=4.5, chart_points=0, deadline=None,
+                chart_if_hits=False):
+    """키움 통합차트(_AL) 분봉으로 스캔. 일봉(15년)·주봉은 야후 유지."""
+    out = {"symbol": f"{code}", "market": market, "errors": []}
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=1) as ex:
+        daily_fu = ex.submit(fetch_bars, yahoo_symbol(code, market), "1d", "15y",
+                             timeout, 2 if deadline else 3, deadline)
+        try:
+            kbars, source, ferr = fetch_kiwoom_bars(code, timeout=timeout, deadline=deadline)
+        except Exception:
+            ex.shutdown(wait=False)
+            raise
+        out["source"] = source
+        out["errors"].extend(ferr)
+        bars = {"60m": kbars.get("60"), "30m": kbars.get("30"), "15m": kbars.get("15"),
+                "10m": kbars.get("10"), "5m": kbars.get("5"), "1d": None}
+        try:
+            bars["1d"] = daily_fu.result()
+        except Exception as e:  # noqa: BLE001
+            out["errors"].append(f"1d:{str(e)[:40]}")
+        bars["1d"] = _merge_today_daily(bars["1d"], bars["5m"] or bars["10m"])
+    out["fetch_s"] = round(time.time() - t0, 2)
+    tv = trade_value(bars["1d"], bars["5m"]) if bars["1d"] else {}
+    if tv:
+        out.update(tv)
+    _prices(out, bars)
+    return _run_plan(out, bars, chart_points, chart_if_hits, mode="kiwoom")
+
+
+# ------------------------------------------------- 거래일·관심종목·등락률 목록
+INDEX_SYMBOL = "^KS11"        # 코스피 지수 — 야후 거래일 목록 보조 소스
+NAVER_RANK_URL = "https://stock.naver.com/api/domestic/market/stock/ranking"
+NAVER_RANK_REFERER = "https://stock.naver.com/market/stock/kr/stocklist/upper"
+NAVER_MARKET_STATUS = "https://stock.naver.com/api/stockSecurity/exchanges/market-status?exchanges=krx"
+
+
+def market_calendar(timeout=5.0):
+    """네이버 시장 상태 -> {today, is_trading_day, latest_trade_date, label}.
+
+    latest.tradeBaseAt = 마지막으로 마감된 장의 거래일(휴장일·주말 반영).
+    실패하면 None.
+    """
+    try:
+        r = _sess().get(NAVER_MARKET_STATUS,
+                        headers={"Referer": "https://stock.naver.com/"}, timeout=timeout)
+        if r.status_code != 200:
+            return None
+        d = r.json() or {}
+        sts = ((d.get("exchanges") or [{}])[0] or {}).get("statuses") or []
+        if not sts:
+            return None
+        s0 = sts[0] or {}
+        today = s0.get("today") or {}
+        latest = (s0.get("latest") or {}).get("tradeBaseAt") or ""
+        return {
+            "today": str(today.get("date") or "")[:10],
+            "is_trading_day": bool(today.get("isTradingDay")),
+            "holiday": today.get("holidayDescription") or "",
+            "latest_trade_date": str(latest)[:10],
+            "server_time": str(d.get("serverTime") or ""),
+        }
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def recent_trading_days(count=40, timeout=4.5):
+    """코스피 일봉 날짜로 최근 거래일 목록(오름차순 'YYYY-MM-DD'). 실패하면 []."""
+    try:
+        bars = fetch_bars(INDEX_SYMBOL, "1d", "3mo", timeout=timeout, max_attempts=1)
+    except Exception:  # noqa: BLE001
+        return []
+    days = sorted({_day(b["t"]).isoformat() for b in bars})
+    return days[-count:]
+
+
+def effective_trade_date(now, trading_days=None, calendar=None, open_min=SESSION_OPEN_MIN):
+    """관심종목 기준 거래일('YYYY-MM-DD').
+
+    - 08:59 이전(새벽·장 시작 전)이면 **직전 장 마감 거래일**
+    - 주말·휴장일이면 **최근 거래일**
+    - 09:00 이후 거래일이면 **오늘**
+
+    calendar(네이버 시장 상태) 우선, 없으면 trading_days(야후 거래일 목록),
+    둘 다 없으면 평일 기준으로 계산한다.
+    """
+    today = now.date()
+    mins = now.hour * 60 + now.minute
+    iso_today = today.isoformat()
+    before_open = mins < open_min
+    if calendar:
+        latest = str(calendar.get("latest_trade_date") or "")[:10]
+        if before_open and latest:
+            return latest
+        if not before_open and calendar.get("is_trading_day") \
+                and str(calendar.get("today") or "")[:10] == iso_today:
+            return iso_today
+        if latest:
+            return latest
+    days = sorted({str(d)[:10] for d in (trading_days or []) if d})
+    cand = [d for d in days if (d < iso_today if before_open else d <= iso_today)]
+    if cand:
+        # 거래일 목록이 오늘 봉을 아직 못 받았을 때(야후 지연): 장중 평일이면 오늘로 본다
+        if not before_open and today.weekday() < 5 and cand[-1] < iso_today:
+            return iso_today
+        return cand[-1]
+    d = today
+    if before_open:
+        d -= _dt.timedelta(days=1)
+    while d.weekday() >= 5:      # 토·일
+        d -= _dt.timedelta(days=1)
+    return d.isoformat()
+
+
+def watch_stats(daily, intraday, added_date, high_from=None, base_price=None,
+                current_price=None):
+    """관심종목 수익률 계산 (순수 함수).
+
+    daily     : 일봉 [{t,o,h,l,c,v}] (오름차순)
+    intraday  : 분봉 [{t,o,h,l,c,v}] (있으면 최신가·당일 고가에 사용)
+    added_date: 기준일 'YYYY-MM-DD' — 이날 종가가 등록 기준가
+    high_from : 최고가 집계 시작일 (기본 added_date)
+    base_price: 등록 시점 기준가 (장중 등록이면 그때 가격)
+
+    반환: added_price, base_day, current_price, max_high_since,
+          return_pct, max_return_pct, last_time
+    """
+    out = {"added_price": None, "base_day": None, "current_price": None,
+           "max_high_since": None, "return_pct": None, "max_return_pct": None,
+           "last_time": None}
+    closes, highs = {}, {}
+    for b in daily or []:
+        d = _day(b["t"]).isoformat()
+        closes[d] = b["c"]
+        highs[d] = b["h"]
+    for b in intraday or []:
+        d = _day(b["t"]).isoformat()
+        if b["h"] > highs.get(d, 0):
+            highs[d] = b["h"]
+    base = base_price
+    if base is None:
+        le = [d for d in closes if d <= added_date]
+        if not le:
+            return out
+        out["base_day"] = max(le)
+        base = closes[out["base_day"]]
+    else:
+        out["base_day"] = added_date
+    if not base or base <= 0:
+        return out
+    out["added_price"] = round(float(base), 2)
+
+    cur = current_price
+    if cur is None and intraday:
+        cur = intraday[-1]["c"]
+        out["last_time"] = hhmm(intraday[-1]["t"])
+    if cur is None and daily:
+        cur = daily[-1]["c"]
+        out["last_time"] = daystr(daily[-1]["t"])
+    if cur is None:
+        cur = base
+    out["current_price"] = round(float(cur), 2)
+
+    hf = (high_from or added_date)[:10]
+    cands = [h for d, h in highs.items() if d >= hf]
+    cands += [b["h"] for b in intraday or [] if _day(b["t"]).isoformat() >= hf]
+    mh = max(cands) if cands else max(out["current_price"], float(base))
+    out["max_high_since"] = round(float(mh), 2)
+    out["return_pct"] = round((out["current_price"] / float(base) - 1.0) * 100.0, 2)
+    out["max_return_pct"] = round((float(mh) / float(base) - 1.0) * 100.0, 2)
+    return out
+
+
+def daily_from_intraday(bars, close_hm=(15, 30)):
+    """분봉 -> 일별 봉(그날 정규장 마감 종가 기준). 고가·저가·거래량은 그날 전부."""
+    groups = {}
+    for b in bars or []:
+        d = _day(b["t"])
+        g = groups.get(d)
+        if g is None:
+            groups[d] = {"t": int(_dt.datetime.combine(d, _dt.time(9, 0), tzinfo=KST).timestamp()),
+                         "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"],
+                         "v": b["v"], "c_reg": None}
+            g = groups[d]
+        if b["h"] > g["h"]:
+            g["h"] = b["h"]
+        if b["l"] < g["l"]:
+            g["l"] = b["l"]
+        g["c"] = b["c"]
+        g["v"] += b["v"]
+        hh = _dt.datetime.fromtimestamp(b["t"], KST)
+        if (hh.hour, hh.minute) <= close_hm:
+            g["c_reg"] = b["c"]
+    out = []
+    for d in sorted(groups):
+        g = groups[d]
+        if g["c_reg"] is not None:
+            g["c"] = g["c_reg"]
+        g.pop("c_reg", None)
+        out.append(g)
+    return out
+
+
+def watch_quote(code, market, timeout=4.5, deadline=None, prefer_kiwoom=True):
+    """관심종목 갱신용 시세. 키움 통합차트 60분봉(1회) 우선, 실패하면 야후.
+
+    반환 {"daily": 일별봉(정규장 종가), "intraday": 분봉, "source", "errors"}
+    """
+    errors = []
+    if prefer_kiwoom and relay_ready():
+        try:
+            bars, src, err = fetch_kiwoom_bars(code, timeout=timeout, deadline=deadline,
+                                              tics=(("60", 2),))
+            b60 = bars.get("60") or []
+            if len(b60) >= 30:
+                return {"daily": daily_from_intraday(b60), "intraday": b60,
+                        "source": src, "errors": list(err or [])}
+            errors.append(f"kiwoom:empty{len(b60)}")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"kiwoom:{type(e).__name__}")
+    sym = yahoo_symbol(code, market)
+    out = {"daily": [], "intraday": [], "source": "yahoo", "errors": errors}
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f1 = ex.submit(fetch_bars, sym, "1d", "1mo", timeout, 2, deadline)
+        f2 = ex.submit(fetch_bars, sym, "60m", "1mo", timeout, 2, deadline)
+        try:
+            out["daily"] = f1.result()
+        except Exception as e:  # noqa: BLE001
+            out["errors"].append(f"1d:{type(e).__name__}")
+        try:
+            out["intraday"] = f2.result()
+        except Exception as e:  # noqa: BLE001
+            out["errors"].append(f"60m:{type(e).__name__}")
+    if not out["daily"] and not out["intraday"]:
+        raise RuntimeError("quote empty: " + ("; ".join(out["errors"]) or code))
+    if not out["daily"]:
+        out["daily"] = daily_from_intraday(out["intraday"])
+    return out
+
+
+def parse_up3(items, min_rate=3.0):
+    """네이버 실시간 랭킹 items -> 당일 등락률 min_rate 이상 종목만.
+
+    itemCode/itemName/marketType/krx{tradableStatus, changeRate} 구조.
+    """
+    out, seen = [], set()
+    for x in items or []:
+        if not isinstance(x, dict):
+            continue
+        if str(x.get("stockEndType") or "stock") != "stock":
+            continue
+        mk = str(x.get("marketType") or "").upper()
+        if mk not in ("KOSPI", "KOSDAQ"):
+            continue
+        code = str(x.get("itemCode") or "")
+        if len(code) != 6 or not code.isdigit() or code in seen:
+            continue
+        kr = x.get("krx") or {}
+        if not isinstance(kr, dict):
+            continue
+        st = str(kr.get("tradableStatus") or "")
+        if st and st != "tradable":      # 거래정지·정리매매 등은 뺀다
+            continue
+        try:
+            rate = float(str(kr.get("changeRate")).replace(",", ""))
+        except (TypeError, ValueError):
+            continue
+        if rate < float(min_rate):
+            continue
+        name = str(x.get("itemName") or "").strip()
+        if not name:
+            continue
+        seen.add(code)
+        out.append({"code": code, "name": name, "market": mk,
+                    "chg": round(rate, 2), "price": _kc_num(kr.get("currentPrice"))})
+    out.sort(key=lambda s: -s["chg"])
+    return out
+
+
+def fetch_up3_stocks(min_rate=3.0, max_pages=20, timeout=6.0):
+    """네이버 증권 실시간 랭킹(등락률 내림차순)에서 min_rate 이상 전 종목.
+
+    index=페이지 번호(0부터). 정렬이 등락률 내림차순이라 기준 미만이 나오면 멈춘다.
+    """
+    items = []
+    base = _sess()
+    for page in range(max_pages):
+        r = base.get(NAVER_RANK_URL,
+                     params={"exchangeType": "krx", "index": page, "size": 100,
+                             "listingType": "changeRateDescUpAll"},
+                     headers={"Referer": NAVER_RANK_REFERER, "Accept": "application/json"},
+                     timeout=timeout)
+        if r.status_code != 200:
+            raise RuntimeError(f"naver rank HTTP {r.status_code}")
+        d = r.json() or {}
+        its = d.get("items") or []
+        if not its:
+            break
+        items.extend(its)
+        last = None
+        for x in reversed(its):
+            try:
+                last = float(str((x.get("krx") or {}).get("changeRate")))
+                break
+            except (TypeError, ValueError):
+                continue
+        if last is not None and last < float(min_rate):
+            break
+        if not d.get("hasNext"):
+            break
+    return parse_up3(items, min_rate)
+
+
+def scan_stock(code, market, timeout=4.5, chart_points=0, deadline=None,
+               chart_if_hits=False, prefer_kiwoom=True):
+    """키움 통합차트 우선, 안 되면 야후 분봉으로 자동 fallback."""
+    if prefer_kiwoom and relay_ready():
+        try:
+            return scan_kiwoom(code, market, timeout=timeout, chart_points=chart_points,
+                               deadline=deadline, chart_if_hits=chart_if_hits)
+        except TimeoutError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            # 중계 서버가 막혔을 때는 야후에 새 시간을 줘야 화면이 빈손이 안 된다
+            fb_deadline = None if deadline is None else time.time() + 2.5
+            res = scan_symbol(yahoo_symbol(code, market), market, timeout=timeout,
+                              chart_points=chart_points, deadline=fb_deadline,
+                              chart_if_hits=chart_if_hits)
+            res["source"] = "yahoo"
+            res["errors"].append(f"kiwoom:{str(e)[:60]}")
+            return res
+    return scan_symbol(yahoo_symbol(code, market), market, timeout=timeout,
+                       chart_points=chart_points, deadline=deadline,
+                       chart_if_hits=chart_if_hits)
+
+
+if __name__ == "__main__":
+    r = scan_symbol("452190.KQ", "KOSDAQ", chart_points=40)
+    print(json.dumps({k: v for k, v in r.items() if not k.startswith("tf_")}, ensure_ascii=False))
+    for key, lab, *_ in TF_SPECS:
+        d = r.get(key)
+        if not d:
+            print(key, "(없음)")
+            continue
+        print(key, "bars", d["bars_h"], d["bars_l"], "hits", len(d["hits"]))
+        for row in d["rows"]:
+            print("  ", row["n"], row["n2"], row.get("ma_h"), row.get("ma_l"),
+                  row.get("over"), row.get("under"), row.get("matched"), row.get("why", ""))

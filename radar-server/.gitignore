@@ -1,0 +1,12 @@
+# 서버가 만드는 런타임 데이터 (설치 시 /opt/radar/data 에 생긴다)
+data/
+daily/
+kcache/
+days.json
+backtest/
+detail/
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+*.pyc
