@@ -4,7 +4,7 @@
 키움 주문/계좌는 HTTP 세션(_sess)을 가짜로 바꿔 실제 요청 본문까지 검사한다.
 
 검증 항목
- 1) 기본 상태 = OFF + 🧪 가상 · 안전 상한(1종목 50만원·최대 5종목) 강제 · 손절 기본 -6%
+ 1) 기본 상태 = OFF + 🧪 가상 · 안전 상한(1종목 50만원·최대 10종목) 강제 · 손절 기본 -6%
  2) ON/OFF 토글 · 가상/실전 모드 전환
  3) ⚡ 초단타 안전픽만 매수 · 등락 +3% 이상 후보 제외 · 중복 매수 차단 · 최대 보유 초과 금지
  4) 1종목 금액 상한(수량 = 금액 // 현재가)
@@ -148,7 +148,7 @@ def test_hard_limits_cannot_be_exceeded():
                                 "rolling_trigger_pct": 99,
                                 "rolling_drop_pct": 0})
     assert s["budget_per_stock"] == 500000, "1종목 금액 상한 50만원 강제"
-    assert s["max_positions"] == 5, "최대 보유 상한 5종목 강제"
+    assert s["max_positions"] == 10, "최대 보유 상한 10종목 강제"
     assert s["stop_pct"] == -15.0, "손절선 하한 -15%"
     assert s["daily_loss_limit"] == -1000
     assert s["session_mode"] == "all", "잘못된 시간대는 기본(통합장)으로"
@@ -157,7 +157,31 @@ def test_hard_limits_cannot_be_exceeded():
     assert trader.update_settings({"stop_pct": -0.1})["stop_pct"] == -1.0, "손절선 상한 -1%"
     s2 = trader.update_settings({"budget_per_stock": 1000})
     assert s2["budget_per_stock"] == trader.MIN_BUDGET
-    print("  ✓ 설정 상한(50만원·5종목·손절 -15~-1%·롤링 30%/0.5%p) 서버가 강제")
+    print("  ✓ 설정 상한(50만원·10종목·손절 -15~-1%·롤링 30%/0.5%p) 서버가 강제")
+
+
+def test_max_positions_ten_allowed_eleven_clamped():
+    """최대 동시 보유 10종목까지 저장되고, 11 이상은 10으로 깎인다(기본값 3은 그대로)."""
+    fresh()
+    assert trader.update_settings({"max_positions": 10})["max_positions"] == 10, \
+        "10종목은 그대로 저장돼야 한다"
+    assert trader.update_settings({"max_positions": 11})["max_positions"] == 10, \
+        "11종목은 상한 10으로 깎여야 한다"
+    assert trader.update_settings({"max_positions": 0})["max_positions"] == 1, \
+        "0 이하는 최소 1종목"
+    assert trader.update_settings({"max_positions": 10})["max_positions"] == 10
+    trader.reload()                                      # 저장된 값도 그대로 남는다
+    assert trader.settings()["max_positions"] == 10
+    assert trader.snapshot()["limits"]["max_positions"] == 10
+
+    # 화면(정적 HTML)의 input 상한도 10
+    with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    assert 'id="tmaxpos"' in html
+    seg = html.split('id="tmaxpos"', 1)[1][:400]
+    assert 'max="10"' in seg, seg[:200]
+    assert "최대 <b>10종목</b>" in html
+    print("  ✓ 최대 동시 보유 10종목 저장 · 11 이상은 10으로 깎임 · 화면 input max=10")
 
 
 def test_session_mode_switches_windows():
@@ -754,7 +778,17 @@ def test_live_nxt_unlisted_skipped():
     assert any(e["side"] == "skip" for e in trader.snapshot()["log"])
     acts = trader._buy_pass(at(10, 0))                            # 정규장(KRX)에는 산다
     assert len(acts) == 1 and calls == [("000007", "KRX")], calls
-    print("  ✓ NXT 미상장 종목 — 프리·애프터장 매수 제외 · 정규장(KRX)에는 매수")
+
+    # 🧪 가상도 같은 규칙 — 모의 성적이 실제와 같도록 프리·애프터엔 사지 않는다
+    fresh(max_positions=1)
+    trader._candidates_fn = lambda: [dict(cand("000007"), nxt=False)]
+    trader._scan_fn = lambda code, market: ultra_res(price=10000)
+    trader._price_fn = lambda code, market=None: 10000
+    trader.set_enabled(True)
+    assert trader._buy_pass(at(16, 0)) == [], "가상도 애프터장 NXT 미상장은 제외"
+    assert trader.snapshot()["count"] == 0
+    assert trader._buy_pass(at(10, 0)), "가상 정규장은 산다"
+    print("  ✓ NXT 미상장 종목 — 프리·애프터장 매수 제외 · 정규장(KRX)에는 매수 · 가상도 동일")
 
 
 def test_live_no_order_between_sessions():
@@ -1066,7 +1100,7 @@ def test_entry_start_0800_paper_buys_live_waits():
 
 
 def test_pin_survives_reload():
-    """서버가 다시 시작해도 PIN 해시는 남고, 자동매매는 여전히 OFF."""
+    """서버가 다시 시작해도 PIN 해시는 남고, 자동매매는 OFF · 🧪 가상으로 돌아간다."""
     fresh()
     trader.set_pin(PIN)
     trader.set_mode("live", pin=PIN)
@@ -1074,9 +1108,13 @@ def test_pin_survives_reload():
     trader.reload()
     snap = trader.snapshot()
     assert snap["pin_configured"] is True
-    assert snap["mode"] == "live" and snap["enabled"] is False
+    assert snap["mode"] == "paper" and snap["enabled"] is False, \
+        "재시작 뒤에는 반드시 OFF · 🧪 가상"
+    assert "가상(모의)" in snap["note"], snap["note"]
+    # 실전을 다시 쓰려면 PIN 으로 모드를 되돌린 뒤 켜야 한다
+    trader.set_mode("live", pin=PIN)
     assert trader.set_enabled(True, pin=PIN)["enabled"] is True
-    print("  ✓ PIN 해시는 재시작 뒤에도 남고 자동매매는 OFF")
+    print("  ✓ PIN 해시는 재시작 뒤에도 남고 자동매매는 OFF · 🧪 가상으로 시작")
 
 
 def test_reset_paper():

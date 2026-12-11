@@ -19,7 +19,7 @@
 
 안전 최우선 기본값
   · 서버가 켜지면 항상 **OFF(정지)** + **🧪 가상(모의)** 모드로 시작한다.
-  · 1종목 매수 금액 상한 **50만원** · 최대 보유 **5종목** — 설정에서도 이 위로 못 올린다.
+  · 1종목 매수 금액 상한 **50만원** · 최대 보유 **10종목** — 설정에서도 이 위로 못 올린다.
   · 이미 보유 중이거나 **오늘 이미 진입한 종목**은 다시 사지 않는다(중복 매수 금지).
   · 손절 기본 **-6%** · 일일 실현손익 한도 기본 **-3만원** → 닿으면 **자동 OFF**.
   · 📈 롤링(트레일링) 익절 기본: **+5%** 닿으면 감시 시작 → **보유 중 최고 수익률(peak) 대비 -2%p**
@@ -113,7 +113,7 @@ ORDER_SESSIONS = (
 
 # 서버가 강제하는 안전 상한 — 사용자가 설정으로도 넘을 수 없다
 HARD_MAX_BUDGET = 500000
-HARD_MAX_POSITIONS = 5
+HARD_MAX_POSITIONS = 10             # 최대 동시 보유 상한(2026-12-11 5 → 10)
 MIN_BUDGET = 10000
 MIN_LOSS_LIMIT = -1000000
 CANDIDATES_N = 100                  # 거래대금 상위 100종목에서 고른다
@@ -368,14 +368,18 @@ def _ensure():
         st["positions"] = [p for p in (st.get("positions") or []) if isinstance(p, dict)]
         st["log"] = [e for e in (st.get("log") or []) if isinstance(e, dict)]
         st["entered"] = [str(c) for c in (st.get("entered") or [])]
-        st["mode"] = "live" if str(st.get("mode")) == "live" else "paper"
+        was_live = str(st.get("mode")) == "live"
         was_on = bool(st.get("enabled"))
         st["enabled"] = False
+        # 🧪 서버가 켜지면 항상 가상(모의)부터 — 실전 모드는 기억하지 않고 PIN 으로 다시 켜야 한다
+        st["mode"] = "paper"
         if was_on:
             st["off_reason"] = "서버가 다시 시작돼 안전하게 OFF 로 돌려 뒀어요"
         # OFF 로 시작하니 ⏸️ 매수만 정지도 함께 풀어 둔다(다음 ON 은 정상 매수)
         settings["pause_new_buys"] = False
         notes = []
+        if was_live:
+            notes.append("🧪 서버가 다시 시작돼 가상(모의) 모드로 돌려 뒀어요 — 실전은 🔐 PIN 으로 다시 켜 주세요")
         if migrated:
             notes.append("🔧 확정 전략으로 맞췄어요 — 손절 -6% · 통합장(08:00~20:00) · "
                          "오버나잇 규칙(19:50 당일 마이너스 정리 · D+1 마감)")
@@ -1485,7 +1489,8 @@ def _enter(now, cand, price, qty, j):
             # NXT 최유리지정가는 상대 최우선호가로 체결돼 판정가보다 조금 높을 수 있어 2% 여유
             qty = max(1, int(float(s["budget_per_stock"]) // (float(price) * 1.02)))
             cost = float(price) * qty
-        if mode == "live" and exch == "NXT" and cand.get("nxt") is False:
+        if exch == "NXT" and cand.get("nxt") is False:
+            # 프리·애프터장은 NXT 상장 종목만 산다 — 🧪 가상도 같은 규칙(모의 성적이 실제와 같도록)
             _log("skip", code=code, name=cand.get("name"), price=round(float(price), 2),
                  why="NXT 미상장 종목 — 프리·애프터장 매수 제외", mode=mode)
             return None

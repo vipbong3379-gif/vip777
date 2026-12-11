@@ -61,7 +61,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_recommend.py` | 일봉 배열(5·20·60일선)·🎯 오늘의 추천 필터 테스트 5개 |
 | `tests/test_short_tf.py` | 초단타 `5↔3`·`3↔1` 판정·3배수 `PAIRS_3_1`·분봉 캐시 페이지 검사 테스트 7개 |
 | `tests/test_ultra.py` | ⚡ 초단타 안전픽·🔗 도미노 연쇄·상위봉 8가중 배열·**직하위 3선 역배열**(10↔5→5분·5↔3→3분·3↔1→1분) 테스트 10개 |
-| `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·**-6% 손절**·📈 롤링 익절·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·**NXT 최유리지정가 규격**·🔐 실전 잠금 PIN·긴급 청산 옵션·**통합장 라우팅·오버나잇/D+1 정리·동시 포착 순서** 테스트 60개 |
+| `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·**-6% 손절**·📈 롤링 익절·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·**NXT 최유리지정가 규격**·🔐 실전 잠금 PIN·긴급 청산 옵션·**통합장 라우팅·오버나잇/D+1 정리·동시 포착 순서** 테스트 61개 |
 | `tests/test_kiwoom_retry.py` | 키움 게이트웨이 502/503/504 재시도(조회성)·주문 미재시도 테스트 6개 |
 | `tests/test_non_stock_filter.py` | 🚫 ETF·ETN·선물·스팩 제외 — 이름 판정 · `top200` 200개 채우기 · 옛 캐시 재조회 · `up3` · 자동매매 풀 · 백테스트 타깃 테스트 7개 |
 | `tests/test_ws_feed.py` | ⚡ WebSocket `0B` 파싱·1분봉 빌더·분봉 집계·메모리 판정(`5↔3` 첫 돌파 → 안전픽) 테스트 12개 |
@@ -309,9 +309,9 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | 항목 | 기본값 | 서버가 강제하는 상한 |
 |---|---|---|
 | ON/OFF | **OFF** (서버가 다시 시작하면 항상 OFF) | — |
-| 모드 | **🧪 가상(모의)** | 💰 실전은 화면에서 한 번 확인해야 전환 |
+| 모드 | **🧪 가상(모의)** — 서버가 다시 시작하면 가상으로 돌아간다 | 💰 실전은 화면에서 PIN 을 넣어 다시 전환 |
 | 1종목 매수 금액 | 100,000원 | **500,000원** (넘기면 자동으로 깎임) |
-| 최대 동시 보유 | 3종목 | **5종목** |
+| 최대 동시 보유 | 3종목 | **10종목** |
 | 손절 | **-6.0%** (추천 · 원클릭 `-6% 적용` 칩) | **-15% ~ -1%** |
 | 매매 시간대 | **통합장 08:00~20:00** | `통합장` / `정규장` |
 | 오버나잇 규칙 | **ON** — 19:50 당일 마이너스 정리 · D+1 19:50 마감 | ON/OFF |
@@ -359,7 +359,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 - 스캔·백테스트가 돌고 있으면 자동매매는 그 회차를 **양보**합니다(키움 초당 한도 나눠쓰기 방지).
 - 1회 매수 탐색은 후보를 `scan_per_cycle`(기본 12종목)·`cycle_budget_s`(기본 150초)까지만 보고,
   다음 회차에 **이어서** 봅니다(커서 회전). 100종목을 3분마다 다 도는 것은 키움 호출 한도상 불가능해서입니다.
-- 상태·설정·보유·로그는 `$DATA_DIR/trader.json` 에 남습니다(설정은 재시작해도 유지, ON 은 해제).
+- 상태·설정·보유·로그는 `$DATA_DIR/trader.json` 에 남습니다(설정은 재시작해도 유지, ON 은 해제되고 모드는 **🧪 가상**으로 돌아갑니다 — 실전은 🔐 PIN 으로 다시 켜야 합니다).
 - 실전 주문은 `api.kiwoom.com` 의 **현금 주문**만 씁니다(신용·미수 없음).
   **KRX 정규장은 시장가(`trde_tp=3`)**, **NXT 프리·애프터장은 최유리지정가(`trde_tp=6`)** 로 나갑니다 —
   NXT 는 시장가 주문이 없어(`407022` 거부) 상대 최우선호가로 즉시 체결되는 최유리지정가를 씁니다.
@@ -579,7 +579,7 @@ python3 tests/test_ws_feed.py       # ⚡ WebSocket 0B 파싱·1분봉·메모�
 python3 tests/test_ws_trader.py     # ⚡ 실시간 틱 손절·롤링·즉시 매수 테스트
 python3 tests/test_kiwoom_retry.py   # 키움 502 재시도(조회성)·주문 미재시도 테스트
 python3 tests/test_non_stock_filter.py  # 🚫 ETF·ETN·선물·스팩 제외 · 200개 채우기 테스트
-python3 -m pytest tests -q          # 전체 173개
+python3 -m pytest tests -q          # 전체 180개
 ```
 
 ## 문제가 생기면
