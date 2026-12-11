@@ -4,15 +4,15 @@
 키움 주문/계좌는 HTTP 세션(_sess)을 가짜로 바꿔 실제 요청 본문까지 검사한다.
 
 검증 항목
- 1) 기본 상태 = OFF + 🧪 가상 · 안전 상한(1종목 50만원·최대 5종목) 강제
+ 1) 기본 상태 = OFF + 🧪 가상 · 안전 상한(1종목 50만원·최대 5종목) 강제 · 손절 기본 -6%
  2) ON/OFF 토글 · 가상/실전 모드 전환
  3) ⚡ 초단타 안전픽만 매수 · 등락 +3% 이상 후보 제외 · 중복 매수 차단 · 최대 보유 초과 금지
  4) 1종목 금액 상한(수량 = 금액 // 현재가)
- 5) -3% 손절 · 장마감 15:15 청산 · 🔗 도미노 2+ 다음날 보유
+ 5) -6% 손절 · 19:50 장마감 청산 · 🔗 도미노 2+ 다음날 보유(규칙 OFF 일 때)
  6) 일일 손실한도 도달 → 자동 OFF
  7) 실전 주문 오류 → 즉시 자동 OFF
  8) 🚨 긴급 전체 청산(매도 후 OFF) · 🧪 가상 계좌 초기화
- 9) 키움 kt00004(계좌) · kt10000(매수) · kt10001(매도) mock 검증
+ 9) 키움 kt00004(계좌) · kt10000(매수) · kt10001(매도) mock 검증 · NXT 최유리지정가 규격
 10) 🔐 실전 잠금 PIN — 실전 차단·해시 저장·5회 잠금·PIN 으로 전환/ON·끄기/청산은 PIN 없이
 11) 🚨 긴급 청산 `keep_domino2` — 도미노 2+ 만 남기고 나머지 매도 + OFF
 12) 📈 롤링(트레일링) 익절 — +5% 활성 → 고점 대비 -2%p 에서 매도 · 0 이면 끔
@@ -20,6 +20,9 @@
 14) 🚨 긴급 청산 `keep_monitor` — 남긴 도미노 종목 감시 유지(신규 매수만 정지)
 15) 📡 실시간 탐색 현황(`scan_progress`) · 최근 스캔 로그(`scan_feed`) — 회차·진행·현재 종목·
     상태 문구(다음 탐색 남은 초)·제외 사유·최근 20건 상한
+16) 🌙 오버나잇 규칙 — 19:50 당일 마이너스 정리 vs 플러스/애프터/도미노2+ 보유 · D+1 19:50 강제 청산
+17) 🔀 매매 시간대(`session_mode`) — 통합장/정규장 창 전환 · 시간대별 KRX/NXT 주문 라우팅 ·
+    NXT 미상장 종목 제외 · 세션 사이 공백에는 주문하지 않음
 
 실행:  python3 tests/test_trader.py      (또는 pytest tests -q)
 """
@@ -126,29 +129,45 @@ def test_defaults_are_safe():
     st = s["settings"]
     assert st["budget_per_stock"] == 100000
     assert st["max_positions"] == 3
-    assert st["stop_pct"] == -3.0
+    assert st["stop_pct"] == -6.0, "최종 전략 손절선 = -6%"
+    assert st["session_mode"] == "all", "기본 매매 시간대 = 통합장 08:00~20:00"
+    assert st["overnight_rule"] is True, "기본 = 당일 마이너스 정리 + D+1 마감"
     assert st["daily_loss_limit"] == -30000
-    assert st["entry_start"] == "09:15" and st["entry_end"] == "14:50"
-    assert st["eod_exit"] == "15:15"
-    print("  ✓ 기본 = OFF · 🧪 가상 · 10만원/3종목/-3%/-3만원")
+    assert st["entry_start"] == "08:05" and st["entry_end"] == "19:50"
+    assert st["eod_exit"] == "19:50"
+    print("  ✓ 기본 = OFF · 🧪 가상 · 10만원/3종목/-6%/통합장/오버나잇 ON")
 
 
 def test_hard_limits_cannot_be_exceeded():
     fresh()
     s = trader.update_settings({"budget_per_stock": 9999999, "max_positions": 99,
                                 "stop_pct": -99, "daily_loss_limit": -5,
-                                "entry_start": "99:99", "rolling_trigger_pct": 99,
+                                "session_mode": "밤장",
+                                "rolling_trigger_pct": 99,
                                 "rolling_drop_pct": 0})
     assert s["budget_per_stock"] == 500000, "1종목 금액 상한 50만원 강제"
     assert s["max_positions"] == 5, "최대 보유 상한 5종목 강제"
-    assert s["stop_pct"] == -20.0
+    assert s["stop_pct"] == -15.0, "손절선 하한 -15%"
     assert s["daily_loss_limit"] == -1000
-    assert s["entry_start"] == "09:15", "잘못된 시각은 기본값으로"
+    assert s["session_mode"] == "all", "잘못된 시간대는 기본(통합장)으로"
     assert s["rolling_trigger_pct"] == 30.0, "롤링 시작 상한 30%"
     assert s["rolling_drop_pct"] == 0.5, "롤링 하락 하한 0.5%p"
+    assert trader.update_settings({"stop_pct": -0.1})["stop_pct"] == -1.0, "손절선 상한 -1%"
     s2 = trader.update_settings({"budget_per_stock": 1000})
     assert s2["budget_per_stock"] == trader.MIN_BUDGET
-    print("  ✓ 설정 상한(50만원·5종목·롤링 30%/0.5%p) 서버가 강제 · 잘못된 값은 기본값")
+    print("  ✓ 설정 상한(50만원·5종목·손절 -15~-1%·롤링 30%/0.5%p) 서버가 강제")
+
+
+def test_session_mode_switches_windows():
+    """정규장 모드로 바꾸면 매수 창·장마감 시각이 09:15~14:50 / 15:15 로 함께 돌아간다."""
+    fresh()
+    assert trader.settings()["session_mode"] == "all"
+    s = trader.update_settings({"session_mode": "reg"})
+    assert s["entry_start"] == "09:15" and s["entry_end"] == "14:50", s
+    assert s["eod_exit"] == "15:15", s
+    s = trader.update_settings({"session_mode": "all"})
+    assert s["entry_start"] == "08:05" and s["eod_exit"] == "19:50", s
+    print("  ✓ 매매 시간대 — 통합장(08:05~19:50/19:50) ↔ 정규장(09:15~14:50/15:15)")
 
 
 # --------------------------------------------------------------------- 2) 토글
@@ -216,12 +235,14 @@ def test_max_positions_and_budget_cap():
 
 
 def test_no_buy_outside_entry_window():
-    fresh()
+    fresh(max_positions=3)
     hooks()
     on()
-    assert trader._buy_pass(at(9, 0)) == [], "09:15 이전에는 매수 안 함"
-    assert trader._buy_pass(at(15, 0)) == [], "14:50 이후에는 매수 안 함"
-    print("  ✓ 매수 탐색은 09:15~14:50 안에서만")
+    assert trader._buy_pass(at(8, 0)) == [], "프리마켓 08:05 이전에는 매수 안 함"
+    assert trader._buy_pass(at(8, 55)) == [], "08:50~09:00 (NXT 휴장·KRX 단일가)에는 매수 안 함"
+    assert trader._buy_pass(at(15, 30)) == [], "15:20~15:40 에는 매수 안 함"
+    assert trader._buy_pass(at(19, 55)) == [], "애프터마켓 19:50 이후에는 매수 안 함"
+    print("  ✓ 매수 탐색은 프리 08:05~08:48 · 정규 09:00~15:18 · 애프터 15:42~19:50 안에서만")
 
 
 def test_too_expensive_candidate_skipped_before_scan():
@@ -253,56 +274,143 @@ def _buy_one(price=10000, domino=("10_5", "15_10")):
     return trader.snapshot()["positions"][0]
 
 
-def test_stop_loss_minus_3pct():
+def test_stop_loss_minus_6pct():
     fresh()
     pos = _buy_one(price=10000)
     assert pos["entry_price"] == 10000
+    # -3% 는 최종 전략의 손절선이 아니다 (예전 -3% 손절이면 여기서 잘렸다)
     trader._price_fn = lambda code, market=None: 9700          # -3.00%
-    acts = trader._sell_pass(at(10, 0))
+    assert trader._sell_pass(at(10, 0)) == [], "-3% 에서는 아직 손절 아님"
+    assert trader.snapshot()["count"] == 1
+    trader._price_fn = lambda code, market=None: 9400          # -6.00%
+    acts = trader._sell_pass(at(10, 1))
     assert len(acts) == 1 and "손절" in acts[0]["why"], acts
     snap = trader.snapshot()
     assert snap["count"] == 0
-    assert snap["today"]["realized"] == -3000, snap["today"]
+    assert snap["today"]["realized"] == -6000, snap["today"]
     assert snap["paper"]["cash"] > 0
     sell = [e for e in snap["log"] if e["side"] == "sell"][0]
-    assert sell["ret"] == -3.0 and sell["pnl"] == -3000
-    print("  ✓ -3% 손절 → 가상 매도 · 실현손익 -3,000원")
+    assert sell["ret"] == -6.0 and sell["pnl"] == -6000
+    print("  ✓ -3% 는 버티고 -6% 손절 → 가상 매도 · 실현손익 -6,000원")
 
 
 def test_no_stop_loss_above_line():
     fresh()
     _buy_one(price=10000)
-    trader._price_fn = lambda code, market=None: 9750          # -2.5%
+    trader._price_fn = lambda code, market=None: 9410          # -5.9%
     assert trader._sell_pass(at(10, 0)) == []
     assert trader.snapshot()["count"] == 1
-    print("  ✓ -2.5% 는 아직 손절 아님")
+    print("  ✓ -5.9% 는 아직 손절 아님 (-6% 부터)")
 
 
 def test_eod_exit_and_domino_overnight():
-    fresh()
+    """오버나잇 규칙 OFF — 예전처럼 장마감 전량 청산(도미노 2+ & 다음날 보유 설정만 예외)."""
+    fresh(overnight_rule=False)
     _buy_one(price=10000, domino=("10_5", "15_10"))            # 도미노 2/4
-    # 기본값(다음날 보유 OFF) → 15:15 이후 청산
-    acts = trader._sell_pass(at(15, 16))
+    acts = trader._sell_pass(at(19, 51))
     assert len(acts) == 1 and acts[0]["why"] == "장마감 청산", acts
     assert trader.snapshot()["count"] == 0
 
-    fresh(hold_domino_overnight=True)
+    fresh(overnight_rule=False, hold_domino_overnight=True)
     pos = _buy_one(price=10000, domino=("10_5", "15_10"))
     assert pos["domino"] == 2
-    assert trader._sell_pass(at(15, 16)) == [], "도미노 2+ & 다음날 보유면 청산 안 함"
+    assert trader._sell_pass(at(19, 51)) == [], "도미노 2+ & 다음날 보유면 청산 안 함"
     assert trader.snapshot()["count"] == 1
 
-    fresh(hold_domino_overnight=True)
+    fresh(overnight_rule=False, hold_domino_overnight=True)
     _buy_one(price=10000, domino=("15_10",))                   # 도미노 1/4
-    acts = trader._sell_pass(at(15, 16))
+    acts = trader._sell_pass(at(19, 51))
     assert len(acts) == 1, "도미노가 1개뿐이면 다음날 보유 설정이어도 청산"
-    print("  ✓ 15:15 장마감 청산 · 🔗 도미노 2+ 만 다음날 보유")
+    print("  ✓ 오버나잇 규칙 OFF — 19:50 장마감 청산 · 🔗 도미노 2+ 만 다음날 보유")
+
+
+# ------------------------------------------------- 19:50 · D+1 정리 (오버나잇 규칙)
+def test_overnight_negative_cut_positive_hold():
+    """19:50 — 당일 마이너스는 정리, 당일 플러스는 다음날(D+1)까지 보유."""
+    fresh(max_positions=3)
+    trader._candidates_fn = lambda: [cand("000001"), cand("000002")]
+    trader._price_fn = lambda code, market=None: 10000
+    trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=())
+    on()
+    trader._buy_pass(at(9, 30))
+    assert trader.snapshot()["count"] == 2
+
+    # 19:51 — 000001 은 -2%, 000002 는 +2%
+    trader._price_fn = lambda code, market=None: 9800 if code == "000001" else 10200
+    acts = trader._sell_pass(at(19, 51))
+    assert [a["code"] for a in acts] == ["000001"], acts
+    assert "당일 마이너스 정리" in acts[0]["why"], acts[0]
+    snap = trader.snapshot()
+    assert [p["code"] for p in snap["positions"]] == ["000002"], snap["positions"]
+    print("  ✓ 19:50 — 당일 마이너스 정리 · 당일 플러스는 다음날 보유")
+
+
+def test_overnight_domino2_and_aftermarket_hold():
+    """도미노 2+ 는 마이너스여도 보유 · 애프터장(15:42~) 포착 종목도 마이너스여도 보유."""
+    fresh(max_positions=2)
+    trader._candidates_fn = lambda: [cand("000003")]
+    trader._price_fn = lambda code, market=None: 10000
+    trader._scan_fn = lambda code, market: ultra_res(price=10000,
+                                                    domino_tfs=("10_5", "15_10"))
+    on()
+    trader._buy_pass(at(9, 30))                                  # 도미노 2/4
+    assert trader.snapshot()["positions"][0]["domino"] == 2
+    trader._price_fn = lambda code, market=None: 9800            # -2%
+    assert trader._sell_pass(at(19, 51)) == [], "도미노 2+ 는 마이너스여도 들고 간다"
+    assert trader.snapshot()["count"] == 1
+
+    fresh(max_positions=1)
+    trader._candidates_fn = lambda: [cand("000004")]
+    trader._price_fn = lambda code, market=None: 10000
+    trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=())
+    on()
+    acts = trader._buy_pass(at(16, 0))                           # 애프터마켓 포착
+    assert len(acts) == 1 and trader.snapshot()["positions"][0]["sess"] == "after"
+    trader._price_fn = lambda code, market=None: 9850            # -1.5%
+    assert trader._sell_pass(at(19, 51)) == [], "애프터장 포착은 마이너스여도 다음날 보유"
+    assert trader.snapshot()["count"] == 1
+    print("  ✓ 🔗 도미노 2+ · 애프터장 포착은 당일 마이너스여도 D+1 까지 보유")
+
+
+def test_d_plus_1_eod_forced_exit():
+    """D+1 19:50 — 어제 진입한 포지션은 플러스여도 전량 정리해 D+2 로 넘기지 않는다."""
+    fresh(max_positions=1)
+    trader._candidates_fn = lambda: [cand("000005")]
+    trader._price_fn = lambda code, market=None: 10000
+    trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=())
+    on(now=at(9, 30, day=10))
+    trader.set_enabled(True)
+    trader._buy_pass(at(9, 30, day=10))                          # 어제(D+0) 진입
+    assert trader.snapshot()["positions"][0]["entry_day"] == "2026-12-10"
+    trader._price_fn = lambda code, market=None: 10800           # +8% — 그래도 정리
+    acts = trader._sell_pass(at(19, 51, day=11))
+    assert len(acts) == 1, acts
+    assert "D+1 장마감 정리" in acts[0]["why"], acts[0]
+    assert trader.snapshot()["count"] == 0, "D+2 로 넘어가는 포지션은 없다"
+    print("  ✓ D+1 19:50 — 플러스여도 전량 정리(D+2 진입 차단)")
+
+
+def test_d_plus_1_stop_still_works():
+    """D+1 낮에는 -6% 손절·롤링 감시가 그대로 돌아간다."""
+    fresh(max_positions=1)
+    trader._candidates_fn = lambda: [cand("000006")]
+    trader._price_fn = lambda code, market=None: 10000
+    trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=())
+    trader.set_enabled(True)
+    trader._buy_pass(at(9, 30, day=10))
+    trader._state()["positions"][0]["entry_day"] = "2026-12-10"      # 어제 진입으로 바꿔 둠
+    trader._state()["day"] = "2026-12-11"
+    trader._save()
+    trader._price_fn = lambda code, market=None: 9300            # -7%
+    acts = trader._sell_pass(at(10, 0, day=11))
+    assert len(acts) == 1 and "손절" in acts[0]["why"], acts
+    print("  ✓ D+1 낮에도 -6% 손절은 그대로 돈다")
 
 
 def test_daily_loss_limit_auto_off():
     fresh(budget_per_stock=100000, daily_loss_limit=-3000)
     _buy_one(price=10000, domino=())                            # 10주 = 10만원
-    trader._price_fn = lambda code, market=None: 9600           # -4% → -4,000원
+    trader._price_fn = lambda code, market=None: 9300           # -7% → -7,000원
     acts = trader._sell_pass(at(11, 0))
     assert len(acts) == 1
     snap = trader.snapshot()
@@ -410,6 +518,25 @@ def test_kiwoom_account_and_orders_mock():
     sell = sess3.of("kt10001")
     assert len(sell) == 1 and sell[0]["body"]["ord_qty"] == "3"
 
+    # --- NXT 주문 규격: 시장가 없음 → 최유리지정가(trde_tp=6), ord_uv 는 비운다
+    def nxt(body, hdr):
+        return FakeResp({"return_code": 0, "ord_no": "0000456",
+                         "return_msg": "NXT 매수주문이 완료되었습니다"})
+
+    c6, sess6 = fake_client([TOKEN_ROUTE, ("/api/dostk/ordr", nxt)])
+    assert c6.buy_order("005930", 4, dmst_stex_tp="NXT") == "0000456"
+    nb = sess6.of("kt10000")[0]["body"]
+    assert nb["dmst_stex_tp"] == "NXT" and nb["trde_tp"] == "6", nb
+    assert nb["ord_uv"] == "" and nb["ord_qty"] == "4", nb
+    assert c6.sell_order("005930", 4, dmst_stex_tp="NXT") == "0000456"
+    sb = sess6.of("kt10001")[0]["body"]
+    assert sb["trde_tp"] == "6" and sb["dmst_stex_tp"] == "NXT", sb
+    # 지정가를 직접 넣으면 trde_tp=0 + ord_uv
+    assert c6.buy_order("005930", 4, dmst_stex_tp="NXT", price=71500) == "0000456"
+    lb = sess6.of("kt10000")[-1]["body"]
+    assert lb["trde_tp"] == "0" and lb["ord_uv"] == "71500", lb
+    assert c6.order_type("KRX") == ("3", "") and c6.order_type("NXT") == ("6", "")
+
     # --- 거부·주문번호 없음은 KiwoomError ---
     c4, _s4 = fake_client([TOKEN_ROUTE,
                            ("/api/dostk/ordr",
@@ -437,10 +564,10 @@ def test_live_order_error_turns_off():
     pin = live_on()
 
     class BadClient:
-        def buy_market(self, code, qty, dmst_stex_tp="KRX"):
+        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None):
             raise kiwoom.KiwoomError("주문가능금액이 부족합니다")
 
-        def sell_market(self, *a, **k):
+        def sell_order(self, *a, **k):
             raise kiwoom.KiwoomError("매도 실패")
 
     trader._client_factory = lambda: BadClient()
@@ -462,11 +589,11 @@ def test_live_buy_then_sell():
     sold = []
 
     class OkClient:
-        def buy_market(self, code, qty, dmst_stex_tp="KRX"):
+        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None):
             return "0000123"
 
-        def sell_market(self, code, qty, dmst_stex_tp="KRX"):
-            sold.append((code, qty))
+        def sell_order(self, code, qty, dmst_stex_tp="KRX", price=None):
+            sold.append((code, qty, dmst_stex_tp))
             return "0000124"
 
     trader._client_factory = lambda: OkClient()
@@ -476,11 +603,119 @@ def test_live_buy_then_sell():
     trader._buy_pass(at(9, 30))
     pos = trader.snapshot()["positions"][0]
     assert pos["mode"] == "live" and pos["ord_no"] == "0000123"
-    trader._price_fn = lambda code, market=None: 9500
+    assert pos["sess"] == "reg" and pos["exchange"] == "KRX", pos
+    trader._price_fn = lambda code, market=None: 9300
     acts = trader._sell_pass(at(10, 0))
-    assert len(acts) == 1 and sold == [("000001", pos["qty"])]
+    assert len(acts) == 1 and sold == [("000001", pos["qty"], "KRX")], sold
     assert trader.snapshot()["count"] == 0
-    print("  ✓ 실전 모드 주문번호 기록 · 손절은 시장가 매도 주문")
+    print("  ✓ 실전 모드 주문번호 기록 · 정규장 손절은 KRX 시장가 매도")
+
+
+def test_live_session_routing_krx_nxt():
+    """실전 주문이 시간대에 맞춰 KRX(시장가) / NXT(최유리지정가) 로 나간다."""
+    seen = []
+
+    class RouteClient:
+        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None):
+            seen.append(("buy", code, dmst_stex_tp))
+            return "0000111"
+
+        def sell_order(self, code, qty, dmst_stex_tp="KRX", price=None):
+            seen.append(("sell", code, dmst_stex_tp))
+            return "0000112"
+
+    def gone_live():
+        fresh(max_positions=1)
+        trader._client_factory = lambda: RouteClient()
+        pin = live_on()
+        hooks(res=ultra_res(price=10000))
+        trader.set_enabled(True, pin=pin)
+        return pin
+
+    # ① 프리마켓 08:20 → NXT
+    gone_live()
+    acts = trader._buy_pass(at(8, 20))
+    assert len(acts) == 1 and seen[-1] == ("buy", "000001", "NXT"), seen
+    pos = trader.snapshot()["positions"][0]
+    assert pos["sess"] == "pre" and pos["exchange"] == "NXT", pos
+    trader._price_fn = lambda code, market=None: 9000            # -10% → 손절
+    acts = trader._sell_pass(at(8, 30))
+    assert len(acts) == 1 and seen[-1][0] == "sell" and seen[-1][2] == "NXT", seen
+
+    # ② 정규장 10:00 → KRX
+    gone_live()
+    acts = trader._buy_pass(at(10, 0))
+    assert len(acts) == 1 and seen[-1] == ("buy", "000001", "KRX"), seen
+    assert trader.snapshot()["positions"][0]["sess"] == "reg"
+    trader._price_fn = lambda code, market=None: 9000
+    acts = trader._sell_pass(at(10, 5))
+    assert len(acts) == 1 and seen[-1][2] == "KRX", seen
+
+    # ③ 애프터마켓 16:00 → NXT
+    gone_live()
+    acts = trader._buy_pass(at(16, 0))
+    assert len(acts) == 1 and seen[-1] == ("buy", "000001", "NXT"), seen
+    assert trader.snapshot()["positions"][0]["sess"] == "after"
+    trader._price_fn = lambda code, market=None: 9000
+    acts = trader._sell_pass(at(16, 30))
+    assert len(acts) == 1 and seen[-1][2] == "NXT", seen
+    print("  ✓ 실전 라우팅 — 프리·애프터 NXT(최유리) · 정규장 KRX(시장가) · 청산도 같은 규칙")
+
+
+def test_live_nxt_unlisted_skipped():
+    """NXT 미상장 종목은 프리·애프터장에서 사지 않는다(정규장에만 산다)."""
+    calls = []
+
+    class RouteClient:
+        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None):
+            calls.append((code, dmst_stex_tp))
+            return "0000333"
+
+        def sell_order(self, *a, **k):
+            return "0000334"
+
+    fresh(max_positions=1)
+    trader._client_factory = lambda: RouteClient()
+    pin = live_on()
+    trader._candidates_fn = lambda: [dict(cand("000007"), nxt=False)]
+    trader._scan_fn = lambda code, market: ultra_res(price=10000)
+    trader._price_fn = lambda code, market=None: 10000
+    trader.set_enabled(True, pin=pin)
+    assert trader._buy_pass(at(8, 20)) == [], calls
+    assert calls == [], "NXT 미상장 — 주문이 나가면 안 된다"
+    assert any(e["side"] == "skip" for e in trader.snapshot()["log"])
+    acts = trader._buy_pass(at(10, 0))                            # 정규장(KRX)에는 산다
+    assert len(acts) == 1 and calls == [("000007", "KRX")], calls
+    print("  ✓ NXT 미상장 종목 — 프리·애프터장 매수 제외 · 정규장(KRX)에는 매수")
+
+
+def test_live_no_order_between_sessions():
+    """08:50~09:00 · 15:20~15:40 은 주문 가능 시간이 아니라 청산을 미룬다(포지션 유지)."""
+    fresh(max_positions=1)
+    sold = []
+
+    class RouteClient:
+        def buy_order(self, *a, **k):
+            return "0000201"
+
+        def sell_order(self, code, qty, dmst_stex_tp="KRX", price=None):
+            sold.append(dmst_stex_tp)
+            return "0000202"
+
+    trader._client_factory = lambda: RouteClient()
+    pin = live_on()
+    trader._candidates_fn = lambda: [cand("000008")]
+    trader._scan_fn = lambda code, market: ultra_res(price=10000)
+    trader._price_fn = lambda code, market=None: 10000
+    trader.set_enabled(True, pin=pin)
+    trader._buy_pass(at(16, 0))                                  # 애프터장 진입
+    assert trader.snapshot()["count"] == 1
+    trader._price_fn = lambda code, market=None: 8000            # -20% → 손절 조건
+    assert trader._sell_pass(at(15, 25)) == [], "15:20~15:40 은 주문 불가 — 다음 창에 다시"
+    assert trader.snapshot()["count"] == 1 and "주문 가능 시간" in trader.snapshot()["note"]
+    acts = trader._sell_pass(at(15, 45))                         # 애프터장이 열리면 매도
+    assert len(acts) == 1 and sold == ["NXT"], sold
+    print("  ✓ 세션 사이 공백(15:20~15:40)에는 주문하지 않고 다음 창에서 청산")
 
 
 # --------------------------------------------------------------------- 6) 긴급
@@ -710,43 +945,56 @@ def test_pin_change():
     print("  ✓ PIN 변경은 old_pin 검증 필수 · 바꾸면 옛 PIN 폐기")
 
 
+def test_simultaneous_picks_buy_lowest_chg_first():
+    """동시 포착 우선순위 — 한 바퀴에 여러 종목이 잡히면 **등락률 낮은** 종목부터 산다.
+
+    10일치 시뮬(266건): 등락률 최저 우선 +2.14%/D+1 +1.41% vs 거래대금 1위 +0.93%/+0.04%.
+    """
+    fresh(max_positions=1)
+    # 후보 순서는 거래대금 순(내림) — 등락률은 뒤엣것이 더 눌려 있다
+    trader._candidates_fn = lambda: [cand("000001", "덜눌린종목", chg=2.4, tv=9e10),
+                                     cand("000002", "더눌린종목", chg=0.6, tv=5e10)]
+    trader._price_fn = lambda code, market=None: 10000
+    calls = []
+    trader._scan_fn = lambda code, market: (calls.append(code) or ultra_res(price=10000))
+    on()
+    acts = trader._buy_pass(at(9, 30))
+    assert [a["code"] for a in acts] == ["000002"], acts
+    assert calls == ["000002"], f"등락률 낮은 종목을 먼저 판정해야 한다: {calls}"
+    assert trader._chg_key({"chg": None}) > trader._chg_key({"chg": 99})
+    print("  ✓ 동시 포착 — 등락률 낮은(더 눌린) 종목을 먼저 매수")
+
+
 def test_entry_start_0800_paper_buys_live_waits():
-    """매수 시작 08:00 — 🧪 가상은 08:00부터 매수, 💰 실전은 KRX 09:00 전 대기."""
+    """매매 시간대 — 🧪 가상·💰 실전 모두 프리마켓(08:05~08:48)부터 매매한다(NXT 라우팅)."""
     class OkClient:
-        def buy_market(self, code, qty, dmst_stex_tp="KRX"):
+        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None):
             return "0000999"
 
-        def sell_market(self, code, qty, dmst_stex_tp="KRX"):
+        def sell_order(self, code, qty, dmst_stex_tp="KRX", price=None):
             return "0001000"
 
-    # ① 🧪 가상: 08:10 에도 매수
-    fresh(entry_start="08:00")
-    assert trader.settings()["entry_start"] == "08:00"
+    # ① 🧪 가상: 08:10 매수
+    fresh()
     hooks(res=ultra_res(price=10000))
     on()
     acts = trader._buy_pass(at(8, 10))
-    assert len(acts) == 1, "가상은 08:00부터 매매해야 한다"
+    assert len(acts) == 1, "가상은 프리마켓부터 매매한다"
     assert trader.snapshot()["count"] == 1
 
-    # ② 💰 실전: 08:10 은 주문 없이 대기 + 로그, 09:00 부터 매수
-    fresh(entry_start="08:00")
+    # ② 💰 실전: 08:00(창 밖) 은 대기 로그, 08:10 은 NXT 주문
+    fresh()
     trader._client_factory = lambda: OkClient()
     pin = live_on()
     hooks(res=ultra_res(price=10000))
     trader.set_enabled(True, pin=pin)
-    assert trader._buy_pass(at(8, 10)) == [], "실전은 09:00 전에 주문하지 않는다"
-    snap = trader.snapshot()
-    assert snap["count"] == 0 and snap["mode"] == "live"
-    assert "KRX 정규장 09:00~ 대기" in snap["note"], snap["note"]
-    waits = [e for e in snap["log"] if e.get("side") == "wait"]
-    assert len(waits) == 1 and "KRX 정규장 09:00~ 대기" in waits[0]["why"], waits
-    trader._buy_pass(at(8, 20))                       # 같은 날 두 번째 회차
-    assert len([e for e in trader.snapshot()["log"] if e.get("side") == "wait"]) == 1, \
-        "대기 로그는 하루 한 번만"
-    acts = trader._buy_pass(at(9, 1))
-    assert len(acts) == 1, "09:00 이후에는 실전 매수도 나간다"
-    assert trader.snapshot()["count"] == 1
-    print("  ✓ entry_start=08:00 — 🧪 가상 08:00 매수 · 💰 실전 09:00 전 대기(로그) 후 매수")
+    assert trader._buy_pass(at(8, 0)) == [], "08:05 이전에는 주문하지 않는다"
+    waits = [e for e in trader.snapshot()["log"] if e.get("side") == "wait"]
+    assert not waits, "창 밖이면 대기 로그를 남기지 않고 그냥 넘어간다"
+    acts = trader._buy_pass(at(8, 10))
+    assert len(acts) == 1, "프리마켓에는 NXT 로 실전 매수도 나간다"
+    assert trader.snapshot()["positions"][0]["exchange"] == "NXT"
+    print("  ✓ 세션 창 — 🧪 08:05 부터 매수 · 💰 08:05 이전 무주문 · 08:10 NXT 주문")
 
 
 def test_pin_survives_reload():
@@ -789,6 +1037,33 @@ def test_settings_survive_reload_and_off_on_restart():
     assert snap["enabled"] is False, "재시작 뒤에는 반드시 OFF"
     assert "다시 시작" in snap["off_reason"]
     print("  ✓ 설정은 남고 재시작 뒤 자동매매는 OFF")
+
+
+def test_migrates_old_default_stop_to_minus6():
+    """예전 기본값(-3%)이 저장된 trader.json 을 올리면 -6% 로 옮겨 준다(직접 고른 값은 존중)."""
+    d = tempfile.mkdtemp(prefix="radar-trader-")
+    os.environ["DATA_DIR"] = d
+    old = {"settings": {"budget_per_stock": 100000, "max_positions": 3,
+                       "stop_pct": -3.0, "entry_start": "09:15", "entry_end": "14:50",
+                       "eod_exit": "15:15", "daily_loss_limit": -30000},
+           "state": {"positions": [], "log": [], "mode": "paper"}}
+    with open(os.path.join(d, "trader.json"), "w", encoding="utf-8") as f:
+        json.dump(old, f, ensure_ascii=False)
+    trader.reload()
+    s = trader.settings()
+    assert s["stop_pct"] == -6.0, s
+    assert s["session_mode"] == "all" and s["overnight_rule"] is True
+    assert s["eod_exit"] == "19:50", s
+    assert "확정 전략" in trader.snapshot()["note"], trader.snapshot()["note"]
+
+    # 직접 고른 -4% 는 그대로 둔다
+    old["settings"]["stop_pct"] = -4.0
+    old["settings"].pop("settings_version", None)
+    with open(os.path.join(d, "trader.json"), "w", encoding="utf-8") as f:
+        json.dump(old, f, ensure_ascii=False)
+    trader.reload()
+    assert trader.settings()["stop_pct"] == -4.0, "사용자가 고른 손절선은 건드리지 않는다"
+    print("  ✓ 예전 기본 -3% → -6% 마이그레이션 · 직접 고른 -4%는 유지")
 
 
 # --------------------------------------------------------------------- 8) 📈 롤링
@@ -872,7 +1147,7 @@ def test_pause_new_buys_skips_buy_but_keeps_stop_loss():
     assert trader.snapshot()["count"] == 1
     assert any(e["side"] == "pause" for e in trader.snapshot()["log"])
 
-    trader._price_fn = lambda code, market=None: 9700           # -3%
+    trader._price_fn = lambda code, market=None: 7990           # -6%
     acts = trader._sell_pass(at(10, 0))
     assert len(acts) == 1 and "손절" in acts[0]["why"], acts
     snap = trader.snapshot()
@@ -967,7 +1242,7 @@ def test_flatten_keep_domino2_keep_monitor():
     trader._candidates_fn = lambda: [cand("000010")]            # 남았어도 신규 매수는 안 함
     assert trader._buy_pass(at(10, 0)) == []
 
-    trader._price_fn = lambda code, market=None: 9700           # -3% → 둘 다 손절
+    trader._price_fn = lambda code, market=None: 9400           # -6% → 둘 다 손절
     acts = trader._sell_pass(at(10, 5))
     assert len(acts) == 2 and all("손절" in a["why"] for a in acts), acts
     snap = trader.snapshot()
@@ -1123,7 +1398,7 @@ def test_scan_state_off_outside_paused():
     hooks()
     real = trader._now
     try:
-        trader._now = lambda: at(8, 10)                       # 09:15 이전
+        trader._now = lambda: at(8, 55)                       # NXT 휴장·KRX 단일가
         trader.set_enabled(True)
         trader._last_buy_at = 0.0
         p = trader.snapshot()["scan_progress"]

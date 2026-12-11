@@ -125,12 +125,12 @@ def test_tick_stop_loss_without_waiting():
     assert pos["qty"] == 10 and pos["entry_price"] == pos["price"]
 
     trader._ws_sync_held()
-    trader._ws_on_tick(CODE, ws_tick(9700))                 # -3.0%
+    trader._ws_on_tick(CODE, ws_tick(9400))                 # -6.0%
     sold = trader._ws_exit_pass(at(10, 0))
     assert len(sold) == 1 and "손절" in sold[0]["why"], sold
     snap = trader.snapshot()
-    assert snap["count"] == 0 and snap["today"]["realized"] == -3000
-    print("  ✓ 틱 -3% → 30초 폴링 없이 즉시 손절 · 실현손익 -3,000원")
+    assert snap["count"] == 0 and snap["today"]["realized"] == -6000
+    print("  ✓ 틱 -6% → 30초 폴링 없이 즉시 손절 · 실현손익 -6,000원")
 
 
 def test_tick_rolling_exit():
@@ -195,9 +195,10 @@ def test_no_buy_outside_window_or_when_full():
     with_feed(max_positions=1)
     with trader._ws_lock:
         trader._ws_hot[CODE] = time.time()
-    assert trader._ws_buy_scan(at(9, 0)) == [], "09:15 이전"
-    assert trader._ws_buy_scan(at(15, 0)) == [], "14:50 이후"
-    print("  ✓ 실시간 매수도 09:15~14:50 안에서만")
+    assert trader._ws_buy_scan(at(8, 55)) == [], "08:50~09:00 (NXT 휴장)"
+    assert trader._ws_buy_scan(at(15, 30)) == [], "15:20~15:40 (단일가)"
+    assert trader._ws_buy_scan(at(19, 55)) == [], "19:50 이후"
+    print("  ✓ 실시간 매수도 프리 08:05~08:48 · 정규 09:00~15:18 · 애프터 15:42~19:50 안에서만")
 
 
 # ------------------------------------------------------- 4) 현재가·폴백

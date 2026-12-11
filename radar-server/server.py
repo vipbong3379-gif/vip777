@@ -486,6 +486,8 @@ def get_universe(force=False):
                 "price": float(v.get("price") or 0),
                 "chg": v.get("chg"),
                 "tradable": "",          # ka10032 는 관리종목을 빼고 준다
+                # NXT(넥스트레이드) 상장 여부 — 프리·애프터장 주문 가능 종목인지 미리 안다
+                "nxt": (info or {}).get("nxt"),
             }
 
         def keep(v):

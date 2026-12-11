@@ -1,13 +1,25 @@
-"""🤖 자동매매 — ⚡ 초단타 안전픽 자동 진입 · 손절 · 장마감 청산 엔진.
+"""🤖 자동매매 — ⚡ 초단타 안전픽 자동 진입 · 손절 · 통합장/D+1 정리 엔진.
 
 짝선 레이더가 이미 계산하는 `engine.ultra_safe_ok`(⚡ 초단타 안전픽)가 성립한 종목만
 소액으로 사고, 정해진 손절선·일일 손실한도·장마감 시각에 자동으로 정리한다.
+
+🎯 2026-12-11 사용자 확정 최종 전략
+  · 진입 필터 `⚡ 초단타 안전픽` 유지 (5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 <+3% +
+    일봉 정배열 제외 + 거래대금 ≥ 3.6억).
+  · **손절 기본 `-6%`** — `-3%` 는 다음날 아침 흔들림에 먼저 잘려 백테스트 승률이 떨어졌다.
+  · **매매 시간대 `통합장(08:00~20:00)` 기본** — 프리마켓(08:05~08:48 · NXT)·정규장(09:00~15:18 · KRX)·
+    애프터마켓(15:42~19:50 · NXT)을 한 세션처럼 이어서 매매한다(시간대에 따라 KRX/NXT 자동 라우팅).
+  · **오버나잇 규칙 기본 ON** — 장마감(`eod_exit`, 통합장 19:50)에 당일 **마이너스** 종목은 정리하고,
+    **애프터장 포착 · 당일 플러스 · 🔗 도미노 2+** 종목만 다음 날(`D+1 19:50`)까지 끌고 간다.
+    **D+1 장마감에는 남은 포지션을 전량 정리**해 `D+2`(백테스트 평균 -6.69%)로 넘어가지 않는다.
+  · **동시 포착 우선순위** — 한 바퀴에 여러 종목이 잡히면 **진입 시점 등락률이 낮은(더 눌린) 종목부터**
+    판정·매수한다(10일치 266건 시뮬: 등락률 최저 우선 D+1 +1.41% vs 거래대금 1위 +0.04%).
 
 안전 최우선 기본값
   · 서버가 켜지면 항상 **OFF(정지)** + **🧪 가상(모의)** 모드로 시작한다.
   · 1종목 매수 금액 상한 **50만원** · 최대 보유 **5종목** — 설정에서도 이 위로 못 올린다.
   · 이미 보유 중이거나 **오늘 이미 진입한 종목**은 다시 사지 않는다(중복 매수 금지).
-  · 손절 기본 **-3%** · 일일 실현손익 한도 기본 **-3만원** → 닿으면 **자동 OFF**.
+  · 손절 기본 **-6%** · 일일 실현손익 한도 기본 **-3만원** → 닿으면 **자동 OFF**.
   · 📈 롤링(트레일링) 익절 기본: **+5%** 닿으면 감시 시작 → **보유 중 최고 수익률(peak) 대비 -2%p**
     내려오면 시장가 익절(예: 고점 +8.5% → +6.5% 이하에서 청산). 시작값 0 이면 끔.
   · ⏸️ 신규 매수만 정지(`pause_new_buys`) = 매수 탐색만 멈추고 **보유 손절·롤링·장마감 청산은 계속**.
@@ -49,11 +61,13 @@ KST = engine.KST
 DEFAULTS = {
     "budget_per_stock": 100000,     # 1종목당 매수 금액(원)
     "max_positions": 3,             # 최대 동시 보유 종목 수
-    "stop_pct": -3.0,               # 손절 %
-    "entry_start": "09:15",         # 매수 탐색 시작
-    "entry_end": "14:50",           # 매수 탐색 종료
-    "eod_exit": "15:15",            # 장마감 전량 청산 시각
-    "hold_domino_overnight": False,  # 🔗 도미노 2개 이상이면 다음 날까지 보유
+    "stop_pct": -6.0,               # 손절 % (2026-12-11 확정 — -3% 는 아침 흔들림에 먼저 걸렸다)
+    "session_mode": "all",          # 매매 시간대: "all" 통합장(프리·정규·애프터) | "reg" 정규장
+    "overnight_rule": True,         # 당일 마이너스는 장마감 정리 · 플러스/애프터/도미노2+ 는 D+1 까지
+    "entry_start": "08:05",         # (session_mode 로 자동 결정) 매수 탐색 시작
+    "entry_end": "19:50",           # (session_mode 로 자동 결정) 매수 탐색 종료
+    "eod_exit": "19:50",            # (session_mode 로 자동 결정) 장마감 정리 시각
+    "hold_domino_overnight": False,  # 🔗 도미노 2개 이상이면 다음 날까지 보유 (오버나잇 규칙 끔일 때만 쓰임)
     "rolling_trigger_pct": 5.0,     # 📈 +5% 닿으면 롤링(트레일링) 익절 감시 시작 — 0 이면 끔
     "rolling_drop_pct": 2.0,        # 📈 고점(peak) 대비 -2.0%p 내려오면 시장가 익절
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
@@ -63,7 +77,30 @@ DEFAULTS = {
     "buy_every_s": 180,             # 매수 탐색 주기
     "scan_per_cycle": 12,           # 매수 탐색 1회에 판정할 후보 수
     "cycle_budget_s": 150,          # 매수 탐색 1회 시간 예산
+    "settings_version": 2,          # 설정 마이그레이션 표식 — 2 = -6%·통합장·오버나잇 규칙
 }
+
+# 매매 시간대 — 모드별로 매수 창/장마감 시각이 함께 바뀐다
+SESSION_MODES = ("all", "reg")
+MODE_WINDOWS = {
+    # "all" = 통합장(프리 08:05~08:48 · 정규 09:00~15:18 · 애프터 15:42~19:50)
+    "all": {"entry_start": "08:05", "entry_end": "19:50", "eod_exit": "19:50"},
+    # "reg" = KRX 정규장만 (기존 동작)
+    "reg": {"entry_start": "09:15", "entry_end": "14:50", "eod_exit": "15:15"},
+}
+
+# 매수 허용 창 — (이름, 시작, 끝, 거래소, 화면 표기)
+ENTRY_SESSIONS = (
+    ("pre", dt.time(8, 5), dt.time(8, 48), "NXT", "프리마켓 08:00~08:50"),
+    ("reg", dt.time(9, 0), dt.time(15, 18), "KRX", "정규장 09:00~15:30"),
+    ("after", dt.time(15, 42), dt.time(19, 50), "NXT", "애프터마켓 15:40~20:00"),
+)
+# 주문(청산) 가능 시간 — 매수 창보다 조금 넓게 (NXT 08:00~08:50 / KRX 09:00~15:20 / NXT 15:40~20:00)
+ORDER_SESSIONS = (
+    ("pre", dt.time(8, 0), dt.time(8, 50), "NXT"),
+    ("reg", dt.time(9, 0), dt.time(15, 20), "KRX"),
+    ("after", dt.time(15, 40), dt.time(19, 58), "NXT"),
+)
 
 # 서버가 강제하는 안전 상한 — 사용자가 설정으로도 넘을 수 없다
 HARD_MAX_BUDGET = 500000
@@ -73,11 +110,12 @@ MIN_LOSS_LIMIT = -1000000
 CANDIDATES_N = 100                  # 거래대금 상위 100종목에서 고른다
 CHG_MAX = 3.0                       # 당일 등락 +3% 이상은 이미 오른 종목이라 건너뛴다
 QUOTE_TTL_S = 20                    # 시세 캐시(초)
-LOG_KEEP = 300
-KRX_OPEN = dt.time(9, 0)            # 💰 실전 주문은 KRX 정규장 09:00 부터 (그 전엔 대기)
+LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건수
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
-BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys")
+BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule")
+STOP_MIN, STOP_MAX = -15.0, -1.0     # 손절선 범위 — 화면(-15% ~ -1%)과 같다
+SETTINGS_VERSION = 2                # 2 = 최종 전략(-6% 손절 · 통합장 · 오버나잇 규칙)
 
 # ================================================================= 🔐 실전 잠금 PIN
 PIN_MIN = 4                 # 최소 4자리
@@ -204,7 +242,7 @@ def normalize_settings(raw):
     out["max_positions"] = _clampi(raw.get("max_positions", DEFAULTS["max_positions"]),
                                    1, HARD_MAX_POSITIONS, DEFAULTS["max_positions"])
     out["stop_pct"] = round(_clampf(raw.get("stop_pct", DEFAULTS["stop_pct"]),
-                                    -20.0, -0.5, DEFAULTS["stop_pct"]), 2)
+                                    STOP_MIN, STOP_MAX, DEFAULTS["stop_pct"]), 2)
     lim = _num(raw.get("daily_loss_limit", DEFAULTS["daily_loss_limit"]))
     if lim is None:
         lim = DEFAULTS["daily_loss_limit"]
@@ -215,14 +253,19 @@ def normalize_settings(raw):
     out["hold_domino_overnight"] = _bool(raw.get("hold_domino_overnight",
                                                  DEFAULTS["hold_domino_overnight"]))
     out["pause_new_buys"] = _bool(raw.get("pause_new_buys", DEFAULTS["pause_new_buys"]))
+    out["overnight_rule"] = _bool(raw.get("overnight_rule", DEFAULTS["overnight_rule"]))
+    # 매매 시간대 — 세션 모드가 매수 창·장마감 시각을 정한다(파일의 옛 값은 모드에 맞춰 다시 계산)
+    sm = str(raw.get("session_mode") or DEFAULTS["session_mode"]).strip().lower()
+    out["session_mode"] = sm if sm in SESSION_MODES else DEFAULTS["session_mode"]
+    win = MODE_WINDOWS[out["session_mode"]]
+    for k in TIME_KEYS:
+        out[k] = win[k]
     out["rolling_trigger_pct"] = round(_clampf(
         raw.get("rolling_trigger_pct", DEFAULTS["rolling_trigger_pct"]),
         0.0, 30.0, DEFAULTS["rolling_trigger_pct"]), 2)
     out["rolling_drop_pct"] = round(_clampf(
         raw.get("rolling_drop_pct", DEFAULTS["rolling_drop_pct"]),
         0.5, 15.0, DEFAULTS["rolling_drop_pct"]), 2)
-    for k in TIME_KEYS:
-        out[k] = _hm(raw.get(k), DEFAULTS[k])
     out["sell_every_s"] = _clampi(raw.get("sell_every_s", DEFAULTS["sell_every_s"]),
                                   10, 600, DEFAULTS["sell_every_s"])
     out["buy_every_s"] = _clampi(raw.get("buy_every_s", DEFAULTS["buy_every_s"]),
@@ -231,6 +274,7 @@ def normalize_settings(raw):
                                     1, 40, DEFAULTS["scan_per_cycle"])
     out["cycle_budget_s"] = _clampi(raw.get("cycle_budget_s", DEFAULTS["cycle_budget_s"]),
                                     20, 600, DEFAULTS["cycle_budget_s"])
+    out["settings_version"] = SETTINGS_VERSION
     return out
 
 
@@ -299,6 +343,11 @@ def _ensure():
         except Exception:  # noqa: BLE001
             raw = {}
         settings = normalize_settings(raw.get("settings") or {})
+        # 🔧 설정 마이그레이션 — 예전 기본값(-3%)이 **그대로 저장돼 있으면** 확정 전략(-6%)으로 올린다
+        #   (사용자가 직접 고른 다른 값은 그대로 존중한다)
+        migrated = int((raw.get("settings") or {}).get("settings_version") or 1) < SETTINGS_VERSION
+        if migrated and abs(float(settings["stop_pct"]) + 3.0) < 1e-9:
+            settings["stop_pct"] = DEFAULTS["stop_pct"]
         st = _blank_state()
         saved = raw.get("state") or {}
         for k in st:
@@ -314,6 +363,9 @@ def _ensure():
             st["off_reason"] = "서버가 다시 시작돼 안전하게 OFF 로 돌려 뒀어요"
         # OFF 로 시작하니 ⏸️ 매수만 정지도 함께 풀어 둔다(다음 ON 은 정상 매수)
         settings["pause_new_buys"] = False
+        if migrated:
+            st["note"] = ("🔧 확정 전략으로 맞췄어요 — 손절 -6% · 통합장(08:00~20:00) · "
+                          "오버나잇 규칙(19:50 당일 마이너스 정리 · D+1 마감)")
         if st.get("paper_cash") is None:
             st["paper_cash"] = float(settings["paper_cash"])
         sec = _blank_security()
@@ -553,6 +605,21 @@ def _scan_feed_view():
         return [dict(e) for e in _scan_feed]
 
 
+def _next_window_text(now, s=None):
+    """다음 매수 시간대를 짧게 — 예: `다음 15:42 애프터마켓`. 오늘 창이 다 지났으면 `오늘 매수 끝`."""
+    s = s or settings()
+    t = now.time()
+    if s.get("session_mode") == "all":
+        specs = [(a, b, lab) for _n, a, b, _ex, lab in ENTRY_SESSIONS]
+    else:
+        specs = [(_t(s["entry_start"], DEFAULTS["entry_start"]),
+                  _t(s["entry_end"], DEFAULTS["entry_end"]), "정규장")]
+    for a, b, lab in specs:
+        if t < a:
+            return f"다음 {a.strftime('%H:%M')} {lab.split(' ')[0]}"
+    return "오늘 매수 끝"
+
+
 def _scan_view(s=None, st=None):
     """화면에 내려 줄 탐색 현황 + 지금 상태 한 줄."""
     s = s or settings()
@@ -584,9 +651,9 @@ def _scan_view(s=None, st=None):
         text = (f"⏳ 실시간 시세 준비 중 · {int(ws.get('loaded') or 0)}/"
                 f"{int(ws.get('pool') or 0)}종목")
     elif not _in_entry_window(now):
-        kind, text = "outside", "매수 시간 외 · 보유 감시 중"
-    elif live and now.time() < KRX_OPEN:
-        kind, text = "outside", "KRX 09:00 대기 중 · 보유 감시 중"
+        kind, text = "outside", f"매수 시간 외 ({_next_window_text(now, s)}) · 보유 감시 중"
+    elif live and not _order_exchange(now):
+        kind, text = "outside", "주문 가능 시간 대기 중 · 보유 감시 중"
     else:
         kind = "waiting"
         last = float(_last_buy_at or 0.0)
@@ -754,6 +821,8 @@ def _pos_view(p, fresh=False):
         "value": int(round(use * qty)) if use else 0,
         "domino": int(p.get("domino") or 0),
         "tfs": p.get("tfs") or "",
+        "sess": p.get("sess") or "",
+        "exchange": p.get("exchange") or "",
         "mode": p.get("mode") or "paper",
         "entry_at": p.get("entry_at"), "entry_day": p.get("entry_day"),
         "ord_no": p.get("ord_no") or "",
@@ -804,6 +873,9 @@ def snapshot(include_account=False, fresh_quotes=False):
             "paused": bool(s.get("pause_new_buys")),
             "entry_start": s["entry_start"], "entry_end": s["entry_end"],
             "eod_exit": s["eod_exit"],
+            "session_mode": s["session_mode"],
+            "overnight_rule": bool(s["overnight_rule"]),
+            "exchange": _order_exchange(_now()),
         },
         "now": _now().isoformat(timespec="seconds"),
     }
@@ -967,13 +1039,40 @@ def _off(reason):
 
 
 # ================================================================= 매도
-def _should_eod_exit(now, pos, s):
-    """15:15 이후 — 도미노 2+ & 다음날 보유 설정이면 들고 간다."""
-    if now.time() < _t(s["eod_exit"], DEFAULTS["eod_exit"]):
-        return False
-    if s["hold_domino_overnight"] and int(pos.get("domino") or 0) >= 2:
-        return False
-    return True
+def _eod_reason(now, pos, s, ret=None):
+    """장마감 시각(`eod_exit`)에 이 포지션을 정리해야 하는지 — 이유 문자열(아니면 "").
+
+    🎯 최종 전략(오버나잇 규칙 ON, 기본):
+      · 어제 진입(=D+1) 포지션 → **장마감에 전량 정리** — D+2(백테스트 평균 -6.69%)로 넘기지 않는다.
+      · 오늘 진입 포지션 중 **애프터장(15:31~20:00) 포착 · 당일 플러스 · 🔗 도미노 2+** → 다음 날까지 보유
+      · 그 밖의 **당일 마이너스**(도미노 2+ 아님) → 당일 정리 (다음날 넘겨도 회복률이 났다)
+    규칙 OFF 면 예전처럼 장마감 전량 청산(도미노 2+ & `hold_domino_overnight` 만 예외).
+    """
+    if now.time() < _t(s.get("eod_exit") or DEFAULTS["eod_exit"], DEFAULTS["eod_exit"]):
+        return ""
+    domino = int(pos.get("domino") or 0)
+    if not s.get("overnight_rule"):
+        if s.get("hold_domino_overnight") and domino >= 2:
+            return ""
+        return "장마감 청산"
+    entry_day = str(pos.get("entry_day") or "")
+    today = now.strftime("%Y-%m-%d")
+    if entry_day and entry_day < today:
+        return f"D+1 장마감 정리 (D+2 진입 차단 · {s['eod_exit']})"
+    if domino >= 2:
+        return ""
+    if str(pos.get("sess") or "") == "after":
+        return ""
+    if ret is None:
+        ret = _ret(pos, pos.get("price") or pos.get("entry_price"))
+    if float(ret) < 0:
+        return f"당일 마이너스 정리 ({float(ret):+.2f}% · {s['eod_exit']} 장마감)"
+    return ""
+
+
+def _should_eod_exit(now, pos, s, ret=None):
+    """장마감 정리 여부(불리언) — `_eod_reason` 의 결과만 본다."""
+    return bool(_eod_reason(now, pos, s, ret))
 
 
 def _sell_pass(now=None, force=False):
@@ -1030,15 +1129,21 @@ def _exit_check(pos, price, now, s):
             why = f"손절 (수익률 {ret_r:+.2f}%)"
     elif pos.get("rolling_active") and trig > 0 and ret_r <= line:
         why = f"📈 롤링 익절 (고점 {peak:+.2f}% → {ret_r:+.2f}%)"
-    elif _should_eod_exit(now, pos, s):
-        why = "장마감 청산"
+    else:
+        why = _eod_reason(now, pos, s, ret_r)
     if not why:
         return None
-    return _exit(pos, price, why)
+    live = (pos.get("mode") or "paper") == "live"
+    return _exit(pos, price, why, exchange=(_order_exchange(now) if live else None))
 
 
-def _exit(pos, price, why):
-    """포지션 하나를 청산한다(가상=장부 기록, 실전=시장가 매도 주문)."""
+def _exit(pos, price, why, exchange=None):
+    """포지션 하나를 청산한다(가상=장부 기록, 실전=주문).
+
+    실전은 지금 주문이 나갈 수 있는 거래소로 보낸다 — 정규장은 KRX 시장가,
+    프리·애프터장은 NXT 최유리지정가(NXT 는 시장가가 없다). 주문 가능 시간이 아니면
+    (예: 08:50~09:00 · 15:20~15:40) 포지션을 남겨 두고 다음 감시 때 다시 본다.
+    """
     qty = int(pos.get("qty") or 0)
     entry = float(pos.get("entry_price") or 0)
     mode = pos.get("mode") or "paper"
@@ -1055,12 +1160,19 @@ def _exit(pos, price, why):
             _save()
         return None
     if mode == "live":
+        ex = exchange
+        if ex is None:
+            ex = _order_exchange(_now())
+        if not ex:
+            pos.pop("_selling", None)
+            _note(f"{pos.get('name')} 청산 대기 — 지금은 주문 가능 시간이 아니에요 (다음 창에 다시)")
+            return None
         try:
-            ord_no = client().sell_market(pos["code"], qty)
+            ord_no = client().sell_order(pos["code"], qty, dmst_stex_tp=ex)
         except Exception as e:  # noqa: BLE001
             pos.pop("_selling", None)
             _log("error", code=pos.get("code"), name=pos.get("name"), qty=qty,
-                 price=round(price, 2), why=f"매도 주문 실패: {str(e)[:80]}", mode=mode)
+                 price=round(price, 2), why=f"매도 주문 실패({ex}): {str(e)[:80]}", mode=mode)
             _off(f"실전 매도 주문 오류 — {str(e)[:60]}")
             return None
     pnl = int(round((float(price) - entry) * qty))
@@ -1094,11 +1206,37 @@ def _check_daily_limit():
 
 
 # ================================================================= 매수
-def _in_entry_window(now):
-    s = settings()
+def _entry_session(now, s=None):
+    """지금이 어느 매수 시간대인가 → (세션 이름, 거래소). 창 밖이면 ("", "")."""
+    s = s or settings()
+    if s.get("session_mode") != "all":
+        t = now.time()
+        if (_t(s["entry_start"], DEFAULTS["entry_start"]) <= t
+                <= _t(s["entry_end"], DEFAULTS["entry_end"])):
+            return "reg", "KRX"
+        return "", ""
     t = now.time()
-    return _t(s["entry_start"], DEFAULTS["entry_start"]) <= t <= _t(s["entry_end"],
-                                                                   DEFAULTS["entry_end"])
+    for name, a, b, ex, _lab in ENTRY_SESSIONS:
+        if a <= t <= b:
+            return name, ex
+    return "", ""
+
+
+def _order_exchange(now=None):
+    """지금 주문이 나갈 수 있는 거래소(KRX/NXT). 주문 가능 시간이 아니면 "".
+
+    청산은 매수 창보다 조금 넓게 본다(프리 08:00~08:50 · 정규 09:00~15:20 · 애프터 15:40~19:58).
+    그 사이(08:50~09:00, 15:20~15:40)는 NXT 휴장·KRX 단일가라 주문을 내지 않는다.
+    """
+    t = (now or _now()).time()
+    for _name, a, b, ex in ORDER_SESSIONS:
+        if a <= t <= b:
+            return ex
+    return ""
+
+
+def _in_entry_window(now):
+    return bool(_entry_session(now)[0])
 
 
 def judge(res):
@@ -1137,6 +1275,17 @@ def _candidates():
     return out
 
 
+def _chg_key(c):
+    """동시 포착 우선순위 키 — 진입 시점 등락률이 **낮은**(더 눌린) 종목 먼저.
+
+    10일치 키움 시뮬레이션(266건)에서 같은 시간대에 2종목 이상 잡혔을 때
+    등락률 최저 우선이 당일 +2.14%·D+1 +1.41% (+5% 도달 29%)로 거래대금 1위 우선
+    (당일 +0.93%·D+1 +0.04%·17%)보다 크게 앞섰다. 등락률을 모르는 종목은 맨 뒤로.
+    """
+    v = _num(c.get("chg"))
+    return float("inf") if v is None else float(v)
+
+
 def _buy_pass(now=None):
     """거래대금 상위 100 → 등락 +3% 미만 → engine 초단타 안전픽 → 매수."""
     now = now or _now()
@@ -1150,12 +1299,12 @@ def _buy_pass(now=None):
         return acts          # ⏸️ 신규 매수만 정지 — 보유 감시(_sell_pass)는 계속 돈다
     if not _in_entry_window(now):
         return acts
-    if (st.get("mode") or "paper") == "live" and now.time() < KRX_OPEN:
-        # 💰 실전은 KRX 정규장(09:00) 전에 주문을 내지 않는다 — 08:00 설정은 🧪 가상 전용
-        _note("KRX 정규장 09:00~ 대기 — 실전 주문은 09:00부터")
+    if (st.get("mode") or "paper") == "live" and not _order_exchange(now):
+        # 💰 실전은 주문 가능 시간(프리 08:00~ / 정규 09:00~ / 애프터 ~19:58)에만 주문한다
+        _note("주문 가능 시간 대기 — 실전 주문은 프리·정규·애프터장에만 나가요")
         day = now.strftime("%Y-%m-%d")
         if not any(e.get("side") == "wait" for e in st["log"] if e.get("day") == day):
-            _log("wait", why="KRX 정규장 09:00~ 대기 (실전 주문 보류)")
+            _log("wait", why="주문 가능 시간 대기 (실전 주문 보류)")
         return acts
     if _busy_fn is not None:
         try:
@@ -1203,7 +1352,8 @@ def _buy_pass(now=None):
     try:
         start = int(st.get("cursor") or 0) % len(pool)
         order = pool[start:] + pool[:start]
-        batch = order[:int(s["scan_per_cycle"])]
+        # 🎯 한 바퀴 안에서 여러 종목이 잡히면 **등락률 낮은 순**으로 먼저 판정·매수
+        batch = sorted(order[:int(s["scan_per_cycle"])], key=_chg_key)
         with _lock:
             # 📡 이번 회차 현황 — 화면이 몇 초마다 이 값을 받아 간다
             _scan["cycle_no"] = int(_scan.get("cycle_no") or 0) + 1
@@ -1286,9 +1436,15 @@ def _default_scan(code, market):
 
 
 def _enter(now, cand, price, qty, j):
-    """한 종목 매수(가상=장부, 실전=시장가 주문). 중복 매수는 잠금 안에서 다시 확인한다."""
+    """한 종목 매수(가상=장부, 실전=현재 시간대 거래소로 주문). 중복 매수는 잠금 안에서 다시 확인한다.
+
+    · 정규장(09:00~15:18)  → KRX 시장가
+    · 프리·애프터장(NXT)   → NXT 최유리지정가 — NXT 는 시장가 주문이 없다(407022 거부)
+    · NXT 미상장 종목(`nxt=false`)은 프리·애프터장에서 사지 않는다(정규장에만 산다)
+    """
     s = settings()
     code = str(cand["code"])
+    sess, exch = _entry_session(now, s)
     with _exec_lock:
         st = _state()
         if any(p.get("code") == code for p in st["positions"]):
@@ -1301,6 +1457,14 @@ def _enter(now, cand, price, qty, j):
         if cost > float(s["budget_per_stock"]) + 1e-6:
             return None                  # 1종목 금액 상한 넘김 — 안전상 매수 안 함
         mode = st.get("mode") or "paper"
+        if mode == "live" and exch == "NXT" and qty > 1:
+            # NXT 최유리지정가는 상대 최우선호가로 체결돼 판정가보다 조금 높을 수 있어 2% 여유
+            qty = max(1, int(float(s["budget_per_stock"]) // (float(price) * 1.02)))
+            cost = float(price) * qty
+        if mode == "live" and exch == "NXT" and cand.get("nxt") is False:
+            _log("skip", code=code, name=cand.get("name"), price=round(float(price), 2),
+                 why="NXT 미상장 종목 — 프리·애프터장 매수 제외", mode=mode)
+            return None
         ord_no = ""
         if mode == "paper":
             cash = float(st.get("paper_cash") or 0)
@@ -1311,11 +1475,11 @@ def _enter(now, cand, price, qty, j):
             st["paper_cash"] = cash - cost
         else:
             try:
-                ord_no = client().buy_market(code, qty)
+                ord_no = client().buy_order(code, qty, dmst_stex_tp=exch or "KRX")
             except Exception as e:  # noqa: BLE001
                 _log("error", code=code, name=cand.get("name"), qty=qty,
-                     price=round(float(price), 2), why=f"매수 주문 실패: {str(e)[:80]}",
-                     mode=mode)
+                     price=round(float(price), 2),
+                     why=f"매수 주문 실패({exch or 'KRX'}): {str(e)[:80]}", mode=mode)
                 _off(f"실전 매수 주문 오류 — {str(e)[:60]}")
                 return None
         pos = {
@@ -1324,6 +1488,7 @@ def _enter(now, cand, price, qty, j):
             "qty": int(qty), "entry_price": round(float(price), 2),
             "entry_at": now.isoformat(timespec="seconds"),
             "entry_day": now.strftime("%Y-%m-%d"),
+            "sess": sess, "exchange": exch if mode == "live" else "paper",
             "mode": mode, "domino": int(j.get("domino") or 0),
             "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
             "price": round(float(price), 2), "ret_pct": 0.0,
@@ -1501,6 +1666,7 @@ def _ws_pool():
         chg = _num(c.get("chg"))
         rows.append({"code": code, "name": str(c.get("name") or code),
                      "market": str(c.get("market") or "KOSPI"), "chg": chg,
+                     "nxt": c.get("nxt"),
                      "price": _num(c.get("price"))})
     cool = [r for r in rows if r["chg"] is None or r["chg"] < CHG_MAX]
     ids = {id(r) for r in cool}
@@ -1511,7 +1677,8 @@ def _ws_pool():
         _ws_state["last_pool_at"] = _now().strftime("%H:%M:%S")
         for r in out:
             m = _ws_meta.setdefault(r["code"], {})
-            m.update({"name": r["name"], "market": r["market"], "chg": r["chg"]})
+            m.update({"name": r["name"], "market": r["market"], "chg": r["chg"],
+                      "nxt": r.get("nxt")})
     return out
 
 
@@ -1694,7 +1861,7 @@ def _ws_buy_scan(now=None):
         return []
     if not _in_entry_window(now):
         return []
-    if (st.get("mode") or "paper") == "live" and now.time() < KRX_OPEN:
+    if (st.get("mode") or "paper") == "live" and not _order_exchange(now):
         return []
     t = time.time()
     with _ws_lock:
@@ -1703,6 +1870,8 @@ def _ws_buy_scan(now=None):
         hot.sort(key=lambda c: _ws_judged.get(c, 0.0))
         cool.sort(key=lambda c: _ws_judged.get(c, 0.0))
         batch = hot[:WS_HOT_PER_PASS] + cool[:WS_COOL_PER_PASS]
+        # 🎯 동시 포착 — 등락률 낮은(더 눌린) 종목부터 매수 판정
+        batch.sort(key=lambda c: _chg_key(_ws_meta.get(c) or {}))
         for c in hot[:WS_HOT_PER_PASS]:
             _ws_hot.pop(c, None)
         for c in batch:
@@ -1752,7 +1921,8 @@ def _ws_try_buy(code, now=None):
         _log("skip", code=code, name=name, price=round(price, 2),
              why=f"1주 값({int(price):,}원)이 1종목 금액({int(s['budget_per_stock']):,}원)보다 커요")
         return None
-    cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI"}
+    cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI",
+            "nxt": meta.get("nxt")}
     act = _enter(now or _now(), cand, price, qty, j)
     if act:
         _scan_feed_add(code, name, "pass", f"⚡ 실시간 안전픽 · {int(act['qty'])}주 매수")
