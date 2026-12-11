@@ -2248,6 +2248,12 @@ def _auth_gate():
                        setup=not auth.password_set(),
                        error="잠겨 있어요 — 비밀번호나 지문으로 열어 주세요"), 401
     if p in ("/", "/index.html"):
+        if not os.path.isfile(os.path.join(STATIC_DIR, "auth.html")):
+            # 배포가 덜 된 경우(잠금 화면 파일만 없음) — 앱 화면을 내보내지 않고 안내만 한다
+            return ("<!doctype html><meta charset=utf-8><title>잠김</title>"
+                    "<body style='font-family:system-ui;padding:26px;line-height:1.6'>"
+                    "🔒 <b>잠겨 있습니다.</b><br>서버에 <code>static/auth.html</code> 이 없어 잠금 화면을 "
+                    "띄우지 못했습니다 — <code>install.sh</code> 를 다시 실행해 주세요.</body>"), 503
         r = send_from_directory(STATIC_DIR, "auth.html")
         r.headers["Cache-Control"] = "no-store"
         r.headers["X-Radar-Gate"] = "1"        # 서비스 워커가 이 화면을 캐시하지 않게
