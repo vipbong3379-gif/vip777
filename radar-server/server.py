@@ -34,6 +34,7 @@ import backtest
 import engine
 import kiwoom
 import trader
+import ultra_bt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
@@ -1894,6 +1895,120 @@ def api_backtest_list():
         pass
     out.sort(key=lambda x: x.get("saved_at") or "", reverse=True)
     return jsonify(ok=True, results=out[:20])
+
+
+# ================================================================= ⚡ 초단타 세션별 시뮬
+# 키움 통합차트(08:00~20:00)만으로 프리장·정규장·애프터장을 **하루 하나로** 돌린다.
+# 결과 JSON 은 `summary`(하루 통합) 가 맨 앞, `sessions`(pre/reg/after) 는 보조.
+_ubt = {
+    "running": False, "phase": "", "done": 0, "total": 0, "caught": 0, "loose": 0,
+    "dates": [], "date_range": {"min": None, "max": None},
+    "started": 0, "finished": 0, "elapsed_s": 0, "eta_s": 0,
+    "error": "", "stop": False, "result": None, "summary": None,
+}
+_ubt_lock = threading.Lock()
+
+
+def _ubt_state():
+    with _ubt_lock:
+        st = dict(_ubt)
+    st.pop("stop", None)
+    return st
+
+
+def _ubt_report(**kw):
+    with _ubt_lock:
+        for k in ("phase", "done", "total", "caught", "loose", "eta_s"):
+            if k in kw and kw[k] is not None:
+                _ubt[k] = kw[k]
+        if kw.get("dates"):
+            _ubt["dates"] = list(kw["dates"])
+        if kw.get("date_range"):
+            _ubt["date_range"] = dict(kw["date_range"])
+
+
+def _ubt_worker(dates, days, limit, pages):
+    try:
+        res = ultra_bt.run(dates=dates or None, days=days, limit=limit, pages=pages,
+                           report=_ubt_report,
+                           should_stop=lambda: _ubt.get("stop", False))
+        with _ubt_lock:
+            _ubt["elapsed_s"] = int(time.time() - _ubt["started"])
+            if res.get("date_range_1m"):
+                _ubt["date_range"] = dict(res["date_range_1m"])
+        if not res.get("ok"):
+            with _ubt_lock:
+                _ubt["error"] = res.get("error") or "초단타 시뮬 실패"
+        else:
+            with _ubt_lock:
+                _ubt["result"] = res.get("saved") or ultra_bt.latest_path()
+                sm = res.get("summary") or {}
+                _ubt["summary"] = {"n": sm.get("n"), "r_2000": sm.get("r_2000"),
+                                   "r_2000_s3": sm.get("r_2000_s3"),
+                                   "loose_n": (res.get("loose") or {}).get("summary", {}).get("n")}
+    except Exception as e:  # noqa: BLE001
+        with _ubt_lock:
+            _ubt["error"] = f"{type(e).__name__}: {e}"[:200]
+        app.logger.warning("ultra_bt 실패: %s", traceback.format_exc()[:800])
+    finally:
+        with _ubt_lock:
+            _ubt["running"] = False
+            _ubt["finished"] = time.time()
+
+
+@app.post("/api/ultra_bt_bg")
+def api_ultra_bt_bg():
+    body = request.get_json(silent=True) or {}
+    dates = body.get("dates") or []
+    if isinstance(dates, str):
+        dates = [x.strip() for x in dates.split(",") if x.strip()]
+    try:
+        dates = [dt.date.fromisoformat(str(d)[:10]).isoformat() for d in dates]
+        days = int(body.get("days") or 5)
+        limit = int(body.get("limit") or 100)
+        pages = int(body.get("pages") or 0)
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="dates/days/limit 형식이 올바르지 않습니다"), 400
+    with _ubt_lock:
+        if _ubt["running"]:
+            return jsonify(ok=False, error="이미 초단타 시뮬이 실행 중입니다",
+                           ubt=_ubt_state()), 409
+        _ubt.update({"running": True, "phase": "준비", "done": 0, "total": 0,
+                    "caught": 0, "loose": 0, "dates": dates, "eta_s": 0,
+                    "date_range": {"min": None, "max": None}, "started": time.time(),
+                    "finished": 0, "elapsed_s": 0, "error": "", "stop": False,
+                    "result": None, "summary": None})
+    th = threading.Thread(target=_ubt_worker, args=(dates, days, limit, pages),
+                          daemon=True, name="ultra-bt")
+    th.start()
+    return jsonify(ok=True, dates=dates or None, days=None if dates else days,
+                   limit=limit, pages=pages or None)
+
+
+@app.get("/api/ultra_bt_status")
+def api_ultra_bt_status():
+    return jsonify(ok=True, ubt=_ubt_state())
+
+
+@app.post("/api/ultra_bt_stop")
+def api_ultra_bt_stop():
+    with _ubt_lock:
+        if not _ubt["running"]:
+            return jsonify(ok=True, ubt=_ubt_state(), note="실행 중인 초단타 시뮬 없음")
+        _ubt["stop"] = True
+    return jsonify(ok=True, ubt=_ubt_state())
+
+
+@app.get("/api/ultra_bt_result")
+def api_ultra_bt_result():
+    data = ultra_bt.load_latest()
+    if not data:
+        return jsonify(ok=False, error="저장된 초단타 시뮬 결과가 없습니다")
+    p = ultra_bt.latest_path()
+    if p and os.path.exists(p):
+        data["saved_at"] = dt.datetime.fromtimestamp(
+            os.path.getmtime(p), KST).isoformat(timespec="seconds")
+    return jsonify(ok=True, result=data)
 
 
 # ================================================================= 🤖 자동매매

@@ -90,6 +90,10 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | POST | `/api/backtest_stop` | 중지 |
 | GET | `/api/backtest_result?date=&mode=` | 저장된 결과(요약·TF표·종목) |
 | GET | `/api/backtest_list` | 저장된 백테스트 목록 |
+| POST | `/api/ultra_bt_bg` `{dates:[…]}` 또는 `{days:5, limit?}` | **⚡ 초단타 하루 통합 시뮬 시작** — 키움 통합차트(08:00~20:00) 1분봉으로 프리·정규·애프터장을 한 흐름으로 돌린다 (`limit`=날짜별 거래대금 상위 종목 수, 기본 100·최대 200 · `pages`=1분봉 페이지 수, 0이면 자동) |
+| GET | `/api/ultra_bt_status` | 진행률 — `running`·`phase`·`done/total`·`caught`·`loose`·`dates`·`date_range`·`eta_s`·`summary` |
+| POST | `/api/ultra_bt_stop` | 진행 중 초단타 시뮬 중지 |
+| GET | `/api/ultra_bt_result` | 저장된 최근 초단타 시뮬 전체 JSON (`summary` → `sessions` → `events`) |
 | GET | `/api/trader/status` | 🤖 자동매매 상태 — ON/OFF·`paused`(매수만 정지)·모드·설정·보유(현재가·수익률·도미노·`peak_pct`·`rolling_active`·`rolling_line`)·오늘 로그·`pin_configured`·**`scan_progress`(회차·현재 종목·`done/total`·`next_buy_in_s`·`state_kind`)·`scan_feed`(최근 20건)** (`?account=1` 이면 예수금·잔고까지) |
 | POST | `/api/trader/toggle` | `{enabled?, mode?, settings?, pause_new_buys?, pin?}` — ON/OFF · 🧪/💰 모드 · 안전 설정 저장 · ⏸️ 신규 매수만 정지/재개 (**실전 전환·실전 ON·실전 설정 변경·실전 매수 재개는 `pin` 필수**) |
 | POST | `/api/trader/set_pin` | 🔐 실전 잠금 PIN 최초 설정/변경 — 미설정 `{new_pin}`, 설정됨 `{old_pin, new_pin}` (4~12자리). 솔트 + SHA-256 해시로만 저장 |
@@ -129,6 +133,33 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
    `포착됐던 종목` 목록 위에도 있습니다. 탭마다 그 분봉에서 포착된 종목 수가 붙고,
    누르면 그 분봉 포착만 남습니다(같은 탭을 다시 누르면 전체). 선택은 `localStorage`(`bttf`).
    예전 `📂 저장된 시뮬 기록` 버튼 목록은 화면에서 뺐습니다(날짜 칩 초록 점 + 자동 로드로 대신).
+
+## ⚡ 초단타 하루 통합 시뮬 — 키움 08:00~20:00 (프리·정규·애프터)
+
+실전은 키움 통합차트(KRX+NXT, `08:00~20:00`)로 매매하는데, 기존 수익률 테스트는
+야후 1분봉(정규장 `09:00~15:30`)만 봤다. `ultra_bt.py` 는 **키움 분봉만으로 하루 전체를
+한 흐름으로** 따라가며 `⚡ 초단타 안전픽`(`5↔3` · `3↔1`)의 성과를 계산한다.
+
+1. **대상** — 날짜마다 **거래대금 상위 `limit`(기본 100·최대 200) 일반주**.
+   ETF·ETN·스팩은 `is_non_stock_name` 으로 뺀다. (일봉 거래대금은 기존 `data/daily` 캐시)
+2. **한 종목 한 번만** — 키움 `1·5·15·60분봉` + 일봉(`ka10081`)을 받아 `3분봉`(1분봉 집계)·
+   `30분봉`(15분봉 집계)을 만들고, 창 안의 **모든 날짜를 이 한 벌로** 처리한다.
+   1분봉 `pages` 는 창의 가장 이른 날짜까지 닿도록 자동(최대 30페이지 ≒ 37거래일).
+3. **진입 = 종목당 하루 1회** — 그날 첫 `5↔3`/`3↔1` 돌파(`engine.day_break_check` 규칙 그대로:
+   전일부터 위·위→아래 재돌파 제외) 중 안전픽 조건을 **처음** 만족한 순간.
+   조건 = `15·30·60분 8가중 모두 역배열` + `진입 시점 등락 < +3%` + `일봉 정배열 제외` +
+   `진입 시점 누적 거래대금 ≥ 3.6억`.
+4. **청산** — `20:00` 통합 종가 · `15:30` 정규장 종가(비교용) · `-3%` 손절 · `+5%` 도달 후
+   `-2%p` 롤링 · `D+1` 종가. 진입 뒤 1분봉 실경로로 계산하고, 같은 봉에서 손절·익절이
+   겹치면 **손절 우선**(보수적)이다.
+5. **결과 JSON** — 맨 앞이 `summary`(**하루 통합**), 그다음 `sessions`(`pre`/`reg`/`after`)가
+   보조. `loose` 는 **거래대금 조건만 뺀** 완화 세트(프리장 이른 시각엔 3.6억이 사실상 걸린다).
+   `coverage` 는 날짜별로 1분봉을 실제로 본 종목 수, `date_range_1m` 은 분봉이 닿은 날짜 범위다.
+6. **세션 구간** — `pre` `08:00~08:59` · `reg` `09:00~15:30` · `after` `15:31~20:00`.
+7. **메모리** — 종목 하나를 처리하고 분봉·가중이평 배열을 즉시 버린다(512MB 서버에서
+   실전 자동매매와 같이 돌아도 OOM 없게). 워커 1개.
+8. 저장: `data/ultra_bt/latest.json` + `data/ultra_bt/runs/ubt_{시각}.json`.
+   CLI: `python3 ultra_bt.py --dates 2026-12-04,2026-12-07 --limit 100` (또는 `--days 5`).
 
 ## 📡 실시간 스캔 모드
 
