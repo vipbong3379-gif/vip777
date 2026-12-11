@@ -88,7 +88,14 @@ METRICS = (
     ("r_2000_s3", "-3% 손절 → 20:00"),
     ("r_1530_s3", "-3% 손절 → 15:30"),
     ("r_2000_trail", "+5% 후 -2%p 롤링 → 20:00"),
-    ("r_d1", "D+1 종가 보유"),
+    ("r_d1", "D+1 종가(일봉)"),
+    ("d1_1530", "D+1 정규장 종가"),
+    ("d1_2000", "D+1 통합장 종가"),
+    ("d1_2000_s3", "D+1 -3% 손절"),
+    ("d1_trail", "D+1 +5%→-2%p 롤링"),
+    ("d2_2000", "D+2 통합장 종가"),
+    ("d2_2000_s3", "D+2 -3% 손절"),
+    ("d2_trail", "D+2 +5%→-2%p 롤링"),
 )
 
 
@@ -301,6 +308,101 @@ def _walk_trail(path, entry, trigger_pct=5.0, back_pct=2.0):
     return _pct(path[-1]["c"], entry), act, path[-1]["t"], _pct(peak, entry)
 
 
+def simulate_horizon(day_paths, entry, trigger_pct=5.0, back_pct=2.0, stop_pct=-3.0,
+                     fee_pct=0.0):
+    """진입일~D+2 까지 이어 붙인 1분봉으로 구간별 청산 수익률을 낸다.
+
+    day_paths : [{"date": d, "bars": […], "full": bool}]
+                첫날은 진입 봉부터 그날 끝까지, 그 뒤는 D+1·D+2 하루 전체
+    full      : 그날 장이 끝까지(≈19:55 이후) 들어 있는지 — D+1·D+2 지표 판정 가능 여부
+
+    반환 키: d1_1530 · d1_2000 · d1_2000_s3 · d1_trail · d2_2000 · d2_2000_s3 · d2_trail
+             + d1_full/d2_full · trail_hit_d1/trail_hit_d2 · stop3_d2 · peak_horizon
+    손절·롤링은 같은 봉에서 겹치면 손절 우선(보수적).
+    """
+    if not day_paths or not entry or entry <= 0:
+        return {}
+    flat, marks, day_start = [], {}, []
+    for k, dp in enumerate(day_paths):
+        bars = dp.get("bars") or []
+        day_start.append(len(flat))
+        i1530 = None
+        for b in bars:
+            flat.append(b)
+            if _hm(b["t"]) <= REG_CLOSE_HM:
+                i1530 = len(flat) - 1
+        if i1530 is not None:
+            marks[f"d{k}_1530"] = i1530
+        if bars:
+            marks[f"d{k}_2000"] = len(flat) - 1
+    if not flat:
+        return {}
+    sp = entry * (1.0 + stop_pct / 100.0)
+    stop_i, stop_r = None, None
+    for j, b in enumerate(flat):
+        if j == 0:
+            if b["l"] <= sp:
+                stop_i, stop_r = j, stop_pct
+                break
+            continue
+        if b["o"] <= sp:
+            stop_i, stop_r = j, _pct(b["o"], entry)
+            break
+        if b["l"] <= sp:
+            stop_i, stop_r = j, stop_pct
+            break
+    peak, act, trail_i, trail_r, act_i = entry, False, None, None, None
+    for j, b in enumerate(flat):
+        if act:
+            lvl = peak * (1.0 - back_pct / 100.0)
+            if b["o"] <= lvl:
+                trail_i, trail_r = j, _pct(b["o"], entry)
+                break
+            if b["l"] <= lvl:
+                trail_i, trail_r = j, _pct(lvl, entry)
+                break
+        if b["h"] >= entry * (1.0 + trigger_pct / 100.0):
+            if not act:
+                act_i = j
+            act = True
+        if b["h"] > peak:
+            peak = b["h"]
+    out = {"d1_full": bool(len(day_paths) > 1 and day_paths[1].get("full")),
+           "d2_full": bool(len(day_paths) > 2 and day_paths[2].get("full")),
+           "trail_hit_d2": bool(act_i is not None),
+           "trail_hit_d1": bool(act_i is not None and "d1_2000" in marks and act_i <= marks["d1_2000"]),
+           "peak_horizon": round(_pct(peak, entry), 2)}
+
+    def at(label, use_stop=False):
+        k = marks.get(label)
+        if k is None:
+            return None
+        if use_stop and stop_i is not None and stop_i <= k:
+            return stop_r
+        return _pct(flat[k]["c"], entry)
+
+    def trail_by(label):
+        k = marks.get(label)
+        if k is None:
+            return None
+        if trail_i is not None and trail_i <= k:
+            return trail_r
+        return _pct(flat[k]["c"], entry)      # 롤링 미발동 → 그 시각 종가
+
+    fee = float(fee_pct or 0.0)
+    for lab in ("d1_1530", "d1_2000", "d2_1530", "d2_2000"):
+        v = at(lab)
+        out[lab] = None if v is None else round(v - fee, 2)
+    for lab in ("d1_2000", "d2_2000"):
+        v = at(lab, use_stop=True)
+        out[lab + "_s3"] = None if v is None else round(v - fee, 2)
+    for lab in ("d1", "d2"):
+        v = trail_by(lab + "_2000")
+        out[lab + "_trail"] = None if v is None else round(v - fee, 2)
+    out["stop3_d2"] = bool(stop_i is not None)
+    return out
+
+
 def simulate_exits(path, entry, next_close=None, fee_pct=FEE_PCT):
     """진입 뒤 1분봉 경로 → 청산 규칙별 수익률.
 
@@ -423,7 +525,7 @@ def fetch_daily(code, min_date=None, ttl=CACHE_TTL):
     bars = [by_t[k] for k in sorted(by_t)]
     if p and bars:
         try:
-            tmp = p + ".tmp"
+            tmp = f"{p}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"ts": time.time(), "bars": bars}, f)
             os.replace(tmp, p)
@@ -593,7 +695,7 @@ def _tv_until(bars, ds, i_end):
 
 
 def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, daily=None,
-                 fee_pct=FEE_PCT, extra_dates=None):
+                 fee_pct=FEE_PCT, extra_dates=None, debug=False):
     """한 종목 → 이벤트 목록 + 진단.
 
     dates     : 이 종목이 대상 풀에 든 날짜(진입 후보일)
@@ -602,6 +704,8 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
     """
     out = {"code": code, "name": name, "market": market, "events": [],
            "range": None, "checked": 0, "error": "", "miss": {}, "days": {}}
+    if debug:
+        out["triggers"] = []          # 세션·사유별 진단(분석용, 결과 JSON 에는 안 들어간다)
     try:
         if series is None:
             bars, _src, errs = fetch_series(code, pages=pages, gap_days=gap_days)
@@ -692,10 +796,35 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 miss["tv"] += 1
             kind = "ultra" if (f_htf and f_chg and f_daily and f_tv) else \
                    ("loose" if (f_htf and f_chg and f_daily) else "")
+            if debug:
+                out["triggers"].append({"date": d, "session": ses, "entry": hhmm(s1.ts[i0]),
+                                        "tf": ev.get("tf"), "pair": ev["pair"],
+                                        "htf": f_htf, "chg": f_chg, "daily": f_daily,
+                                        "tv": f_tv, "kind": kind})
             if not kind or picked.get(kind):
                 continue
             picked[kind] = True
             ex = simulate_exits(path, entry, next_close=next_close, fee_pct=fee_pct)
+            # D+1 · D+2 까지 이어 붙인 1분봉 실경로(다음날 보유·하루 더 끌기 분석용)
+            nxt_days = []
+            try:
+                dlist = sorted(s1.days)
+                di = dlist.index(d)
+                for k in (1, 2):
+                    if di + k >= len(dlist):
+                        break
+                    nd = dlist[di + k]
+                    a, b = s1.days[nd]
+                    seg = s1.bars[a:b + 1]
+                    nxt_days.append({"date": nd, "bars": seg,
+                                     "full": bool(seg and _hm(seg[-1]["t"]) >= CLOSE_HM - 5)})
+            except Exception:  # noqa: BLE001
+                nxt_days = []
+            hor = simulate_horizon(
+                [{"date": d, "bars": path,
+                  "full": bool(path and _hm(path[-1]["t"]) >= CLOSE_HM - 5)}] + nxt_days,
+                entry, fee_pct=fee_pct)
+            ex.update(hor)
             rec = {
                 "date": d, "code": code, "name": name, "market": market,
                 "kind": kind, "session": ses, "session_label": session_label(ses),

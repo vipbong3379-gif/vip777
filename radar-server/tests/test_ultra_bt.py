@@ -213,6 +213,42 @@ def test_day_triggers_low_under():
 
 
 # ------------------------------------------------------------------ e) 집계
+def test_horizon_next_days():
+    d0 = path_from([(10000, 10010, 9990, 10000)], day=DAY)
+    d0 += [bar(DAY, 15, 30, 10100, 10150, 10090, 10100),
+           bar(DAY, 19, 59, 10180, 10210, 10170, 10200)]
+    d1 = [bar("2026-12-11", 8, 0, 10200, 10250, 10180, 10200),
+          bar("2026-12-11", 15, 30, 10450, 10520, 10440, 10500),
+          bar("2026-12-11", 19, 59, 10500, 10580, 10490, 10550)]
+    d2 = [bar("2026-12-14", 8, 0, 10550, 10560, 10000, 10050),
+          bar("2026-12-14", 19, 59, 9750, 9800, 9600, 9650)]
+    hor = ultra_bt.simulate_horizon([
+        {"date": DAY, "bars": d0, "full": True},
+        {"date": "2026-12-11", "bars": d1, "full": True},
+        {"date": "2026-12-14", "bars": d2, "full": True}], 10000)
+    assert hor["d1_1530"] == 5.0, hor          # 10,500
+    assert hor["d1_2000"] == 5.5, hor          # 10,550
+    assert hor["d2_2000"] == -3.5, hor         # 9,650 그대로 들고
+    assert hor["d2_2000_s3"] == -3.0, hor      # -3% 손절
+    assert hor["stop3_d2"] is True
+    assert hor["trail_hit_d2"] is True         # D+1에 +5.8% 닿음
+    assert hor["d1_full"] is True and hor["d2_full"] is True
+
+
+def test_horizon_partial_and_trail():
+    d0 = path_from([(10000, 10010, 9990, 10000)])
+    d1 = [bar("2026-12-11", 8, 0, 10000, 10400, 9990, 10300),
+          bar("2026-12-11", 10, 0, 10300, 10600, 10290, 10500),
+          bar("2026-12-11", 10, 30, 10500, 10510, 10380, 10400)]
+    hor = ultra_bt.simulate_horizon([{"date": DAY, "bars": d0, "full": True},
+                                     {"date": "2026-12-11", "bars": d1, "full": False}], 10000)
+    assert hor["d1_full"] is False and hor["d2_full"] is False
+    assert hor["d2_2000"] is None
+    # +6.0%(10,600) 뒤 고점 대비 -2%p = 10,388 → 10,380 이탈 → +3.88%
+    assert hor["d1_trail"] == round(10600 * 0.98 / 100 - 100, 2), hor
+    assert hor["trail_hit_d1"] is True
+
+
 def _ev(kind="ultra", session="pre", entry_min=490, r2000=1.0, **kw):
     e = {"date": DAY, "code": "000001", "name": "테스트", "market": "KOSPI",
          "kind": kind, "session": session, "session_label": ultra_bt.session_label(session),
