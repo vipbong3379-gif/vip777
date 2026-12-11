@@ -258,12 +258,21 @@ ICON=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$RA
 ok "화면 / → HTTP $PAGE · 아이콘 → HTTP $ICON"
 
 TRADER=$(curl -s --max-time 10 "http://127.0.0.1:$RADAR_PORT/api/trader/status" || true)
+AUTHST=$(curl -s --max-time 8 "http://127.0.0.1:$RADAR_PORT/api/auth/status" || true)
+case "$AUTHST" in
+  *'"setup":true'*)      ok "🔐 앱 입장 잠금 켜짐 — 첫 접속 때 입장 비밀번호를 정합니다 (실전 PIN 확인)" ;;
+  *'"logged_in":false'*) ok "🔐 앱 입장 잠금 켜짐 — 폰에서 비밀번호·지문으로 열고 들어갑니다" ;;
+  *'"enabled":false'*)   ok "🔐 앱 입장 잠금 꺼짐 (RADAR_AUTH=off)" ;;
+  *) warn "🔐 잠금 상태 응답: ${AUTHST:0:160}" ;;
+esac
 case "$TRADER" in
   *'"enabled":false'*) ok "🤖 자동매매 API 정상 · 시작 상태 OFF" ;;
+  *unauthorized*)      ok "🤖 자동매매 API 는 잠금 뒤에 있습니다 — 폰에서 로그인하면 열립니다" ;;
   *) warn "🤖 자동매매 API 응답: ${TRADER:0:160}" ;;
 esac
 case "$TRADER" in
   *'"ws"'*) ok "⚡ 실시간 WebSocket 상태 필드 정상 (ws)" ;;
+  *unauthorized*) : ;;
   *) warn "⚡ 실시간 상태(ws)가 응답에 없습니다 — ws_feed.py 배포를 확인하세요" ;;
 esac
 
@@ -277,6 +286,8 @@ cat <<DONE
    홈 화면에 추가      :  크롬 오른쪽 위 ⋮ → 「홈 화면에 추가」
 
    · 포착 레이더 / 관심종목 / 📊 수익률 테스트 / 🤖 자동매매 4개 탭
+   · 🔐 첫 접속 때 «입장 비밀번호»(4~12자리)를 정하면 그 뒤로는 그 비밀번호나 폰 지문으로만 들어옵니다
+     (실전 잠금 PIN 이 이미 있으면 그 PIN 을 한 번 확인합니다 · 지문은 https 주소에서 등록)
    · 스캔은 이 서버가 직접 끝까지 돌립니다 (폰 꺼도 계속)
    · 🤖 자동매매는 설치 직후 «OFF + 🧪 가상» — 앱에서 직접 켜야 돕니다
    · 📈 +5% 닿으면 롤링 익절(고점 대비 -2%p) · ⏸️ 신규 매수만 정지해도 보유 감시는 계속
