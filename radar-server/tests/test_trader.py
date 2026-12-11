@@ -21,8 +21,9 @@
 15) 📡 실시간 탐색 현황(`scan_progress`) · 최근 스캔 로그(`scan_feed`) — 회차·진행·현재 종목·
     상태 문구(다음 탐색 남은 초)·제외 사유·최근 20건 상한
 16) 🌙 오버나잇 규칙 — 19:50 당일 마이너스 정리 vs 플러스/애프터/도미노2+ 보유 · D+1 19:50 강제 청산
-17) 🔀 매매 시간대(`session_mode`) — 통합장/정규장 창 전환 · 시간대별 KRX/NXT 주문 라우팅 ·
-    NXT 미상장 종목 제외 · 세션 사이 공백에는 주문하지 않음
+17) 🔀 매매 시간대(`session_mode`) — 2종: 08:00~20:00(프리 포함)·09:00~20:00(정규+애프터) ·
+    프리장 제외 확인 · 시간대별 KRX/NXT 주문 라우팅 · NXT 미상장 종목 제외 ·
+    세션 사이 공백에는 주문하지 않음 · 19:50 장마감 정리 · 옛 `reg` → `reg_after` 마이그레이션
 
 실행:  python3 tests/test_trader.py      (또는 pytest tests -q)
 """
@@ -160,14 +161,80 @@ def test_hard_limits_cannot_be_exceeded():
 
 def test_session_mode_switches_windows():
     """정규장 모드로 바꾸면 매수 창·장마감 시각이 09:15~14:50 / 15:15 로 함께 돌아간다."""
+    """매매 시간대 2종 — `all` 08:00~20:00 ↔ `reg_after` 09:00~20:00 (장마감은 둘 다 19:50)."""
     fresh()
     assert trader.settings()["session_mode"] == "all"
-    s = trader.update_settings({"session_mode": "reg"})
-    assert s["entry_start"] == "09:15" and s["entry_end"] == "14:50", s
-    assert s["eod_exit"] == "15:15", s
+    s = trader.update_settings({"session_mode": "reg_after"})
+    assert s["session_mode"] == "reg_after"
+    assert s["entry_start"] == "09:00" and s["entry_end"] == "19:50", s
+    assert s["eod_exit"] == "19:50", s
     s = trader.update_settings({"session_mode": "all"})
-    assert s["entry_start"] == "08:05" and s["eod_exit"] == "19:50", s
-    print("  ✓ 매매 시간대 — 통합장(08:05~19:50/19:50) ↔ 정규장(09:15~14:50/15:15)")
+    assert s["entry_start"] == "08:05" and s["entry_end"] == "19:50", s
+    assert s["eod_exit"] == "19:50", s
+    # 옛 "reg"(정규장만)·"no_pre" 는 09:00~20:00 으로 안전하게 읽는다
+    s = trader.update_settings({"session_mode": "reg"})
+    assert s["session_mode"] == "reg_after", s
+    assert s["entry_start"] == "09:00" and s["eod_exit"] == "19:50", s
+    s = trader.update_settings({"session_mode": "no_pre"})
+    assert s["session_mode"] == "reg_after", s
+    trader.update_settings({"session_mode": "all"})
+    print("  ✓ 매매 시간대 — 08:00~20:00(프리 포함) ↔ 09:00~20:00(정규+애프터) · 옛 reg 는 후자로")
+
+
+def test_session_reg_after_skips_pre_buys_reg_and_after():
+    """`reg_after`(09:00~20:00) — 08:20 프리장에는 안 사고 09:05 정규·16:00 애프터에는 산다."""
+    fresh(session_mode="reg_after", max_positions=1)
+    hooks(res=ultra_res(price=10000))
+    on()
+    real = trader._now
+    try:
+        # ① 프리장 08:20 — 매수 금지 (창 밖)
+        trader._now = lambda: at(8, 20)
+        assert trader._buy_pass(at(8, 20)) == [], "프리장에서는 사면 안 된다"
+        snap = trader.snapshot()
+        assert snap["count"] == 0, snap["positions"]
+        assert snap["scan_progress"]["state_kind"] == "outside", snap["scan_progress"]
+        assert "09:00" in snap["scan_progress"]["state_text"], snap["scan_progress"]
+    finally:
+        trader._now = real
+    # ② 정규장 09:05 — 매수 (KRX 라우팅과 같은 세션)
+    acts = trader._buy_pass(at(9, 5))
+    assert len(acts) == 1, acts
+    pos = trader.snapshot()["positions"][0]
+    assert pos["sess"] == "reg" and pos["code"] == "000001", pos
+    # ③ 19:50 장마감 정리 — 통합장과 똑같이 동작(도미노 1 · 당일 마이너스)
+    trader._state()["positions"][0]["domino"] = 1
+    trader._price_fn = lambda code, market=None: 9900
+    acts = trader._sell_pass(at(19, 50))
+    assert len(acts) == 1 and "장마감" in acts[0]["why"], acts
+    assert trader.snapshot()["count"] == 0
+    # ④ 애프터장 16:00 — 같은 모드로 또 산다(NXT 세션)
+    trader._state()["entered"] = []
+    trader._price_fn = lambda code, market=None: 10000
+    acts = trader._buy_pass(at(16, 0))
+    assert len(acts) == 1, acts
+    assert trader.snapshot()["positions"][0]["sess"] == "after"
+    print("  ✓ reg_after — 프리 08:20 매수 없음 · 09:05 정규 · 19:50 장마감 정리 · 16:00 애프터")
+
+
+def test_session_reg_after_eod_19_50_matches_all():
+    """`reg_after` 도 `all` 과 같은 19:50 장마감 규칙(오버나잇 규칙 포함)을 쓴다."""
+    fresh(session_mode="reg_after", overnight_rule=True)
+    s = trader.settings()
+    assert s["eod_exit"] == "19:50" == trader.settings()["eod_exit"]
+    assert s["overnight_rule"] is True
+    # 19:49 에는 아직 정리하지 않고, 19:50 에 당일 마이너스는 정리
+    pos = {"code": "000001", "name": "가짜종목", "qty": 1, "entry_price": 10000,
+           "entry_day": "2026-12-11", "sess": "reg", "mode": "paper", "domino": 1}
+    assert trader._eod_reason(at(19, 49), pos, s, -1.0) == ""
+    why = trader._eod_reason(at(19, 50), pos, s, -1.0)
+    assert why and "19:50" in why, why
+    # 애프터장 포착은 다음 날까지
+    pos_after = dict(pos, sess="after")
+    assert trader._eod_reason(at(19, 50), pos_after, s, -1.0) == ""
+    fresh()
+    assert trader.settings()["eod_exit"] == "19:50"
+    print("  ✓ reg_after 19:50 장마감 — all 과 동일(애프터 포착은 D+1)")
 
 
 # --------------------------------------------------------------------- 2) 토글
@@ -1064,6 +1131,25 @@ def test_migrates_old_default_stop_to_minus6():
     trader.reload()
     assert trader.settings()["stop_pct"] == -4.0, "사용자가 고른 손절선은 건드리지 않는다"
     print("  ✓ 예전 기본 -3% → -6% 마이그레이션 · 직접 고른 -4%는 유지")
+
+
+def test_legacy_reg_session_reads_as_reg_after():
+    """예전 `session_mode: \"reg\"`(09:15~14:50)가 저장된 파일은 09:00~20:00(reg_after)로 읽는다."""
+    d = tempfile.mkdtemp(prefix="radar-trader-")
+    os.environ["DATA_DIR"] = d
+    old = {"settings": {"budget_per_stock": 100000, "max_positions": 3, "stop_pct": -6.0,
+                       "session_mode": "reg", "settings_version": 2,
+                       "entry_start": "09:15", "entry_end": "14:50", "eod_exit": "15:15"},
+           "state": {"positions": [], "log": [], "mode": "paper"}}
+    with open(os.path.join(d, "trader.json"), "w", encoding="utf-8") as f:
+        json.dump(old, f, ensure_ascii=False)
+    trader.reload()
+    s = trader.settings()
+    assert s["session_mode"] == "reg_after", s
+    assert s["entry_start"] == "09:00" and s["entry_end"] == "19:50", s
+    assert s["eod_exit"] == "19:50", s
+    assert "09:00~20:00" in trader.snapshot()["note"], trader.snapshot()["note"]
+    print("  ✓ 옛 reg(정규장만) → reg_after(09:00~20:00) 마이그레이션")
 
 
 # --------------------------------------------------------------------- 8) 📈 롤링

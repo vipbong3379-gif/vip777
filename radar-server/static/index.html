@@ -1009,8 +1009,8 @@
   <div id="traderView" hidden>
     <div class="thead">
       <div class="t">🤖 자동매매</div>
-      <div class="hint">⚡ <b>초단타 안전픽</b>(5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면
-        1종목 <b>10만원</b>까지 사고, <b>-6%</b>면 자동 손절, 장마감(<b>19:50</b>)에 통합장 기준으로 정리합니다. 기본은 <b>OFF</b>이고 시작은 언제나 <b>🧪 가상</b>이에요.<br>
+      <div class="hint" id="thint">⚡ <b>초단타 안전픽</b>(5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면
+        1종목 <b>10만원</b>까지 사고, <b>-6%</b>면 자동 손절, 매매 시간대는 <b>08:00~20:00</b>(프리 포함) 또는 <b>09:00~20:00</b>(프리 제외) 중에 고르고 <b>19:50</b>에 장마감 정리합니다. 기본은 <b>OFF</b>이고 시작은 언제나 <b>🧪 가상</b>이에요.<br>
         장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.</div>
     </div>
 
@@ -1144,13 +1144,13 @@
         <span>🔗 <b>도미노 2개 이상</b>이면 장마감에 팔지 않고 <b>다음 날까지 보유</b>
           <span class="domhint">(오버나잇 규칙을 끌 때만 적용)</span></span></label>
       <div class="tfield">
-        <div class="flab">매매 시간대 <b id="tsesstext">통합장 08:00~20:00</b>
-          <span class="dim" id="tsessdim">— 세션마다 KRX·NXT 자동 라우팅</span></div>
+        <div class="flab">매매 시간대 <b id="tsesstext">08:00~20:00</b>
+          <span class="dim" id="tsessdim">— 프리 08:05 포함 · KRX/NXT 자동 라우팅</span></div>
         <div class="tchips" id="tsesschips">
-          <button type="button" data-sess="all">통합장<span>프리 08:05 · 정규 · 애프터 19:50</span></button>
-          <button type="button" data-sess="reg">정규장<span>09:15 ~ 14:50 · KRX</span></button>
+          <button type="button" data-sess="all">08:00~20:00<span>프리 08:05 · 정규 · 애프터 19:50</span></button>
+          <button type="button" data-sess="reg_after">09:00~20:00<span>정규 09:00 · 애프터 19:50</span></button>
         </div>
-        <div class="thint" id="tsesshint">통합장은 <b>프리마켓 08:05~08:48 · 정규장 09:00~15:18 · 애프터마켓 15:42~19:50</b>에 매수하고, 청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다.</div>
+        <div class="thint" id="tsesshint">프리마켓 <b>08:05~08:48</b> · 정규장 <b>09:00~15:18</b> · 애프터마켓 <b>15:42~19:50</b>에 매수하고 <b>19:50</b>에 장마감 정리해요. 청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다.</div>
       </div>
       <div class="pinrow" id="tsavepinrow" hidden>
         <label for="tsavepin">🔐 PIN (실전 설정 변경)</label>
@@ -3211,12 +3211,41 @@
     var bs = $("tsesschips").querySelectorAll("button[data-sess]");
     for (var i = 0; i < bs.length; i++)
       bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-sess") === cur ? "true" : "false");
-    $("tsesstext").textContent = cur === "all" ? "통합장 08:00~20:00" : "정규장 09:15~14:50";
-    $("tsessdim").textContent = cur === "all" ? "— 세션마다 KRX·NXT 자동 라우팅" : "— KRX 정규장만";
-    $("tsesshint").innerHTML = cur === "all"
-      ? "통합장은 <b>프리마켓 08:05~08:48 · 정규장 09:00~15:18 · 애프터마켓 15:42~19:50</b>에 매수하고, " +
-        "청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다."
-      : "정규장은 <b>09:15~14:50</b>에만 매수하고, <b>15:15</b>에 전부 정리해요(청산은 KRX 시장가).";
+    var isAll = cur !== "reg_after";
+    $("tsesstext").textContent = isAll ? "08:00~20:00" : "09:00~20:00";
+    $("tsessdim").textContent = isAll ? "— 프리 08:05 포함 · KRX/NXT 자동 라우팅"
+                                      : "— 프리장 제외 · 정규+애프터 · KRX/NXT 자동 라우팅";
+    $("tsesshint").innerHTML = isAll
+      ? "프리마켓 <b>08:05~08:48</b> · 정규장 <b>09:00~15:18</b> · 애프터마켓 <b>15:42~19:50</b>에 매수하고 " +
+        "<b>19:50</b>에 장마감 정리해요. 청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다."
+      : "프리장은 빼고 정규장 <b>09:00~15:18</b> · 애프터마켓 <b>15:42~19:50</b>에 매수하고 " +
+        "<b>19:50</b>에 장마감 정리해요. 청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다.";
+  }
+  /* 🤖 자동매매 제목 아래 설명 — 저장된 설정값을 그대로 반영(금액·손절·롤링·시간대·오버나잇) */
+  function tHeadHint(s){
+    var el = $("thint"); if (!el || !s) return;
+    var budget = Number(s.budget_per_stock) || 0;
+    var bTxt = budget >= 10000 ? (Math.round(budget / 1000) / 10) + "만원"
+                               : budget.toLocaleString() + "원";
+    var stop = Number(s.stop_pct) || 0;
+    var stopTxt = (stop > 0 ? "+" : "") + (Math.round(stop * 10) / 10) + "%";
+    var trig = Number(s.rolling_trigger_pct) || 0;
+    var drop = Number(s.rolling_drop_pct) || 0;
+    var rolling = trig > 0
+      ? ", 📈 고점 <b>+" + (Math.round(trig * 10) / 10) + "%</b> 뒤 <b>-" +
+        (Math.round(drop * 10) / 10) + "%p</b>면 롤링 익절"
+      : ", 📈 롤링 익절 끔";
+    var sess = tSess() === "reg_after" ? "<b>09:00~20:00</b>(프리 제외)"
+                                       : "<b>08:00~20:00</b>(프리 08:05 포함)";
+    var eod = esc(s.eod_exit || "19:50");
+    var ovn = s.overnight_rule
+      ? "<b>" + eod + "</b> 장마감에 당일 마이너스는 정리하고, <b>애프터장 포착·플러스·🔗 도미노 2+</b>만 <b>D+1</b>까지 보유"
+      : "<b>" + eod + "</b> 장마감에 전량 정리";
+    el.innerHTML =
+      "⚡ <b>초단타 안전픽</b>(5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면 " +
+      "1종목 <b>" + esc(bTxt) + "</b>까지 사고, <b>" + esc(stopTxt) + "</b>면 자동 손절" + rolling +
+      ", 매매 시간대 " + sess + " — " + ovn + "합니다.<br>" +
+      "장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.";
   }
   /* 손절선 추천 칩 — 지금 입력값과 같으면 눌린 모양 */
   function tStopChips(){
@@ -3363,6 +3392,7 @@
   function tRender(){
     var d = T.data; if (!d) return;
     var s = d.settings, live = d.mode === "live";
+    tHeadHint(s);
     var paused = !!d.paused && !!d.enabled;
     var st = $("tstate"), lbl = $("tstatelabel"), sw = $("tswitch");
     st.className = "tstate " + (d.enabled ? (live ? "on-live" : "on-paper") : "off");
@@ -3380,7 +3410,7 @@
       sub += (live ? " · 💰 실전" : " · 🧪 가상");
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
     } else if (d.enabled){
-      var sessName = s.session_mode === "all" ? "통합장" : "정규장";
+      var sessName = s.session_mode === "reg_after" ? "09:00~20:00(프리 제외)" : "08:00~20:00(프리 포함)";
       sub = (live ? "💰 실전 · " : "🧪 가상 · ") + sessName + " · 손절 " + s.stop_pct + "% · " +
             s.eod_exit + " 정리";
       if (s.overnight_rule) sub += " · 🌙 D+1 마감";

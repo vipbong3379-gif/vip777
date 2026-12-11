@@ -7,8 +7,10 @@
   · 진입 필터 `⚡ 초단타 안전픽` 유지 (5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 <+3% +
     일봉 정배열 제외 + 거래대금 ≥ 3.6억).
   · **손절 기본 `-6%`** — `-3%` 는 다음날 아침 흔들림에 먼저 잘려 백테스트 승률이 떨어졌다.
-  · **매매 시간대 `통합장(08:00~20:00)` 기본** — 프리마켓(08:05~08:48 · NXT)·정규장(09:00~15:18 · KRX)·
-    애프터마켓(15:42~19:50 · NXT)을 한 세션처럼 이어서 매매한다(시간대에 따라 KRX/NXT 자동 라우팅).
+  · **매매 시간대 2종** — 둘 다 19:50 장마감 정리 · KRX 시장가 / NXT 최유리지정가 라우팅 동일.
+      `all`(기본) **08:00~20:00** — 프리마켓 08:05~08:48 · 정규장 09:00~15:18 · 애프터마켓 15:42~19:50.
+      `reg_after` **09:00~20:00** — 프리장은 빼고 정규장 09:00~15:18 · 애프터마켓 15:42~19:50.
+    옛 값 `reg`(프리 없이 정규장만)는 `reg_after` 로 읽는다.
   · **오버나잇 규칙 기본 ON** — 장마감(`eod_exit`, 통합장 19:50)에 당일 **마이너스** 종목은 정리하고,
     **애프터장 포착 · 당일 플러스 · 🔗 도미노 2+** 종목만 다음 날(`D+1 19:50`)까지 끌고 간다.
     **D+1 장마감에는 남은 포지션을 전량 정리**해 `D+2`(백테스트 평균 -6.69%)로 넘어가지 않는다.
@@ -62,7 +64,7 @@ DEFAULTS = {
     "budget_per_stock": 100000,     # 1종목당 매수 금액(원)
     "max_positions": 3,             # 최대 동시 보유 종목 수
     "stop_pct": -6.0,               # 손절 % (2026-12-11 확정 — -3% 는 아침 흔들림에 먼저 걸렸다)
-    "session_mode": "all",          # 매매 시간대: "all" 통합장(프리·정규·애프터) | "reg" 정규장
+    "session_mode": "all",          # 매매 시간대: "all" 08:00~20:00(프리 포함) | "reg_after" 09:00~20:00(프리 제외)
     "overnight_rule": True,         # 당일 마이너스는 장마감 정리 · 플러스/애프터/도미노2+ 는 D+1 까지
     "entry_start": "08:05",         # (session_mode 로 자동 결정) 매수 탐색 시작
     "entry_end": "19:50",           # (session_mode 로 자동 결정) 매수 탐색 종료
@@ -81,12 +83,19 @@ DEFAULTS = {
 }
 
 # 매매 시간대 — 모드별로 매수 창/장마감 시각이 함께 바뀐다
-SESSION_MODES = ("all", "reg")
+SESSION_MODES = ("all", "reg_after")
+# 옛 이름·별칭 — `reg`(예전 정규장만)·`no_pre` 는 09:00~20:00(정규+애프터)로 안전하게 읽는다
+SESSION_ALIASES = {"reg": "reg_after", "no_pre": "reg_after"}
 MODE_WINDOWS = {
-    # "all" = 통합장(프리 08:05~08:48 · 정규 09:00~15:18 · 애프터 15:42~19:50)
+    # "all" = 08:00~20:00 통합장(프리 08:05~08:48 · 정규 09:00~15:18 · 애프터 15:42~19:50)
     "all": {"entry_start": "08:05", "entry_end": "19:50", "eod_exit": "19:50"},
-    # "reg" = KRX 정규장만 (기존 동작)
-    "reg": {"entry_start": "09:15", "entry_end": "14:50", "eod_exit": "15:15"},
+    # "reg_after" = 09:00~20:00 정규+애프터(프리장 제외 · 정규 09:00~15:18 · 애프터 15:42~19:50)
+    "reg_after": {"entry_start": "09:00", "entry_end": "19:50", "eod_exit": "19:50"},
+}
+# 모드별로 실제 매수하는 세션 — 거래소는 ENTRY_SESSIONS 그대로(정규 KRX · 프리·애프터 NXT)
+MODE_SESSIONS = {
+    "all": ("pre", "reg", "after"),
+    "reg_after": ("reg", "after"),
 }
 
 # 매수 허용 창 — (이름, 시작, 끝, 거래소, 화면 표기)
@@ -256,6 +265,7 @@ def normalize_settings(raw):
     out["overnight_rule"] = _bool(raw.get("overnight_rule", DEFAULTS["overnight_rule"]))
     # 매매 시간대 — 세션 모드가 매수 창·장마감 시각을 정한다(파일의 옛 값은 모드에 맞춰 다시 계산)
     sm = str(raw.get("session_mode") or DEFAULTS["session_mode"]).strip().lower()
+    sm = SESSION_ALIASES.get(sm, sm)          # 옛 "reg" → "reg_after"(09:00~20:00)
     out["session_mode"] = sm if sm in SESSION_MODES else DEFAULTS["session_mode"]
     win = MODE_WINDOWS[out["session_mode"]]
     for k in TIME_KEYS:
@@ -346,6 +356,8 @@ def _ensure():
         # 🔧 설정 마이그레이션 — 예전 기본값(-3%)이 **그대로 저장돼 있으면** 확정 전략(-6%)으로 올린다
         #   (사용자가 직접 고른 다른 값은 그대로 존중한다)
         migrated = int((raw.get("settings") or {}).get("settings_version") or 1) < SETTINGS_VERSION
+        # 옛 `reg`(정규장만) → `reg_after`(09:00~20:00)로 옴긴 경우 화면에 한 번 알려 준다
+        legacy_sess = str((raw.get("settings") or {}).get("session_mode") or "").strip().lower() in SESSION_ALIASES
         if migrated and abs(float(settings["stop_pct"]) + 3.0) < 1e-9:
             settings["stop_pct"] = DEFAULTS["stop_pct"]
         st = _blank_state()
@@ -363,9 +375,14 @@ def _ensure():
             st["off_reason"] = "서버가 다시 시작돼 안전하게 OFF 로 돌려 뒀어요"
         # OFF 로 시작하니 ⏸️ 매수만 정지도 함께 풀어 둔다(다음 ON 은 정상 매수)
         settings["pause_new_buys"] = False
+        notes = []
         if migrated:
-            st["note"] = ("🔧 확정 전략으로 맞췄어요 — 손절 -6% · 통합장(08:00~20:00) · "
-                          "오버나잇 규칙(19:50 당일 마이너스 정리 · D+1 마감)")
+            notes.append("🔧 확정 전략으로 맞췄어요 — 손절 -6% · 통합장(08:00~20:00) · "
+                         "오버나잇 규칙(19:50 당일 마이너스 정리 · D+1 마감)")
+        if legacy_sess:
+            notes.append("🔀 매매 시간대를 09:00~20:00(정규+애프터 · 프리장 제외)로 옮겼어요")
+        if notes:
+            st["note"] = " · ".join(notes)
         if st.get("paper_cash") is None:
             st["paper_cash"] = float(settings["paper_cash"])
         sec = _blank_security()
@@ -609,11 +626,8 @@ def _next_window_text(now, s=None):
     """다음 매수 시간대를 짧게 — 예: `다음 15:42 애프터마켓`. 오늘 창이 다 지났으면 `오늘 매수 끝`."""
     s = s or settings()
     t = now.time()
-    if s.get("session_mode") == "all":
-        specs = [(a, b, lab) for _n, a, b, _ex, lab in ENTRY_SESSIONS]
-    else:
-        specs = [(_t(s["entry_start"], DEFAULTS["entry_start"]),
-                  _t(s["entry_end"], DEFAULTS["entry_end"]), "정규장")]
+    allow = MODE_SESSIONS.get(s.get("session_mode") or "all", MODE_SESSIONS["all"])
+    specs = [(a, b, lab) for name, a, b, _ex, lab in ENTRY_SESSIONS if name in allow]
     for a, b, lab in specs:
         if t < a:
             return f"다음 {a.strftime('%H:%M')} {lab.split(' ')[0]}"
@@ -1207,17 +1221,16 @@ def _check_daily_limit():
 
 # ================================================================= 매수
 def _entry_session(now, s=None):
-    """지금이 어느 매수 시간대인가 → (세션 이름, 거래소). 창 밖이면 ("", "")."""
+    """지금이 어느 매수 시간대인가 → (세션 이름, 거래소). 창 밖이면 ("", "").
+
+    `all` = 프리·정규·애프터 / `reg_after` = 정규·애프터(프리장 제외).
+    세션마다 거래소가 정해져 있어(정규 KRX · 프리·애프터 NXT) 모드와 상관없이 같은 규칙으로 라우팅된다.
+    """
     s = s or settings()
-    if s.get("session_mode") != "all":
-        t = now.time()
-        if (_t(s["entry_start"], DEFAULTS["entry_start"]) <= t
-                <= _t(s["entry_end"], DEFAULTS["entry_end"])):
-            return "reg", "KRX"
-        return "", ""
+    allow = MODE_SESSIONS.get(s.get("session_mode") or "all", MODE_SESSIONS["all"])
     t = now.time()
     for name, a, b, ex, _lab in ENTRY_SESSIONS:
-        if a <= t <= b:
+        if name in allow and a <= t <= b:
             return name, ex
     return "", ""
 
