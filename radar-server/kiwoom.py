@@ -12,6 +12,8 @@ radar-server 안에서 그대로 수행한다. `/chart` 라우트가 이 모듈�
         응답 키: stk_min_pole_chart_qry
 
 키움은 초당 호출 수를 제한하므로 모든 호출을 전역 간격(gap)으로 벌린다.
+게이트웨이가 간헐적으로 502/503/504 를 돌려주므로 **조회성 호출만** 0.5초 → 1.0초
+쉬고 최대 2회 다시 보낸다(실전 주문은 이중 주문 방지를 위해 재시도하지 않는다).
 """
 
 from __future__ import annotations
@@ -45,6 +47,12 @@ ACNT_API_ID = "kt00004"
 ORDR_PATH = "/api/dostk/ordr"
 BUY_API_ID = "kt10000"
 SELL_API_ID = "kt10001"
+
+
+# 🔁 게이트웨이 일시 오류 — 조회성 호출만 0.5초 → 1.0초 쉬고 최대 2회 다시 보낸다.
+#    (2026-12-11 오전 키움 게이트웨이에서 간헐적 HTTP 502 가 나와 보강)
+GATEWAY_RETRY_STATUS = (502, 503, 504)
+GATEWAY_RETRY_DELAYS = (0.5, 1.0)
 
 
 class KiwoomError(RuntimeError):
@@ -233,20 +241,48 @@ class Client:
         return tok
 
     # ------------------------------------------------------------------ call
-    def call(self, path, api_id, payload, cont_yn="N", next_key="", retry_auth=True):
+    def call(self, path, api_id, payload, cont_yn="N", next_key="", retry_auth=True,
+             retry_gateway=False):
+        """키움 REST 한 번 호출 → (응답 JSON, 헤더).
+
+        `retry_gateway=True` 면 **조회성** 호출에 한해 HTTP 502·503·504 와 일시적 연결
+        오류를 0.5초 → 1.0초 쉬고 **최대 2회** 다시 보낸다.
+        실전 주문(`kt10000` 매수 · `kt10001` 매도)은 응답을 못 받았을 때 다시 보내면
+        이중 주문이 될 수 있어 **재시도하지 않는다** — `_order_market` 이 False 로 못 박는다.
+        """
         tok = self.token()
         headers = {"authorization": "Bearer " + tok, "api-id": api_id,
                    "cont-yn": cont_yn or "N"}
         if next_key:
             headers["next-key"] = next_key
-        self._wait_turn()
-        try:
-            r = self._sess().post(self.base + path, json=payload, headers=headers, timeout=15)
-        except Exception as e:  # noqa: BLE001
-            raise KiwoomError(f"요청 실패: {type(e).__name__}")
-        if r.status_code in (401, 403) and retry_auth:
-            self.token(force=True)
-            return self.call(path, api_id, payload, cont_yn, next_key, retry_auth=False)
+        delays = list(GATEWAY_RETRY_DELAYS) if retry_gateway else []
+        attempt = 0
+        while True:
+            self._wait_turn()
+            try:
+                r = self._sess().post(self.base + path, json=payload, headers=headers, timeout=15)
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout,
+                    requests.exceptions.ChunkedEncodingError) as e:
+                if attempt < len(delays):        # 일시적 연결 오류도 조회성은 다시
+                    self.last_error = (f"{api_id} 연결 오류({type(e).__name__}) — "
+                                       f"재시도 {attempt + 1}/{len(delays)}")
+                    time.sleep(delays[attempt])
+                    attempt += 1
+                    continue
+                raise KiwoomError(f"요청 실패: {type(e).__name__}")
+            except Exception as e:  # noqa: BLE001
+                raise KiwoomError(f"요청 실패: {type(e).__name__}")
+            if r.status_code in (401, 403) and retry_auth:
+                self.token(force=True)
+                return self.call(path, api_id, payload, cont_yn, next_key,
+                                 retry_auth=False, retry_gateway=retry_gateway)
+            if r.status_code in GATEWAY_RETRY_STATUS and attempt < len(delays):
+                self.last_error = (f"{api_id} HTTP {r.status_code} — "
+                                   f"재시도 {attempt + 1}/{len(delays)}")
+                time.sleep(delays[attempt])
+                attempt += 1
+                continue
+            break
         try:
             j = r.json() or {}
         except Exception:  # noqa: BLE001
@@ -257,7 +293,8 @@ class Client:
             msg = str(j.get("return_msg") or "오류")[:200]
             if retry_auth and ("인증" in msg or "토큰" in msg or str(rc) == "3"):
                 self.token(force=True)
-                return self.call(path, api_id, payload, cont_yn, next_key, retry_auth=False)
+                return self.call(path, api_id, payload, cont_yn, next_key,
+                                 retry_auth=False, retry_gateway=retry_gateway)
             raise KiwoomError(msg, code=rc, status=r.status_code)
         return j, r.headers
 
@@ -265,7 +302,7 @@ class Client:
     def account_eval(self, qry_tp="0", dmst_stex_tp="KRX"):
         """kt00004 계좌평가현황 — 예수금(entr)·추정예탁자산·보유종목. 주문 없음."""
         body = {"qry_tp": str(qry_tp), "dmst_stex_tp": str(dmst_stex_tp)}
-        j, _hdr = self.call(ACNT_PATH, ACNT_API_ID, body)
+        j, _hdr = self.call(ACNT_PATH, ACNT_API_ID, body, retry_gateway=True)
         return j
 
     def _order_market(self, api_id, code, qty, dmst_stex_tp="KRX"):
@@ -278,7 +315,8 @@ class Client:
             raise KiwoomError(f"종목코드가 이상합니다: {code[:12]}")
         body = {"dmst_stex_tp": str(dmst_stex_tp), "stk_cd": code,
                 "ord_qty": str(q), "ord_uv": "", "trde_tp": "3", "cond_uv": ""}
-        j, _hdr = self.call(ORDR_PATH, api_id, body)
+        # ⚠️ 주문은 502 재시도 금지 — 응답을 못 받았다고 다시 보내면 이중 주문이 된다
+        j, _hdr = self.call(ORDR_PATH, api_id, body, retry_gateway=False)
         rc = j.get("return_code")
         if rc not in (None, 0, "0"):
             raise KiwoomError(str(j.get("return_msg") or "주문 거부")[:200], code=rc)
@@ -306,7 +344,7 @@ class Client:
         cont_yn, next_key = "N", ""
         complete = False
         for _ in range(max(1, int(pages))):
-            j, hdr = self.call(path, api_id, payload, cont_yn, next_key)
+            j, hdr = self.call(path, api_id, payload, cont_yn, next_key, retry_gateway=True)
             part = j.get(list_key)
             if isinstance(part, list):
                 rows.extend([x for x in part if isinstance(x, dict)])

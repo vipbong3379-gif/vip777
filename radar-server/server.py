@@ -155,7 +155,7 @@ def _relay_chart(body):
     if api_id == kiwoom.CHART_API_ID and path == kiwoom.CHART_PATH:
         rows = kiwoom_client().chart_pages(payload, pages, list_key)
         return {"ok": True, "rows": rows}, 200
-    j, _hdr = kiwoom_client().call(path, api_id, payload)
+    j, _hdr = kiwoom_client().call(path, api_id, payload, retry_gateway=True)
     return {"ok": True, "rows": j.get(list_key) or []}, 200
 
 

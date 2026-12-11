@@ -100,7 +100,8 @@ class FakeClient(kiwoom.Client):
     def token(self, force=False):
         return "fake-token"
 
-    def call(self, path, api_id, payload, cont_yn="N", next_key="", retry_auth=True):
+    def call(self, path, api_id, payload, cont_yn="N", next_key="", retry_auth=True,
+             retry_gateway=False):
         self.calls.append({"path": path, "api_id": api_id, "body": dict(payload),
                            "cont_yn": cont_yn, "next_key": next_key})
         idx = len(self.calls) - 1

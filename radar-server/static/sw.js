@@ -19,6 +19,17 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+self.addEventListener("notificationclick", (e) => {
+  // 📱 매수 체결 알림을 누르면 앱으로 돌아온다(열린 탭이 있으면 그 탭을 앞으로)
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({type: "window", includeUncontrolled: true}).then((list) => {
+      for (const c of list) if ("focus" in c) return c.focus();
+      if (self.clients.openWindow) return self.clients.openWindow("/");
+    })
+  );
+});
+
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;                       // POST(스캔·백테스트)는 손대지 않는다

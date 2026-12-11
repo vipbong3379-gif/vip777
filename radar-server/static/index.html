@@ -454,6 +454,35 @@
     gap:6px; margin-bottom:9px; letter-spacing:.01em}
   .tcard .ct em{font-style:normal; color:var(--accent); font-family:"JetBrains Mono",ui-monospace,monospace}
   .tcard .ct .dim{font-weight:600; color:var(--dim); font-size:10px}
+  /* 🔔 알림음 ON/OFF — 보유 현황 카드 머리 오른쪽 */
+  .tcard .ct .soundwrap{margin-left:auto; display:flex; align-items:center; gap:5px}
+  .soundbtn{border:1px solid var(--line2); background:var(--panel2); color:var(--dim);
+    font-family:inherit; font-size:10px; font-weight:800; padding:5px 8px; border-radius:8px;
+    cursor:pointer; white-space:nowrap; line-height:1}
+  .soundbtn[aria-checked="true"]{border-color:rgba(46,230,168,.55); background:rgba(46,230,168,.12);
+    color:var(--ok)}
+  .soundbtn.ghost{background:transparent; color:var(--dim)}
+  .soundbtn:active{transform:scale(.96)}
+  /* 🟢 매수 체결 토스트 — 화면 상단 고정 */
+  .ttoast{position:fixed; left:50%; top:calc(10px + env(safe-area-inset-top, 0px));
+    transform:translate(-50%, -160%); width:calc(100vw - 24px); max-width:420px;
+    display:flex; align-items:center; gap:9px; padding:11px 12px; border-radius:13px;
+    border:1px solid rgba(46,230,168,.75);
+    background:linear-gradient(180deg, #14322a, #0b1519);
+    box-shadow:0 12px 34px rgba(0,0,0,.65), 0 0 0 1px rgba(0,0,0,.35);
+    color:#eaf3ff; font-size:13px;   /* 라이트/다크 테마 모두에서 읽히게 고정색 */
+    font-weight:800; letter-spacing:-.01em;
+    z-index:9999; opacity:0; pointer-events:none;
+    transition:transform .28s ease, opacity .28s ease}
+  .ttoast.on{transform:translate(-50%, 0); opacity:1; pointer-events:auto}
+  .ttoast .ic{flex:0 0 auto; font-size:17px; line-height:1}
+  .ttoast .tx{flex:1 1 auto; min-width:0; line-height:1.35}
+  .ttoast .tx b{color:#5cffc0}
+  .ttoast .tst{color:#93a6bb; font-weight:600; font-size:11px}
+  .ttoast .x{flex:0 0 auto; width:26px; height:26px; border-radius:50%;
+    border:1px solid #33485f; background:#1a2530; color:#b8c6d8;
+    font-family:inherit; font-size:12px; line-height:1; padding:0; cursor:pointer}
+  @media (prefers-reduced-motion:reduce){ .ttoast{transition:none} }
   .tstate{border-radius:16px; padding:14px; margin-bottom:10px; border:1px solid var(--line2);
     background:linear-gradient(180deg, var(--panel2), var(--panel))}
   .tstate .row1{display:flex; align-items:center; gap:10px}
@@ -1046,6 +1075,18 @@
       </div>
     </div>
 
+    <div class="tcard" id="tposcard">
+      <div class="ct">📦 보유 현황 <em id="tposn">0</em>
+        <span class="soundwrap">
+          <button type="button" class="soundbtn" id="tsound" role="switch" aria-checked="true"
+                  aria-label="매수 알림음 켜짐 — 눌러서 끄기">🔔 알림음 ON</button>
+          <button type="button" class="soundbtn ghost" id="tsoundtest" aria-label="매수 알림음 테스트">테스트</button>
+        </span>
+      </div>
+      <div id="tpos"></div>
+      <div class="tsum" id="tsum"></div>
+    </div>
+
     <div class="tcard">
       <div class="ct">📡 최근 실시간 탐색 로그 <span class="dim" id="tfeedn">0</span></div>
       <div class="tfeed" id="tfeed"></div>
@@ -1127,12 +1168,6 @@
     </div>
 
     <div class="tcard">
-      <div class="ct">📦 보유 현황 <em id="tposn">0</em></div>
-      <div id="tpos"></div>
-      <div class="tsum" id="tsum"></div>
-    </div>
-
-    <div class="tcard">
       <div class="ct">🧾 오늘 매매 로그</div>
       <div id="tlog"></div>
     </div>
@@ -1153,6 +1188,12 @@
     9개 타임프레임(주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5 · 5↔3 · 3↔1) · 분봉은 키움 통합차트(KRX+NXT) 직접 수신<br>
     포착: 당일 처음 상위TF 종가가 MA(N)을 아래→위로 돌파 &amp; 하위TF 종가 &lt; MA(2N) · 당일 위→아래 재돌파·전일부터 위는 제외 · 참고용이며 투자 판단의 책임은 본인에게 있습니다.
   </footer>
+</div>
+
+<div class="ttoast" id="ttoast" role="status" aria-live="polite" aria-hidden="true">
+  <span class="ic" id="ttoastic">🟢</span>
+  <span class="tx" id="ttoasttx"></span>
+  <button class="x" id="ttoastx" type="button" aria-label="알림 닫기">✕</button>
 </div>
 
 <div class="sheet" id="sheet" aria-hidden="true">
@@ -1999,7 +2040,7 @@
     $("traderView").hidden = (S.view !== "trader");
     if (S.view === "watch") renderWatch();
     if (S.view === "bt") { if (!B.days.length) loadDays(); resumeBt(); renderBtResult(); }
-    if (S.view === "trader") tEnter(); else tLeave();
+    if (S.view === "trader"){ tAudioUnlock(); tEnter(); } else tLeave();
   }
 
   /* ---------------- 관심종목 ---------------- */
@@ -3089,7 +3130,9 @@
 
   /* ================= 🤖 자동매매 ================= */
   var T = {data:null, poll:null, tick:null, pendingLive:false, pendingOn:false, pinNeed:false,
-           dirty:false, arm:0, entryStart:null, nextAt:null, feedSig:""};
+           dirty:false, arm:0, entryStart:null, nextAt:null, feedSig:"",
+           sound:true, audio:null,                       /* 🔔 매수 체결 알림음 */
+           primed:false, buySeen:null, sellSeen:null, posSeen:null, toastTimer:null};
 
   function tErr(msg){
     var b = $("terr"); if (!b) return;
@@ -3111,7 +3154,7 @@
   function tLoad(silent){
     return api("GET", "trader/status").then(function(d){
       if (!d || !d.ok) throw new Error((d && d.error) || "상태를 못 받았어요");
-      T.data = d; tRender(); return d;
+      T.data = d; tWatchBuys(d); tRender(); return d;
     }).catch(function(e){
       if (!silent) tErr("자동매매 상태를 못 읽었어요: " + (e && e.message ? e.message : e));
     });
@@ -3508,13 +3551,162 @@
     tLoad();
     if (T.poll) clearInterval(T.poll);
     T.poll = setInterval(function(){
-      if (!document.hidden && S.view === "trader") tLoad(true);
+      /* 🤖 자동매매 탭이면 앱이 가려져 있어도 계속 받아 둔다 — 매수 체결을 폰 알림으로 보내야 해서 */
+      if (S.view === "trader") tLoad(true);
     }, 4000);
     if (!T.tick) T.tick = setInterval(tRadarTick, 1000);
   }
   function tLeave(){
     if (T.poll){ clearInterval(T.poll); T.poll = null; }
     if (T.tick){ clearInterval(T.tick); T.tick = null; }
+  }
+
+  /* ================= 🔔 매수 체결 알림음 ================= */
+  /* 외부 오디오 파일 없이 Web Audio 로 만드는 짧은 차임.
+     모바일 브라우저는 사용자가 화면을 직접 누른 뒤에만 소리를 허락하므로
+     🤖 자동매매 탭·ON 스위치·알림음 버튼을 누를 때 AudioContext.resume() 을 부른다. */
+  function tSoundUI(){
+    var b = $("tsound"); if (!b) return;
+    b.setAttribute("aria-checked", T.sound ? "true" : "false");
+    b.textContent = T.sound ? "🔔 알림음 ON" : "🔕 알림음 OFF";
+    b.setAttribute("aria-label", T.sound ? "매수 알림음 켜짐 — 눌러서 끄기"
+                                         : "매수 알림음 꺼짐 — 눌러서 켜기");
+  }
+  function tSoundPref(on){
+    T.sound = !!on;
+    try { localStorage.setItem("tsound", T.sound ? "1" : "0"); } catch(e){}
+    tSoundUI();
+  }
+  function tAudioCtx(){
+    if (T.audio) return T.audio;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { T.audio = new AC(); } catch(e){ T.audio = null; }
+    return T.audio;
+  }
+  function tAudioUnlock(force){
+    if (!T.sound && !force) return null;
+    var ctx = tAudioCtx();
+    if (ctx && ctx.state === "suspended" && ctx.resume){
+      try { ctx.resume(); } catch(e){}
+    }
+    return ctx;
+  }
+  function tTone(ctx, at, freq, dur, vol, type){
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type || "sine";
+    o.frequency.setValueAtTime(freq, at);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(at); o.stop(at + dur + 0.03);
+  }
+  function tChime(kind, force){
+    if (!T.sound && !force) return;
+    var ctx = tAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === "suspended" && ctx.resume){ try { ctx.resume(); } catch(e){} }
+    var t0 = ctx.currentTime + 0.03;
+    if (kind === "sell"){                                     /* 매도 = 짧은 1음(낮게) */
+      tTone(ctx, t0, 660, 0.16, 0.13, "triangle");
+      return;
+    }
+    /* 매수 체결 = 밝게 올라가는 2음 (G5 → C6) + 살짝 배음 */
+    tTone(ctx, t0, 784, 0.16, 0.18, "sine");
+    tTone(ctx, t0 + 0.15, 1046.5, 0.30, 0.20, "sine");
+    tTone(ctx, t0 + 0.15, 1568, 0.16, 0.05, "sine");
+  }
+  function tEvKey(e){
+    return [e.t || "", e.code || "", e.qty || "", e.ord_no || "",
+            e.pnl == null ? "" : e.pnl].join("|");
+  }
+
+  /* ================= 🟢 매수 체결 토스트(화면 상단 고정) ================= */
+  var TOAST_MS = 8000;                 /* 최소 8초 떠 있고, ✕ 로 바로 닫을 수 있다 */
+  function tToastHide(){
+    var box = $("ttoast");
+    if (T.toastTimer){ clearTimeout(T.toastTimer); T.toastTimer = null; }
+    if (!box) return;
+    box.classList.remove("on");
+    box.setAttribute("aria-hidden", "true");
+  }
+  function tToast(name, qty, price, preview){
+    var box = $("ttoast"), tx = $("ttoasttx");
+    if (!box || !tx) return;
+    tx.innerHTML = "매수 체결! <b>" + esc(name || "") + "</b> " + num(qty) + "주 · " +
+                   num(price) + "원" +
+                   (preview ? ' <span class="tst">(테스트)</span>' : "");
+    box.classList.add("on");
+    box.setAttribute("aria-hidden", "false");
+    if (T.toastTimer) clearTimeout(T.toastTimer);
+    T.toastTimer = setTimeout(tToastHide, TOAST_MS);
+  }
+  /* 테스트·미리보기용 표본 — 최근 매수 로그 → 보유 종목 순으로 쓴다 */
+  function tLastBuy(){
+    var ls = (T.data && T.data.log) || [];
+    for (var i = 0; i < ls.length; i++)
+      if (ls[i].side === "buy") return {name: ls[i].name, qty: ls[i].qty, price: ls[i].price};
+    var ps = (T.data && T.data.positions) || [];
+    if (ps.length) return {name: ps[0].name, qty: ps[0].qty, price: ps[0].entry_price};
+    return {name: "삼성전자", qty: 10, price: 9000};
+  }
+
+  /* ================= 📱 폰 알림(Notification API) ================= */
+  /* 권한은 사용자가 🔔 알림음 토글·테스트를 누르는 순간에만 물어본다(브라우저 정책) */
+  function tAskNotify(){
+    try {
+      if (!("Notification" in window)) return;
+      if (Notification.permission !== "default") return;
+      var p = Notification.requestPermission();
+      if (p && p.then) p.then(function(){}, function(){});
+    } catch(e){}
+  }
+  function tNotify(title, body){
+    try {
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      var opts = {body: body, icon: "/icon-192.png", badge: "/icon-192.png", tag: "radar-buy"};
+      /* 안드로이드 크롬은 new Notification() 이 막혀 있어 서비스 워커 알림을 먼저 시도한다.
+         둘 다 안 되는 환경(일부 인앱 브라우저)에서는 소리·토스트만 남고 예외는 내지 않는다. */
+      var sw = navigator.serviceWorker;
+      if (sw && sw.ready){
+        sw.ready.then(function(reg){
+          if (reg && reg.showNotification) return reg.showNotification(title, opts);
+          return new Notification(title, opts);
+        }).catch(function(){ try { new Notification(title, opts); } catch(e){} });
+        return;
+      }
+      new Notification(title, opts);
+    } catch(e){}
+  }
+  /* 폴링에서 '새로 생긴 매수'만 골라 알림음 1회 — 첫 상태는 기준점으로만 남긴다
+     (페이지를 처음 열었을 때 이미 보유 중이던 종목 때문에 울리지 않도록) */
+  function tWatchBuys(d){
+    var log = d.log || [], ps = d.positions || [], k, i, e;
+    var buys = {}, sells = {}, codes = {};
+    for (i = 0; i < log.length; i++){
+      e = log[i];
+      if (e.side === "buy") buys[tEvKey(e)] = e;
+      else if (e.side === "sell") sells[tEvKey(e)] = 1;
+    }
+    for (i = 0; i < ps.length; i++) codes[ps[i].code] = 1;
+    if (!T.primed){
+      T.buySeen = buys; T.sellSeen = sells; T.posSeen = codes; T.primed = true;
+      return;
+    }
+    var hit = null, freshSell = false;
+    for (k in buys) if (!T.buySeen[k] && !hit) hit = buys[k];          /* 가장 최근 새 매수 */
+    for (i = 0; i < ps.length && !hit; i++)                           /* 로그가 잘려도 보유 추가로 잡는다 */
+      if (!T.posSeen[ps[i].code])
+        hit = {name: ps[i].name, qty: ps[i].qty, price: ps[i].entry_price};
+    for (k in sells) if (!T.sellSeen[k]) freshSell = true;
+    T.buySeen = buys; T.sellSeen = sells; T.posSeen = codes;
+    if (hit){
+      tChime("buy");
+      tToast(hit.name, hit.qty, hit.price);
+      tNotify("⚡ 짝선 레이더 매수 체결",
+              (hit.name || "") + " " + num(hit.qty) + "주 · " + num(hit.price) + "원");
+    } else if (freshSell) tChime("sell");
   }
 
   /* ---------------- wiring ---------------- */
@@ -3554,6 +3746,7 @@
   $("tswitch").addEventListener("click", function(){
     var d = T.data; if (!d) return;
     tErr("");
+    tAudioUnlock();                       /* 🔊 사용자가 누른 이 순간에 오디오 잠금을 풀어 둔다 */
     if (!d.enabled && d.mode === "live"){
       if (!d.pin_configured){ tPinNeeded(); return; }
       T.pendingLive = false; T.pendingOn = true; tRender();
@@ -3651,6 +3844,18 @@
     tRender();
   });
   $("tpinsetbtn").addEventListener("click", tSetPin);
+  $("tsound").addEventListener("click", function(){
+    tSoundPref(!T.sound);
+    if (T.sound){ tAudioUnlock(); tChime("buy"); tAskNotify(); }   /* 켜면 확인음 + 폰 알림 권한 */
+  });
+  $("tsoundtest").addEventListener("click", function(){
+    tAudioUnlock(true);                  /* 알림음이 OFF 여도 테스트는 소리만 내 본다 */
+    tChime("buy", true);
+    tAskNotify();                        /* 테스트를 누른 이 순간 폰 알림 권한을 물어본다 */
+    var b = tLastBuy();
+    tToast(b.name, b.qty, b.price, true);  /* 미리보기 토스트 */
+  });
+  $("ttoastx").addEventListener("click", tToastHide);
   $("tpinedit").addEventListener("click", function(){
     var f = $("tpinform"); f.hidden = !f.hidden;
     if (!f.hidden){ var el = $("toldpin"); if (el) el.focus(); }
@@ -4449,6 +4654,8 @@
     var mb = $("mkts").querySelectorAll("button");
     for (var k = 0; k < mb.length; k++) mb[k].setAttribute("aria-pressed", mb[k].getAttribute("data-mkt") === S.market ? "true" : "false");
     syncConds();
+    try { T.sound = localStorage.getItem("tsound") !== "0"; } catch(e){}   /* 🔔 알림음 설정 복원 */
+    tSoundUI();
     setViewTab(S.view);
     syncScanUI();
     syncBtMode();
