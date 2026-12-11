@@ -451,11 +451,20 @@
   .tcard{background:var(--panel); border:1px solid var(--line); border-radius:14px;
     padding:12px 13px; margin-bottom:9px}
   .tcard .ct{font-size:12px; font-weight:800; color:var(--muted); display:flex; align-items:center;
-    gap:6px; margin-bottom:9px; letter-spacing:.01em}
+    flex-wrap:wrap; gap:6px; row-gap:6px; margin-bottom:9px; letter-spacing:.01em}
   .tcard .ct em{font-style:normal; color:var(--accent); font-family:"JetBrains Mono",ui-monospace,monospace}
   .tcard .ct .dim{font-weight:600; color:var(--dim); font-size:10px}
-  /* 🔔 알림음 ON/OFF — 보유 현황 카드 머리 오른쪽 */
-  .tcard .ct .soundwrap{margin-left:auto; display:flex; align-items:center; gap:5px}
+  /* 🔔 알림음 ON/OFF + 소리 종류 — 보유 현황 카드 머리 오른쪽 */
+  .tcard .ct .soundwrap{margin-left:auto; display:flex; align-items:center; flex-wrap:wrap;
+    justify-content:flex-end; gap:5px; row-gap:5px; min-width:0}
+  .selsel{position:relative; display:inline-flex; align-items:center; min-width:0; max-width:142px; flex:0 1 auto}
+  .selsel i{position:absolute; right:6px; top:50%; transform:translateY(-50%);
+    font-style:normal; font-size:8px; color:var(--dim); pointer-events:none}
+  .soundsel{appearance:none; -webkit-appearance:none; width:100%; min-width:0;
+    border:1px solid var(--line2); background:var(--panel2); color:var(--muted);
+    font-family:inherit; font-size:10px; font-weight:800; padding:5px 15px 5px 6px;
+    border-radius:8px; line-height:1; cursor:pointer; text-overflow:ellipsis; white-space:nowrap}
+  .soundsel:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
   .soundbtn{border:1px solid var(--line2); background:var(--panel2); color:var(--dim);
     font-family:inherit; font-size:10px; font-weight:800; padding:5px 8px; border-radius:8px;
     cursor:pointer; white-space:nowrap; line-height:1}
@@ -463,6 +472,10 @@
     color:var(--ok)}
   .soundbtn.ghost{background:transparent; color:var(--dim)}
   .soundbtn:active{transform:scale(.96)}
+  @media (max-width:560px){          /* 390px 폰: 알림음 줄은 머리 아랫줄로 내려 겹침 없이 */
+    .tcard .ct .soundwrap{flex:1 1 100%; margin-left:0; justify-content:flex-end}
+    .selsel{flex:1 1 auto; max-width:none}
+  }
   /* 🟢 매수 체결 토스트 — 화면 상단 고정 */
   .ttoast{position:fixed; left:50%; top:calc(10px + env(safe-area-inset-top, 0px));
     transform:translate(-50%, -160%); width:calc(100vw - 24px); max-width:420px;
@@ -1078,6 +1091,15 @@
     <div class="tcard" id="tposcard">
       <div class="ct">📦 보유 현황 <em id="tposn">0</em>
         <span class="soundwrap">
+          <span class="selsel">
+            <select class="soundsel" id="tsoundsel" aria-label="매수 체결 알림음 종류">
+              <option value="chime">🔔 맑은 차임</option>
+              <option value="coin">💰 코인 띠링</option>
+              <option value="dingdong">🎵 딩동댕</option>
+              <option value="alarm">🚨 강한 알람</option>
+              <option value="bell">📞 전화벨</option>
+            </select><i aria-hidden="true">▾</i>
+          </span>
           <button type="button" class="soundbtn" id="tsound" role="switch" aria-checked="true"
                   aria-label="매수 알림음 켜짐 — 눌러서 끄기">🔔 알림음 ON</button>
           <button type="button" class="soundbtn ghost" id="tsoundtest" aria-label="매수 알림음 테스트">테스트</button>
@@ -3131,7 +3153,8 @@
   /* ================= 🤖 자동매매 ================= */
   var T = {data:null, poll:null, tick:null, pendingLive:false, pendingOn:false, pinNeed:false,
            dirty:false, arm:0, entryStart:null, nextAt:null, feedSig:"",
-           sound:true, audio:null,                       /* 🔔 매수 체결 알림음 */
+           sound:true, audio:null, master:null,          /* 🔔 매수 체결 알림음 */
+           soundType:"chime",                            /* 선택한 알림음 종류 (tsound_type) */
            primed:false, buySeen:null, sellSeen:null, posSeen:null, toastTimer:null};
 
   function tErr(msg){
@@ -3566,22 +3589,56 @@
      모바일 브라우저는 사용자가 화면을 직접 누른 뒤에만 소리를 허락하므로
      🤖 자동매매 탭·ON 스위치·알림음 버튼을 누를 때 AudioContext.resume() 을 부른다. */
   function tSoundUI(){
-    var b = $("tsound"); if (!b) return;
-    b.setAttribute("aria-checked", T.sound ? "true" : "false");
-    b.textContent = T.sound ? "🔔 알림음 ON" : "🔕 알림음 OFF";
-    b.setAttribute("aria-label", T.sound ? "매수 알림음 켜짐 — 눌러서 끄기"
-                                         : "매수 알림음 꺼짐 — 눌러서 켜기");
+    var b = $("tsound");
+    if (b){
+      b.setAttribute("aria-checked", T.sound ? "true" : "false");
+      b.textContent = T.sound ? "🔔 알림음 ON" : "🔕 알림음 OFF";
+      b.setAttribute("aria-label", T.sound ? "매수 알림음 켜짐 — 눌러서 끄기"
+                                          : "매수 알림음 꺼짐 — 눌러서 켜기");
+    }
+    tSoundTypeUI();
   }
   function tSoundPref(on){
     T.sound = !!on;
     try { localStorage.setItem("tsound", T.sound ? "1" : "0"); } catch(e){}
     tSoundUI();
   }
+  /* 알림음 종류 프리셋 — 키는 localStorage('tsound_type')에 남는다 */
+  var SOUND_TYPES = {
+    chime:    "🔔 맑은 차임",
+    coin:     "💰 코인 띠링",
+    dingdong: "🎵 딩동댕",
+    alarm:    "🚨 강한 알람",
+    bell:     "📞 전화벨"
+  };
+  function tSoundTypeOK(k){
+    return typeof k === "string" && Object.prototype.hasOwnProperty.call(SOUND_TYPES, k);
+  }
+  function tSoundTypeUI(){
+    var s = $("tsoundsel"); if (!s) return;
+    s.value = tSoundTypeOK(T.soundType) ? T.soundType : "chime";
+  }
+  function tSoundTypePref(k){
+    T.soundType = tSoundTypeOK(k) ? k : "chime";
+    try { localStorage.setItem("tsound_type", T.soundType); } catch(e){}
+    tSoundTypeUI();
+  }
+  /* 출력단: master gain(0.92) → 컴프레서 → 스피커.
+     폰 작은 스피커에서도 크게 들리도록 게인을 크게 잡고, 컴프레서로 찌그러짐(클리핑)을 막는다. */
   function tAudioCtx(){
     if (T.audio) return T.audio;
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    try { T.audio = new AC(); } catch(e){ T.audio = null; }
+    try {
+      var ctx = new AC();
+      var comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -20; comp.knee.value = 22; comp.ratio.value = 4;
+      comp.attack.value = 0.003; comp.release.value = 0.2;
+      var master = ctx.createGain();
+      master.gain.value = 0.92;
+      master.connect(comp); comp.connect(ctx.destination);
+      T.master = master; T.audio = ctx;
+    } catch(e){ T.audio = null; T.master = null; }
     return T.audio;
   }
   function tAudioUnlock(force){
@@ -3593,14 +3650,53 @@
     return ctx;
   }
   function tTone(ctx, at, freq, dur, vol, type){
+    if (!ctx) return;
     var o = ctx.createOscillator(), g = ctx.createGain();
+    var dest = T.master || ctx.destination;
     o.type = type || "sine";
     o.frequency.setValueAtTime(freq, at);
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(vol, at + 0.015);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), at + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-    o.connect(g); g.connect(ctx.destination);
-    o.start(at); o.stop(at + dur + 0.03);
+    o.connect(g); g.connect(dest);
+    o.start(at); o.stop(at + dur + 0.02);
+  }
+  /* 매수 체결 프리셋 — 모두 800Hz~2400Hz 중·고음대(폰 스피커가 잘 울리는 대역) */
+  function tPlayPreset(ctx, t0, kind){
+    var i, f;
+    if (kind === "coin"){                                   /* 💰 오락실 동전 2연타 */
+      tTone(ctx, t0, 987.8, 0.07, 0.95, "square");
+      tTone(ctx, t0 + 0.07, 1318.5, 0.30, 0.9, "square");
+      tTone(ctx, t0 + 0.07, 1975.5, 0.10, 0.28, "sine");
+      return;
+    }
+    if (kind === "dingdong"){                               /* 🎵 딩-동-댕 3음 */
+      tTone(ctx, t0, 1318.5, 0.20, 0.9, "triangle");
+      tTone(ctx, t0 + 0.20, 1046.5, 0.20, 0.9, "triangle");
+      tTone(ctx, t0 + 0.40, 1568.0, 0.55, 0.95, "triangle");
+      tTone(ctx, t0 + 0.40, 2093.0, 0.28, 0.25, "sine");
+      return;
+    }
+    if (kind === "alarm"){                                  /* 🚨 삐빅-삐빅 ×2, 시끄러운 곳용 */
+      for (i = 0; i < 4; i++){
+        f = (i % 2 === 0) ? 1760 : 2093;
+        tTone(ctx, t0 + i * 0.16, f, 0.10, 0.95, "square");
+      }
+      tTone(ctx, t0 + 0.64, 1760, 0.22, 0.9, "square");
+      return;
+    }
+    if (kind === "bell"){                                   /* 📞 짧은 트릴 전화벨 */
+      for (i = 0; i < 9; i++){
+        f = (i % 2 === 0) ? 1568 : 1174.7;
+        tTone(ctx, t0 + i * 0.045, f, 0.05, 0.62 - i * 0.035, "triangle");
+      }
+      return;
+    }
+    /* 🔔 chime(기본) — 밝게 올라가는 3음 C6 → E6 → G6 + 살짝 배음 */
+    tTone(ctx, t0, 1046.5, 0.16, 0.85, "sine");
+    tTone(ctx, t0 + 0.13, 1318.5, 0.18, 0.9, "sine");
+    tTone(ctx, t0 + 0.27, 1568.0, 0.50, 0.95, "sine");
+    tTone(ctx, t0 + 0.27, 2093.0, 0.24, 0.30, "sine");
   }
   function tChime(kind, force){
     if (!T.sound && !force) return;
@@ -3608,14 +3704,12 @@
     if (!ctx) return;
     if (ctx.state === "suspended" && ctx.resume){ try { ctx.resume(); } catch(e){} }
     var t0 = ctx.currentTime + 0.03;
-    if (kind === "sell"){                                     /* 매도 = 짧은 1음(낮게) */
-      tTone(ctx, t0, 660, 0.16, 0.13, "triangle");
+    if (kind === "sell"){                  /* 매도 = 선택 종류와 구분되는 짧은 하강음 */
+      tTone(ctx, t0, 1318.5, 0.13, 0.9, "triangle");
+      tTone(ctx, t0 + 0.12, 880.0, 0.26, 0.9, "triangle");
       return;
     }
-    /* 매수 체결 = 밝게 올라가는 2음 (G5 → C6) + 살짝 배음 */
-    tTone(ctx, t0, 784, 0.16, 0.18, "sine");
-    tTone(ctx, t0 + 0.15, 1046.5, 0.30, 0.20, "sine");
-    tTone(ctx, t0 + 0.15, 1568, 0.16, 0.05, "sine");
+    tPlayPreset(ctx, t0, tSoundTypeOK(T.soundType) ? T.soundType : "chime");
   }
   function tEvKey(e){
     return [e.t || "", e.code || "", e.qty || "", e.ord_no || "",
@@ -3847,6 +3941,11 @@
   $("tsound").addEventListener("click", function(){
     tSoundPref(!T.sound);
     if (T.sound){ tAudioUnlock(); tChime("buy"); tAskNotify(); }   /* 켜면 확인음 + 폰 알림 권한 */
+  });
+  $("tsoundsel").addEventListener("change", function(){
+    tSoundTypePref(this.value);
+    tAudioUnlock(true);                  /* 고른 소리를 바로 1회 미리 들려준다 */
+    tChime("buy", true);
   });
   $("tsoundtest").addEventListener("click", function(){
     tAudioUnlock(true);                  /* 알림음이 OFF 여도 테스트는 소리만 내 본다 */
@@ -4655,6 +4754,8 @@
     for (var k = 0; k < mb.length; k++) mb[k].setAttribute("aria-pressed", mb[k].getAttribute("data-mkt") === S.market ? "true" : "false");
     syncConds();
     try { T.sound = localStorage.getItem("tsound") !== "0"; } catch(e){}   /* 🔔 알림음 설정 복원 */
+    try { var st = localStorage.getItem("tsound_type");                    /* 알림음 종류 복원 */
+          if (tSoundTypeOK(st)) T.soundType = st; } catch(e){}
     tSoundUI();
     setViewTab(S.view);
     syncScanUI();
