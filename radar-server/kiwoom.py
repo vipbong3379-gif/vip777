@@ -353,18 +353,25 @@ class Client:
 
     # --------------------------------------------------------- 주문 규격(KRX/NXT)
     #  키움 공식 「국내주식 거래제도 안내」(2026-09-14 개정) 기준
-    #    · KRX 정규장(09:00~15:30)  : 보통(지정가 0) · 시장가(3) · 최유리(6) · 최우선(7) …
-    #    · NXT 프리마켓(08:00~08:50): 보통(0) · 최유리(6) · 최우선(7) · GTP(40/46/47)
-    #    · NXT 애프터마켓(15:40~20:00): 보통(0) · 최유리(6) · 최우선(7) · 중간가 — **시장가 없음**
-    #  NXT 에 시장가(`trde_tp=3`)를 넣으면 `407022` 로 거부된다. 그래서 NXT 는
-    #  **최유리지정가(`trde_tp=6`, 상대 최우선호가로 즉시 체결 지향, ord_uv 불필요)** 를 쓴다.
+    #    · KRX 정규장(09:00~15:30)      : 보통(지정가 0) · 시장가(3) · 최유리(6) · 최우선(7) …
+    #    · NXT 프리마켓(08:00~08:50)    : 보통(0) · 최유리(6) · 최우선(7) · GTP(40/46/47)
+    #    · NXT 애프터마켓(15:40~20:00)  : 보통(0) · 최유리(6) · 최우선(7) · 중간가 — **시장가 없음**
+    #    · KRX 애프터마켓(16:00~20:00)  : NXT 와 동시 개장 · **시장가 없음** → 최유리(6)
+    #  NXT 에 시장가(`trde_tp=3`)를 넣으면 `407022` 로 거부된다. KRX 애프터마켓도 시장가가 없어
+    #  두 시장 모두 애프터마켓에서는 **최유리지정가(`trde_tp=6`, 상대 최우선호가로 즉시 체결 지향,
+    #  ord_uv 불필요)** 를 쓴다. → `after=True` 로 KRX 를 최유리지정가로 보낸다.
     #  (가격을 직접 넣어야 하면 `price=` 로 지정가(`trde_tp=0`)를 보낼 수 있다)
     EXCHANGES = ("KRX", "NXT", "SOR")
     NXT_TRDE_TP = "6"          # 최유리지정가 — NXT 전 시간대 허용
     KRX_TRDE_TP = "3"          # 시장가 — KRX 정규장
+    KRX_AFTER_TRDE_TP = "6"    # 최유리지정가 — KRX 애프터마켓(16:00~20:00, 시장가 없음)
 
-    def order_type(self, dmst_stex_tp="KRX", price=None):
-        """거래소 → (trde_tp, ord_uv). NXT 는 시장가가 없어 최유리지정가(6)를 쓴다."""
+    def order_type(self, dmst_stex_tp="KRX", price=None, after=False):
+        """거래소 → (trde_tp, ord_uv).
+
+        NXT 는 전 시간대 최유리지정가(6) — 시장가가 없다.
+        KRX 는 정규장이면 시장가(3), 애프터마켓(`after=True`, 16:00~20:00)이면 최유리지정가(6).
+        """
         ex = str(dmst_stex_tp or "KRX").strip().upper()
         if price not in (None, ""):
             try:
@@ -375,9 +382,11 @@ class Client:
                 return "0", str(int(p))          # 지정가(원 단위)
         if ex == "NXT":
             return self.NXT_TRDE_TP, ""          # 최유리지정가
-        return self.KRX_TRDE_TP, ""              # KRX·SOR 시장가
+        if after:
+            return self.KRX_AFTER_TRDE_TP, ""    # KRX 애프터마켓 — 최유리지정가(시장가 없음)
+        return self.KRX_TRDE_TP, ""              # KRX·SOR 정규장 시장가
 
-    def _order(self, api_id, code, qty, dmst_stex_tp="KRX", price=None):
+    def _order(self, api_id, code, qty, dmst_stex_tp="KRX", price=None, after=False):
         """주문 공통(kt10000/kt10001) — 주문번호(ord_no)를 돌려준다."""
         q = int(qty)
         if q < 1:
@@ -388,7 +397,7 @@ class Client:
         ex = str(dmst_stex_tp or "KRX").strip().upper()
         if ex not in self.EXCHANGES:
             raise KiwoomError(f"거래소 구분이 이상합니다: {ex[:8]}")
-        trde_tp, uv = self.order_type(ex, price)
+        trde_tp, uv = self.order_type(ex, price, after=after)
         body = {"dmst_stex_tp": ex, "stk_cd": code, "ord_qty": str(q),
                 "ord_uv": uv, "trde_tp": trde_tp, "cond_uv": ""}
         # ⚠️ 주문은 502 재시도 금지 — 응답을 못 받았다고 다시 보내면 이중 주문이 된다
@@ -401,13 +410,16 @@ class Client:
             raise KiwoomError(f"주문 응답에 주문번호가 없습니다: {str(j.get('return_msg') or '')[:120]}")
         return ord_no
 
-    def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None):
-        """kt10000 주식 매수 — KRX 시장가 · NXT 최유리지정가(NXT 는 시장가 미지원)."""
-        return self._order(BUY_API_ID, code, qty, dmst_stex_tp, price)
+    def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None, after=False):
+        """kt10000 주식 매수.
 
-    def sell_order(self, code, qty, dmst_stex_tp="KRX", price=None):
-        """kt10001 주식 매도 — KRX 시장가 · NXT 최유리지정가."""
-        return self._order(SELL_API_ID, code, qty, dmst_stex_tp, price)
+        KRX 정규장 시장가 · 애프터마켓(`after=True`) 최유리지정가 · NXT 최유리지정가(NXT 는 시장가 미지원).
+        """
+        return self._order(BUY_API_ID, code, qty, dmst_stex_tp, price, after=after)
+
+    def sell_order(self, code, qty, dmst_stex_tp="KRX", price=None, after=False):
+        """kt10001 주식 매도 — KRX 정규장 시장가 · 애프터마켓/NXT 최유리지정가."""
+        return self._order(SELL_API_ID, code, qty, dmst_stex_tp, price, after=after)
 
     # 옛 이름(시장가 전용) 그대로 쓰는 곳이 있어 남겨 둔다 — KRX 로 나간다
     def buy_market(self, code, qty, dmst_stex_tp="KRX"):

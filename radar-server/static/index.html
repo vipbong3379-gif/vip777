@@ -1145,12 +1145,12 @@
           <span class="domhint">(오버나잇 규칙을 끌 때만 적용)</span></span></label>
       <div class="tfield">
         <div class="flab">매매 시간대 <b id="tsesstext">08:00~20:00</b>
-          <span class="dim" id="tsessdim">— 프리 08:05 포함 · KRX/NXT 자동 라우팅</span></div>
+          <span class="dim" id="tsessdim">— 프리 08:05 포함 · 시간대별 KRX/NXT 자동 라우팅</span></div>
         <div class="tchips" id="tsesschips">
           <button type="button" data-sess="all">08:00~20:00<span>프리 08:05 · 정규 · 애프터 19:50</span></button>
           <button type="button" data-sess="reg_after">09:00~20:00<span>정규 09:00 · 애프터 19:50</span></button>
         </div>
-        <div class="thint" id="tsesshint">프리마켓 <b>08:05~08:48</b> · 정규장 <b>09:00~15:18</b> · 애프터마켓 <b>15:42~19:50</b>에 매수하고 <b>19:50</b>에 장마감 정리해요. 청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다.</div>
+        <div class="thint" id="tsesshint">프리마켓 <b>08:05~08:48</b>(NXT) · 정규장 <b>09:00~15:18</b>(KRX) · 애프터마켓 <b>15:42~19:50</b>에 매수하고 <b>19:50</b>에 장마감 정리해요. <b>16:00</b>부터는 KRX도 함께 열려 NXT 미상장 종목도 <b>KRX 최유리지정가</b>로 사고팔고, 그 전(15:42~15:59)은 NXT 상장 종목만 사요.</div>
       </div>
       <div class="pinrow" id="tsavepinrow" hidden>
         <label for="tsavepin">🔐 PIN (실전 설정 변경)</label>
@@ -3218,13 +3218,15 @@
       bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-sess") === cur ? "true" : "false");
     var isAll = cur !== "reg_after";
     $("tsesstext").textContent = isAll ? "08:00~20:00" : "09:00~20:00";
-    $("tsessdim").textContent = isAll ? "— 프리 08:05 포함 · KRX/NXT 자동 라우팅"
-                                      : "— 프리장 제외 · 정규+애프터 · KRX/NXT 자동 라우팅";
+    $("tsessdim").textContent = isAll ? "— 프리 08:05 포함 · 시간대별 KRX/NXT 자동 라우팅"
+                                      : "— 프리장 제외 · 정규+애프터 · 시간대별 KRX/NXT 자동 라우팅";
     $("tsesshint").innerHTML = isAll
-      ? "프리마켓 <b>08:05~08:48</b> · 정규장 <b>09:00~15:18</b> · 애프터마켓 <b>15:42~19:50</b>에 매수하고 " +
-        "<b>19:50</b>에 장마감 정리해요. 청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다."
-      : "프리장은 빼고 정규장 <b>09:00~15:18</b> · 애프터마켓 <b>15:42~19:50</b>에 매수하고 " +
-        "<b>19:50</b>에 장마감 정리해요. 청산은 시간대에 맞춰 <b>KRX 시장가 / NXT 최유리지정가</b>로 나갑니다.";
+      ? "프리마켓 <b>08:05~08:48</b>(NXT) · 정규장 <b>09:00~15:18</b>(KRX) · 애프터마켓 <b>15:42~19:50</b>에 매수하고 " +
+        "<b>19:50</b>에 장마감 정리해요. <b>16:00</b>부터는 KRX도 함께 열려 NXT 미상장 종목도 <b>KRX 최유리지정가</b>로 사고팔고, " +
+        "그 전(15:42~15:59)은 NXT 상장 종목만 사요."
+      : "프리장은 빼고 정규장 <b>09:00~15:18</b>(KRX) · 애프터마켓 <b>15:42~19:50</b>에 매수하고 " +
+        "<b>19:50</b>에 장마감 정리해요. <b>16:00</b>부터는 KRX도 함께 열려 NXT 미상장 종목도 <b>KRX 최유리지정가</b>로 사고팔고, " +
+        "그 전(15:42~15:59)은 NXT 상장 종목만 사요.";
   }
   /* 🤖 자동매매 제목 아래 설명 — 저장된 설정값을 그대로 반영(금액·손절·롤링·시간대·오버나잇) */
   function tHeadHint(s){

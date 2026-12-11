@@ -7,9 +7,12 @@
   · 진입 필터 `⚡ 초단타 안전픽` 유지 (10↔5·5↔3·3↔1 중 하나라도 첫 돌파 + 그 **직하위 3선 역배열**
     + 15·30·60 역배열 + 등락 <+3% + 일봉 정배열 제외 + 거래대금 ≥ 3.6억).
   · **손절 기본 `-6%`** — `-3%` 는 다음날 아침 흔들림에 먼저 잘려 백테스트 승률이 떨어졌다.
-  · **매매 시간대 2종** — 둘 다 19:50 장마감 정리 · KRX 시장가 / NXT 최유리지정가 라우팅 동일.
+  · **매매 시간대 2종** — 둘 다 19:50 장마감 정리 · 시간대별 거래소 라우팅 동일.
       `all`(기본) **08:00~20:00** — 프리마켓 08:05~08:48 · 정규장 09:00~15:18 · 애프터마켓 15:42~19:50.
       `reg_after` **09:00~20:00** — 프리장은 빼고 정규장 09:00~15:18 · 애프터마켓 15:42~19:50.
+    라우팅(2026-09-14 개정 제도): 프리 NXT 만 · 정규 KRX 시장가 ·
+      15:42~15:59 NXT 만(미상장 제외) · **16:00~19:50 KRX+NXT 동시** — NXT 상장은 NXT,
+      미상장(삼성전자우 등)은 **KRX 최유리지정가**로 사고 판다.
     옛 값 `reg`(프리 없이 정규장만)는 `reg_after` 로 읽는다.
   · **오버나잇 규칙 기본 ON** — 장마감(`eod_exit`, 통합장 19:50)에 당일 **마이너스** 종목은 정리하고,
     **애프터장 포착 · 당일 플러스 · 🔗 도미노 2+** 종목만 다음 날(`D+1 19:50`)까지 끌고 간다.
@@ -92,19 +95,23 @@ MODE_WINDOWS = {
     # "reg_after" = 09:00~20:00 정규+애프터(프리장 제외 · 정규 09:00~15:18 · 애프터 15:42~19:50)
     "reg_after": {"entry_start": "09:00", "entry_end": "19:50", "eod_exit": "19:50"},
 }
-# 모드별로 실제 매수하는 세션 — 거래소는 ENTRY_SESSIONS 그대로(정규 KRX · 프리·애프터 NXT)
+# 모드별로 실제 매수하는 세션 — 거래소는 세션·종목(NXT 상장 여부)으로 `_route()` 가 정한다
 MODE_SESSIONS = {
     "all": ("pre", "reg", "after"),
     "reg_after": ("reg", "after"),
 }
 
-# 매수 허용 창 — (이름, 시작, 끝, 거래소, 화면 표기)
+# 애프터마켓 16:00 부터는 **KRX 도 함께 개장**(2026-09-14 개정) — NXT 미상장 종목도 살 수 있다
+AFTER_BOTH_FROM = dt.time(16, 0)
+
+# 매수 허용 창 — (이름, 시작, 끝, 기본 거래소, 화면 표기)
+#   거래소는 종목별로 갈린다(NXT 상장 여부·시각) → `_route()`
 ENTRY_SESSIONS = (
     ("pre", dt.time(8, 5), dt.time(8, 48), "NXT", "프리마켓 08:00~08:50"),
     ("reg", dt.time(9, 0), dt.time(15, 18), "KRX", "정규장 09:00~15:30"),
     ("after", dt.time(15, 42), dt.time(19, 50), "NXT", "애프터마켓 15:40~20:00"),
 )
-# 주문(청산) 가능 시간 — 매수 창보다 조금 넓게 (NXT 08:00~08:50 / KRX 09:00~15:20 / NXT 15:40~20:00)
+# 주문(청산) 가능 시간 — 매수 창보다 조금 넓게 (NXT 08:00~08:50 / KRX 09:00~15:20 / NXT·KRX 15:40~20:00)
 ORDER_SESSIONS = (
     ("pre", dt.time(8, 0), dt.time(8, 50), "NXT"),
     ("reg", dt.time(9, 0), dt.time(15, 20), "KRX"),
@@ -852,6 +859,8 @@ def _pos_view(p, fresh=False):
         "tfs": p.get("tfs") or "",
         "sess": p.get("sess") or "",
         "exchange": p.get("exchange") or "",
+        "after": bool(p.get("after")),
+        "nxt": p.get("nxt"),
         "mode": p.get("mode") or "paper",
         "entry_at": p.get("entry_at"), "entry_day": p.get("entry_day"),
         "ord_no": p.get("ord_no") or "",
@@ -1073,7 +1082,7 @@ def _eod_reason(now, pos, s, ret=None):
 
     🎯 최종 전략(오버나잇 규칙 ON, 기본):
       · 어제 진입(=D+1) 포지션 → **장마감에 전량 정리** — D+2(백테스트 평균 -6.69%)로 넘기지 않는다.
-      · 오늘 진입 포지션 중 **애프터장(15:31~20:00) 포착 · 당일 플러스 · 🔗 도미노 2+** → 다음 날까지 보유
+      · 오늘 진입 포지션 중 **애프터장(15:42~20:00) 포착 · 당일 플러스 · 🔗 도미노 2+** → 다음 날까지 보유
       · 그 밖의 **당일 마이너스**(도미노 2+ 아님) → 당일 정리 (다음날 넘겨도 회복률이 났다)
     규칙 OFF 면 예전처럼 장마감 전량 청산(도미노 2+ & `hold_domino_overnight` 만 예외).
     """
@@ -1163,14 +1172,15 @@ def _exit_check(pos, price, now, s):
     if not why:
         return None
     live = (pos.get("mode") or "paper") == "live"
-    return _exit(pos, price, why, exchange=(_order_exchange(now) if live else None))
+    return _exit(pos, price, why, exchange=(_order_route(now, pos) if live else None))
 
 
 def _exit(pos, price, why, exchange=None):
     """포지션 하나를 청산한다(가상=장부 기록, 실전=주문).
 
     실전은 지금 주문이 나갈 수 있는 거래소로 보낸다 — 정규장은 KRX 시장가,
-    프리·애프터장은 NXT 최유리지정가(NXT 는 시장가가 없다). 주문 가능 시간이 아니면
+    프리·애프터장은 최유리지정가(NXT 는 시장가가 없다). **애프터마켓 16:00~19:50 에는
+    NXT 미상장 보유분도 KRX 최유리지정가로 청산**한다. 주문 가능 시간이 아니면
     (예: 08:50~09:00 · 15:20~15:40) 포지션을 남겨 두고 다음 감시 때 다시 본다.
     """
     qty = int(pos.get("qty") or 0)
@@ -1189,15 +1199,14 @@ def _exit(pos, price, why, exchange=None):
             _save()
         return None
     if mode == "live":
-        ex = exchange
-        if ex is None:
-            ex = _order_exchange(_now())
+        ex, after = exchange if exchange else _order_route(_now(), pos)
         if not ex:
             pos.pop("_selling", None)
             _note(f"{pos.get('name')} 청산 대기 — 지금은 주문 가능 시간이 아니에요 (다음 창에 다시)")
             return None
         try:
-            ord_no = client().sell_order(pos["code"], qty, dmst_stex_tp=ex)
+            ord_no = client().sell_order(pos["code"], qty, dmst_stex_tp=ex,
+                                         **({"after": True} if after else {}))
         except Exception as e:  # noqa: BLE001
             pos.pop("_selling", None)
             _log("error", code=pos.get("code"), name=pos.get("name"), qty=qty,
@@ -1236,10 +1245,10 @@ def _check_daily_limit():
 
 # ================================================================= 매수
 def _entry_session(now, s=None):
-    """지금이 어느 매수 시간대인가 → (세션 이름, 거래소). 창 밖이면 ("", "").
+    """지금이 어느 매수 시간대인가 → (세션 이름, 기본 거래소). 창 밖이면 ("", "").
 
     `all` = 프리·정규·애프터 / `reg_after` = 정규·애프터(프리장 제외).
-    세션마다 거래소가 정해져 있어(정규 KRX · 프리·애프터 NXT) 모드와 상관없이 같은 규칙으로 라우팅된다.
+    세션 이름만 정하고, **실제 거래소는 종목별로 `_route()` 가 정한다.**
     """
     s = s or settings()
     allow = MODE_SESSIONS.get(s.get("session_mode") or "all", MODE_SESSIONS["all"])
@@ -1250,17 +1259,56 @@ def _entry_session(now, s=None):
     return "", ""
 
 
-def _order_exchange(now=None):
-    """지금 주문이 나갈 수 있는 거래소(KRX/NXT). 주문 가능 시간이 아니면 "".
+def _route(sess, nxt, now):
+    """세션 + NXT 상장 여부 → (dmst_stex_tp, after). 살 수 없는 조합이면 (None, False).
+
+    2026-09-14 개정 제도의 실제 시간표:
+      · 프리(08:05~08:48)          NXT 만 → NXT 최유리지정가 · NXT 미상장은 제외
+      · 정규(09:00~15:18)          KRX    → 시장가 · 전 종목
+      · 애프터 15:42~15:59         NXT 만 → NXT 최유리지정가 · NXT 미상장은 제외
+      · 애프터 16:00~19:50         **KRX + NXT 동시** → NXT 상장은 NXT, 미상장은 KRX(`after=True` 최유리지정가)
+    `nxt=None`(모름)은 상장으로 본다 — 예전과 같은 해석(명시적 False 만 제외).
+    """
+    if not sess:
+        return None, False
+    if sess == "reg":
+        return "KRX", False
+    listed = nxt is not False
+    if sess == "pre":
+        return ("NXT", False) if listed else (None, False)
+    # after — 16:00 부터는 KRX 애프터마켓도 열려 NXT 미상장도 정상 매매
+    if now is not None and now.time() >= AFTER_BOTH_FROM:
+        return ("NXT", False) if listed else ("KRX", True)
+    return ("NXT", False) if listed else (None, False)
+
+
+def _order_route(now=None, pos=None):
+    """지금 청산 주문이 나갈 (거래소, after). 주문 가능 시간이 아니면 ("", False).
 
     청산은 매수 창보다 조금 넓게 본다(프리 08:00~08:50 · 정규 09:00~15:20 · 애프터 15:40~19:58).
     그 사이(08:50~09:00, 15:20~15:40)는 NXT 휴장·KRX 단일가라 주문을 내지 않는다.
+    애프터마켓 16:00 부터는 KRX 도 열려 **NXT 미상장 보유분은 KRX 최유리지정가로 청산**한다.
+    19:50 장마감 정리도 이 창 안이라 같은 규칙으로 나간다.
+    NXT 단독 시간대(프리 08:00~08:50 · 애프터 15:40~15:59)에는 NXT 미상장 보유분을 팔 수 없다 —
+    주문을 내지 않고 포지션을 들고 다음 창(정규장 또는 16:00~)까지 기다린다.
     """
-    t = (now or _now()).time()
-    for _name, a, b, ex in ORDER_SESSIONS:
+    now = now or _now()
+    t = now.time()
+    unlisted = pos is not None and pos.get("nxt") is False
+    for name, a, b, ex in ORDER_SESSIONS:
         if a <= t <= b:
-            return ex
-    return ""
+            if name == "after" and t >= AFTER_BOTH_FROM:
+                # KRX 애프터마켓도 열린 시간 — NXT 미상장은 KRX 최유리지정가로
+                return ("KRX", True) if unlisted else ("NXT", False)
+            if name in ("pre", "after") and unlisted:
+                return "", False          # NXT 단독 시간 — 미상장은 다음 창에
+            return ex, False
+    return "", False
+
+
+def _order_exchange(now=None):
+    """지금 주문이 나갈 수 있는 대표 거래소 이름(KRX/NXT). 주문 가능 시간이 아니면 ""."""
+    return _order_route(now)[0]
 
 
 def _in_entry_window(now):
@@ -1464,15 +1512,16 @@ def _default_scan(code, market):
 
 
 def _enter(now, cand, price, qty, j):
-    """한 종목 매수(가상=장부, 실전=현재 시간대 거래소로 주문). 중복 매수는 잠금 안에서 다시 확인한다.
+    """한 종목 매수(가상=장부, 실전=현재 시간대·종목에 맞는 거래소로 주문). 중복 매수는 잠금 안에서 다시 확인한다.
 
-    · 정규장(09:00~15:18)  → KRX 시장가
-    · 프리·애프터장(NXT)   → NXT 최유리지정가 — NXT 는 시장가 주문이 없다(407022 거부)
-    · NXT 미상장 종목(`nxt=false`)은 프리·애프터장에서 사지 않는다(정규장에만 산다)
+    · 정규장(09:00~15:18)          → KRX 시장가
+    · 프리(08:05~08:48)·애프터 초반(15:42~15:59) → NXT 최유리지정가 · NXT 미상장 종목은 제외
+    · 애프터마켓(16:00~19:50)      → KRX+NXT 동시 개장 — NXT 상장은 NXT, **미상장은 KRX 최유리지정가**
     """
     s = settings()
     code = str(cand["code"])
-    sess, exch = _entry_session(now, s)
+    sess, _default_ex = _entry_session(now, s)
+    exch, after = _route(sess, cand.get("nxt"), now)
     with _exec_lock:
         st = _state()
         if any(p.get("code") == code for p in st["positions"]):
@@ -1485,15 +1534,16 @@ def _enter(now, cand, price, qty, j):
         if cost > float(s["budget_per_stock"]) + 1e-6:
             return None                  # 1종목 금액 상한 넘김 — 안전상 매수 안 함
         mode = st.get("mode") or "paper"
-        if mode == "live" and exch == "NXT" and qty > 1:
-            # NXT 최유리지정가는 상대 최우선호가로 체결돼 판정가보다 조금 높을 수 있어 2% 여유
+        if sess and exch is None:
+            # NXT 단독 시간대(프리·애프터 초반)에는 NXT 미상장 종목을 사지 않는다 — 🧪 가상도 같은 규칙
+            when = "프리마켓" if sess == "pre" else "애프터마켓 초반(NXT 단독)"
+            _log("skip", code=code, name=cand.get("name"), price=round(float(price), 2),
+                 why=f"NXT 미상장 종목 — {when} 매수 제외", mode=mode)
+            return None
+        if mode == "live" and qty > 1 and (exch == "NXT" or after):
+            # 최유리호가로 체결돼 판정가보다 조금 높을 수 있어 2% 여유(NXT · KRX 애프터마켓)
             qty = max(1, int(float(s["budget_per_stock"]) // (float(price) * 1.02)))
             cost = float(price) * qty
-        if exch == "NXT" and cand.get("nxt") is False:
-            # 프리·애프터장은 NXT 상장 종목만 산다 — 🧪 가상도 같은 규칙(모의 성적이 실제와 같도록)
-            _log("skip", code=code, name=cand.get("name"), price=round(float(price), 2),
-                 why="NXT 미상장 종목 — 프리·애프터장 매수 제외", mode=mode)
-            return None
         ord_no = ""
         if mode == "paper":
             cash = float(st.get("paper_cash") or 0)
@@ -1503,12 +1553,14 @@ def _enter(now, cand, price, qty, j):
                 return None
             st["paper_cash"] = cash - cost
         else:
+            ex = exch or "KRX"          # 세션 밖 직접 호출(테스트 등)은 예전처럼 KRX
             try:
-                ord_no = client().buy_order(code, qty, dmst_stex_tp=exch or "KRX")
+                ord_no = client().buy_order(code, qty, dmst_stex_tp=ex,
+                                            **({"after": True} if after else {}))
             except Exception as e:  # noqa: BLE001
                 _log("error", code=code, name=cand.get("name"), qty=qty,
                      price=round(float(price), 2),
-                     why=f"매수 주문 실패({exch or 'KRX'}): {str(e)[:80]}", mode=mode)
+                     why=f"매수 주문 실패({ex}): {str(e)[:80]}", mode=mode)
                 _off(f"실전 매수 주문 오류 — {str(e)[:60]}")
                 return None
         pos = {
@@ -1517,7 +1569,8 @@ def _enter(now, cand, price, qty, j):
             "qty": int(qty), "entry_price": round(float(price), 2),
             "entry_at": now.isoformat(timespec="seconds"),
             "entry_day": now.strftime("%Y-%m-%d"),
-            "sess": sess, "exchange": exch if mode == "live" else "paper",
+            "sess": sess, "exchange": (exch or "KRX") if mode == "live" else "paper",
+            "after": bool(after), "nxt": cand.get("nxt"),
             "mode": mode, "domino": int(j.get("domino") or 0),
             "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
             "price": round(float(price), 2), "ret_pct": 0.0,

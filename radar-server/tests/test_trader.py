@@ -22,8 +22,9 @@
     상태 문구(다음 탐색 남은 초)·제외 사유·최근 20건 상한
 16) 🌙 오버나잇 규칙 — 19:50 당일 마이너스 정리 vs 플러스/애프터/도미노2+ 보유 · D+1 19:50 강제 청산
 17) 🔀 매매 시간대(`session_mode`) — 2종: 08:00~20:00(프리 포함)·09:00~20:00(정규+애프터) ·
-    프리장 제외 확인 · 시간대별 KRX/NXT 주문 라우팅 · NXT 미상장 종목 제외 ·
-    세션 사이 공백에는 주문하지 않음 · 19:50 장마감 정리 · 옛 `reg` → `reg_after` 마이그레이션
+    프리장 제외 확인 · 시간대별 KRX/NXT 주문 라우팅 · NXT 미상장 종목(프리·15:50 은 제외,
+    **16:00~19:50 은 KRX 최유리지정가**로 매수·청산) · 세션 사이 공백에는 주문하지 않음 ·
+    19:50 장마감 정리 · 옛 `reg` → `reg_after` 마이그레이션
 
 실행:  python3 tests/test_trader.py      (또는 pytest tests -q)
 """
@@ -629,6 +630,16 @@ def test_kiwoom_account_and_orders_mock():
     assert lb["trde_tp"] == "0" and lb["ord_uv"] == "71500", lb
     assert c6.order_type("KRX") == ("3", "") and c6.order_type("NXT") == ("6", "")
 
+    # --- KRX 애프터마켓(16:00~20:00) 규격: 시장가 없음 → 최유리지정가(trde_tp=6), dmst_stex_tp 는 KRX
+    assert c6.order_type("KRX", after=True) == ("6", ""), "KRX 애프터마켓은 시장가 미지원 → 최유리"
+    assert c6.buy_order("005930", 4, dmst_stex_tp="KRX", after=True) == "0000456"
+    ab = sess6.of("kt10000")[-1]["body"]
+    assert ab["dmst_stex_tp"] == "KRX" and ab["trde_tp"] == "6" and ab["ord_uv"] == "", ab
+    assert c6.sell_order("005930", 4, dmst_stex_tp="KRX", after=True) == "0000456"
+    sb2 = sess6.of("kt10001")[-1]["body"]
+    assert sb2["dmst_stex_tp"] == "KRX" and sb2["trde_tp"] == "6", sb2
+    assert c6.order_type("KRX") == ("3", ""), "after 를 안 주면 예전처럼 KRX 정규장 시장가"
+
     # --- 거부·주문번호 없음은 KiwoomError ---
     c4, _s4 = fake_client([TOKEN_ROUTE,
                            ("/api/dostk/ordr",
@@ -754,41 +765,84 @@ def test_live_session_routing_krx_nxt():
     print("  ✓ 실전 라우팅 — 프리·애프터 NXT(최유리) · 정규장 KRX(시장가) · 청산도 같은 규칙")
 
 
-def test_live_nxt_unlisted_skipped():
-    """NXT 미상장 종목은 프리·애프터장에서 사지 않는다(정규장에만 산다)."""
+def test_live_nxt_unlisted_after_1600_buys_krx_after():
+    """NXT 미상장(삼성전자우 등) — 08:20·15:50 NXT 단독엔 제외, **16:05·17:58 은 KRX 최유리지정가로 매수·청산**.
+
+    2026-09-14 개정 제도: KRX 애프터마켓(16:00~20:00)이 NXT 와 동시에 열려,
+    NXT 미상장 종목도 KRX 로 정상 매매할 수 있다(시장가가 없어 최유리지정가 `after=True`).
+    """
     calls = []
 
     class RouteClient:
-        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None):
-            calls.append((code, dmst_stex_tp))
+        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None, after=False):
+            calls.append(("buy", code, dmst_stex_tp, after))
             return "0000333"
 
-        def sell_order(self, *a, **k):
+        def sell_order(self, code, qty, dmst_stex_tp="KRX", price=None, after=False):
+            calls.append(("sell", code, dmst_stex_tp, after))
             return "0000334"
 
-    fresh(max_positions=1)
-    trader._client_factory = lambda: RouteClient()
-    pin = live_on()
-    trader._candidates_fn = lambda: [dict(cand("000007"), nxt=False)]
-    trader._scan_fn = lambda code, market: ultra_res(price=10000)
-    trader._price_fn = lambda code, market=None: 10000
-    trader.set_enabled(True, pin=pin)
-    assert trader._buy_pass(at(8, 20)) == [], calls
-    assert calls == [], "NXT 미상장 — 주문이 나가면 안 된다"
-    assert any(e["side"] == "skip" for e in trader.snapshot()["log"])
-    acts = trader._buy_pass(at(10, 0))                            # 정규장(KRX)에는 산다
-    assert len(acts) == 1 and calls == [("000007", "KRX")], calls
+    def unlisted_live():
+        fresh(max_positions=1)
+        trader._client_factory = lambda: RouteClient()
+        pin = live_on()
+        trader._candidates_fn = lambda: [dict(cand("000007"), nxt=False)]
+        trader._scan_fn = lambda code, market: ultra_res(price=10000)
+        trader._price_fn = lambda code, market=None: 10000
+        trader.set_enabled(True, pin=pin)
+        return pin
 
-    # 🧪 가상도 같은 규칙 — 모의 성적이 실제와 같도록 프리·애프터엔 사지 않는다
+    # ① 프리 08:20 — NXT 단독 → 제외
+    unlisted_live()
+    assert trader._buy_pass(at(8, 20)) == [] and calls == [], calls
+    assert any(e["side"] == "skip" and "NXT 미상장" in (e.get("why") or "")
+               for e in trader.snapshot()["log"]), trader.snapshot()["log"]
+    assert trader.snapshot()["count"] == 0
+
+    # ② 애프터 초반 15:50 — 아직 NXT 단독(15:42~15:59) → 제외
+    assert trader._buy_pass(at(15, 50)) == [] and calls == [], calls
+    assert trader.snapshot()["count"] == 0
+
+    # ③ 16:05 — KRX + NXT 동시 개장 → KRX 최유리지정가(after=True)로 정상 매수
+    acts = trader._buy_pass(at(16, 5))
+    assert len(acts) == 1 and calls[-1] == ("buy", "000007", "KRX", True), calls
+    pos = trader.snapshot()["positions"][0]
+    assert pos["sess"] == "after" and pos["exchange"] == "KRX" and pos["after"] is True, pos
+
+    # ④ 17:58 손절 — 보유분도 KRX 최유리지정가로 청산
+    trader._price_fn = lambda code, market=None: 9000               # -10% → 손절
+    acts = trader._sell_pass(at(17, 58))
+    assert len(acts) == 1 and calls[-1] == ("sell", "000007", "KRX", True), calls
+    assert trader.snapshot()["count"] == 0
+
+    # ⑤ 19:50 장마감(D+1 정리)도 같은 창(16:00~19:58) — KRX 최유리지정가로 청산
+    unlisted_live()
+    acts = trader._buy_pass(at(16, 5))
+    assert len(acts) == 1, acts
+    trader._state()["positions"][0]["entry_day"] = "2026-12-10"       # 어제 진입 = D+1
+    trader._price_fn = lambda code, market=None: 10100               # 플러스여도 D+1 은 정리
+    acts = trader._sell_pass(at(19, 50))
+    assert len(acts) == 1 and "D+1" in acts[0]["why"], acts
+    assert calls[-1] == ("sell", "000007", "KRX", True), calls
+
+    # ⑥ 🧪 가상도 같은 규칙 — 15:50 은 제외, 16:05 은 정상 매수(모의 성적이 실제와 같도록)
     fresh(max_positions=1)
     trader._candidates_fn = lambda: [dict(cand("000007"), nxt=False)]
     trader._scan_fn = lambda code, market: ultra_res(price=10000)
     trader._price_fn = lambda code, market=None: 10000
     trader.set_enabled(True)
-    assert trader._buy_pass(at(16, 0)) == [], "가상도 애프터장 NXT 미상장은 제외"
+    assert trader._buy_pass(at(15, 50)) == [], "NXT 단독 시간 — 가상도 제외"
     assert trader.snapshot()["count"] == 0
     assert trader._buy_pass(at(10, 0)), "가상 정규장은 산다"
-    print("  ✓ NXT 미상장 종목 — 프리·애프터장 매수 제외 · 정규장(KRX)에는 매수 · 가상도 동일")
+
+    fresh(max_positions=1)
+    trader._candidates_fn = lambda: [dict(cand("000007"), nxt=False)]
+    trader._scan_fn = lambda code, market: ultra_res(price=10000)
+    trader._price_fn = lambda code, market=None: 10000
+    trader.set_enabled(True)
+    assert trader._buy_pass(at(16, 5)), "가상도 16:00 이후 KRX 애프터마켓엔 산다"
+    assert trader.snapshot()["positions"][0]["exchange"] == "paper"
+    print("  ✓ NXT 미상장 — 08:20·15:50 제외 · 16:05·17:58·19:50 KRX 최유리지정가 매수·청산 · 가상도 동일")
 
 
 def test_live_no_order_between_sessions():
