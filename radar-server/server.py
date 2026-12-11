@@ -191,7 +191,10 @@ TV_COLS = (("today_tv_eok", "REAL"), ("avg60_tv_eok", "REAL"),
            ("daily_align", "TEXT"), ("align_ma5", "REAL"), ("align_ma20", "REAL"),
            ("align_ma60", "REAL"), ("chg", "REAL"), ("rec", "INTEGER"),
            # 🔗 도미노 연쇄·⚡ 초단타 안전픽 (옛 DB 는 아래 ALTER 로 채운다)
-           ("domino", "INTEGER"), ("domino_tfs", "TEXT"), ("ultra", "INTEGER"))
+           ("domino", "INTEGER"), ("domino_tfs", "TEXT"), ("ultra", "INTEGER"),
+           # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 스위치 OFF 모드(ultra_raw)와 배지용 값
+           ("ultra_raw", "INTEGER"), ("daily_support", "INTEGER"),
+           ("daily_gap_pct", "REAL"))
 RUN_COLS = (("mode", "TEXT"),)
 
 WATCH_DDL = """CREATE TABLE IF NOT EXISTS watchlist(
@@ -889,12 +892,22 @@ def htf_map(res):
 
 
 def chain_flags(res, tfs_list, chg, daily):
-    """🔗 도미노 연쇄·⚡ 초단타 안전픽 — 실시간 스캔·상세 공통 계산."""
+    """🔗 도미노 연쇄·⚡ 초단타 안전픽 — 실시간 스캔·상세 공통 계산.
+
+    ⚡ 안전픽은 두 값을 함께 준다:
+      `ultra`     = 🛡️ 일봉 60봉 바닥지지(-1.5%)까지 만족 (스위치 ON, 기본)
+      `ultra_raw` = 바닥지지 조건 없이 (스위치 OFF — 68건 모드, 배지로 구분)
+    """
     htf = htf_map(res)
     dom, dom_tfs = engine.domino_count(tfs_list)
-    ultra = engine.ultra_safe_ok(tfs_list, htf, chg, daily, res.get("today_tv_eok"))
+    gap = res.get("daily_gap_pct")
+    ultra, ultra_raw = engine.ultra_flags(tfs_list, htf, chg, daily,
+                                         res.get("today_tv_eok"), daily_gap=gap)
     return {"htf": htf, "domino": dom, "domino_tfs": dom_tfs,
-            "ultra": 1 if ultra else 0}
+            "ultra": 1 if ultra else 0, "ultra_raw": 1 if ultra_raw else 0,
+            "daily_gap_pct": gap,
+            "daily_support": (None if gap is None
+                              else (1 if engine.daily_gap_ok(gap) else 0))}
 
 
 def _detail_payload(res, code, name, market):
@@ -952,6 +965,9 @@ def _row_from_result(r, name, market, code):
     out["domino"] = flags["domino"]
     out["domino_tfs"] = ",".join(flags["domino_tfs"])
     out["ultra"] = flags["ultra"]
+    out["ultra_raw"] = flags["ultra_raw"]
+    out["daily_support"] = flags["daily_support"]
+    out["daily_gap_pct"] = flags["daily_gap_pct"]
     best = None
     for key in TF_KEYS:
         d = r.get(key)
@@ -983,9 +999,12 @@ def _store_row(c, run, row, detail=None):
             """INSERT OR REPLACE INTO rows
                (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
                 today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source,
-                daily_align,align_ma5,align_ma20,align_ma60,chg,rec,domino,domino_tfs,ultra)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            vals + (row.get("domino"), row.get("domino_tfs"), row.get("ultra")))
+                daily_align,align_ma5,align_ma20,align_ma60,chg,rec,domino,domino_tfs,ultra,
+                ultra_raw,daily_support,daily_gap_pct)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            vals + (row.get("domino"), row.get("domino_tfs"), row.get("ultra"),
+                    row.get("ultra_raw"), row.get("daily_support"),
+                    row.get("daily_gap_pct")))
     except sqlite3.OperationalError:
         # 옛 DB 에 새 열(domino·domino_tfs·ultra)이 없을 때 — 예전 열만으로 저장한다
         c.execute(
@@ -1308,11 +1327,14 @@ def api_load():
                 rows = c.execute(
                     """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
                               today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
-                              daily_align,chg,rec,domino,domino_tfs,ultra FROM rows
+                              daily_align,chg,rec,domino,domino_tfs,ultra,
+                              ultra_raw,daily_support,daily_gap_pct FROM rows
                        WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()
             except sqlite3.OperationalError:
                 # 옛 DB 에 새 열이 없을 때(ALTER 실패) — 예전 열만으로 읽고 새 값은 빈 값으로
-                rows = [dict(r, domino=None, domino_tfs=None, ultra=None) for r in c.execute(
+                rows = [dict(r, domino=None, domino_tfs=None, ultra=None,
+                             ultra_raw=None, daily_support=None, daily_gap_pct=None)
+                        for r in c.execute(
                     """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
                               today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
                               daily_align,chg,rec FROM rows
@@ -1334,6 +1356,9 @@ def api_load():
                 None if r["domino"] is None else int(r["domino"]),
                 r["domino_tfs"] or None,
                 None if r["ultra"] is None else int(r["ultra"]),
+                None if r["ultra_raw"] is None else int(r["ultra_raw"]),
+                None if r["daily_support"] is None else int(r["daily_support"]),
+                _num_out(r["daily_gap_pct"]),
             ))
         hits.sort(key=lambda x: (0 if any(h[5] for h in x[0]) else 1,
                                  0 if any(h[6] for h in x[0]) else 1,
@@ -1349,7 +1374,9 @@ def api_load():
             "partial": bool(partial or not run["finished"]),
             "today_count": sum(1 for h in hits if any(x[5] for x in h[0])),
             "ultra_count": sum(1 for h in hits if h[7] == 1),
-            "hits": [h[1] + [h[0], h[2], h[3], h[4], h[5], h[6], h[7]] for h in hits],
+            "ultra_raw_count": sum(1 for h in hits if h[8] == 1),
+            "hits": [h[1] + [h[0], h[2], h[3], h[4], h[5], h[6]] +
+                     [h[7], h[8], h[9], h[10]] for h in hits],
         }, has=True, watch=watch, modes=have, scan_state=_scan_state())
     except Exception as e:  # noqa: BLE001
         return jsonify(scan=None, has=False, error=str(e)[:120], watch=[])

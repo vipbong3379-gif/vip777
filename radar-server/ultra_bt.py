@@ -692,6 +692,15 @@ def daily_align_before(by, days, date_iso):
     return engine.ALIGN_MIX
 
 
+def daily_support_before(by, days, date_iso):
+    """🛡️ D 이전 완성 일봉으로 본 60봉 바닥지지(-1.5%) — `engine.daily_support` 와 같은 규칙.
+
+    반환: {daily_gap_pct, daily_prev_low, daily_recent_low, daily_support, daily_support_bars}
+    """
+    rows = [by[d] for d in days if d < date_iso]
+    return engine.daily_support(rows, today=date_iso)
+
+
 def _prev_next_close(by, days, date_iso):
     """(전일 종가, D+1 종가, D+1 날짜)."""
     prev = nxt = nxt_d = None
@@ -728,11 +737,13 @@ def sub_align_ok(series, lo_k, ts_):
 
 
 def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, daily=None,
-                 fee_pct=FEE_PCT, extra_dates=None, debug=False):
+                 fee_pct=FEE_PCT, extra_dates=None, debug=False,
+                 require_daily_support=True):
     """한 종목 → 이벤트 목록 + 진단.
 
     dates     : 이 종목이 대상 풀에 든 날짜(진입 후보일)
     extra_dates: 풀에는 없지만 같은 봉으로 같이 볼 날짜(없음)
+    require_daily_support : 🛡️ 일봉 60봉 바닥지지(-1.5%)를 안전픽 필수 조건으로 둘지 (기본 ON)
     반환: {"code","name","market","events":[…],"range":[min,max],"checked":n,"error"}
     """
     out = {"code": code, "name": name, "market": market, "events": [],
@@ -779,13 +790,16 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
         triggers.sort(key=lambda e: (e["end"], e["pair"][0]))
         prev_close, next_close, next_d = _prev_next_close(by, days, d)
         day_align = daily_align_before(by, days, d)
+        day_sup = daily_support_before(by, days, d)      # 🛡️ 일봉 60봉 바닥지지(-1.5%)
+        day_gap = day_sup["daily_gap_pct"]
         dbar = by.get(d)
         day_chg = None
         if dbar and prev_close:
             day_chg = round(_pct(dbar["c"], prev_close), 2)
         tv_day = (float(dbar["c"]) * float(dbar.get("v") or 0) / engine.E8) if dbar else None
         picked = {"ultra": False, "loose": False}
-        miss = {"sub": 0, "sub_ema": 0, "htf": 0, "chg": 0, "daily": 0, "tv": 0}
+        miss = {"sub": 0, "sub_ema": 0, "htf": 0, "chg": 0, "daily": 0, "support": 0,
+                "tv": 0}
         for ev in triggers:
             if picked["ultra"] and picked["loose"]:
                 break
@@ -821,6 +835,8 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             f_htf = all(htf.get(k) == engine.ALIGN_REV for k in ("15m", "30m", "60m"))
             f_chg = chg_entry is not None and chg_entry < engine.ULTRA_MAX_CHG
             f_daily = day_align in (engine.ALIGN_REV, engine.ALIGN_MIX)
+            # 🛡️ 일봉 60봉 바닥지지 — 스위치 ON(기본) 이면 -1.5% 안쪽이어야 안전픽
+            f_sup = (not require_daily_support) or engine.daily_gap_ok(day_gap)
             f_tv = tv_entry_eok >= engine.ULTRA_MIN_TV_EOK
             if sub_align != engine.ALIGN_REV:
                 miss["sub"] += 1
@@ -832,16 +848,19 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 miss["chg"] += 1
             elif not f_daily:
                 miss["daily"] += 1
+            elif not f_sup:
+                miss["support"] += 1
             elif not f_tv:
                 miss["tv"] += 1
-            kind = "ultra" if (f_sub and f_htf and f_chg and f_daily and f_tv) else \
-                   ("loose" if (f_sub and f_htf and f_chg and f_daily) else "")
+            kind = "ultra" if (f_sub and f_htf and f_chg and f_daily and f_sup and f_tv) else \
+                   ("loose" if (f_sub and f_htf and f_chg and f_daily and f_sup) else "")
             if debug:
                 out["triggers"].append({"date": d, "session": ses, "entry": hhmm(s1.ts[i0]),
                                         "tf": ev.get("tf"), "pair": ev["pair"],
                                         "sub": f_sub, "sub_align": sub_align,
                                         "sub_ema": sub_ema,
                                         "htf": f_htf, "chg": f_chg, "daily": f_daily,
+                                        "support": f_sup, "daily_gap": day_gap,
                                         "tv": f_tv, "kind": kind})
             if not kind or picked.get(kind):
                 continue
@@ -877,6 +896,9 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 "tv_entry_eok": round(tv_entry_eok, 2),
                 "tv_day_eok": round(tv_day, 2) if tv_day is not None else None,
                 "daily_align": day_align, "htf": htf,
+                "daily_gap_pct": day_gap,       # 🛡️ 최근 10봉 저가 / 앞 50봉 전저점 - 1 (%)
+                "daily_support": (None if day_gap is None
+                                  else engine.daily_gap_ok(day_gap)),
                 "sub_align": sub_align,      # 트리거 짝의 직하위 프레임(1·3·5분) 8가중 3선 배열
                 "sub_ema": sub_ema,          # 같은 프레임의 일반 EMA(5·20·60) 배열
                 "d1_date": next_d,
@@ -1062,7 +1084,7 @@ def resolve_dates(dates=None, days=5):
 
 
 def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None,
-        codes_only=None, save=True, fee_pct=FEE_PCT):
+        codes_only=None, save=True, fee_pct=FEE_PCT, require_daily_support=True):
     """세션별 초단타 시뮬 1회. report(phase=…, done=…, total=…, …) 로 진행률을 알린다."""
     t0 = time.time()
 
@@ -1098,7 +1120,8 @@ def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None
                     "partial": build_result(ds, acc.events, {"stopped": True})}
         try:
             r = process_code(code, name, market, cdates, pages=pages,
-                             gap_days=gap_days, fee_pct=fee_pct)
+                             gap_days=gap_days, fee_pct=fee_pct,
+                             require_daily_support=require_daily_support)
         except Exception as e:  # noqa: BLE001
             r = {"code": code, "name": name, "error": f"{type(e).__name__}: {str(e)[:60]}",
                  "events": [], "range": None}
@@ -1148,6 +1171,8 @@ def _main():  # pragma: no cover - 수동 실행용
     ap.add_argument("--pages", type=int, default=0, help="1분봉 페이지 수(0=자동)")
     ap.add_argument("--codes", default="", help="쉼표로 종목코드만 지정")
     ap.add_argument("--out", default="", help="결과 JSON 경로(생략하면 DATA_DIR/ultra_bt)")
+    ap.add_argument("--no-daily-support", action="store_true",
+                    help="🛡️ 일봉 60봉 바닥지지(-1.5%) 조건을 끈다(68건 모드)")
     args = ap.parse_args()
     dates = [d.strip() for d in args.dates.split(",") if d.strip()]
     codes = [c.strip() for c in args.codes.split(",") if c.strip()]
@@ -1156,7 +1181,8 @@ def _main():  # pragma: no cover - 수동 실행용
         print(json.dumps({"t": round(time.time(), 1), **kw}, ensure_ascii=False), flush=True)
 
     res = run(dates=dates or None, days=args.days, limit=args.limit,
-              pages=args.pages or None, report=rep, codes_only=codes or None)
+              pages=args.pages or None, report=rep, codes_only=codes or None,
+              require_daily_support=not args.no_daily_support)
     if args.out and res.get("ok"):
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False)

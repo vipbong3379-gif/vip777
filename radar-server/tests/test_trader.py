@@ -70,13 +70,22 @@ def fresh(**settings):
     return d
 
 
-def at(hh, mm, day=11):
-    return dt.datetime(2026, 12, day, hh, mm, tzinfo=KST)
+TODAY = trader._now().date()             # 테스트는 **실행한 날**을 기준으로 (날짜가 바뀌어도 깨지지 않게)
+PREV = TODAY - dt.timedelta(days=1)
+
+
+def at(hh, mm, day=None):
+    """테스트용 시각 — `day` 를 주지 않으면 오늘(KST). 날짜 객체도 받는다."""
+    d = day or TODAY
+    if isinstance(d, int):
+        d = dt.date(2026, 12, d)
+    return dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=KST)
 
 
 def ultra_res(price=10000, prev_close=9900, domino_tfs=(("10_5", "15_10"))):
     """engine.scan_stock 결과 모양 — ⚡ 초단타 안전픽 조건을 모두 만족."""
     res = {"price": price, "prev_close": prev_close, "daily_align": "rev",
+           "daily_gap_pct": 2.0,        # 🛡️ 일봉 60봉 바닥지지(전저점 대비 +2%)
            "today_tv_eok": 12.0, "last_time": "09:30", "source": "test"}
     for key, _lab, _h, _l in engine.TF_SPECS:
         res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
@@ -253,7 +262,7 @@ def test_session_reg_after_eod_19_50_matches_all():
     assert s["overnight_rule"] is True
     # 19:49 에는 아직 정리하지 않고, 19:50 에 당일 마이너스는 정리
     pos = {"code": "000001", "name": "가짜종목", "qty": 1, "entry_price": 10000,
-           "entry_day": "2026-12-11", "sess": "reg", "mode": "paper", "domino": 1}
+           "entry_day": TODAY.isoformat(), "sess": "reg", "mode": "paper", "domino": 1}
     assert trader._eod_reason(at(19, 49), pos, s, -1.0) == ""
     why = trader._eod_reason(at(19, 50), pos, s, -1.0)
     assert why and "19:50" in why, why
@@ -473,12 +482,12 @@ def test_d_plus_1_eod_forced_exit():
     trader._candidates_fn = lambda: [cand("000005")]
     trader._price_fn = lambda code, market=None: 10000
     trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=())
-    on(now=at(9, 30, day=10))
+    on(now=at(9, 30, day=PREV))
     trader.set_enabled(True)
-    trader._buy_pass(at(9, 30, day=10))                          # 어제(D+0) 진입
-    assert trader.snapshot()["positions"][0]["entry_day"] == "2026-12-10"
+    trader._buy_pass(at(9, 30, day=PREV))                        # 어제(D+0) 진입
+    assert trader.snapshot()["positions"][0]["entry_day"] == PREV.isoformat()
     trader._price_fn = lambda code, market=None: 10800           # +8% — 그래도 정리
-    acts = trader._sell_pass(at(19, 51, day=11))
+    acts = trader._sell_pass(at(19, 51, day=TODAY))
     assert len(acts) == 1, acts
     assert "D+1 장마감 정리" in acts[0]["why"], acts[0]
     assert trader.snapshot()["count"] == 0, "D+2 로 넘어가는 포지션은 없다"
@@ -492,12 +501,12 @@ def test_d_plus_1_stop_still_works():
     trader._price_fn = lambda code, market=None: 10000
     trader._scan_fn = lambda code, market: ultra_res(price=10000, domino_tfs=())
     trader.set_enabled(True)
-    trader._buy_pass(at(9, 30, day=10))
-    trader._state()["positions"][0]["entry_day"] = "2026-12-10"      # 어제 진입으로 바꿔 둠
-    trader._state()["day"] = "2026-12-11"
+    trader._buy_pass(at(9, 30, day=PREV))
+    trader._state()["positions"][0]["entry_day"] = PREV.isoformat()   # 어제 진입으로 바꿔 둠
+    trader._state()["day"] = TODAY.isoformat()
     trader._save()
     trader._price_fn = lambda code, market=None: 9300            # -7%
-    acts = trader._sell_pass(at(10, 0, day=11))
+    acts = trader._sell_pass(at(10, 0, day=TODAY))
     assert len(acts) == 1 and "손절" in acts[0]["why"], acts
     print("  ✓ D+1 낮에도 -6% 손절은 그대로 돈다")
 
@@ -821,7 +830,7 @@ def test_live_nxt_unlisted_after_1600_buys_krx_after():
     unlisted_live()
     acts = trader._buy_pass(at(16, 5))
     assert len(acts) == 1, acts
-    trader._state()["positions"][0]["entry_day"] = "2026-12-10"       # 어제 진입 = D+1
+    trader._state()["positions"][0]["entry_day"] = PREV.isoformat()       # 어제 진입 = D+1
     trader._price_fn = lambda code, market=None: 10100               # 플러스여도 D+1 은 정리
     acts = trader._sell_pass(at(19, 50))
     assert len(acts) == 1 and "D+1" in acts[0]["why"], acts

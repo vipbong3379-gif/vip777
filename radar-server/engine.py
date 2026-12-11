@@ -1411,7 +1411,8 @@ def ultra_trigger_ok(tfs, htf):
             if p["line"] == ALIGN_REV and p["ema"] == EMA_BEAR]
 
 
-def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True):
+def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True,
+                  daily_gap=None, require_daily_support=True):
     """⚡ 초단타 안전픽 판정 (실시간 스캔·백테스트 공통).
 
     tfs          : 포착된 타임프레임 라벨 목록 (당일 첫 돌파만 hits 에 들어온다)
@@ -1420,11 +1421,16 @@ def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True):
     chg          : 당일 등락률(%)
     daily        : 일봉 배열('rev'|'fwd'|'mix'|None)
     today_tv_eok : 당일 거래대금(억원)
+    daily_gap    : `daily_support()` 의 `daily_gap_pct` — 최근 10봉 저가 / 앞 50봉 전저점 - 1 (%)
+    require_daily_support : 🛡️ 일봉 60봉 바닥지지(-1.5%) 스위치 (**기본 ON**)
+                   ON  이면 `daily_gap >= -1.5` 여야 통과(부족·판정 불가는 차단)
+                   OFF 이면 이 조건 없이 통과(68건 모드) — 배지로만 구분한다
 
     조건: ① 10↔5·5↔3·3↔1 중 하나라도 당일 첫 돌파 + **그 직하위 8가중 3선 역배열
             + 그 직하위 일반 EMA(5·20·60) 역배열**
           ② 15·30·60분 모두 8가중 역배열 ③ 당일 등락 < +3.0%
           ④ 일봉 정배열 제외(역배열·혼조) ⑤ 당일 거래대금 3.6억↑
+          ⑥ 🛡️ 일봉 60봉 바닥지지 -1.5% (스위치 ON 일 때)
     """
     if not today_break:
         return False
@@ -1434,6 +1440,9 @@ def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True):
         if (htf or {}).get(t) != ALIGN_REV:
             return False
     if daily not in (ALIGN_REV, ALIGN_MIX):      # 정배열·판정 불가는 제외
+        return False
+    # 🛡️ 일봉 60봉 바닥지지 — 스위치 ON 이면 최근 10봉 저가가 전저점 대비 -1.5% 안쪽이어야 한다
+    if require_daily_support and not daily_gap_ok(daily_gap):
         return False
     try:
         c = float(chg)
@@ -1481,6 +1490,96 @@ def daily_align(bars_day):
         "ma60": round(ma60, 2) if ma60 is not None else None,
         "align_bars": len(closes),
     }
+
+
+# ------------------------------------------- 🛡️ 일봉 60봉 바닥지지(전저점)
+#  시뮬레이션 `report_r4_relax.md` ②-a 와 같은 정의:
+#    전저점 = 앞 50봉(최근 10봉 눌림 제외) 최저 **저가**
+#    최근저 = 최근 10봉 최저 저가
+#    갭(%)  = 최근저 / 전저점 - 1   →  `갭 >= -1.5` 면 "바닥지지"
+#  기준은 **저가(low)** 이고, 진입일 봉(오늘 봉)은 완성봉이 아니므로 빼고 센다.
+SUPPORT_BARS = 60          # 창 길이 — 앞 50봉 + 최근 10봉
+SUPPORT_NEAR = 10          # 최근 눌림 구간
+SUPPORT_GAP_MIN = -1.5     # 허용 오차(%) — 이보다 더 깨졌으면 전저점이탈
+
+
+def _daily_low(b):
+    """일봉 한 개의 기준 저가 — 저가가 없거나 0이면 종가로 대신한다(야후·통합차트 모두 l 을 준다)."""
+    try:
+        low = float(b.get("l") or 0.0)
+    except (TypeError, ValueError):
+        low = 0.0
+    if low > 0:
+        return low
+    try:
+        return float(b.get("c") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def daily_support(bars_day, today=None):
+    """🛡️ 일봉 60봉 바닥지지 판정 — `report_r4_relax.md` 규칙4(②-a -1.5%) 그대로.
+
+    bars_day : 일봉 [{t,o,h,l,c,v}] (오름차순)
+    today    : 진입일(`datetime.date`). 이 날 봉은 완성봉이 아니라서 뺀다.
+               None 이면 **KST 오늘**. 60봉 미만이면 판정 불가(`daily_support=None`).
+
+    반환: {daily_gap_pct, daily_prev_low, daily_recent_low,
+           daily_support(bool|None), daily_support_bars(실제로 센 완성봉 수)}
+    판정 불가면 `daily_support=None` — 화면에는 `—`, 안전픽은 스위치 ON 일 때 차단된다.
+    """
+    rows = [b for b in (bars_day or []) if b.get("t") is not None]
+    cut = today or _day(int(time.time()))
+    try:
+        if isinstance(cut, str):
+            cut = _dt.date.fromisoformat(cut[:10])
+        rows = [b for b in rows if _day(int(b["t"])) < cut]
+    except Exception:  # noqa: BLE001
+        pass
+    out = {"daily_gap_pct": None, "daily_prev_low": None, "daily_recent_low": None,
+           "daily_support": None, "daily_support_bars": len(rows)}
+    if len(rows) < SUPPORT_BARS:
+        return out
+    lows = [v for v in (_daily_low(b) for b in rows) if v > 0]
+    if len(lows) < SUPPORT_BARS:          # 저가·종가가 모두 비어 있는 봉이 섞인 경우
+        out["daily_support_bars"] = len(lows)
+        return out
+    prev_low = min(lows[-SUPPORT_BARS:-SUPPORT_NEAR])
+    recent_low = min(lows[-SUPPORT_NEAR:])
+    if prev_low <= 0:
+        return out
+    gap = (recent_low / prev_low - 1.0) * 100.0
+    out.update({
+        "daily_gap_pct": round(gap, 2),
+        "daily_prev_low": round(prev_low, 2),
+        "daily_recent_low": round(recent_low, 2),
+        "daily_support": bool(gap >= SUPPORT_GAP_MIN - 1e-9),
+    })
+    return out
+
+
+def daily_gap_ok(gap):
+    """🛡️ 바닥지지 통과 여부 — `gap >= -1.5`. 판정 불가(None)·숫자 아님은 False.
+
+    데이터가 모자란 신규상장주는 기존 일봉 배열(`daily_align=None`)과 같은 방식으로
+    **차단**한다(안전한 쪽). 스위치를 끄면 이 조건 없이 통과한다.
+    (부동소수 오차로 정확히 -1.5 가 -1.5000000000000013 이 되는 것을 막는 여유 1e-9)
+    """
+    try:
+        return float(gap) >= SUPPORT_GAP_MIN - 1e-9
+    except (TypeError, ValueError):
+        return False
+
+
+def ultra_flags(tfs, htf, chg, daily, today_tv_eok=None, today_break=True, daily_gap=None):
+    """안전픽 두 모드 — (스위치 ON 결과, 스위치 OFF 결과)를 한 번에.
+
+    화면은 ON 결과로 거르고, OFF 로 돌리면 배지(🛡️/⚠️)로 구분해 보여 준다.
+    """
+    base = ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok, today_break,
+                         daily_gap=daily_gap, require_daily_support=False)
+    strict = bool(base) and daily_gap_ok(daily_gap)
+    return bool(strict), bool(base)
 
 
 def chg_pct(price, prev_close):
@@ -1663,6 +1762,7 @@ def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
     if tv:
         out.update(tv)
     out.update(daily_align(bars["1d"]))
+    out.update(daily_support(bars["1d"]))      # 🛡️ 일봉 60봉 바닥지지(-1.5%)
     _prices(out, bars)
     return _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo")
 
@@ -1695,6 +1795,7 @@ def scan_kiwoom(code, market, timeout=4.5, chart_points=0, deadline=None,
     if tv:
         out.update(tv)
     out.update(daily_align(bars["1d"]))
+    out.update(daily_support(bars["1d"]))      # 🛡️ 일봉 60봉 바닥지지(-1.5%)
     _prices(out, bars)
     return _run_plan(out, bars, chart_points, chart_if_hits, mode="kiwoom")
 

@@ -265,6 +265,8 @@ class Book:
         self.series = {tf: Series(tf) for tf in (1, 3, 5, 10, 15, 30, 60)}
         self.daily = []                 # [{"t","o","h","l","c","v"}] 최근 120일
         self.daily_align = None         # rev / fwd / mix / None
+        self.daily_gap_pct = None       # 🛡️ 최근 10봉 저가 / 앞 50봉 전저점 - 1 (%)
+        self.daily_support = None       # 🛡️ 바닥지지(-1.5%) True/False/None(판정 불가)
         self.price = None
         self.chg = None
         self.tv_eok = None
@@ -488,15 +490,18 @@ class Feed:
                 b.series[30].extend(engine.aggregate2(b.series[15].rows()))
 
     def set_daily(self, code, bars):
-        """일봉(최근 60~120개) — 일봉 배열(5·20·60일선) 판정에 쓴다."""
+        """일봉(최근 60~120개) — 일봉 배열(5·20·60일선)·바닥지지 판정에 쓴다."""
         code = kiwoom.clean_code(code)
         if not code:
             return
         rows = [b for b in (bars or []) if isinstance(b, dict) and b.get("c")]
+        sup = engine.daily_support(rows)        # 오늘 봉은 완성봉이 아니라 뺀다
         with self._lock:
             b = self._book(code)
             b.daily = rows[-120:]
             b.daily_align = engine.daily_align(b.daily)["daily_align"]
+            b.daily_gap_pct = sup["daily_gap_pct"]
+            b.daily_support = sup["daily_support"]
 
     def loaded(self, code=None):
         """과거 봉이 심어진 종목 수(또는 그 종목이 준비됐는지)."""
@@ -562,6 +567,8 @@ class Feed:
             tv_eok = b.tv_eok
             prev = b.prev_close()
             daily_align = b.daily_align
+            daily_gap = b.daily_gap_pct if b.daily_gap_pct is not None \
+                else engine.daily_support(b.daily)["daily_gap_pct"]
             tick_at = b.tick_at
         if not price:
             return None
@@ -579,6 +586,9 @@ class Feed:
                 data[tf] = b.series[tf].rows()
         res = {"code": code, "source": "ws", "price": float(price),
                "prev_close": prev, "daily_align": daily_align,
+               "daily_gap_pct": daily_gap,
+               "daily_support": (None if daily_gap is None
+                                 else engine.daily_gap_ok(daily_gap)),
                "today_tv_eok": tv_eok, "chg": chg, "errors": [],
                "last_time": time.strftime("%H:%M:%S", time.localtime(tick_at or now_ts)),
                "bars": {str(tf): len(v) for tf, v in data.items()}}

@@ -76,6 +76,7 @@ DEFAULTS = {
     "rolling_trigger_pct": 5.0,     # 📈 +5% 닿으면 롤링(트레일링) 익절 감시 시작 — 0 이면 끔
     "rolling_drop_pct": 2.0,        # 📈 고점(peak) 대비 -2.0%p 내려오면 시장가 익절
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
+    "require_daily_support": True,  # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 안전픽 필수 조건(기본 ON)
     "daily_loss_limit": -30000,     # 일일 실현손익 한도(원) — 0 이면 끔
     "paper_cash": 500000,           # 🧪 가상 계좌 시작 예수금
     "sell_every_s": 30,             # 매도(손절) 감시 주기
@@ -129,7 +130,8 @@ QUOTE_TTL_S = 20                    # 시세 캐시(초)
 LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건수
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
-BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule")
+BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
+             "require_daily_support")
 STOP_MIN, STOP_MAX = -15.0, -1.0     # 손절선 범위 — 화면(-15% ~ -1%)과 같다
 SETTINGS_VERSION = 2                # 2 = 최종 전략(-6% 손절 · 통합장 · 오버나잇 규칙)
 
@@ -270,6 +272,9 @@ def normalize_settings(raw):
                                                  DEFAULTS["hold_domino_overnight"]))
     out["pause_new_buys"] = _bool(raw.get("pause_new_buys", DEFAULTS["pause_new_buys"]))
     out["overnight_rule"] = _bool(raw.get("overnight_rule", DEFAULTS["overnight_rule"]))
+    # 🛡️ 일봉 60봉 바닥지지(-1.5%) 스위치 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
+    out["require_daily_support"] = _bool(raw.get("require_daily_support",
+                                               DEFAULTS["require_daily_support"]))
     # 매매 시간대 — 세션 모드가 매수 창·장마감 시각을 정한다(파일의 옛 값은 모드에 맞춰 다시 계산)
     sm = str(raw.get("session_mode") or DEFAULTS["session_mode"]).strip().lower()
     sm = SESSION_ALIASES.get(sm, sm)          # 옛 "reg" → "reg_after"(09:00~20:00)
@@ -598,6 +603,20 @@ def _scan_feed_add(code, name, result, reason):
         _scan["today_scanned"] = int(_scan.get("today_scanned") or 0) + 1
 
 
+def _daily_suffix(j):
+    """🛡️ 일봉 바닥지지 상태를 짧게 — 로그·탐색 현황에 붙인다."""
+    gap = (j or {}).get("daily_gap")
+    if gap is None:
+        return " · 🛡️ 일봉60봉 부족"
+    try:
+        g = float(gap)
+    except (TypeError, ValueError):
+        return " · 🛡️ 일봉60봉 부족"
+    if engine.daily_gap_ok(g):
+        return f" · 🛡️ 바닥지지 {g:+.1f}%"
+    return f" · ⚠️ 전저점이탈 {g:+.1f}%"
+
+
 def _skip_reason(res, j):
     """⚡ 안전픽이 아닌 이유를 화면에 바로 읽히게 짧게 만든다."""
     tfs = set(j.get("tfs") or [])
@@ -633,6 +652,12 @@ def _skip_reason(res, j):
     daily = res.get("daily_align")
     if daily not in (engine.ALIGN_REV, engine.ALIGN_MIX):
         return "일봉 정배열" if daily == engine.ALIGN_FWD else "일봉 배열 판정 불가"
+    if bool(settings().get("require_daily_support", True)):
+        gap = j.get("daily_gap") if j else res.get("daily_gap_pct")
+        if gap is None:
+            return "🛡️ 일봉 60봉 부족(바닥지지 판정 불가)"
+        if not engine.daily_gap_ok(gap):
+            return f"⚡ 안전픽 제외 · ⚠️ 전저점이탈 {float(gap):+.1f}% (한도 -1.5%)"
     try:
         c = float(j.get("chg"))
     except (TypeError, ValueError):
@@ -864,6 +889,7 @@ def _pos_view(p, fresh=False):
         "pnl": int(round((use - entry) * qty)) if entry else 0,
         "value": int(round(use * qty)) if use else 0,
         "domino": int(p.get("domino") or 0),
+        "daily_gap": p.get("daily_gap"), "daily_ok": p.get("daily_ok"),
         "tfs": p.get("tfs") or "",
         "sess": p.get("sess") or "",
         "exchange": p.get("exchange") or "",
@@ -1324,16 +1350,24 @@ def _in_entry_window(now):
 
 
 def judge(res):
-    """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값)."""
+    """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값).
+
+    ⚡ 안전픽은 설정 `require_daily_support`(🛡️ 일봉 60봉 바닥지지 -1.5%, 기본 ON)를 따른다.
+    스위치를 끄면 `ultra_raw`(68건 모드)로 판정하고, `daily_ok` 로 배지 상태를 알린다.
+    """
     tfs = [lab for key, lab, _h, _l in engine.TF_SPECS
            if (res.get(key) or {}).get("hits")]
     # 짝 라벨 배열 + 직하위 프레임(m1·m3·m5) 배열을 한 번에
     htf = engine.htf_map(res)
     chg = engine.chg_pct(res.get("price"), res.get("prev_close"))
     dom, dom_tfs = engine.domino_count(tfs)
-    ultra = engine.ultra_safe_ok(tfs, htf, chg, res.get("daily_align"),
-                                 res.get("today_tv_eok"))
-    return {"ultra": bool(ultra), "tfs": tfs, "tfs_str": ",".join(tfs),
+    gap = res.get("daily_gap_pct")
+    strict, raw = engine.ultra_flags(tfs, htf, chg, res.get("daily_align"),
+                                    res.get("today_tv_eok"), daily_gap=gap)
+    need = bool(settings().get("require_daily_support", True))
+    return {"ultra": bool(strict if need else raw), "ultra_raw": bool(raw),
+            "daily_ok": (None if gap is None else engine.daily_gap_ok(gap)),
+            "daily_gap": gap, "tfs": tfs, "tfs_str": ",".join(tfs),
             "domino": dom, "domino_tfs": dom_tfs, "chg": chg, "htf": htf}
 
 
@@ -1491,7 +1525,8 @@ def _buy_pass(now=None):
                 continue
             act = _enter(now, c, price, qty, j)
             if act:
-                _scan_feed_add(code, name, "pass", f"⚡ 안전픽 · {int(act['qty'])}주 매수")
+                _scan_feed_add(code, name, "pass",
+                               f"⚡ 안전픽{_daily_suffix(j)} · {int(act['qty'])}주 매수")
                 acts.append(act)
             else:
                 _scan_feed_add(code, name, "skip", "안전픽 · 매수는 건너뜀 (예수금·중복)")
@@ -1580,6 +1615,7 @@ def _enter(now, cand, price, qty, j):
             "sess": sess, "exchange": (exch or "KRX") if mode == "live" else "paper",
             "after": bool(after), "nxt": cand.get("nxt"),
             "mode": mode, "domino": int(j.get("domino") or 0),
+            "daily_gap": j.get("daily_gap"), "daily_ok": j.get("daily_ok"),
             "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
             "price": round(float(price), 2), "ret_pct": 0.0,
             "peak_pct": 0.0, "rolling_active": False,
@@ -1591,8 +1627,8 @@ def _enter(now, cand, price, qty, j):
         st["entered"] = entered[-100:]
         st["last_trade_at"] = now.isoformat(timespec="seconds")
         _log("buy", code=code, name=pos["name"], qty=int(qty), price=pos["entry_price"],
-             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4)", mode=mode, ord_no=ord_no,
-             tfs=pos["tfs"])
+             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})", mode=mode,
+             ord_no=ord_no, tfs=pos["tfs"])
         _save()
     return {"code": code, "name": pos["name"], "qty": int(qty),
             "price": pos["entry_price"], "why": "⚡ 초단타 안전픽", "mode": mode,

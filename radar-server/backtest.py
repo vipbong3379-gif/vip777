@@ -475,14 +475,20 @@ def judge_stock(st, date_iso, day_gap, daily):
     htf = {lab: htf_all.get(lab) for lab in TF_ORDER}       # 화면·저장용은 짝 라벨만
     dom, dom_tfs = engine.domino_count(hit_tfs)
     tv_eok = round(float(st.get("tv") or 0) / engine.E8, 2)
-    ultra = engine.ultra_safe_ok(hit_tfs, htf_all, st.get("chg"), al["daily_align"], tv_eok)
+    # 🛡️ 일봉 60봉 바닥지지 — 진입일(D) 봉은 완성봉이 아니므로 빼고 센다
+    sup = engine.daily_support(sliced["1d"], today=cut_date)
+    ultra, ultra_raw = engine.ultra_flags(hit_tfs, htf_all, st.get("chg"), al["daily_align"],
+                                          tv_eok, daily_gap=sup["daily_gap_pct"])
     return {"code": code, "name": st["name"], "market": market,
             "entry": round(float(entry), 2) if entry else None,
             "chg": st.get("chg"), "tv": st.get("tv"), "tv_eok": tv_eok,
             "daily_align": al["daily_align"], "ma5": al["ma5"],
             "ma20": al["ma20"], "ma60": al["ma60"],
+            "daily_gap_pct": sup["daily_gap_pct"],
+            "daily_support": (None if sup["daily_gap_pct"] is None
+                              else (1 if sup["daily_support"] else 0)),
             "rec": 1 if rec else 0, "domino": dom, "domino_tfs": dom_tfs,
-            "ultra": 1 if ultra else 0, "htf": htf,
+            "ultra": 1 if ultra else 0, "ultra_raw": 1 if ultra_raw else 0, "htf": htf,
             "source": source, "tfs_map": tfs_map, "errors": list(errs or [])[:2], **stat}
 
 
@@ -612,6 +618,9 @@ def _payload(date_iso, mode, meta, rows, t0):
             "domino": r.get("domino"),
             "domino_tfs": r.get("domino_tfs") or [],
             "ultra": (None if r.get("ultra") is None else int(r["ultra"])),
+            "ultra_raw": (None if r.get("ultra_raw") is None else int(r["ultra_raw"])),
+            "daily_support": r.get("daily_support"),
+            "daily_gap_pct": r.get("daily_gap_pct"),
             "htf": r.get("htf") or {},
             "tv_eok": r.get("tv_eok"),
             "tfs": [lab for lab in TF_ORDER if (r["tfs_map"].get(lab) or {}).get("hit")],

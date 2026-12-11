@@ -105,8 +105,19 @@ def _htf(*rev, **kw):
     return base
 
 
+def _ok(tfs, htf, chg, daily, tv=None, today_break=True, daily_gap=5.0,
+        require_daily_support=True):
+    """ultra_safe_ok 호출 도우미 — 🛡️ 바닥지지 갭을 기본 통과값(+5%)으로 둔다.
+
+    바닥지지 자체 경계는 test_daily_support_* 에서 따로 본다.
+    """
+    return engine.ultra_safe_ok(tfs, htf, chg, daily, tv, today_break,
+                               daily_gap=daily_gap,
+                               require_daily_support=require_daily_support)
+
+
 def test_ultra_safe_matrix():
-    ok = engine.ultra_safe_ok
+    ok = _ok
     full = _htf(*engine.ULTRA_HTF_TFS)
     # ① 5↔3 첫 돌파 + ② 15·30·60 역배열 + ③ 등락 +1% + ④ 일봉 역배열 + ⑤ 5억
     assert ok(["5_3"], full, 1.0, "rev", 5.0) is True
@@ -141,7 +152,7 @@ def test_ultra_safe_matrix():
 # ------------------------------------------------- c-2) 직하위 3선 역배열
 def test_ultra_trigger_sub_frame():
     """10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분 의 3선(11·22·55) 역배열이 함께 필요하다."""
-    ok = engine.ultra_safe_ok
+    ok = _ok
     full = _htf(*engine.ULTRA_HTF_TFS)
     assert engine.ULTRA_TRIGGER_TFS == ("10_5", "5_3", "3_1")
     assert engine.ULTRA_SUB_TF == {"10_5": "m5", "5_3": "m3", "3_1": "m1"}
@@ -212,7 +223,7 @@ def test_ema_series_and_align():
 
 def test_ultra_trigger_ema_sub_frame():
     """직하위 8가중 3선이 역배열이어도 EMA(5·20·60)가 역배열이 아니면 차단, 둘 다면 통과."""
-    ok = engine.ultra_safe_ok
+    ok = _ok
     full = _htf(*engine.ULTRA_HTF_TFS)
     assert engine.ULTRA_SUB_EMA == {"10_5": "e5", "5_3": "e3", "3_1": "e1"}
 
@@ -274,9 +285,10 @@ def test_run_plan_carries_htf_align():
 
 # ------------------------------------------------------------------ e)
 def _ultra_res(tfs=("5_3",), htf_rev=engine.ULTRA_HTF_TFS, daily="rev",
-               price=10100, prev=10000, tv=5.0):
+               price=10100, prev=10000, tv=5.0, daily_gap=5.0):
     res = {"price": price, "prev_close": prev, "source": "kiwoom",
            "daily_align": daily, "ma5": 9000, "ma20": 9500, "ma60": 9900,
+           "daily_gap_pct": daily_gap,
            "today_tv_eok": tv, "avg60_tv_eok": 20.0, "tv_ratio_60": 25.0,
            "today_tv_ratio": 25.0, "errors": []}
     for key, lab, _h, _l in engine.TF_SPECS:
