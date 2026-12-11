@@ -543,7 +543,7 @@ class Feed:
         """실시간 봉으로 engine 판정 결과(scan_stock 모양)를 만든다.
 
         REST 재조회 없이 메모리만 쓴다. 봉이 모자라거나, `quick` 이면
-        5↔3·3↔1 돌파가 **가능하지 않은 모양**(상위봉 종가가 모든 짝선 아래)일 때 None.
+        10↔5·5↔3·3↔1 돌파가 **가능하지 않은 모양**(상위봉 종가가 모든 짝선 아래)일 때 None.
         100종목을 1분마다 다시 판정해도 서버가 버티도록, 값싼 사전 검사로
         가능성이 없는 종목은 6쌍 전체 계산을 건너뛴다.
         """
@@ -556,7 +556,7 @@ class Feed:
             if b is None or len(b.series[1]) < 30:
                 return None
             b.refresh(day_start(now_ts))
-            data = {tf: b.series[tf].rows() for tf in (1, 3, 5)}
+            data = {tf: b.series[tf].rows() for tf in (1, 3, 5, 10)}
             price = b.price
             chg = b.chg
             tv_eok = b.tv_eok
@@ -566,7 +566,7 @@ class Feed:
         if not price:
             return None
         wm = {}
-        for tf in (5, 3):
+        for tf in (10, 5, 3):
             if len(data[tf]) > 20:
                 wm[tf] = engine.WeightedMA(data[tf])
         if quick and not self._could_break(wm, data):
@@ -575,7 +575,7 @@ class Feed:
             b = self._books.get(code)
             if b is None:
                 return None
-            for tf in (10, 15, 30, 60):
+            for tf in (15, 30, 60):
                 data[tf] = b.series[tf].rows()
         res = {"code": code, "source": "ws", "price": float(price),
                "prev_close": prev, "daily_align": daily_align,
@@ -587,7 +587,7 @@ class Feed:
         for key, hi, lo in plan:
             bh, bl = data[hi], data[lo]
             if len(bh) <= 20 or len(bl) <= 20:
-                res[key] = {"hits": [], "htf_align": None}
+                res[key] = {"hits": [], "htf_align": None, "htf_align_low": None}
                 continue
             for tf, rows in ((hi, bh), (lo, bl)):
                 if tf not in wm and len(rows) > 20:
@@ -599,22 +599,23 @@ class Feed:
                                    wm_high=wm.get(hi), wm_low=wm.get(lo))
             except Exception as e:      # noqa: BLE001
                 res["errors"].append(f"{key}:{str(e)[:40]}")
-                res[key] = {"hits": [], "htf_align": None}
+                res[key] = {"hits": [], "htf_align": None, "htf_align_low": None}
                 continue
             res[key] = {"hits": r["hits"], "htf_align": r["htf_align"],
+                        "htf_align_low": r.get("htf_align_low"),
                         "best": r["best"], "bars_h": r["bars_h"], "bars_l": r["bars_l"],
                         "last_high": r["last_high"], "last_low": r["last_low"]}
         return res
 
     @staticmethod
     def _could_break(wm, data):
-        """5↔3 또는 3↔1 돌파가 나올 수 있는 모양인지 싼 값으로 먼저 본다.
+        """10↔5·5↔3·3↔1 돌파가 나올 수 있는 모양인지 싼 값으로 먼저 본다.
 
         상위봉 종가가 짝선(11~555) 어느 하나라도 위에 있어야 `over` 가 되고,
         그게 아니면 14쌍 전부 계산해도 포착은 0이다.
         """
         highs = [n for n, _n2 in engine.PAIRS]
-        for tf in (5, 3):
+        for tf in (10, 5, 3):
             w = wm.get(tf)
             rows = data.get(tf) or []
             if w is None or not rows:

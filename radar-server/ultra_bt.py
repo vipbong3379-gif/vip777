@@ -4,12 +4,12 @@
   지금까지의 수익률 테스트(`backtest.py`)는 **야후 1분봉(09:00~15:30 정규장)** 만 봤다.
   실전 매매는 키움 통합차트(KRX+NXT, 08:00~20:00)로 하므로 프리장(`08:00~08:50`)과
   애프터장(`15:40~20:00`)이 통째로 빠져 있었다. 이 모듈은 **키움 분봉만으로** 하루 전체를
-  한 흐름으로 따라가며 ⚡ 초단타 안전픽(`5↔3` · `3↔1`)의 성과를 계산한다.
+  한 흐름으로 따라가며 ⚡ 초단타 안전픽(`10↔5` · `5↔3` · `3↔1`)의 성과를 계산한다.
 
 사용자 확정 기준 (2026-12-11)
   · 장을 쪼개지 않고 **하루 전체(08:00~20:00)를 하나로** 본다 — 결과 JSON 의 맨 앞이 `summary`(하루 통합).
   · 세션(`pre`/`reg`/`after`) 분류는 **보조 내역**으로 함께 담는다.
-  · 종목당 하루 **1회 진입**: 그날 첫 돌파(`5↔3` 또는 `3↔1`) 중 안전픽 조건을 처음 만족한 순간.
+  · 종목당 하루 **1회 진입**: 그날 첫 돌파(`10↔5`·`5↔3`·`3↔1`) 중 안전픽 조건을 처음 만족한 순간.
   · 청산: 20:00 통합 종가 / 15:30 정규장 종가(비교용) / `-3%` 손절 / `+5%` 도달 후 `-2%p` 롤링 / `D+1` 종가.
 
 흐름
@@ -22,7 +22,8 @@
  3. **돌파 판정**은 `engine.day_break_check` 규칙 그대로 —
     전일부터 이평선 위(held)·위→아래 재돌파(rebound)는 제외하고 **당일 처음 아래→위 돌파**만,
     같은 시간대 하위 봉이 모두 짝선 아래일 때만 인정한다.
- 4. **안전픽 조건**: 15·30·60분 8가중 **모두 역배열** + 진입 시점 등락 `< +3%` +
+ 4. **안전픽 조건**: 15·30·60분 8가중 **모두 역배열** + **트리거 짝의 직하위 3선 역배열**
+    (10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분) + 진입 시점 등락 `< +3%` +
     일봉 정배열 제외 + 진입 시점 누적 거래대금 `>= 3.6억`.
     (거래대금은 진입 시점까지의 1분봉 누적 — 실시간 스캔과 같은 값. 프리장 이른 시각엔
      이 조건이 사실상 걸리므로, **거래대금만 뺀 완화 세트(`loose`)** 도 함께 계산해 둔다.)
@@ -67,6 +68,7 @@ LAST_ENTRY_HM = 19 * 60 + 55         # 이보다 늦은 진입은 버린다(경�
 
 # 돌파 트리거 — (키, 상위 시리즈, 하위 시리즈, 상위 분, 하위 분, 짝 목록)
 TRIGGERS = (
+    ("10_5", "10m", "5m", 10, 5, engine.PAIRS),
     ("5_3", "5m", "3m", 5, 3, engine.PAIRS),
     ("3_1", "3m", "1m", 3, 1, engine.PAIRS_3_1),
 )
@@ -208,9 +210,11 @@ def build_series(bars_by_tic):
     b15 = bars_by_tic.get("15") or []
     b60 = bars_by_tic.get("60") or []
     b3 = engine.aggregate3(b1) if b1 else []
+    b10 = engine.aggregate10(b5) if b5 else []
     b30 = engine.aggregate2(b15) if b15 else []
     return {"1m": Series(b1, 1), "3m": Series(b3, 3), "5m": Series(b5, 5),
-            "15m": Series(b15, 15), "30m": Series(b30, 30), "60m": Series(b60, 60)}
+            "10m": Series(b10, 10), "15m": Series(b15, 15), "30m": Series(b30, 30),
+            "60m": Series(b60, 60)}
 
 
 # ------------------------------------------------------------------ 돌파 판정
@@ -698,6 +702,16 @@ def _tv_until(bars, ds, i_end):
     return tot
 
 
+def sub_align_ok(series, lo_k, ts_):
+    """트리거 짝의 **직하위 프레임** 3선(11·22·55) 배열 → (배열, 역배열 여부).
+
+    `ts_` 시점에 이미 끝난 봉으로 본다. 봉이 모자라거나 그 프레임이 없으면 (None, False).
+    """
+    ser = (series or {}).get(lo_k)
+    al = ser.align(ts_) if ser and ser.n else None
+    return al, al == engine.ALIGN_REV
+
+
 def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, daily=None,
                  fee_pct=FEE_PCT, extra_dates=None, debug=False):
     """한 종목 → 이벤트 목록 + 진단.
@@ -756,7 +770,7 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             day_chg = round(_pct(dbar["c"], prev_close), 2)
         tv_day = (float(dbar["c"]) * float(dbar.get("v") or 0) / engine.E8) if dbar else None
         picked = {"ultra": False, "loose": False}
-        miss = {"htf": 0, "chg": 0, "daily": 0, "tv": 0}
+        miss = {"sub": 0, "htf": 0, "chg": 0, "daily": 0, "tv": 0}
         for ev in triggers:
             if picked["ultra"] and picked["loose"]:
                 break
@@ -786,11 +800,15 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             for k in ("15m", "30m", "60m"):
                 ser = series.get(k)
                 htf[k] = ser.align(s1.ts[i0]) if ser and ser.n else None
+            # 직하위 프레임 3선(11·22·55) 역배열 — 10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분
+            sub_align, f_sub = sub_align_ok(series, lo_k, s1.ts[i0])
             f_htf = all(htf.get(k) == engine.ALIGN_REV for k in ("15m", "30m", "60m"))
             f_chg = chg_entry is not None and chg_entry < engine.ULTRA_MAX_CHG
             f_daily = day_align in (engine.ALIGN_REV, engine.ALIGN_MIX)
             f_tv = tv_entry_eok >= engine.ULTRA_MIN_TV_EOK
-            if not f_htf:
+            if not f_sub:
+                miss["sub"] += 1
+            elif not f_htf:
                 miss["htf"] += 1
             elif not f_chg:
                 miss["chg"] += 1
@@ -798,11 +816,12 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 miss["daily"] += 1
             elif not f_tv:
                 miss["tv"] += 1
-            kind = "ultra" if (f_htf and f_chg and f_daily and f_tv) else \
-                   ("loose" if (f_htf and f_chg and f_daily) else "")
+            kind = "ultra" if (f_sub and f_htf and f_chg and f_daily and f_tv) else \
+                   ("loose" if (f_sub and f_htf and f_chg and f_daily) else "")
             if debug:
                 out["triggers"].append({"date": d, "session": ses, "entry": hhmm(s1.ts[i0]),
                                         "tf": ev.get("tf"), "pair": ev["pair"],
+                                        "sub": f_sub, "sub_align": sub_align,
                                         "htf": f_htf, "chg": f_chg, "daily": f_daily,
                                         "tv": f_tv, "kind": kind})
             if not kind or picked.get(kind):
@@ -839,6 +858,7 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 "tv_entry_eok": round(tv_entry_eok, 2),
                 "tv_day_eok": round(tv_day, 2) if tv_day is not None else None,
                 "daily_align": day_align, "htf": htf,
+                "sub_align": sub_align,      # 트리거 짝의 직하위 프레임(1·3·5분) 배열
                 "d1_date": next_d,
                 "d1_partial": bool(next_d == now_kst().date().isoformat()
                                    and (now_kst().hour * 60 + now_kst().minute) < CLOSE_HM),
@@ -917,8 +937,8 @@ def build_result(dates, events, meta=None):
         "kind": "ultra_bt",
         "created_at": now_kst().isoformat(timespec="seconds"),
         "dates": list(dates),
-        "entry_rule": ("종목당 하루 1회 — 08:00~20:00 하루 흐름에서 5↔3·3↔1 당일 첫 돌파 중 "
-                       "안전픽 조건을 처음 만족한 순간 진입"),
+        "entry_rule": ("종목당 하루 1회 — 08:00~20:00 하루 흐름에서 10↔5·5↔3·3↔1 당일 첫 돌파 중 "
+                       "안전픽 조건(직하위 3선 역배열 포함)을 처음 만족한 순간 진입"),
         "exit_rule": ("20:00 통합 종가 · 15:30 정규장 종가 · -3% 손절 · "
                       "+5% 도달 후 -2%p 롤링 · D+1 종가"),
         "fee_pct": FEE_PCT,

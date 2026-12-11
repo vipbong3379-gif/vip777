@@ -2,7 +2,7 @@
 
 사용자 확정(2026-12-11):
   · 장을 쪼개지 않고 **하루 전체(08:00~20:00)** 를 하나로 본다 — `summary` 가 맨 앞, 세션은 보조.
-  · 종목당 **하루 1회 진입** = 그날 첫 `5↔3`/`3↔1` 돌파 중 안전픽 조건을 처음 만족한 순간.
+  · 종목당 **하루 1회 진입** = 그날 첫 `10↔5`/`5↔3`/`3↔1` 돌파 중 안전픽 조건을 처음 만족한 순간.
   · 청산 = 20:00 통합 종가 · 15:30 정규장 종가 · `-3%` 손절 · `+5%` 후 `-2%p` 롤링 · `D+1` 종가.
 
 검증 항목
@@ -10,6 +10,7 @@
  b) simulate_exits — 20:00·15:30 종가, -3% 손절(갭 포함), +5%→-2%p 롤링, D+1, MFE/MAE
  c) first_break — 전일부터 위(held)·시가부터 위(rebound) 제외, 당일 첫 아래→위만 인정
  d) day_triggers — 같은 시간대 하위 봉이 모두 짝선 아래일 때만 포착
+ d-2) 10분봉 집계(5분봉에서) · 직하위 3선 역배열 판정(sub_align_ok)
  e) build_result/summarize — 하루 통합 요약 · 세션 분포 · 일자별 분포
  f) run() — 저장 JSON 형태(맨 앞 summary, sessions pre/reg/after, events)
  g) server — /api/ultra_bt_bg → /api/ultra_bt_status(진행률) → /api/ultra_bt_result
@@ -210,6 +211,39 @@ def test_day_triggers_low_under():
     lo2 = [bar(DAY, 8, 10, 99, 100, 99, 99), bar(DAY, 8, 11, 100, 101, 99, 100)]
     lo2_s = Stub(lo2, {(3, 0): 100.0, (3, 1): 100.0})
     assert ultra_bt.day_triggers(hi_s, lo2_s, [(5, 3)], 5, DAY) == []
+
+
+# ------------------------------------------------- d-2) 10↔5 · 직하위 3선
+def test_10m_series_and_sub_frame_align():
+    """10↔5 트리거용 10분봉이 5분봉에서 집계되고, 직하위 3선 역배열 판정이 동작한다."""
+    assert [t[0] for t in ultra_bt.TRIGGERS] == ["10_5", "5_3", "3_1"]
+    base = ts(DAY, 8, 0)
+
+    def flat(step_min, n, start, drift=0.0):
+        return [{"t": base + i * step_min * 60, "o": start + i * drift,
+                 "h": start + i * drift, "l": start + i * drift,
+                 "c": start + i * drift, "v": 1000}
+                for i in range(n)]
+
+    down1 = flat(1, 300, 300.0, -0.5)          # 1분봉 300개 하락 → 3분봉 100개
+    down5 = flat(5, 60, 200.0, -1.0)           # 5분봉 60개 하락 → 10분봉 30개
+    series = ultra_bt.build_series({"1": down1, "5": down5})
+    assert "10m" in series and series["10m"].n == 30, series["10m"].n
+
+    late = base + 285 * 60          # 3분봉 55봉 이상이 끝난 시점
+    al3, ok3 = ultra_bt.sub_align_ok(series, "3m", late)
+    assert (al3, ok3) == (engine.ALIGN_REV, True), (al3, ok3)
+    al5, ok5 = ultra_bt.sub_align_ok(series, "5m", late)
+    assert (al5, ok5) == (engine.ALIGN_REV, True), (al5, ok5)
+    # 10분봉은 55봉이 없어 판정 불가 → 차단 (10↔5 는 5분을 보므로 그대로 통과)
+    assert ultra_bt.sub_align_ok(series, "10m", late) == (None, False)
+
+    flat1 = flat(1, 300, 100.0)
+    flat5 = flat(5, 60, 100.0)
+    s2 = ultra_bt.build_series({"1": flat1, "5": flat5})
+    assert ultra_bt.sub_align_ok(s2, "3m", late) == (engine.ALIGN_MIX, False)
+    assert ultra_bt.sub_align_ok({}, "3m", late) == (None, False)
+    print("  ✓ 10분봉 집계 · 직하위 3선 역배열/혼조/봉부족 판정")
 
 
 # ------------------------------------------------------------------ e) 집계

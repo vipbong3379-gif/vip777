@@ -1,7 +1,8 @@
 """짝선 레이더 — ⚡ 초단타 안전픽 · 🔗 도미노 연쇄 단위 테스트.
 
-사용자 요구(2026-12-10 밤 1분봉 시뮬레이션 검증 뒤):
-  진입 = `5↔3` 또는 `3↔1` 당일 첫 돌파 + `15·30·60분` 8가중 **모두 역배열**
+사용자 요구(2026-12-11 키움 10일 검증으로 확정):
+  진입 = `10↔5`·`5↔3`·`3↔1` 중 하나라도 당일 첫 돌파 + **그 직하위 3선(11·22·55) 역배열**
+        (10↔5→5분 · 5↔3→3분 · 3↔1→1분) + `15·30·60분` 8가중 **모두 역배열**
         + 당일 등락 **+3% 미만** + **일봉 정배열 제외** + 당일 거래대금 **3.6억↑**
   배지 = 카드마다 `🔗 연쇄 N/4` (10↔5·15↔10·30↔15·60↔30 중 몇 개 붙었나)
 
@@ -9,6 +10,7 @@
  a) htf_align: 상승 봉열 = fwd · 하락 봉열 = rev · 널뛰기 = mix · 55봉 미만 = None
  b) domino_count: 붙은 상위 TF 개수(0~4)와 목록(10↔5 → 60↔30 순)
  c) ultra_safe_ok 조합 — 트리거·HTF 역배열·등락 +3%·일봉 배열·거래대금 경계
+ c-2) 직하위 3선 역배열 — 10↔5→5분 · 5↔3→3분 · 3↔1→1분, 정/혼/판정 불가 차단 · OR
  d) analyze()/_run_plan 결과마다 htf_align 이 실린다 (9개 TF 전부)
  e) 실시간 스캔 행(_row_from_result) → /api/load 배열 [.., hits, align, rec, chg,
     domino, domino_tfs, ultra] 로 나간다 · 옛 기록은 빈 값으로 안전
@@ -82,10 +84,17 @@ def test_domino_count():
 
 
 # ------------------------------------------------------------------ c)
-def _htf(*rev):
+def _htf(*rev, **kw):
+    """15·30·60 은 rev 로, 직하위 프레임(m1·m3·m5)은 기본 rev 인 htf map.
+
+    sub={"m5": "fwd"} 처럼 직하위 배열을 바꿔 차단 케이스를 만든다.
+    """
     base = {t: engine.ALIGN_FWD for t in engine.ULTRA_HTF_TFS}
     for t in rev:
         base[t] = engine.ALIGN_REV
+    for k in ("m1", "m3", "m5"):
+        base[k] = engine.ALIGN_REV
+    base.update(kw.get("sub") or {})
     return base
 
 
@@ -96,8 +105,10 @@ def test_ultra_safe_matrix():
     assert ok(["5_3"], full, 1.0, "rev", 5.0) is True
     # 3↔1 도 트리거
     assert ok(["3_1"], full, -2.0, "mix", 3.6) is True
-    # ① 트리거 없음 (10↔5 등은 초단타 트리거가 아니다)
-    assert ok(["10_5", "15_10"], full, 1.0, "rev", 50.0) is False
+    # 10↔5 도 트리거 (2026-12-11 키움 10일 검증으로 추가)
+    assert ok(["10_5"], full, 1.0, "rev", 5.0) is True
+    # ① 트리거가 아닌 짝만 있으면 제외 (15↔10·30↔15·60↔30)
+    assert ok(["15_10", "30_15", "60_30"], full, 1.0, "rev", 50.0) is False
     # ② 15·30·60 중 하나라도 역배열이 아니면 제외
     for t in engine.ULTRA_HTF_TFS:
         assert ok(["5_3"], _htf(*[x for x in engine.ULTRA_HTF_TFS if x != t]),
@@ -120,6 +131,53 @@ def test_ultra_safe_matrix():
     print("  ✓ (c) 트리거·15·30·60 역배열·등락 +3%·일봉·3.6억 경계 전부 맞음")
 
 
+# ------------------------------------------------- c-2) 직하위 3선 역배열
+def test_ultra_trigger_sub_frame():
+    """10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분 의 3선(11·22·55) 역배열이 함께 필요하다."""
+    ok = engine.ultra_safe_ok
+    full = _htf(*engine.ULTRA_HTF_TFS)
+    assert engine.ULTRA_TRIGGER_TFS == ("10_5", "5_3", "3_1")
+    assert engine.ULTRA_SUB_TF == {"10_5": "m5", "5_3": "m3", "3_1": "m1"}
+
+    # ① 10↔5 첫 돌파 + 5분 역배열 → 통과
+    assert ok(["10_5"], full, 1.0, "rev", 5.0) is True
+    assert engine.ultra_trigger_ok(["10_5"], full) == ["10_5"]
+
+    # ② 5분이 정배열·혼조·판정 불가 → 차단
+    for al in (engine.ALIGN_FWD, engine.ALIGN_MIX, None):
+        assert ok(["10_5"], _htf(*engine.ULTRA_HTF_TFS, sub={"m5": al}),
+                  1.0, "rev", 5.0) is False, al
+        assert engine.ultra_trigger_ok(["10_5"], _htf(*engine.ULTRA_HTF_TFS,
+                                                     sub={"m5": al})) == [], al
+
+    # ③ 다른 프레임이 역배열이어도 그 짝의 직하위가 아니면 차단 (5↔3 은 3분)
+    assert ok(["5_3"], _htf(*engine.ULTRA_HTF_TFS, sub={"m3": "fwd"}),
+              1.0, "rev", 5.0) is False
+    assert ok(["5_3"], _htf(*engine.ULTRA_HTF_TFS, sub={"m5": "rev"}),
+              1.0, "rev", 5.0) is True          # 5분이 rev 라도 5↔3 의 기준은 3분
+    # 3↔1 은 1분
+    assert ok(["3_1"], _htf(*engine.ULTRA_HTF_TFS, sub={"m1": "mix"}),
+              1.0, "rev", 5.0) is False
+    assert ok(["3_1"], full, 1.0, "rev", 5.0) is True
+
+    # ④ 세 쌍이 함께 잡혔을 때 — 하나만 직하위 역배열이어도 통과 (OR)
+    h = _htf(*engine.ULTRA_HTF_TFS, sub={"m5": "fwd", "m3": "fwd"})
+    assert ok(["10_5", "5_3", "3_1"], h, 1.0, "rev", 5.0) is True
+    assert engine.ultra_trigger_ok(["10_5", "5_3", "3_1"], h) == ["3_1"]
+
+    # ⑤ 상위 15·30·60 역배열은 여전히 필수
+    assert ok(["10_5"], _htf("30_15", "60_30"), 1.0, "rev", 5.0) is False
+
+    # ⑥ htf_map 이 직하위 프레임 배열(m1·m3·m5)까지 넘긴다
+    res = {key: {"htf_align": engine.ALIGN_REV, "htf_align_low": engine.ALIGN_REV}
+           for key, _lab, _h, _l in engine.TF_SPECS}
+    m = engine.htf_map(res)
+    assert m["10_5"] == engine.ALIGN_REV and m["m5"] == engine.ALIGN_REV
+    assert m["m3"] == engine.ALIGN_REV and m["m1"] == engine.ALIGN_REV
+    assert engine.htf_map({"tf_10_5": {"htf_align": "mix"}})["m5"] is None
+    print("  ✓ (c-2) 10↔5→5분 · 5↔3→3분 · 3↔1→1분 직하위 3선 역배열 · 정/혼/불가 차단")
+
+
 # ------------------------------------------------------------------ d)
 def test_run_plan_carries_htf_align():
     import test_backtest as tbt
@@ -137,7 +195,10 @@ def test_run_plan_carries_htf_align():
         assert "htf_align" in d, (lab, d.keys())
         assert d["htf_align"] in (engine.ALIGN_REV, engine.ALIGN_FWD,
                                   engine.ALIGN_MIX, None), (lab, d["htf_align"])
-    print("  ✓ (d) 9개 TF 결과마다 htf_align(역/정/혼/None)이 실린다")
+        assert "htf_align_low" in d, (lab, d.keys())
+        assert d["htf_align_low"] in (engine.ALIGN_REV, engine.ALIGN_FWD,
+                                      engine.ALIGN_MIX, None), (lab, d["htf_align_low"])
+    print("  ✓ (d) 9개 TF 결과마다 htf_align · htf_align_low(역/정/혼/None)이 실린다")
 
 
 # ------------------------------------------------------------------ e)
@@ -150,6 +211,9 @@ def _ultra_res(tfs=("5_3",), htf_rev=engine.ULTRA_HTF_TFS, daily="rev",
     for key, lab, _h, _l in engine.TF_SPECS:
         align = engine.ALIGN_REV if lab in htf_rev else None
         res[key] = {"tf": lab, "htf_align": align,
+                    # 트리거 짝의 직하위 프레임(10↔5→5분·5↔3→3분·3↔1→1분) 3선 역배열
+                    "htf_align_low": (engine.ALIGN_REV
+                                      if lab in tfs and lab in engine.ULTRA_SUB_TF else None),
                     "rows": [], "chart": None, "default_pair": None,
                     "last_high": 10100.0, "last_low": 10000.0, "bars_h": 60, "bars_l": 60,
                     "last_time": "15:30", "today_day": "2026-12-10",
@@ -176,6 +240,13 @@ def test_row_and_api_payload():
     r4 = server._row_from_result(
         _ultra_res(htf_rev=("30_15", "60_30")), "부분역배열", "KOSPI", "000004")
     assert r4["ultra"] == 0
+    # 10↔5 첫 돌파 + 5분 직하위 역배열 → 안전픽 / 5분 정배열이면 아님
+    r5 = server._row_from_result(_ultra_res(tfs=("10_5",)), "직하위", "KOSPI", "000005")
+    assert r5["ultra"] == 1, r5
+    bad = _ultra_res(tfs=("10_5",))
+    bad["tf_10_5"]["htf_align_low"] = engine.ALIGN_FWD
+    r6 = server._row_from_result(bad, "직하위정배열", "KOSPI", "000006")
+    assert r6["ultra"] == 0, r6
 
     c = server.app.test_client()
     run = "20261210183000-777"

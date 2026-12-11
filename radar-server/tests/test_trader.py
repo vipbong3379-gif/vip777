@@ -78,8 +78,9 @@ def ultra_res(price=10000, prev_close=9900, domino_tfs=(("10_5", "15_10"))):
     res = {"price": price, "prev_close": prev_close, "daily_align": "rev",
            "today_tv_eok": 12.0, "last_time": "09:30", "source": "test"}
     for key, _lab, _h, _l in engine.TF_SPECS:
-        res[key] = {"hits": [], "htf_align": None}
+        res[key] = {"hits": [], "htf_align": None, "htf_align_low": None}
     res["tf_5_3"]["hits"] = [{"n": 11, "n2": 22}]
+    res["tf_5_3"]["htf_align_low"] = "rev"        # 5↔3 의 직하위 3분 3선 역배열
     for key in ("tf_15_10", "tf_30_15", "tf_60_30"):
         res[key]["htf_align"] = "rev"
     for k in domino_tfs:
@@ -1473,6 +1474,36 @@ def test_scan_feed_capped_and_reasons():
     assert snap["scan_progress"]["today_scanned"] == 25
     assert "역배열 아님" in snap["scan_feed"][0]["reason"], snap["scan_feed"][0]
     print("  ✓ 스캔 로그는 최근 20건까지만 · 제외 사유가 사람 말로 나온다")
+
+
+def test_trigger_10_5_and_lower_frame_reason():
+    """10↔5 도 트리거 · 직하위(5분) 3선이 정배열이면 매수 안 하고 사유가 그대로 보인다."""
+    fresh()
+    # ① 10↔5 첫 돌파 하나만으로도 안전픽 → 산다
+    r = ultra_res()
+    r["tf_5_3"] = {"hits": [], "htf_align": "rev", "htf_align_low": "rev"}
+    r["tf_10_5"] = {"hits": [{"n": 11, "n2": 22}], "htf_align": "rev", "htf_align_low": "rev"}
+    r["tf_15_10"]["htf_align"] = "rev"
+    trader._candidates_fn = lambda: [cand("000001")]
+    trader._scan_fn = lambda code, market: r
+    trader._price_fn = lambda code, market=None: 10000
+    on()
+    acts = trader._buy_pass(at(9, 30))
+    assert len(acts) == 1, "10↔5 첫 돌파 + 5분 역배열이면 안전픽"
+    # ② 5분 3선이 정배열이면 차단 + 사유에 '5분 정배열'이 나온다
+    fresh()
+    r2 = ultra_res()
+    r2["tf_5_3"] = {"hits": [], "htf_align": "rev", "htf_align_low": "rev"}
+    r2["tf_10_5"] = {"hits": [{"n": 11, "n2": 22}], "htf_align": "rev", "htf_align_low": "fwd"}
+    j = trader.judge(r2)
+    assert j["ultra"] is False
+    assert "5분 정배열" in trader._skip_reason(r2, j), trader._skip_reason(r2, j)
+    # ③ 트리거가 아예 없으면 문구도 새 트리거 3종
+    r3 = ultra_res()
+    for key in ("tf_5_3", "tf_10_5", "tf_3_1"):
+        r3[key] = {"hits": [], "htf_align": "rev", "htf_align_low": "rev"}
+    assert trader._skip_reason(r3, trader.judge(r3)) == "10↔5·5↔3·3↔1 미돌파"
+    print("  ✓ 10↔5 트리거 매수 · 직하위 5분 정배열 차단 사유 · 미돌파 문구")
 
 
 def test_scan_state_off_outside_paused():

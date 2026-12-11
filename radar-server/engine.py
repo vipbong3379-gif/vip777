@@ -1137,7 +1137,9 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
             default_pair = {"n": pick["n"], "n2": pick["n2"]}
 
     # 상위 분봉 8가중 배열(11·22·55) — 종목 JSON 에 함께 남겨 ⚡ 초단타 안전픽·🔗 연쇄에 쓴다
+    # (하위 프레임 배열은 직하위 3선 역배열 검사용 — 3↔1의 1분봉처럼 짝의 상위봉이 아닌 프레임)
     tf_align = htf_align(wm_h)
+    tf_align_low = htf_align(wm_l)
 
     chart = None
     if chart_points and chart_points > 0 and (hits or not chart_if_hits):
@@ -1155,6 +1157,7 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
         "rows": rows,
         "hits": hits,
         "htf_align": tf_align,
+        "htf_align_low": tf_align_low,
         "hits_today": len([h for h in hits if h.get("today_break")]),
         "has_today": any(h.get("today_break") for h in hits),
         "today_day": _day(bars_high[-1]["t"]).isoformat() if bars_high else None,
@@ -1257,8 +1260,12 @@ HTF_MA = (11, 22, 55)                       # 8가중 이평선 배열 기준
 DOMINO_TFS = ("10_5", "15_10", "30_15", "60_30")
 DOMINO_MAX = len(DOMINO_TFS)                # 4
 
-# ⚡ 초단타 안전픽 — 2026-12-10 1분봉 시뮬레이션으로 검증한 최종 필터
-ULTRA_TRIGGER_TFS = ("5_3", "3_1")         # 5↔3 또는 3↔1 당일 첫 돌파
+# ⚡ 초단타 안전픽 — 2026-12-10 1분봉 시뮬 + 2026-12-11 키움 10일 검증으로 확정한 최종 필터
+ULTRA_TRIGGER_TFS = ("10_5", "5_3", "3_1")    # 10↔5·5↔3·3↔1 중 하나라도 당일 첫 돌파
+# 트리거별 **직하위 프레임** — 그 프레임의 8가중 3선(11·22·55) 역배열을 함께 요구한다
+#   10↔5 첫 돌파 → 5분 · 5↔3 → 3분 · 3↔1 → 1분   (키는 htf_map 이 넣는 'm5'·'m3'·'m1')
+ULTRA_SUB_TF = {"10_5": "m5", "5_3": "m3", "3_1": "m1"}
+ULTRA_TRIGGER_TXT = {"10_5": "10↔5", "5_3": "5↔3", "3_1": "3↔1"}
 ULTRA_HTF_TFS = ("15_10", "30_15", "60_30")   # 15·30·60분 상위봉 8가중 역배열
 ULTRA_MAX_CHG = 3.0                         # 당일 등락률 < +3.0%
 ULTRA_MIN_TV_EOK = 3.6                      # 당일 거래대금 >= 3.6억
@@ -1290,21 +1297,47 @@ def domino_count(tfs):
     return len(lst), lst
 
 
+def htf_map(res, hi_key="htf_align", lo_key="htf_align_low"):
+    """스캔 결과 dict(TF 키 → analyze 결과) → 안전픽용 배열 map.
+
+    `{짝 라벨: 그 상위봉 배열}` 에 더해 **직하위 프레임 배열**을 `m1`·`m3`·`m5`… 로 넣는다.
+    (3↔1 의 하위 1분봉처럼, 다른 짝의 상위봉으로는 못 얻는 프레임까지 한 번에 넘기기 위해)
+    """
+    out = {}
+    for key, lab, _hm, lm in TF_SPECS:
+        d = res.get(key) or {}
+        out[lab] = d.get(hi_key)
+        out["m%d" % lm] = d.get(lo_key)
+    return out
+
+
+def ultra_trigger_ok(tfs, htf):
+    """트리거(당일 첫 돌파) + 직하위 3선 역배열을 **함께** 만족한 짝 목록.
+
+    10↔5 는 5분, 5↔3 은 3분, 3↔1 은 1분의 8가중 3선(11·22·55)이 역배열이어야 한다.
+    """
+    have = set(tfs or [])
+    return [t for t in ULTRA_TRIGGER_TFS
+            if t in have and (htf or {}).get(ULTRA_SUB_TF[t]) == ALIGN_REV]
+
+
 def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True):
     """⚡ 초단타 안전픽 판정 (실시간 스캔·백테스트 공통).
 
     tfs          : 포착된 타임프레임 라벨 목록 (당일 첫 돌파만 hits 에 들어온다)
-    htf          : {라벨: 'rev'|'fwd'|'mix'} — 각 타임프레임 상위봉 8가중 배열
+    htf          : {짝 라벨: 'rev'|'fwd'|'mix', 'm1'·'m3'·'m5': 직하위 프레임 배열}
+                   — 보통 `htf_map()` 결과를 그대로 넘긴다
     chg          : 당일 등락률(%)
     daily        : 일봉 배열('rev'|'fwd'|'mix'|None)
     today_tv_eok : 당일 거래대금(억원)
 
-    조건: ① 5↔3 또는 3↔1 당일 첫 돌파 ② 15·30·60분 모두 8가중 역배열
-          ③ 당일 등락 < +3.0% ④ 일봉 정배열 제외(역배열·혼조) ⑤ 당일 거래대금 3.6억↑
+    조건: ① 10↔5·5↔3·3↔1 중 하나라도 당일 첫 돌파 + **그 직하위 3선 역배열**
+          ② 15·30·60분 모두 8가중 역배열 ③ 당일 등락 < +3.0%
+          ④ 일봉 정배열 제외(역배열·혼조) ⑤ 당일 거래대금 3.6억↑
     """
     if not today_break:
         return False
-    if not any(t in ULTRA_TRIGGER_TFS for t in (tfs or [])):
+    if not ultra_trigger_ok(tfs, htf):
         return False
     for t in ULTRA_HTF_TFS:
         if (htf or {}).get(t) != ALIGN_REV:

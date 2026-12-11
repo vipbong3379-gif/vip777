@@ -871,13 +871,18 @@ def _slim_tf(d):
         "hits_today": d.get("hits_today", 0),
         # 상위봉 8가중 배열(11·22·55) — 'rev'(역배열)·'fwd'·'mix'·None
         "htf_align": d.get("htf_align"),
+        # 짝의 하위봉 배열 — 3↔1 이면 1분·5↔3 이면 3분 (직하위 3선 역배열 검사용)
+        "htf_align_low": d.get("htf_align_low"),
     }
 
 
 def htf_map(res):
-    """{TF 라벨: 상위봉 8가중 배열} — 스캔 결과(engine._run_plan out)에서."""
-    return {lab: (res.get(key) or {}).get("htf_align")
-            for key, lab, _hm, _lm in engine.TF_SPECS}
+    """{TF 라벨: 상위봉 8가중 배열, 'm1'·'m3'·'m5'…: 직하위 프레임 배열} — 스캔 결과에서.
+
+    ⚡ 초단타 안전픽은 짝의 상위봉(15·30·60)뿐 아니라 **트리거 짝의 직하위 프레임**(1·3·5분)까지
+    보므로, 엔진의 공통 변환기(engine.htf_map)를 그대로 쓴다.
+    """
+    return engine.htf_map(res)
 
 
 def chain_flags(res, tfs_list, chg, daily):

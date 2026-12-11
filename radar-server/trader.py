@@ -4,8 +4,8 @@
 소액으로 사고, 정해진 손절선·일일 손실한도·장마감 시각에 자동으로 정리한다.
 
 🎯 2026-12-11 사용자 확정 최종 전략
-  · 진입 필터 `⚡ 초단타 안전픽` 유지 (5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 <+3% +
-    일봉 정배열 제외 + 거래대금 ≥ 3.6억).
+  · 진입 필터 `⚡ 초단타 안전픽` 유지 (10↔5·5↔3·3↔1 중 하나라도 첫 돌파 + 그 **직하위 3선 역배열**
+    + 15·30·60 역배열 + 등락 <+3% + 일봉 정배열 제외 + 거래대금 ≥ 3.6억).
   · **손절 기본 `-6%`** — `-3%` 는 다음날 아침 흔들림에 먼저 잘려 백테스트 승률이 떨어졌다.
   · **매매 시간대 2종** — 둘 다 19:50 장마감 정리 · KRX 시장가 / NXT 최유리지정가 라우팅 동일.
       `all`(기본) **08:00~20:00** — 프리마켓 08:05~08:48 · 정규장 09:00~15:18 · 애프터마켓 15:42~19:50.
@@ -592,8 +592,19 @@ def _skip_reason(res, j):
     tfs = set(j.get("tfs") or [])
     if not tfs:
         return "짝선 돌파 없음"
-    if not (tfs & set(engine.ULTRA_TRIGGER_TFS)):
-        return "5↔3·3↔1 미돌파"
+    trig = [t for t in engine.ULTRA_TRIGGER_TFS if t in tfs]
+    if not trig:
+        return "10↔5·5↔3·3↔1 미돌파"
+    htf = j.get("htf") or engine.htf_map(res)
+    if not engine.ultra_trigger_ok(tfs, htf):
+        # 돌파는 했지만 그 직하위 프레임의 3선(11·22·55)이 역배열이 아니다
+        names = []
+        for t in trig:
+            key = engine.ULTRA_SUB_TF[t]
+            al = htf.get(key)
+            txt = {engine.ALIGN_FWD: "정배열", engine.ALIGN_MIX: "혼조"}.get(al, "판정 불가")
+            names.append(f"{key[1:]}분 {txt}")
+        return "/".join(names) + " (직하위 3선 역배열 아님)"
     miss = []
     for key, lab, _h, _l in engine.TF_SPECS:
         if lab in engine.ULTRA_HTF_TFS and (res.get(key) or {}).get("htf_align") != engine.ALIGN_REV:
@@ -1256,14 +1267,14 @@ def judge(res):
     """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값)."""
     tfs = [lab for key, lab, _h, _l in engine.TF_SPECS
            if (res.get(key) or {}).get("hits")]
-    htf = {lab: (res.get(key) or {}).get("htf_align")
-           for key, lab, _h, _l in engine.TF_SPECS}
+    # 짝 라벨 배열 + 직하위 프레임(m1·m3·m5) 배열을 한 번에
+    htf = engine.htf_map(res)
     chg = engine.chg_pct(res.get("price"), res.get("prev_close"))
     dom, dom_tfs = engine.domino_count(tfs)
     ultra = engine.ultra_safe_ok(tfs, htf, chg, res.get("daily_align"),
                                  res.get("today_tv_eok"))
     return {"ultra": bool(ultra), "tfs": tfs, "tfs_str": ",".join(tfs),
-            "domino": dom, "domino_tfs": dom_tfs, "chg": chg}
+            "domino": dom, "domino_tfs": dom_tfs, "chg": chg, "htf": htf}
 
 
 def _candidates():

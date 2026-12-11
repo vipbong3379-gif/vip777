@@ -950,7 +950,7 @@
     <button class="chip" id="revbtn" type="button" aria-pressed="false">📉 역배열만</button>
     <button class="chip ultra" id="ultrabtn" type="button" aria-pressed="false">⚡ 초단타 안전픽</button>
     <div class="rechint" id="rechint">역배열 · 15↔10/2쌍+ · +5~15%</div>
-    <div class="rechint" id="ultrahint">⚡ <b>5↔3·3↔1</b> 첫돌파 + <b>15·30·60 역배열</b> + 등락 <b>+3% 미만</b> + 일봉 정배열 제외 + <b>3.6억↑</b> (거래대금 200 스캔에서 잘 잡혀요)</div>
+    <div class="rechint" id="ultrahint">⚡ <b>10↔5·5↔3·3↔1</b> 첫돌파 + <b>직하위(5·3·1분) 3선 역배열</b> + <b>15·30·60 역배열</b> + 등락 <b>+3% 미만</b> + 일봉 정배열 제외 + <b>3.6억↑</b> (거래대금 200 스캔에서 잘 잡혀요)</div>
   </div>
 
   <div class="reshead">
@@ -1002,14 +1002,14 @@
       포착은 <b>당일 처음으로 상위TF 이평선을 아래→위로 뚫은 경우</b>만 — 당일 위에 있었다가 빠져 재돌파한 것·전일부터 위였던 것은 빠집니다.<br>
       수익률은 오늘 종가(장중이면 현재가) 기준 · 최고 수익률은 다음 날부터 오늘까지의 고가 · 최대 낙폭은 그 사이 최저가 기준입니다.<br>
       5·10분봉은 과거 봉 수 한계(약 2~4주), 3분봉은 약 2주, <b>1분봉은 최대 5페이지(약 4,500봉 = 최근 약 6일)</b>까지만 닿아서
-      그보다 오래된 날짜는 <b>5↔3·3↔1</b>이 <b>데이터 부족</b>으로 빠집니다(성적표 아래에 한계 표시). 참고용이며 투자 판단의 책임은 본인에게 있습니다.
+      그보다 오래된 날짜는 <b>3↔1</b>이 <b>데이터 부족</b>으로 빠집니다(성적표 아래에 한계 표시). 참고용이며 투자 판단의 책임은 본인에게 있습니다.
     </div>
   </div>
 
   <div id="traderView" hidden>
     <div class="thead">
       <div class="t">🤖 자동매매</div>
-      <div class="hint" id="thint">⚡ <b>초단타 안전픽</b>(5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면
+      <div class="hint" id="thint">⚡ <b>초단타 안전픽</b>(10↔5·5↔3·3↔1 첫 돌파 + 직하위 5·3·1분 3선 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면
         1종목 <b>10만원</b>까지 사고, <b>-6%</b>면 자동 손절, 매매 시간대는 <b>08:00~20:00</b>(프리 포함) 또는 <b>09:00~20:00</b>(프리 제외) 중에 고르고 <b>19:50</b>에 장마감 정리합니다. 기본은 <b>OFF</b>이고 시작은 언제나 <b>🧪 가상</b>이에요.<br>
         장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.</div>
     </div>
@@ -1563,6 +1563,9 @@
      ultra 는 15·30·60분 상위봉 배열 정보가 없어 화면에서 판정할 수 없다(다시 스캔 안내). */
   var DOMINO_TFS = ["10_5", "15_10", "30_15", "60_30"];
   var HTF_ALIGN_TXT = {rev: "역배열", fwd: "정배열", mix: "혼조"};
+  /* ⚡ 초단타 안전픽 조건 — 배지 툴팁·안내 문구가 모두 이 한 곳을 쓴다 */
+  var ULTRA_COND_TXT = "10↔5·5↔3·3↔1 첫 돌파 + 직하위(5·3·1분) 3선 역배열 + 15·30·60 역배열" +
+                       " + 등락 +3% 미만 + 일봉 정배열 제외 + 거래대금 3.6억↑";
   function dominoList(st){
     var raw = st && st.domino_tfs;
     if (raw && String(raw).length) return String(raw).split(",").filter(Boolean);
@@ -1597,7 +1600,8 @@
   }
   function ultraBadge(st, small){
     if (!ultraOfScan(st)) return "";
-    return '<span class="cbt ultra"' + (small ? ' style="font-size:9px"' : '') + '>⚡ 초단타</span>';
+    return '<span class="cbt ultra" title="⚡ 초단타 안전픽 — ' + esc(ULTRA_COND_TXT) + '"' +
+           (small ? ' style="font-size:9px"' : '') + '>⚡ 초단타</span>';
   }
   /* 목록 종목 1건: [code, name, market, price, prev_close, tv, avg60, ratio, hits] 또는 객체 */
   function normStock(s){
@@ -1733,7 +1737,7 @@
           } else if (!nUltra && (S.mode === "up3" || S.mode === "up3_top100")){
             why = '<span style="color:#ffd166;font-weight:700">+3% 스캔은 이미 3% 이상 오른 종목만 보므로 \'📡 거래대금 200\' 스캔을 쓰세요.</span><br>';
           } else {
-            why = '5↔3·3↔1 첫돌파 + 15·30·60 역배열 + 등락 +3% 미만 + 일봉 정배열 제외 + 3.6억↑를 모두 만족해야 해요.<br>';
+            why = '10↔5·5↔3·3↔1 첫돌파 + 직하위(5·3·1분) 3선 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 일봉 정배열 제외 + 3.6억↑를 모두 만족해야 해요.<br>';
           }
         }
         box.innerHTML = '<div class="empty"><b>' +
@@ -2370,7 +2374,8 @@
       h += '<span class="ch' + (on ? " on" : "") + (al === "rev" ? " rev" : "") + '">' +
            tfLabel(t) + (on ? " ✓" : "") + (al ? " " + esc(HTF_ALIGN_TXT[al] || "") : '') + '</span>';
     }
-    if (ultraOfScan(s)) h += '<span class="cbt ultra" style="font-size:9.5px">⚡ 초단타 안전픽</span>';
+    if (ultraOfScan(s)) h += '<span class="cbt ultra" style="font-size:9.5px" title="' +
+                              esc(ULTRA_COND_TXT) + '">⚡ 초단타 안전픽</span>';
     h += '</div>';
     return h;
   }
@@ -3242,7 +3247,7 @@
       ? "<b>" + eod + "</b> 장마감에 당일 마이너스는 정리하고, <b>애프터장 포착·플러스·🔗 도미노 2+</b>만 <b>D+1</b>까지 보유"
       : "<b>" + eod + "</b> 장마감에 전량 정리";
     el.innerHTML =
-      "⚡ <b>초단타 안전픽</b>(5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면 " +
+      "⚡ <b>초단타 안전픽</b>(10↔5·5↔3·3↔1 첫 돌파 + 직하위 5·3·1분 3선 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면 " +
       "1종목 <b>" + esc(bTxt) + "</b>까지 사고, <b>" + esc(stopTxt) + "</b>면 자동 손절" + rolling +
       ", 매매 시간대 " + sess + " — " + ovn + "합니다.<br>" +
       "장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.";
@@ -3331,7 +3336,7 @@
 
     var meta = $("tradarmeta");
     if (ws.state === "live"){
-      meta.textContent = "5↔3·3↔1 첫 돌파 대기 중" +
+      meta.textContent = "10↔5·5↔3·3↔1 첫 돌파 + 직하위 3선 역배열 대기 중" +
         (ws.last_tick_at ? " · 마지막 체결 " + ws.last_tick_at : "");
     } else if (ws.state === "loading"){
       meta.textContent = "과거 분봉을 받는 중 — 준비된 종목부터 실시간 감시해요";
@@ -4294,7 +4299,8 @@
   }
   /* ⚡ 초단타 안전픽 한 줄 안내 — 조건 고정 문구 + 켰을 때는 걸러진 종목 수 */
   function ultraHintHTML(nUltra, src){
-    var cond = '<b>5↔3·3↔1</b> 첫돌파 + <b>15·30·60 역배열</b> + 등락 <b>+3% 미만</b>' +
+    var cond = '<b>10↔5·5↔3·3↔1</b> 첫돌파 + <b>직하위(5·3·1분) 3선 역배열</b>' +
+               ' + <b>15·30·60 역배열</b> + 등락 <b>+3% 미만</b>' +
                ' + 일봉 정배열 제외 + <b>3.6억↑</b> (거래대금 200 스캔에서 잘 잡혀요)';
     var h = '⚡ ' + cond;
     if (S.ultra) h = '⚡ <b>' + nUltra + '종목</b> 걸러짐 · ' + cond;
@@ -4417,7 +4423,8 @@
   }
   /* ⚡ 초단타 안전픽 안내 — 백테스트 결과 전용 */
   function btUltraHint(nUltra, stocks){
-    var cond = '<b>5↔3·3↔1</b> 첫돌파 + <b>15·30·60 역배열</b> + 등락 <b>+3% 미만</b>' +
+    var cond = '<b>10↔5·5↔3·3↔1</b> 첫돌파 + <b>직하위(5·3·1분) 3선 역배열</b>' +
+               ' + <b>15·30·60 역배열</b> + 등락 <b>+3% 미만</b>' +
                ' + 일봉 정배열 제외 + <b>3.6억↑</b>';
     var h = '⚡ ' + cond + ' · 지금 <b>' + (nUltra || 0) + '종목</b>';
     if (B.ultra) h = '⚡ <b>' + (nUltra || 0) + '종목</b> 걸러짐 · ' + cond;

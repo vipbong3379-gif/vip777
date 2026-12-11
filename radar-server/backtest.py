@@ -7,7 +7,7 @@
  3. 대상 종목마다 키움 통합차트 분봉(1·3·5·10·15·30·60분)을 받아 **D일 15:30 봉까지만 잘라**
     그 시점의 짝선 포착 여부를 판정한다(engine._run_plan 재사용).
     1분봉은 최대 5페이지(약 4,500봉 = 최근 약 6일)까지만 닿아서, 더 오래된 날짜에서는
-    5↔3·3↔1 판정을 건너뛰고 결과에 한계로 표시한다.
+    1분봉이 필요한 3↔1 판정을 건너뛰고 결과에 한계로 표시한다.
  4. D일 종가(진입가) 대비 현재가 수익률·최고 수익률·최대 낙폭을 계산하고
     타임프레임별로 포착 수·승률·평균 수익률을 집계한다.
 
@@ -454,6 +454,7 @@ def judge_stock(st, date_iso, day_gap, daily):
             "pairs_ok": len(supported),
             "pairs_all": len(rows),
             "align": (d or {}).get("htf_align"),      # 상위 분봉 8가중 배열(11·22·55)
+            "align_low": (d or {}).get("htf_align_low"),   # 짝의 하위 분봉 배열(3↔1→1분 등)
             "why": "" if supported else _limit_why(key, sliced),
         }
     entry = st.get("close")
@@ -467,10 +468,13 @@ def judge_stock(st, date_iso, day_gap, daily):
     rec = engine.recommend_ok(al["daily_align"], hit_tfs, pair_n, st.get("chg"),
                               any((tfs_map.get(lab) or {}).get("today") for lab in TF_ORDER))
     # 🔗 도미노 연쇄·⚡ 초단타 안전픽 — 기준일(D) 시점 값으로 판정
-    htf = {lab: (tfs_map.get(lab) or {}).get("align") for lab in TF_ORDER}
+    #    htf_all 은 짝 라벨 배열 + 직하위 프레임(m1·m3·m5) 배열까지 담는다(안전픽 판정용)
+    htf_all = engine.htf_map({key: tfs_map.get(lab) for key, lab, _h, _l in engine.TF_SPECS},
+                             "align", "align_low")
+    htf = {lab: htf_all.get(lab) for lab in TF_ORDER}       # 화면·저장용은 짝 라벨만
     dom, dom_tfs = engine.domino_count(hit_tfs)
     tv_eok = round(float(st.get("tv") or 0) / engine.E8, 2)
-    ultra = engine.ultra_safe_ok(hit_tfs, htf, st.get("chg"), al["daily_align"], tv_eok)
+    ultra = engine.ultra_safe_ok(hit_tfs, htf_all, st.get("chg"), al["daily_align"], tv_eok)
     return {"code": code, "name": st["name"], "market": market,
             "entry": round(float(entry), 2) if entry else None,
             "chg": st.get("chg"), "tv": st.get("tv"), "tv_eok": tv_eok,
