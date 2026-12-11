@@ -242,11 +242,11 @@ def test_horizon_partial_and_trail():
           bar("2026-12-11", 10, 30, 10500, 10510, 10380, 10400)]
     hor = ultra_bt.simulate_horizon([{"date": DAY, "bars": d0, "full": True},
                                      {"date": "2026-12-11", "bars": d1, "full": False}], 10000)
+    # 10:30 까지만 있는 D+1 → 20:00 지표는 만들지 않지만, 15:30 봉도 없으니 15:30 도 없다
     assert hor["d1_full"] is False and hor["d2_full"] is False
-    assert hor["d2_2000"] is None
-    # +6.0%(10,600) 뒤 고점 대비 -2%p = 10,388 → 10,380 이탈 → +3.88%
-    assert hor["d1_trail"] == round(10600 * 0.98 / 100 - 100, 2), hor
-    assert hor["trail_hit_d1"] is True
+    assert hor["d2_2000"] is None and hor["d1_2000"] is None
+    assert hor["d1_1530"] is None and hor["d1_trail"] is None
+    assert hor["trail_hit_d1"] is False and hor["trail_hit_d2"] is True
 
 
 def _ev(kind="ultra", session="pre", entry_min=490, r2000=1.0, **kw):

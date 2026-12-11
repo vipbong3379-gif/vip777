@@ -322,18 +322,22 @@ def simulate_horizon(day_paths, entry, trigger_pct=5.0, back_pct=2.0, stop_pct=-
     """
     if not day_paths or not entry or entry <= 0:
         return {}
-    flat, marks, day_start = [], {}, []
+    flat, marks = [], {}
+    ok1530, ok2000 = {}, {}
     for k, dp in enumerate(day_paths):
         bars = dp.get("bars") or []
-        day_start.append(len(flat))
+        last_hm = _hm(bars[-1]["t"]) if bars else -1
+        # 그날 데이터가 어디까지 있는지: 15:30 봉은 15:30까지, 20:00 봉은 장 끝(19:55)까지
+        ok1530[k] = bool(k == 0 or last_hm >= REG_CLOSE_HM)
+        ok2000[k] = bool(k == 0 or dp.get("full") or last_hm >= CLOSE_HM - 5)
         i1530 = None
         for b in bars:
             flat.append(b)
             if _hm(b["t"]) <= REG_CLOSE_HM:
                 i1530 = len(flat) - 1
-        if i1530 is not None:
+        if ok1530[k] and i1530 is not None:
             marks[f"d{k}_1530"] = i1530
-        if bars:
+        if ok2000[k] and bars:
             marks[f"d{k}_2000"] = len(flat) - 1
     if not flat:
         return {}
@@ -367,8 +371,8 @@ def simulate_horizon(day_paths, entry, trigger_pct=5.0, back_pct=2.0, stop_pct=-
             act = True
         if b["h"] > peak:
             peak = b["h"]
-    out = {"d1_full": bool(len(day_paths) > 1 and day_paths[1].get("full")),
-           "d2_full": bool(len(day_paths) > 2 and day_paths[2].get("full")),
+    out = {"d1_full": bool(ok2000.get(1)), "d2_full": bool(ok2000.get(2)),
+           "d1_1530_ok": bool(ok1530.get(1)), "d2_1530_ok": bool(ok1530.get(2)),
            "trail_hit_d2": bool(act_i is not None),
            "trail_hit_d1": bool(act_i is not None and "d1_2000" in marks and act_i <= marks["d1_2000"]),
            "peak_horizon": round(_pct(peak, entry), 2)}
