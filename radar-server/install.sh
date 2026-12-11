@@ -21,7 +21,7 @@ DATA_DIR="$APP_DIR/data"
 CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
-FILES="server.py engine.py backtest.py kiwoom.py trader.py ws_feed.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+FILES="server.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
 
 say()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
