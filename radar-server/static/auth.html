@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+<title>짝선 레이더 · 잠금</title>
+<style>
+  :root{
+    --bg:#080c12; --panel:#111a26; --line:#1f2d3f; --line2:#2a3c53;
+    --text:#e9f0f9; --muted:#8ea3bd; --dim:#5d7189;
+    --accent:#ffb020; --accent-soft:rgba(255,176,32,.14);
+    --danger:#ff6b6b; --ok:#2ee6a8;
+    --shadow:0 10px 30px rgba(0,0,0,.45);
+    --radius:18px;
+  }
+  @media (prefers-color-scheme: light){
+    :root{
+      --bg:#eef2f7; --panel:#ffffff; --line:#dce4ee; --line2:#c6d2e1;
+      --text:#101a26; --muted:#5c6d83; --dim:#8494a8;
+      --accent:#b87300; --accent-soft:rgba(184,115,0,.10);
+      --danger:#d92d4b; --ok:#0aa877;
+      --shadow:0 8px 24px rgba(15,30,50,.10);
+    }
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0}
+  body{
+    min-height:100vh; display:flex; flex-direction:column; justify-content:center;
+    align-items:center; gap:14px; padding:22px 16px calc(22px + env(safe-area-inset-bottom));
+    background:radial-gradient(120% 60% at 50% -10%, var(--accent-soft), transparent 60%), var(--bg);
+    color:var(--text); font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif;
+    font-size:15px; line-height:1.45; -webkit-text-size-adjust:100%;
+  }
+  .brand{display:flex; align-items:center; gap:11px; width:100%; max-width:420px}
+  .brand svg{width:44px; height:44px; flex:0 0 44px}
+  .brand h1{margin:0; font-size:21px; letter-spacing:-.02em; font-weight:800}
+  .brand .sub{font-size:11.5px; color:var(--muted)}
+  .card{
+    width:100%; max-width:420px; background:var(--panel); border:1px solid var(--line);
+    border-radius:var(--radius); padding:18px 16px 16px; box-shadow:var(--shadow);
+  }
+  .ttl{font-size:17px; font-weight:800; margin:0 0 3px; letter-spacing:-.02em}
+  .hint{font-size:12.5px; color:var(--muted); margin:0 0 14px}
+  .hint b{color:var(--text)}
+  label.f{display:block; font-size:12.5px; color:var(--muted); margin:12px 0 6px; font-weight:700}
+  input[type=password], input[type=text]{
+    width:100%; height:52px; padding:0 14px; border-radius:13px; font-size:17px;
+    border:1px solid var(--line2); background:var(--bg); color:var(--text); outline:none;
+    letter-spacing:.14em; font-family:inherit;
+  }
+  input::placeholder{letter-spacing:0; color:var(--dim)}
+  input:focus{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft)}
+  .btn{
+    width:100%; height:54px; margin-top:14px; border:0; border-radius:14px; cursor:pointer;
+    background:var(--accent); color:#101010; font-size:16px; font-weight:800; font-family:inherit;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.55}
+  @media (prefers-color-scheme: light){ .btn{color:#fff} .bio{color:#1a1200} }
+  .btn.ghost{background:transparent; color:var(--text); border:1px solid var(--line2); font-weight:700}
+  .bio{
+    height:64px; font-size:18px; margin-top:0;
+    background:linear-gradient(180deg, #ffc247, #ffa600); color:#1a1200;
+    box-shadow:0 8px 22px rgba(255,166,0,.28);
+  }
+  .bio .ic{font-size:23px; line-height:1}
+  .sep{display:flex; align-items:center; gap:10px; margin:16px 0 2px; color:var(--dim); font-size:12px}
+  .sep:before, .sep:after{content:""; flex:1; height:1px; background:var(--line)}
+  .msg{min-height:18px; margin:10px 0 0; font-size:13px; font-weight:700; color:var(--danger)}
+  .msg.ok{color:var(--ok)}
+  .msg.info{color:var(--muted); font-weight:600}
+  .row{display:flex; align-items:center; gap:9px; margin-top:12px}
+  .row label{font-size:13px; color:var(--muted); font-weight:600}
+  .row input[type=checkbox]{width:19px; height:19px; accent-color:var(--accent)}
+  .foot{font-size:11.5px; color:var(--dim); text-align:center; max-width:420px; line-height:1.6}
+  .foot b{color:var(--muted)}
+  .badge{display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700;
+    color:var(--accent); background:var(--accent-soft); border-radius:999px; padding:4px 10px; margin-bottom:10px}
+  .hide{display:none !important}
+  .shake{animation:shake .28s}
+  @keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+</style>
+</head>
+<body>
+
+<div class="brand">
+  <svg viewBox="0 0 52 52" aria-hidden="true">
+    <circle cx="26" cy="26" r="24" fill="none" stroke="var(--line2)" stroke-width="1"/>
+    <circle cx="26" cy="26" r="16" fill="none" stroke="var(--line)" stroke-width="1"/>
+    <circle cx="26" cy="26" r="8" fill="none" stroke="var(--line)" stroke-width="1"/>
+    <line x1="26" y1="2" x2="26" y2="50" stroke="var(--line)" stroke-width="1"/>
+    <line x1="2" y1="26" x2="50" y2="26" stroke="var(--line)" stroke-width="1"/>
+    <path d="M26 26 L26 2 A24 24 0 0 1 43 9 Z" fill="rgba(255,176,32,.22)"/>
+    <circle cx="34" cy="17" r="2" fill="#ef4444"/>
+    <circle cx="18" cy="33" r="1.7" fill="#2ee6a8"/>
+  </svg>
+  <div>
+    <h1>짝선 레이더</h1>
+    <div class="sub">잠긴 화면 · 비밀번호 또는 지문으로 열기</div>
+  </div>
+</div>
+
+<div class="card" id="card">
+  <div id="loading" class="hint" style="margin:0">잠금 상태를 확인하는 중…</div>
+
+  <!-- 처음 한 번: 입장 비밀번호 정하기 -->
+  <div id="setupBox" class="hide">
+    <div class="badge">🔐 처음 한 번만</div>
+    <div class="ttl">입장 비밀번호를 정해 주세요</div>
+    <p class="hint">이제 주소를 아는 사람도 <b>비밀번호나 지문</b> 없이는 들어올 수 없어요.
+      4~12자리 숫자·영문이면 됩니다(실전 잠금 PIN 과 같은 규칙).</p>
+    <div id="pinWrap" class="hide">
+      <label class="f" for="tpin">기존 🔐 실전 잠금 PIN (서버 주인 확인)</label>
+      <input id="tpin" type="password" inputmode="text" maxlength="12" autocomplete="current-password" placeholder="실전 PIN">
+    </div>
+    <label class="f" for="n1">새 입장 비밀번호</label>
+    <input id="n1" type="password" inputmode="text" maxlength="12" autocomplete="new-password" placeholder="4~12자리">
+    <label class="f" for="n2">한 번 더</label>
+    <input id="n2" type="password" inputmode="text" maxlength="12" autocomplete="new-password" placeholder="같은 비밀번호">
+    <button class="btn" id="setupBtn" type="button">🔐 잠그고 시작하기</button>
+    <p class="msg" id="setupMsg" role="alert" aria-live="polite"></p>
+  </div>
+
+  <!-- 평소: 지문 + 비밀번호 -->
+  <div id="loginBox" class="hide">
+    <div class="ttl">잠겨 있어요</div>
+    <p class="hint">등록해 둔 <b>지문(얼굴)</b>로 한 번에 열거나, 아래에 비밀번호를 넣어 주세요.</p>
+    <button class="btn bio hide" id="bioBtn" type="button"><span class="ic">👆</span> 지문으로 열기</button>
+    <p class="msg info hide" id="bioNote"></p>
+    <div class="sep" id="sep"><span>또는 비밀번호</span></div>
+    <label class="f" for="pw"><span id="pwLabel">입장 비밀번호</span></label>
+    <input id="pw" type="password" inputmode="text" maxlength="12" autocomplete="current-password" placeholder="4~12자리">
+    <div class="row">
+      <input id="remember" type="checkbox" checked>
+      <label for="remember">이 기기 기억 (30일)</label>
+    </div>
+    <button class="btn" id="loginBtn" type="button">열기</button>
+    <p class="msg" id="loginMsg" role="alert" aria-live="polite"></p>
+  </div>
+</div>
+
+<p class="foot">🔒 서버가 잠겨 있는 동안에는 <b>계좌·종목·스캔 결과가 내려가지 않아요.</b><br>
+비밀번호를 잊었다면 서버에서 <b>RADAR_APP_PASSWORD</b> 환경변수로 다시 열 수 있습니다.</p>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var S = {status:null, busy:false};
+  var MIN = 4, MAX = 12;
+
+  function msg(el, text, cls){
+    el.className = "msg" + (cls ? " " + cls : "");
+    el.textContent = text || "";
+  }
+  function b64uToBuf(s){
+    s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var bin = atob(s), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+  function bufToB64u(buf){
+    var b = new Uint8Array(buf), s = "";
+    for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function post(path, body){
+    return fetch(path, {
+      method:"POST", headers:{"Content-Type":"application/json", "Accept":"application/json"},
+      credentials:"same-origin", body: JSON.stringify(body || {})
+    }).then(function(r){
+      return r.json().catch(function(){ return {ok:false, error:"서버 응답을 읽지 못했어요"}; })
+        .then(function(j){ j._status = r.status; return j; });
+    });
+  }
+  function webauthnOK(){
+    return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.get
+              && window.isSecureContext);
+  }
+  function open(){
+    /* 쿠키가 구워진 뒤 앱 화면으로 — 뒤로가기로 잠금 화면이 남지 않게 replace */
+    location.replace("/");
+  }
+
+  /* ------------------------------ 상태 */
+  function load(){
+    return fetch("api/auth/status", {credentials:"same-origin", cache:"no-store"})
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        S.status = j || {};
+        $("loading").classList.add("hide");
+        if (S.status.setup) return showSetup();
+        showLogin();
+      })
+      .catch(function(){
+        $("loading").textContent = "서버에 연결하지 못했어요 — 잠시 뒤 다시 열어 주세요.";
+        $("loading").style.color = "var(--danger)";
+      });
+  }
+
+  function showSetup(){
+    $("setupBox").classList.remove("hide");
+    $("loginBox").classList.add("hide");
+    if (S.status.trader_pin) $("pinWrap").classList.remove("hide");
+    setTimeout(function(){ $(S.status.trader_pin ? "tpin" : "n1").focus(); }, 120);
+  }
+
+  function showLogin(){
+    $("loginBox").classList.remove("hide");
+    $("setupBox").classList.add("hide");
+    var hasCred = (S.status.cred_count || 0) > 0;
+    if (hasCred && webauthnOK()){
+      $("bioBtn").classList.remove("hide");
+      $("sep").classList.remove("hide");
+    } else {
+      $("bioBtn").classList.add("hide");
+      $("sep").classList.add("hide");
+      var note = $("bioNote");
+      if (!hasCred && webauthnOK()){
+        note.classList.remove("hide");
+        msg(note, "이 기기에는 아직 등록된 지문이 없어요 — 비밀번호로 열고 설정에서 등록해 주세요.", "info");
+      } else if (!webauthnOK()){
+        note.classList.remove("hide");
+        msg(note, "이 주소에서는 지문을 쓸 수 없어요(https 필요) — 비밀번호로 열어 주세요.", "info");
+      }
+    }
+    if (S.status.locked_for > 0) tick(S.status.locked_for);
+    else setTimeout(function(){ $("pw").focus(); }, 120);
+    $("pwLabel").textContent = "입장 비밀번호";
+  }
+
+  /* 5회 실패 60초 잠금 — 남은 초를 버튼에 보여 주며 센다 */
+  var tickTimer = null;
+  function tick(sec){
+    var left = Math.max(0, Math.round(sec));
+    if (tickTimer) clearInterval(tickTimer);
+    var b = $("loginBtn");
+    function draw(){
+      b.disabled = left > 0;
+      b.textContent = left > 0 ? ("잠김 — " + left + "초 뒤 다시") : "열기";
+      if (left <= 0){ clearInterval(tickTimer); tickTimer = null; msg($("loginMsg"), "다시 시도할 수 있어요", "info"); }
+      left--;
+    }
+    draw();
+    tickTimer = setInterval(draw, 1000);
+  }
+
+  /* ------------------------------ 처음 설정 */
+  $("setupBtn").addEventListener("click", function(){
+    if (S.busy) return;
+    var pin = ($("tpin").value || "").trim();
+    var n1 = ($("n1").value || "").trim(), n2 = ($("n2").value || "").trim();
+    var out = $("setupMsg");
+    if (n1.length < MIN || n1.length > MAX){ msg(out, MIN + "~" + MAX + "자리 숫자·영문으로 정해 주세요"); return; }
+    if (n1 !== n2){ msg(out, "두 번 넣은 비밀번호가 달라요 — 다시 확인해 주세요"); $("n2").focus(); return; }
+    if (S.status.trader_pin && !pin){ msg(out, "실전 잠금 PIN 을 넣어 주세요"); $("tpin").focus(); return; }
+    var b = $("setupBtn");
+    S.busy = true; b.disabled = true; b.textContent = "설정 중…"; msg(out, "");
+    post("api/auth/setup", {password:n1, trader_pin:pin}).then(function(j){
+      if (j && j.ok){ msg(out, "잠갔어요 — 들어갑니다", "ok"); setTimeout(open, 300); return; }
+      msg(out, (j && j.error) || "설정하지 못했어요");
+      b.disabled = false; b.textContent = "🔐 잠그고 시작하기"; S.busy = false;
+      document.querySelector(".card").classList.add("shake");
+      setTimeout(function(){ document.querySelector(".card").classList.remove("shake"); }, 320);
+      if (j && j.code === "already") location.reload();
+    }).catch(function(e){
+      msg(out, "연결 오류: " + (e && e.message ? e.message : e));
+      b.disabled = false; b.textContent = "🔐 잠그고 시작하기"; S.busy = false;
+    });
+  });
+  $("n2").addEventListener("keydown", function(e){ if (e.key === "Enter") $("setupBtn").click(); });
+  $("tpin").addEventListener("keydown", function(e){ if (e.key === "Enter") $("n1").focus(); });
+
+  /* ------------------------------ 비밀번호 로그인 */
+  function login(){
+    if (S.busy || $("loginBtn").disabled) return;
+    var pw = ($("pw").value || "").trim(), out = $("loginMsg");
+    if (!pw){ msg(out, "비밀번호를 넣어 주세요"); $("pw").focus(); return; }
+    var b = $("loginBtn");
+    S.busy = true; b.disabled = true; b.textContent = "여는 중…"; msg(out, "");
+    post("api/auth/login", {password:pw, remember: !!$("remember").checked}).then(function(j){
+      if (j && j.ok){ msg(out, "열렸어요", "ok"); setTimeout(open, 200); return; }
+      msg(out, (j && j.error) || "열지 못했어요");
+      $("pw").value = ""; $("pw").focus();
+      S.busy = false;
+      if (j && j.retry_after){ tick(j.retry_after); return; }
+      b.disabled = false; b.textContent = "열기";
+      document.querySelector(".card").classList.add("shake");
+      setTimeout(function(){ document.querySelector(".card").classList.remove("shake"); }, 320);
+    }).catch(function(e){
+      msg(out, "연결 오류: " + (e && e.message ? e.message : e));
+      b.disabled = false; b.textContent = "열기"; S.busy = false;
+    });
+  }
+  $("loginBtn").addEventListener("click", login);
+  $("pw").addEventListener("keydown", function(e){ if (e.key === "Enter") login(); });
+
+  /* ------------------------------ 지문 로그인 */
+  $("bioBtn").addEventListener("click", function(){
+    if (S.busy) return;
+    var b = $("bioBtn"), out = $("loginMsg");
+    if (!webauthnOK()){
+      msg(out, "이 브라우저·주소에서는 지문을 쓸 수 없어요 — 비밀번호로 열어 주세요", "info");
+      return;
+    }
+    S.busy = true; b.disabled = true; b.textContent = "지문 확인 중…";
+    post("api/auth/webauthn/login/begin", {}).then(function(j){
+      if (!j || !j.ok){
+        msg(out, (j && j.error) || "지문을 시작하지 못했어요", "info");
+        b.disabled = false; b.innerHTML = '<span class="ic">👆</span> 지문으로 열기'; S.busy = false;
+        return;
+      }
+      var pk = j.publicKey;
+      pk.challenge = b64uToBuf(pk.challenge);
+      pk.allowCredentials = (pk.allowCredentials || []).map(function(c){
+        return {type: c.type, id: b64uToBuf(c.id), transports: c.transports};
+      });
+      return navigator.credentials.get({publicKey: pk}).then(function(cred){
+        var r = cred.response;
+        return post("api/auth/webauthn/login/finish", {
+          id: bufToB64u(cred.rawId),
+          clientDataJSON: bufToB64u(r.clientDataJSON),
+          authenticatorData: bufToB64u(r.authenticatorData),
+          signature: bufToB64u(r.signature),
+          userHandle: r.userHandle ? bufToB64u(r.userHandle) : null
+        });
+      }).then(function(j2){
+        if (j2 && j2.ok){ msg(out, "지문 확인 완료", "ok"); setTimeout(open, 200); return; }
+        msg(out, (j2 && j2.error) || "지문이 맞지 않았어요 — 비밀번호로 열어 주세요");
+        b.disabled = false; b.innerHTML = '<span class="ic">👆</span> 지문으로 열기'; S.busy = false;
+      });
+    }).catch(function(e){
+      var name = (e && e.name) || "";
+      if (name === "NotAllowedError") msg(out, "지문 창을 닫았어요 — 비밀번호로 열 수 있어요", "info");
+      else if (name === "NotSupportedError") msg(out, "이 기기에서는 지문 인식을 쓸 수 없어요 — 비밀번호로 열어 주세요", "info");
+      else msg(out, "지문 오류: " + (name || (e && e.message) || e) + " — 비밀번호로 열 수 있어요", "info");
+      b.disabled = false; b.innerHTML = '<span class="ic">👆</span> 지문으로 열기'; S.busy = false;
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

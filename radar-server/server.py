@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 from flask import Flask, jsonify, request, send_from_directory
 
+import auth
 import backtest
 import engine
 import kiwoom
@@ -48,6 +49,7 @@ TF_IDX = {lab: i for i, (_k, lab, _h, _l) in enumerate(engine.TF_SPECS)}
 
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(HERE, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
+auth.set_data_dir(DATA_DIR)          # 🔐 입장 잠금 상태 파일(data/auth.json) 위치
 DB_PATH = os.path.join(DATA_DIR, "scanner.db")
 UNIV_PATH = os.path.join(DATA_DIR, "universe.json")
 UP3_PATH = os.path.join(DATA_DIR, "up3.json")
@@ -2165,6 +2167,253 @@ def api_trader_reset_paper():
     return jsonify(snap)
 
 
+# ================================================================= 🔐 입장 잠금 (비밀번호 + 지문)
+#  잠금이 켜져 있으면(기본값) 세션 쿠키가 없는 /api/* 는 모두 401 이다.
+#  잠금 화면에서는 앱 HTML·계좌 잔고·종목 목록이 응답에 전혀 담기지 않는다.
+#  `RADAR_AUTH=off` 로만 잠금 자체를 끌 수 있다(테스트·복구용).
+
+AUTH_OPEN_PATHS = frozenset({
+    "/health",             # 설치 스크립트·Caddy 확인용 — 내용 없는 {"ok":true}
+    "/chart",              # 피클 미니앱용 키움 중계 — 자체 RELAY_TOKEN 으로 막혀 있다
+    "/manifest.json", "/sw.js", "/auth.html",
+    "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico",
+})
+
+
+def _is_https():
+    """Caddy 리버스 프록시 뒤에서도 HTTPS 인지 — 쿠키 Secure 플래그에 쓴다."""
+    proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    return proto == "https" or request.is_secure
+
+
+def _req_host():
+    return ((request.headers.get("X-Forwarded-Host") or "").split(",")[0].strip()
+            or request.host or "")
+
+
+def _req_origin():
+    return auth.origin_for("https" if _is_https() else "http", _req_host())
+
+
+def _req_rp_id():
+    return auth.rp_id_for(_req_host())
+
+
+def _ua():
+    return request.headers.get("User-Agent") or ""
+
+
+def _sess():
+    return auth.session_info(request.cookies.get(auth.SESSION_COOKIE))
+
+
+def _set_sid(resp, token, ttl, remember):
+    resp.set_cookie(auth.SESSION_COOKIE, token, max_age=(int(ttl) if remember else None),
+                    httponly=True, samesite="Lax", secure=_is_https(), path="/")
+    return resp
+
+
+def _clear_sid(resp):
+    resp.delete_cookie(auth.SESSION_COOKIE, path="/")
+    return resp
+
+
+def _auth_json(e):
+    out = {"ok": False, "error": e.message, "code": e.code}
+    out.update(getattr(e, "extra", None) or {})
+    return jsonify(out), e.status
+
+
+def _need_session():
+    """세션이 필요한 API — 없으면 AuthError(401)."""
+    if not auth.enabled():
+        return None
+    s = _sess()
+    if not s:
+        raise auth.AuthError("잠겨 있어요 — 다시 열어 주세요", 401, "unauthorized")
+    return s
+
+
+@app.before_request
+def _auth_gate():
+    if not auth.enabled():
+        return None
+    p = request.path or "/"
+    if p.startswith("/api/auth/") or p in AUTH_OPEN_PATHS:
+        return None
+    if _sess():
+        return None
+    if p.startswith("/api/"):
+        return jsonify(ok=False, code="unauthorized", needs_login=True,
+                       setup=not auth.password_set(),
+                       error="잠겨 있어요 — 비밀번호나 지문으로 열어 주세요"), 401
+    if p in ("/", "/index.html"):
+        r = send_from_directory(STATIC_DIR, "auth.html")
+        r.headers["Cache-Control"] = "no-store"
+        r.headers["X-Radar-Gate"] = "1"        # 서비스 워커가 이 화면을 캐시하지 않게
+        return r
+    return jsonify(ok=False, code="unauthorized", error="잠겨 있어요"), 404
+
+
+# ---------------------------------------------------------------- 잠금 화면 상태
+@app.get("/api/auth/status")
+def api_auth_status():
+    try:
+        pin_on = trader.pin_configured()
+    except Exception:  # noqa: BLE001
+        pin_on = False
+    return jsonify(
+        ok=True,
+        enabled=auth.enabled(),
+        setup=not auth.password_set(),           # 아직 입장 비밀번호가 없음
+        logged_in=bool(_sess()),
+        locked_for=auth.lock_left(),              # 지금 잠긴 초
+        fails_left=max(0, auth.PW_MAX_FAILS - int(auth._load().get("fails") or 0)),
+        cred_count=auth.cred_count(),             # 등록된 지문 수
+        https=_is_https(),
+        rp_id=_req_rp_id(),
+        trader_pin=bool(pin_on),                  # 최초 설정 때 실전 PIN 확인이 필요한가
+        session_count=auth.session_count(),
+        min_len=auth.PW_MIN, max_len=auth.PW_MAX,
+    )
+
+
+@app.post("/api/auth/setup")
+def api_auth_setup():
+    """최초 1회 — 입장 비밀번호 정하기. 실전 PIN 이 이미 있으면 그 PIN 을 먼저 확인한다."""
+    if not auth.enabled():
+        return jsonify(ok=False, error="잠금이 꺼져 있습니다"), 400
+    if auth.password_set():
+        return jsonify(ok=False, code="already", error="이미 비밀번호가 있어요 — 로그인해 주세요"), 409
+    body = request.get_json(silent=True) or {}
+    try:
+        if trader.pin_configured():
+            pin = str(body.get("trader_pin") or "").strip()
+            if not pin:
+                return jsonify(ok=False, code="trader_pin_required",
+                               error="실전 잠금 PIN 을 먼저 넣어 주세요 — 이 서버의 주인인지 확인합니다"), 403
+            trader.verify_pin(pin)
+        auth.set_password(body.get("password"))
+    except trader.PinError as e:
+        return jsonify(ok=False, code="bad_trader_pin", error=e.message), e.status
+    except auth.AuthError as e:
+        return _auth_json(e)
+    token, ttl = auth.new_session(_ua(), remember=True)
+    r = jsonify(ok=True, logged_in=True)
+    return _set_sid(r, token, ttl, True)
+
+
+@app.post("/api/auth/login")
+def api_auth_login():
+    body = request.get_json(silent=True) or {}
+    if not auth.enabled():
+        return jsonify(ok=False, error="잠금이 꺼져 있습니다"), 400
+    try:
+        auth.check_password(body.get("password"))
+    except auth.AuthError as e:
+        return _auth_json(e)
+    remember = body.get("remember", True) is not False
+    token, ttl = auth.new_session(_ua(), remember=remember)
+    r = jsonify(ok=True, logged_in=True)
+    return _set_sid(r, token, ttl, remember)
+
+
+@app.post("/api/auth/logout")
+def api_auth_logout():
+    tok = request.cookies.get(auth.SESSION_COOKIE) or ""
+    auth.drop_session(tok)
+    return _clear_sid(jsonify(ok=True))
+
+
+@app.post("/api/auth/password")
+def api_auth_password():
+    """비밀번호 변경 — 지금 비밀번호를 확인하고, 다른 기기 세션은 끊는다."""
+    if not auth.enabled():
+        return jsonify(ok=False, error="잠금이 꺼져 있습니다"), 400
+    tok = request.cookies.get(auth.SESSION_COOKIE) or ""
+    if not _sess():
+        return jsonify(ok=False, code="unauthorized", error="다시 열어 주세요"), 401
+    body = request.get_json(silent=True) or {}
+    try:
+        auth.check_password(body.get("old"))
+        auth.set_password(body.get("new"))
+    except auth.AuthError as e:
+        return _auth_json(e)
+    auth.drop_other_sessions(tok)
+    return jsonify(ok=True, changed=True)
+
+
+# ---------------------------------------------------------------- 지문(WebAuthn)
+@app.post("/api/auth/webauthn/register/begin")
+def api_wa_register_begin():
+    if not _sess():
+        return jsonify(ok=False, code="unauthorized", error="다시 열어 주세요"), 401
+    try:
+        opt = auth.register_options(_req_rp_id(), "짝선 레이더", _ua())
+    except auth.AuthError as e:
+        return _auth_json(e)
+    return jsonify(ok=True, publicKey=opt, https=_is_https())
+
+
+@app.post("/api/auth/webauthn/register/finish")
+def api_wa_register_finish():
+    if not _sess():
+        return jsonify(ok=False, code="unauthorized", error="다시 열어 주세요"), 401
+    body = request.get_json(silent=True) or {}
+    try:
+        cred = auth.finish_register(body, _req_rp_id(), _req_origin(), _ua(), body.get("name"))
+    except auth.AuthError as e:
+        return _auth_json(e)
+    return jsonify(ok=True, cred={k: cred[k] for k in ("id", "name", "at", "alg")},
+                   creds=auth.cred_list())
+
+
+@app.get("/api/auth/webauthn/creds")
+def api_wa_creds():
+    if not _sess():
+        return jsonify(ok=False, code="unauthorized", error="다시 열어 주세요"), 401
+    return jsonify(ok=True, creds=auth.cred_list(), https=_is_https(), rp_id=_req_rp_id())
+
+
+@app.post("/api/auth/webauthn/delete")
+def api_wa_delete():
+    if not _sess():
+        return jsonify(ok=False, code="unauthorized", error="다시 열어 주세요"), 401
+    body = request.get_json(silent=True) or {}
+    ok = auth.del_cred(str(body.get("id") or ""))
+    if not ok:
+        return jsonify(ok=False, error="그 지문을 찾지 못했어요"), 404
+    return jsonify(ok=True, creds=auth.cred_list())
+
+
+@app.post("/api/auth/webauthn/login/begin")
+def api_wa_login_begin():
+    if not auth.enabled():
+        return jsonify(ok=False, error="잠금이 꺼져 있습니다"), 400
+    if not auth.cred_count():
+        return jsonify(ok=False, code="no_cred",
+                       error="이 기기에 등록된 지문이 없어요 — 비밀번호로 열고 설정에서 등록해 주세요"), 404
+    try:
+        opt = auth.login_options(_req_rp_id())
+    except auth.AuthError as e:
+        return _auth_json(e)
+    return jsonify(ok=True, publicKey=opt)
+
+
+@app.post("/api/auth/webauthn/login/finish")
+def api_wa_login_finish():
+    if not auth.enabled():
+        return jsonify(ok=False, error="잠금이 꺼져 있습니다"), 400
+    body = request.get_json(silent=True) or {}
+    try:
+        auth.finish_login(body, _req_rp_id(), _req_origin())
+    except auth.AuthError as e:
+        return _auth_json(e)
+    token, ttl = auth.new_session(_ua(), remember=True)
+    r = jsonify(ok=True, logged_in=True)
+    return _set_sid(r, token, ttl, True)
+
+
 # ================================================================= 정적 파일(PWA)
 @app.get("/")
 def index():
@@ -2195,6 +2444,14 @@ def static_file(name):
 
 @app.after_request
 def _cors(resp):
+    path = request.path or ""
+    if path.startswith("/api/"):
+        # 앱 데이터는 브라우저·서비스 워커 캐시에 남기지 않는다
+        resp.headers["Cache-Control"] = "no-store"
+        # 잠금이 켜져 있으면 /api/* 는 같은 출처(앱 화면)만 쓴다 — 와일드카드 CORS 를 걷어낸다
+        if auth.enabled():
+            resp.headers.pop("Access-Control-Allow-Origin", None)
+            return resp
     resp.headers.setdefault("Access-Control-Allow-Origin", "*")
     resp.headers.setdefault("Access-Control-Allow-Headers", "Content-Type, X-Relay-Token")
     resp.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, OPTIONS")

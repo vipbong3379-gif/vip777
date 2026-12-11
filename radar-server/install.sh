@@ -21,7 +21,7 @@ DATA_DIR="$APP_DIR/data"
 CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
-FILES="server.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
 
 say()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
@@ -192,6 +192,9 @@ WorkingDirectory=$APP_DIR
 Environment=PORT=$RADAR_PORT
 Environment=DATA_DIR=$DATA_DIR
 Environment=PYTHONUNBUFFERED=1
+# 🔐 앱 입장 잠금(비밀번호 + 지문) — 기본 켜짐. 끄려면 RADAR_AUTH=off 로 바꿔 주세요.
+# 비밀번호를 잊었으면 아래 줄을 살려서 임시 비밀번호로 열고, 앱 설정에서 새로 정하면 됩니다.
+#Environment=RADAR_APP_PASSWORD=바꿀비밀번호
 ExecStart=/usr/bin/env python3 $APP_DIR/server.py
 Restart=always
 RestartSec=3

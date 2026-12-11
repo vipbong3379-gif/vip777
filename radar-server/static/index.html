@@ -465,6 +465,22 @@
   /* ---------- 🤖 자동매매 ---------- */
   .thead{margin:14px 0 10px}
   @media (min-width:680px){ #traderView{max-width:640px; margin:0 auto} }
+  /* ---------- 🔒 보안 및 지문 ---------- */
+  .lockbtn{margin-left:auto; flex:0 0 auto; width:44px; height:44px; border-radius:14px;
+    border:1px solid var(--line2); background:var(--panel2); color:var(--text);
+    font-size:18px; line-height:1; cursor:pointer; padding:0}
+  .lockbtn:active{transform:translateY(1px)}
+  .secstat{font-size:12.5px; color:var(--muted); background:var(--panel2); border:1px solid var(--line);
+    border-radius:12px; padding:9px 11px; margin:10px 0 0; line-height:1.6}
+  .secstat b{color:var(--text)}
+  .secrow{display:flex; align-items:center; gap:8px; margin-top:8px; font-size:12.5px;
+    background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:9px 11px}
+  .secrow .nm{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text)}
+  .secrow .dt{flex:0 0 auto; font-size:11px; color:var(--dim)}
+  .secrow .del{flex:0 0 auto; border:1px solid var(--line2); background:transparent; color:var(--muted);
+    border-radius:9px; padding:5px 9px; font-size:11.5px; font-weight:700; cursor:pointer; font-family:inherit}
+  .secrow .del:active{transform:scale(.97)}
+  #secreg.mine{background:var(--accent-soft); border-color:var(--accent); color:var(--accent); font-weight:800}
   .thead .t{font-size:16px; font-weight:900; letter-spacing:-.02em}
   .thead .hint{font-size:10.5px; color:var(--dim); margin-top:4px; line-height:1.55}
   .thead .hint b{color:var(--accent)}
@@ -894,6 +910,7 @@
         <h1>짝선 레이더</h1>
         <div class="sub">8가중 이평선 · 주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5 · 5↔3 · 3↔1</div>
       </div>
+      <button class="lockbtn" id="lockbtn" type="button" title="잠그기 (로그아웃)" aria-label="잠그기">🔒</button>
     </div>
     <div class="badge-note live">
       <span class="livedot" aria-hidden="true"></span>
@@ -1226,6 +1243,25 @@
       </div>
     </div>
 
+    <div class="tcard" id="seccard">
+      <div class="ct">🔒 보안 및 지문 설정</div>
+      <div class="thint" style="margin-top:0">주소를 아는 사람도 <b>비밀번호·지문</b> 없이는 못 들어와요. 지문을 등록하면 다음부터 잠금 화면에서 <b>👆 지문으로 열기</b>만 누르면 됩니다.</div>
+      <div class="secstat" id="secstat">확인하는 중…</div>
+      <button class="sbtn" id="secreg" type="button">👆 이 기기 지문(생체인증) 등록</button>
+      <div id="seclist"></div>
+      <div class="pinrow" style="margin-top:14px">
+        <label for="secold">비밀번호 변경 — 지금 비밀번호</label>
+        <input id="secold" type="password" inputmode="text" maxlength="12" autocomplete="current-password" placeholder="지금 비밀번호">
+      </div>
+      <div class="pinrow">
+        <label for="secnew">새 비밀번호 (4~12자리)</label>
+        <input id="secnew" type="password" inputmode="text" maxlength="12" autocomplete="new-password" placeholder="새 비밀번호">
+      </div>
+      <button class="sbtn ghost" id="secpwbtn" type="button">🔑 비밀번호 변경</button>
+      <button class="sbtn ghost" id="seclock" type="button">🔒 지금 잠그기 (로그아웃)</button>
+      <div class="errbox" id="secerr" role="alert" aria-live="polite"></div>
+    </div>
+
     <div class="tcard">
       <div class="ct">📡 계좌 확인 <span class="dim">(주문 없이 조회만)</span></div>
       <button class="sbtn" id="tacct" type="button">📡 키움 계좌 연결 테스트</button>
@@ -1383,8 +1419,16 @@
     var opt = {method: method, headers: {"Accept":"application/json"}};
     if (body) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
     return fetch("api/" + path, opt).then(function(r){
+      if (r.status === 401) { lockedOut(); return Promise.reject(new Error("잠겨 있어요 — 다시 열어 주세요")); }
       return r.json().catch(function(){ return null; });
     });
+  }
+  /* 🔒 세션이 끊기면(잠그기·30일 만료·서버 재시작) 앱을 잠금 화면으로 돌려보낸다 */
+  var LOCKREDIR = false;
+  function lockedOut(){
+    if (LOCKREDIR) return;
+    LOCKREDIR = true;
+    location.replace("/");
   }
   function showErr(msg){
     var b = $("errbox");
@@ -3736,8 +3780,145 @@
     setTimeout(function(){ var el = $("tnewpin"); if (el) el.focus(); }, 80);
   }
 
+  /* ================= 🔒 보안 및 지문 (입장 잠금) ================= */
+  /* 서버가 모든 /api/* 를 세션으로 막는다. 여기서는 지문 등록·삭제·비밀번호 변경·잠그기만. */
+  var SEC = {creds: [], status: null, https: true, busy: false};
+
+  function secErr(msg){
+    var b = $("secerr"); if (!b) return;
+    b.className = msg ? "errbox on" : "errbox"; b.textContent = msg || "";
+  }
+  function secB64ToBuf(s){
+    s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var bin = atob(s), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+  function secBufToB64(buf){
+    var b = new Uint8Array(buf), s = "";
+    for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function secWebauthnOK(){
+    return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create
+              && navigator.credentials.get && window.isSecureContext);
+  }
+
+  function secLoad(silent){
+    if (!$("secstat")) return Promise.resolve();
+    return api("GET", "auth/status").then(function(st){
+      SEC.status = st || null;
+      return api("GET", "auth/webauthn/creds").then(function(c){
+        if (c && c.ok){ SEC.creds = c.creds || []; SEC.https = c.https !== false; }
+        secRender();
+      });
+    }).catch(function(e){
+      $("secstat").textContent = "보안 설정을 못 읽었어요: " + (e && e.message ? e.message : e);
+      if (!silent){ /* 알림만 */ }
+    });
+  }
+
+  function secRender(){
+    var st = SEC.status || {}, box = $("secstat");
+    if (box){
+      box.innerHTML = "🔐 입장 비밀번호 <b>설정됨</b> · 👆 지문 <b>" + SEC.creds.length +
+        "개</b> · 로그인된 기기 <b>" + (st.session_count || 1) + "대</b>" +
+        (secWebauthnOK() ? "" : "<br>이 브라우저·주소에서는 지문을 쓸 수 없어요(https 필요)");
+    }
+    var list = $("seclist");
+    if (list){
+      if (!SEC.creds.length){
+        list.innerHTML = '<div class="secstat" style="margin-top:8px">등록된 지문이 없어요 — 아래 버튼으로 이 기기를 등록해 두면 잠금 화면에서 지문 한 번으로 열려요.</div>';
+      } else {
+        list.innerHTML = SEC.creds.map(function(c){
+          return '<div class="secrow"><span class="nm">👆 ' + esc(c.name || "지문") + '</span>' +
+            '<span class="del" role="button" tabindex="0" data-del="' + esc(c.id) + '">삭제</span></div>';
+        }).join("");
+      }
+    }
+    var reg = $("secreg");
+    if (reg){
+      reg.classList.toggle("mine", secWebauthnOK());
+      reg.textContent = secWebauthnOK() ? "👆 이 기기 지문(생체인증) 등록" : "👆 지문 등록 (https 에서만)";
+    }
+  }
+
+  function secRegister(){
+    if (SEC.busy) return;
+    if (!secWebauthnOK()){
+      secErr("지문은 https 주소 + 지원 브라우저에서만 등록돼요 — https://…sslip.io 로 열어 주세요");
+      return;
+    }
+    var b = $("secreg");
+    SEC.busy = true; b.disabled = true; b.textContent = "👆 지문 창을 기다리는 중…"; secErr("");
+    api("POST", "auth/webauthn/register/begin", {}).then(function(j){
+      if (!j || !j.ok) throw new Error((j && j.error) || "등록을 시작하지 못했어요");
+      var pk = j.publicKey;
+      pk.challenge = secB64ToBuf(pk.challenge);
+      pk.user.id = secB64ToBuf(pk.user.id);
+      pk.excludeCredentials = (pk.excludeCredentials || []).map(function(c){
+        return {type: c.type, id: secB64ToBuf(c.id), transports: c.transports};
+      });
+      return navigator.credentials.create({publicKey: pk}).then(function(cred){
+        var r = cred.response;
+        var tr = (r.getTransports ? r.getTransports() : ["internal"]) || ["internal"];
+        return api("POST", "auth/webauthn/register/finish", {
+          clientDataJSON: secBufToB64(r.clientDataJSON),
+          attestationObject: secBufToB64(r.attestationObject),
+          transports: tr,
+          name: ""
+        });
+      }).then(function(j2){
+        if (!j2 || !j2.ok) throw new Error((j2 && j2.error) || "등록하지 못했어요");
+        SEC.creds = j2.creds || [];
+        secRender();
+        $("tstatesub").textContent = "👆 이 기기 지문을 등록했어요 — 다음부터 잠금 화면에서 지문 한 번으로 열 수 있어요.";
+      });
+    }).catch(function(e){
+      var n = (e && e.name) || "";
+      if (n === "NotAllowedError") secErr("지문 등록을 취소했어요 — 다시 눌러 주세요");
+      else if (n === "InvalidStateError") secErr("이 기기는 이미 등록돼 있어요 — 목록에서 지우고 다시 해 주세요");
+      else secErr("지문 등록 오류: " + (n || (e && e.message) || e));
+    }).then(function(){
+      SEC.busy = false; b.disabled = false;
+      b.textContent = secWebauthnOK() ? "👆 이 기기 지문(생체인증) 등록" : "👆 지문 등록 (https 에서만)";
+    });
+  }
+
+  function secDelete(id){
+    if (!id) return;
+    if (!confirm("이 지문을 지울까요? 그 기기에서는 비밀번호로만 들어갈 수 있어요.")) return;
+    secErr("");
+    api("POST", "auth/webauthn/delete", {id: id}).then(function(j){
+      if (!j || !j.ok) throw new Error((j && j.error) || "지우지 못했어요");
+      SEC.creds = j.creds || []; secRender();
+    }).catch(function(e){ secErr("지우기 오류: " + (e && e.message ? e.message : e)); });
+  }
+
+  function secPwChange(){
+    var o = ($("secold").value || "").trim(), n = ($("secnew").value || "").trim();
+    if (!o){ secErr("지금 쓰는 비밀번호를 넣어 주세요"); return; }
+    if (n.length < 4 || n.length > 12){ secErr("새 비밀번호는 4~12자리 숫자·영문으로 정해 주세요"); return; }
+    if (SEC.busy) return;
+    var b = $("secpwbtn"); SEC.busy = true; b.disabled = true; b.textContent = "🔑 바꾸는 중…"; secErr("");
+    api("POST", "auth/password", {old: o, new: n}).then(function(j){
+      if (!j || !j.ok) throw new Error((j && j.error) || "바꾸지 못했어요");
+      $("secold").value = ""; $("secnew").value = "";
+      $("tstatesub").textContent = "🔑 입장 비밀번호를 바꿨어요 — 다른 기기는 로그아웃됐습니다.";
+    }).catch(function(e){ secErr("비밀번호 변경 오류: " + (e && e.message ? e.message : e)); })
+      .then(function(){ SEC.busy = false; b.disabled = false; b.textContent = "🔑 비밀번호 변경"; });
+  }
+
+  function secLock(){
+    if (!confirm("지금 잠글까요? 다시 들어올 때 비밀번호나 지문이 필요해요.")) return;
+    api("POST", "auth/logout", {}).then(function(){ location.replace("/"); })
+      .catch(function(){ location.replace("/"); });
+  }
+
   function tEnter(){
     tLoad();
+    secLoad(true);
     if (T.poll) clearInterval(T.poll);
     T.poll = setInterval(function(){
       /* 🤖 자동매매 탭이면 앱이 가려져 있어도 계속 받아 둔다 — 매수 체결을 폰 알림으로 보내야 해서 */
@@ -4135,6 +4316,17 @@
     if (!f.hidden){ var el = $("toldpin"); if (el) el.focus(); }
   });
   $("tpinsave2").addEventListener("click", tChangePin);
+  /* 🔒 보안 및 지문 */
+  if ($("secreg")) $("secreg").addEventListener("click", secRegister);
+  if ($("secpwbtn")) $("secpwbtn").addEventListener("click", secPwChange);
+  if ($("seclock")) $("seclock").addEventListener("click", secLock);
+  if ($("lockbtn")) $("lockbtn").addEventListener("click", secLock);
+  if ($("seclist")) $("seclist").addEventListener("click", function(e){
+    var t = e.target;
+    while (t && t !== this && !(t.getAttribute && t.getAttribute("data-del"))) t = t.parentNode;
+    if (t && t !== this) secDelete(t.getAttribute("data-del"));
+  });
+  if ($("secnew")) $("secnew").addEventListener("keydown", function(e){ if (e.key === "Enter") secPwChange(); });
   ["tbudget", "tmaxpos", "tstop", "trolltrig", "trolldrop", "tlimit"].forEach(function(id){
     $(id).addEventListener("input", function(){ T.dirty = true; if (id === "tstop") tStopChips(); });
   });

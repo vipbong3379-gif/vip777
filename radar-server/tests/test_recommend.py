@@ -33,6 +33,8 @@ os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="radar-rec-"))
 
 import engine  # noqa: E402
 import backtest  # noqa: E402
+os.environ.setdefault("RADAR_AUTH", "off")   # 🔐 입장 잠금은 테스트에서 끔(test_auth.py 만 켬)
+
 import server  # noqa: E402
 
 KST = engine.KST

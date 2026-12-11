@@ -1,5 +1,6 @@
-/* 짝선 레이더 서비스 워커 — 화면·아이콘만 캐시하고 API/중계는 절대 캐시하지 않는다. */
-const CACHE = "radar-shell-v1";
+/* 짝선 레이더 서비스 워커 — 화면·아이콘만 캐시하고 API/중계는 절대 캐시하지 않는다.
+   🔐 잠금 화면(X-Radar-Gate)은 캐시하지 않고, 캐시돼 있던 앱 화면도 지운다. */
+const CACHE = "radar-shell-v2";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -41,6 +42,12 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(req)
       .then((res) => {
+        const gate = !!(res && res.headers && res.headers.get("X-Radar-Gate") === "1");
+        if (gate) {
+          // 잠금 화면은 캐시하지 않고, 이전에 캐시해 둔 앱 화면도 지워 둔다
+          caches.open(CACHE).then((c) => c.delete(req)).catch(() => {});
+          return res;
+        }
         if (res && res.status === 200 && res.type === "basic") {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});

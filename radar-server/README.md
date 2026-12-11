@@ -41,22 +41,50 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 
 다시 실행해도 안전합니다. `/opt/radar/data`(DB·캐시·백테스트 결과)는 그대로 둡니다.
 
+## 🔐 앱 입장 잠금 — 비밀번호 + 폰 지문(WebAuthn · 2026-12-12 추가)
+
+주소(`3.36.244.138` · `…sslip.io`)를 아는 사람이 그냥 들어와 **계좌·종목·스캔 결과를 보지 못하게**
+서버가 잠급니다. 잠금은 **기본 켜짐**이고, `/opt/radar/data/auth.json` 에 상태가 남습니다.
+
+- **처음 한 번**: 접속하면 `입장 비밀번호`(4~12자리 숫자·영문, 실전 PIN 과 같은 규칙)를 정하는 화면이 뜹니다.
+  🔐 실전 잠금 PIN 이 이미 정해져 있으면 **그 PIN 을 먼저 확인**한 뒤 정할 수 있어요 —
+  다른 사람이 먼저 와서 비밀번호를 채가는 것을 막습니다.
+- **세션**: 로그인하면 `radar_sid` 쿠키(HttpOnly · SameSite=Lax · HTTPS 면 Secure · `이 기기 기억` 30일).
+  서버에는 토큰의 SHA-256 해시만 남고, 비밀번호는 **솔트 + SHA-256 해시**로만 저장됩니다.
+- **막히는 것**: `/api/*` **전부** — 세션이 없으면 `401`(`{"code":"unauthorized"}`).
+  잠금 화면에서는 앱 HTML·계좌 잔고·종목 목록이 응답에 담기지 않습니다(`/` 가 `static/auth.html` 로 바뀜).
+  그대로 두는 것: `/health`, `/chart`(자체 `RELAY_TOKEN`), 아이콘·`/manifest.json`·`/sw.js`.
+- **폰 지문**: 🤖 자동매매 탭 → `🔒 보안 및 지문 설정` → `👆 이 기기 지문(생체인증) 등록`.
+  RP ID = 접속한 호스트(`3-36-244-138.sslip.io`), `userVerification: required`,
+  `authenticatorAttachment: platform`. 다음부터 잠금 화면의 **`👆 지문으로 열기`** 한 번이면 열립니다.
+  **https 주소에서만** 동작하므로 `enable-https.sh`(sslip.io)로 연 주소에서 등록하세요 —
+  http 로 열면 지문 버튼 대신 비밀번호 입력창이 그대로 나옵니다(백업 경로).
+- **5회 실패 → 60초 잠금**(실전 PIN 과 같은 정책). 상단 🔒 버튼 = 지금 잠그기(로그아웃).
+  비밀번호를 바꾸면 **지금 기기만 남기고 다른 기기 세션은 끊깁니다**.
+- **잊어버렸을 때**: `/etc/systemd/system/radar.service` 에 `Environment=RADAR_APP_PASSWORD=새비번` 을 넣고
+  `sudo systemctl daemon-reload && sudo systemctl restart radar` → 그 값이 비밀번호가 됩니다.
+  잠금 자체를 끄려면 `Environment=RADAR_AUTH=off`(테스트·복구용).
+- 지문 서명 검증은 **순수 표준 파이썬**(P-256 ECDSA ES256)이라 추가 패키지가 필요 없습니다
+  (`cryptography` 가 있으면 RS256 도 받아 줍니다).
+
 ## 파일
 
 | 파일 | 역할 |
 |---|---|
-| `server.py` | Flask 라우터: PWA 정적 서빙 + `/health`·`/chart`(중계 호환) + `/api/*` + 백그라운드 스캔 스레드 + 백테스트 스레드 |
+| `server.py` | Flask 라우터: PWA 정적 서빙 + `/health`·`/chart`(중계 호환) + `/api/*` + 백그라운드 스캔 스레드 + 백테스트 스레드 + 🔐 입장 잠금 게이트 |
+| `auth.py` | 🔐 앱 입장 잠금 — 비밀번호(솔트+SHA-256) · 세션 쿠키 · 지문(WebAuthn 패스키) 등록/검증(순수 파이썬 P-256 ECDSA) |
 | `engine.py` | 8가중 이평선·9개 타임프레임 판정 엔진 (미니앱과 같은 계산, 키움 통합차트 `_AL`) |
 | `kiwoom.py` | 키움 REST 직접 호출(토큰 발급·`ka10080` 페이지 이어받기·초당 호출 간격) + 🤖 계좌(`kt00004`)·주문(`kt10000`/`kt10001`) · 🔁 조회성 502/503/504 자동 재시도(주문 제외) |
 | `trader.py` | 🤖 자동매매 엔진 — ON/OFF·가상/실전·**-6% 손절**·📈 롤링 익절·**통합장(08:00~20:00) KRX/NXT 라우팅**·**오버나잇/D+1 정리**·⏸️ 매수만 정지·일일 손실한도·긴급 청산 (아래 🤖 자동매매 항목) |
 | `ws_feed.py` | ⚡ 키움 WebSocket(`0B` 주식체결) 수신 + 실시간 1분봉 빌더 — 3분 대기 없이 틱으로 즉시 판정 (아래 ⚡ 실시간 WebSocket 항목) |
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
-| `static/` | `index.html`(단독 앱 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
+| `static/` | `index.html`(단독 앱 화면) · `auth.html`(🔐 잠금 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
 | `install.sh` | AWS 원클릭 설치 |
 | `tests/test_backtest.py` | 백테스트 엔진 단위 테스트 11개 (네트워크 없음) |
 | `tests/test_today_break.py` | 당일 첫 돌파(밑→위) 판정 테스트 10개 (위→아래 재돌파·전일부터 위 제외) |
 | `tests/test_kiwoom_rank.py` | 키움 순위·종목정보(`ka10027`·`ka10032`·`ka10099`) 파싱·페이지 이어받기 테스트 7개 |
 | `tests/test_server_modes.py` | 서버 스캔 모드(`up3`·`up3_top100`·`top200`) 단위 테스트 5개 |
+| `tests/test_auth.py` | 🔐 입장 잠금 — 미인증 `401`·잠금 화면·최초 설정(PIN 확인)·로그인·5회 잠금·로그아웃·비밀번호 변경·Secure 쿠키·지문 등록/로그인/변조 거부 테스트 11개 |
 | `tests/test_scan_reset.py` | 키움 목록으로 바뀐 `up3`/`up3_top100`/`top200` + `/api/scan_reset` 탭별·전체 리셋 테스트 8개 |
 | `tests/test_recommend.py` | 일봉 배열(5·20·60일선)·🎯 오늘의 추천 필터 테스트 5개 |
 | `tests/test_short_tf.py` | 초단타 `5↔3`·`3↔1` 판정·3배수 `PAIRS_3_1`·분봉 캐시 페이지 검사 테스트 7개 |

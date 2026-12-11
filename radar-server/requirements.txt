@@ -1,5 +1,7 @@
 # 짝선 레이더 서버 — 설치 시 install.sh 가 같은 패키지를 apt/pip 로 넣는다.
 # (Ubuntu: python3-flask python3-requests python3-websockets)
+# 🔐 앱 입장 잠금(auth.py)은 표준 라이브러리만 쓴다 — 지문(WebAuthn) 서명 검증도 순수 파이썬(P-256 ECDSA).
+#    (`cryptography` 가 있으면 RS256 패스키도 받는다 — 없어도 됨)
 flask>=2.0
 requests>=2.25
 websockets>=10.0
