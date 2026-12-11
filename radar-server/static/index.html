@@ -598,6 +598,20 @@
   }
   .tradar .rdmeta{font-size:10px; color:var(--muted); margin-top:3px; line-height:1.45;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  /* ⚡ 실시간 WebSocket 배지 — 3분 대기가 아니라 실시간으로 보고 있음을 한눈에 */
+  .tradar .rdws{display:inline-block; max-width:100%; margin-top:5px; padding:2px 7px;
+    border-radius:99px; border:1px solid var(--line2); background:var(--panel2);
+    font-size:9.5px; font-weight:800; letter-spacing:-.01em; line-height:1.45;
+    color:var(--muted); white-space:normal; word-break:keep-all}
+  .tradar .rdws.on{color:var(--ok); border-color:rgba(46,230,168,.45);
+    background:rgba(46,230,168,.10)}
+  .tradar .rdws.wait{color:var(--accent); border-color:rgba(255,176,32,.42);
+    background:rgba(255,176,32,.08)}
+  .tradar .rdws.rest{color:var(--dim)}
+  @media (prefers-color-scheme: light){
+    .tradar .rdws.on{color:#0a8a60; border-color:rgba(10,168,119,.4); background:rgba(10,168,119,.10)}
+    .tradar .rdws.wait{color:#a86500; border-color:rgba(184,115,0,.35); background:rgba(184,115,0,.08)}
+  }
   .tradar .rdfoot{font-size:9.5px; color:var(--dim); margin-top:2px;
     font-family:"JetBrains Mono",ui-monospace,monospace;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
@@ -953,7 +967,8 @@
     <div class="thead">
       <div class="t">🤖 자동매매</div>
       <div class="hint">⚡ <b>초단타 안전픽</b>(5↔3·3↔1 첫 돌파 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면
-        1종목 <b>10만원</b>까지 사고, <b>-3%</b>면 자동 손절, <b>15:15</b>에 청산합니다. 기본은 <b>OFF</b>이고 시작은 언제나 <b>🧪 가상</b>이에요.</div>
+        1종목 <b>10만원</b>까지 사고, <b>-3%</b>면 자동 손절, <b>15:15</b>에 청산합니다. 기본은 <b>OFF</b>이고 시작은 언제나 <b>🧪 가상</b>이에요.<br>
+        장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.</div>
     </div>
 
     <div class="tstate off" id="tstate">
@@ -975,7 +990,8 @@
         </svg>
         <div class="rdinfo">
           <div class="rdstate" id="tradarstate">⏹ OFF</div>
-          <div class="rdmeta" id="tradarmeta">스위치를 켜면 3분마다 후보를 훑어요</div>
+          <div class="rdws" id="tradarws" hidden></div>
+          <div class="rdmeta" id="tradarmeta">스위치를 켜면 실시간 체결로 후보를 감시해요</div>
           <div class="rdbar" id="tradarbar" hidden><i id="tradarbarfill"></i></div>
           <div class="rdfoot" id="tradarfoot"></div>
         </div>
@@ -985,7 +1001,7 @@
         <button class="switch" id="tswitch" type="button" role="switch" aria-checked="false"
                 aria-pressed="false" aria-label="자동매매 켜기"><i></i></button>
       </div>
-      <div class="sub" id="tstatesub">스위치를 켜면 3분마다 후보를 찾아 매수합니다.</div>
+      <div class="sub" id="tstatesub">스위치를 켜면 실시간 체결 틱으로 후보를 찾아 매수합니다.</div>
       <div class="modes" id="tmodes">
         <button type="button" data-mode="paper" aria-pressed="true">🧪 가상(모의)</button>
         <button type="button" data-mode="live" aria-pressed="false">💰 실전(실계좌)</button>
@@ -1033,7 +1049,7 @@
     <div class="tcard">
       <div class="ct">📡 최근 실시간 탐색 로그 <span class="dim" id="tfeedn">0</span></div>
       <div class="tfeed" id="tfeed"></div>
-      <div class="thint" id="tfeedhint">종목 하나를 훑을 때마다 왜 담았는지·왜 건너뛰었는지가 3분 회차마다 여기에 쌓여요 (최근 20건).</div>
+      <div class="thint" id="tfeedhint">종목을 판정할 때마다 왜 담았는지·왜 건너뛰었는지가 여기에 쌓여요 (실시간 · 최근 20건).</div>
     </div>
 
     <div class="tcard">
@@ -3126,13 +3142,41 @@
     return left <= 0 ? "📡 대기 중 · 곧 탐색 시작"
                      : "📡 대기 중 · 다음 탐색까지 " + left + "초";
   }
+  /* ⚡ 실시간 WebSocket 배지 — 지금 실시간으로 보고 있는지 한 줄로 */
+  function tWsBadge(d){
+    var ws = (d.scan_progress && d.scan_progress.ws) || {}, el = $("tradarws");
+    if (!el) return;
+    if (!d.enabled){ el.hidden = true; el.textContent = ""; return; }
+    el.hidden = false;
+    var txt, cls = "rdws";
+    if (ws.state === "live"){
+      cls += " on";
+      txt = "⚡ 실시간 WebSocket 연결됨 · " + num(ws.subscribed || 0) + "종목 구독 · 틱 " +
+            num(ws.ticks || 0) + "건";
+    } else if (ws.state === "loading"){
+      cls += " wait";
+      txt = "⏳ 실시간 시세 연결 중..." +
+            (ws.pool ? " (" + num(ws.loaded || 0) + "/" + num(ws.pool) + "종목 준비)" : "");
+    } else if (ws.state === "connecting"){
+      cls += " wait";
+      txt = "⏳ 실시간 시세 연결 중...";
+    } else {
+      cls += " rest";
+      txt = "REST 보조 감시 중 (3분 순환)" + (ws.error ? " · " + ws.error : "");
+    }
+    el.className = cls;
+    el.textContent = txt;
+    el.title = ws.last_tick_at ? "마지막 체결 " + ws.last_tick_at : "";
+  }
   function tRadar(d){
     var box = $("tradar"); if (!box) return;
     var p = d.scan_progress || {};
+    var ws = p.ws || {};
     var paused = !!d.paused && !!d.enabled;
     var busy = !!(p.running || (d.engine && d.engine.buy_busy)) && !!d.enabled;
     box.className = "tradar " + (!d.enabled ? "off" : (paused ? "paused" : "on")) +
                     (d.mode === "live" ? " live" : "") + (busy ? " busy" : "");
+    tWsBadge(d);
 
     var txt;
     if (!d.enabled){
@@ -3149,6 +3193,12 @@
         txt = "🔄 " + (p.cycle_no ? p.cycle_no + "회차" : "새 회차") + " 준비 중 · 후보 고르는 중";
       }
       T.nextAt = null;
+    } else if (ws.state === "live"){
+      txt = "⚡ 실시간 감시 중 · " + num(ws.subscribed || 0) + "종목";
+      T.nextAt = null;
+    } else if (ws.state === "loading"){
+      txt = "⏳ 실시간 시세 준비 중 · " + num(ws.loaded || 0) + "/" + num(ws.pool || 0) + "종목";
+      T.nextAt = null;
     } else if (p.state_kind === "outside"){
       txt = "📡 " + (p.state_text || "매수 시간 외 · 보유 감시 중");
       T.nextAt = null;
@@ -3159,14 +3209,19 @@
     $("tradarstate").textContent = txt;
 
     var meta = $("tradarmeta");
-    if (p.last_finished_at){
+    if (ws.state === "live"){
+      meta.textContent = "5↔3·3↔1 첫 돌파 대기 중" +
+        (ws.last_tick_at ? " · 마지막 체결 " + ws.last_tick_at : "");
+    } else if (ws.state === "loading"){
+      meta.textContent = "과거 분봉을 받는 중 — 준비된 종목부터 실시간 감시해요";
+    } else if (p.last_finished_at){
       meta.textContent = "마지막 완료 " + p.last_finished_at +
         (p.last_summary ? " · " + p.last_summary : "");
     } else if (busy){
       meta.textContent = "첫 회차를 훑는 중 — 결과가 아래 로그에 바로 쌓여요";
     } else {
       meta.textContent = d.enabled ? "아직 탐색 기록이 없어요 — 첫 회차를 기다리는 중"
-                                   : "스위치를 켜면 3분마다 후보를 훑어요";
+                                   : "스위치를 켜면 실시간 체결로 후보를 감시해요";
     }
     var foot = [];
     if (p.today_scanned) foot.push("오늘 탐색 " + num(p.today_scanned) + "건");
@@ -3199,7 +3254,7 @@
     T.feedSig = sig;
     var keep = box.scrollTop;
     if (!ls.length){
-      box.innerHTML = '<div class="empty2">아직 탐색 기록이 없어요.<br>스위치를 켜면 3분마다 후보를 훑고 여기에 한 줄씩 남겨요.</div>';
+      box.innerHTML = '<div class="empty2">아직 탐색 기록이 없어요.<br>스위치를 켜면 실시간 체결 틱으로 후보를 판정하고 여기에 한 줄씩 남겨요.</div>';
       return;
     }
     box.innerHTML = ls.slice(0, 20).map(function(e){
@@ -3246,7 +3301,7 @@
     } else if (d.count){
       sub = "⚠️ OFF 상태인데 보유 " + d.count + "종목이 남아 있어요 — 켜거나 🚨 청산으로 정리하세요.";
     } else {
-      sub = "스위치를 켜면 3분마다 후보를 찾아 매수합니다." + (live ? " (💰 실전 모드 선택됨)" : "");
+      sub = "스위치를 켜면 실시간 체결 틱으로 후보를 찾아 매수합니다." + (live ? " (💰 실전 모드 선택됨)" : "");
     }
     $("tstatesub").textContent = sub;
     tRadar(d); tFeed();

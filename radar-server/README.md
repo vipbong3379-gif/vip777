@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 
 1. `/opt/kiwoom_relay.py`(또는 systemd 유닛·환경변수)에서 **앱키·시크릿키·중계 토큰을 자동 추출**
    → `/opt/radar/config.json` (권한 600). 키를 다시 입력할 필요 없음.
-2. 최신 코드를 `/opt/radar` 로 내려받고 `flask`·`requests` 설치(apt 우선, 실패하면 pip).
+2. 최신 코드를 `/opt/radar` 로 내려받고 `flask`·`requests`·`websockets` 설치(apt 우선, 실패하면 pip).
 3. 예전 `kiwoom-relay.service` 를 멈추고 `radar.service`(포트 80, 부팅 시 자동,
    `Restart=always`)를 등록·시작.
 4. `/health` · `/chart` · `/` 를 **직접 호출해 확인**하고 결과를 출력.
@@ -49,6 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `engine.py` | 8가중 이평선·9개 타임프레임 판정 엔진 (미니앱과 같은 계산, 키움 통합차트 `_AL`) |
 | `kiwoom.py` | 키움 REST 직접 호출(토큰 발급·`ka10080` 페이지 이어받기·초당 호출 간격) + 🤖 계좌(`kt00004`)·주문(`kt10000`/`kt10001`) |
 | `trader.py` | 🤖 자동매매 엔진 — ON/OFF·가상/실전·손절·📈 롤링 익절·⏸️ 매수만 정지·일일 손실한도·긴급 청산 (아래 🤖 자동매매 항목) |
+| `ws_feed.py` | ⚡ 키움 WebSocket(`0B` 주식체결) 수신 + 실시간 1분봉 빌더 — 3분 대기 없이 틱으로 즉시 판정 (아래 ⚡ 실시간 WebSocket 항목) |
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
 | `static/` | `index.html`(단독 앱 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
 | `install.sh` | AWS 원클릭 설치 |
@@ -61,6 +62,9 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_short_tf.py` | 초단타 `5↔3`·`3↔1` 판정·3배수 `PAIRS_3_1`·분봉 캐시 페이지 검사 테스트 7개 |
 | `tests/test_ultra.py` | ⚡ 초단타 안전픽·🔗 도미노 연쇄·상위봉 8가중 배열 테스트 8개 |
 | `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·손절·📈 롤링 익절·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·🔐 실전 잠금 PIN·긴급 청산 옵션 테스트 41개 |
+| `tests/test_ws_feed.py` | ⚡ WebSocket `0B` 파싱·1분봉 빌더·분봉 집계·메모리 판정(`5↔3` 첫 돌파 → 안전픽) 테스트 12개 |
+| `tests/test_ws_trader.py` | ⚡ 실시간 틱 손절·롤링 익절·즉시 매수·WS 현재가 우선·REST 폴백 테스트 10개 |
+| `requirements.txt` | `flask` · `requests` · `websockets` (install.sh 가 apt→pip 순으로 같은 패키지를 설치) |
 
 ## API
 
@@ -248,7 +252,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | 📈 롤링 익절 시작 | +5.0% (0 = 끔) | 0 ~ 30% |
 | 📈 롤링 고점 대비 하락 | 2.0%p | 0.5 ~ 15%p |
 | 일일 손실한도 | -30,000원 | -1,000원 ~ -1,000,000원 (0 = 사용 안 함) |
-| 매수 탐색 | 09:15 ~ 14:50, 3분마다 (매수 시작 `08:00`·`09:00`·`09:15` 중 선택) | — |
+| 매수 탐색 | 09:15 ~ 14:50 — 장중 **실시간 체결(WebSocket)**, 연결 전·끊김엔 3분 순환(REST) (매수 시작 `08:00`·`09:00`·`09:15` 중 선택) | — |
 | 장마감 청산 | 15:15 | — |
 | 🔗 도미노 2+ 다음날 보유 | 꺼짐 | 켜면 15:15에 안 팔고 다음 날까지 |
 
@@ -288,6 +292,37 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
   체결가는 주문 시점 호가에 따라 조금 달라질 수 있고, 화면의 수익률은 진입 당시 판정가 기준입니다.
 - ⚠️ 이 서버에는 로그인·인증이 없습니다(스캔 API 와 같은 수준). 그래서 **실전에 닿는 동작은
   🔐 실전 잠금 PIN 으로 따로 잠급니다**(아래). 포트 80 이 외부에 열려 있으니 보안그룹 IP 제한도 함께 두는 것을 권합니다.
+
+### ⚡ 실시간 WebSocket(0B) — 3분 대기 없이 수 초 안에 포착·손절
+
+장중에는 키움 **실시간 체결(WebSocket, `0B`)** 을 붙여, 3분 순환 대기 대신 **틱이 들어오는 순간**
+판정합니다. (`ws_feed.py` · `pip install websockets` — `install.sh` 와 `requirements.txt` 에 포함)
+
+- **연결** — `wss://api.kiwoom.com:10000/api/dostk/websocket` → `LOGIN`(access_token) →
+  `REG`(`0B`, 100종목 이하). `PING` 은 받은 JSON 을 **그대로 되돌려** 보내고(`ping_interval=None`),
+  끊기면 **2→4→8→16→30초** 지수 백오프로 다시 붙어 로그인·등록을 처음부터 다시 합니다.
+  등록·해지 응답에만 `return_code` 가 있고 REAL 에는 없어, 수신은 `trnm` 으로 먼저 가릅니다.
+- **구독 대상** — 거래대금 상위 풀(등락 **+3% 미만 우선**) + 보유 종목, **최대 100종목**.
+  10분마다 `ka10032` 풀만 갱신하고 새로 들어온 종목만 과거 봉을 받습니다.
+- **프리로드** — 종목마다 과거 **1·5·15·60분봉**과 일봉을 1회 받아 메모리에 올리고,
+  **3·10·30분봉은 1·5·15분봉에서** 같은 규칙으로 집계합니다. 준비된 종목부터 구독을 넓혀,
+  100종목 준비가 끝나기 전에도 실시간 감시가 먼저 시작됩니다.
+- **1분봉 빌더** — `0B` 틱(현재가 `10`·체결거래량 `15`·누적거래량 `13`·누적거래대금 `14`(백만원))으로
+  종목별 1분봉(시·고·저·종·거래량)을 만들고, 거래량은 **누적거래량 차이**(놓친 틱 보정)를 우선 씁니다.
+  분이 바뀌면 마감 봉을 `trader` 에 즉시 통지합니다.
+- **즉시 손절/롤링 익절** — 보유 종목에 틱이 들어올 때마다 그 가격으로 `-3%` 손절·`+5%→-2%p` 롤링 익절을
+  **수 초 내** 판정합니다(30초 폴링은 안전망으로 그대로 유지).
+- **즉시 매수 포착** — 1분봉 마감 + **직전 5분 고가를 넘는 급등 틱**이 오면 메모리 1·3·5분봉으로
+  `5↔3`·`3↔1` 첫 돌파와 `⚡ 초단타 안전픽`을 그 자리에서 판정해 바로 매수합니다.
+  **키움 REST 차트 재조회가 없어** 호출 한도에 걸리지 않고 100종목을 동시에 봅니다.
+  (값싼 사전 검사로 상위봉이 모든 짝선 아래인 종목은 6쌍 계산을 건너뜁니다 — 1분봉 900·3·5분봉 600·10~60분봉 400봉 상한)
+- **폴백** — `websockets` 가 없거나 연결 전·끊김·프리로드 중에는 예전 **REST 3분 순환**이 그대로 돕니다
+  (10종목 이상 구독되면 실시간이 매수를 맡고 REST 순환은 쉽니다).
+- **화면** — 레이더 카드 안에 `⚡ 실시간 WebSocket 연결됨 · 91종목 구독 · 틱 1,240건` 배지,
+  준비 중이면 `⏳ 실시간 시세 연결 중... (48/91종목 준비)`, 폴백이면 `REST 보조 감시 중 (3분 순환)`.
+  `status().scan_progress.ws` = `state`(`off`/`connecting`/`loading`/`live`/`fallback`)·`connected`·
+  `subscribed`·`ticks`·`last_tick_at`·`loaded`·`pool`·`error`.
+- ⚠️ 실시간은 **키움 REST 토큰**을 그대로 씁니다. 토큰이 만료돼 LOGIN 이 거부되면 새 토큰을 받아 다시 붙습니다.
 
 ### 📡 실시간 탐색 현황 · 최근 스캔 로그
 
@@ -395,6 +430,9 @@ python3 tests/test_server_modes.py  # 서버 모드(up3 / up3_top100 / top200) �
 python3 tests/test_recommend.py     # 일봉 배열·🎯 오늘의 추천 필터 테스트
 python3 tests/test_ultra.py         # ⚡ 초단타 안전픽·🔗 도미노 연쇄 테스트
 python3 tests/test_trader.py        # 🤖 자동매매 ON/OFF·안전장치·키움 주문 mock 테스트
+python3 tests/test_ws_feed.py       # ⚡ WebSocket 0B 파싱·1분봉·메모리 판정 테스트
+python3 tests/test_ws_trader.py     # ⚡ 실시간 틱 손절·롤링·즉시 매수 테스트
+python3 -m pytest tests -q          # 전체 133개
 ```
 
 ## 문제가 생기면

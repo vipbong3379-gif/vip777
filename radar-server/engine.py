@@ -1036,14 +1036,17 @@ def day_break_check(wm_h, wm_l, n, n2, first_today, over, low_by_t=None,
 
 def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=40,
             hi_min=60, lo_min=30, note=None, chart_if_hits=False,
-            kind_high="intraday", kind_low="intraday", limit_note_at=None):
+            kind_high="intraday", kind_low="intraday", limit_note_at=None,
+            wm_high=None, wm_low=None):
     """상위TF 봉 + 하위TF 봉으로 14쌍 판정.
 
     bars_high: 상위 타임프레임 봉 (예: 120분)
     bars_low:  하위 타임프레임 봉 (예: 60분)
+    wm_high/wm_low: 이미 만들어 둔 WeightedMA (실시간 판정처럼 같은 봉을 여러 쌍에
+                    다시 쓰는 경우 — 없으면 여기서 만든다)
     """
-    wm_h = WeightedMA(bars_high)
-    wm_l = WeightedMA(bars_low)
+    wm_h = wm_high if wm_high is not None else WeightedMA(bars_high)
+    wm_l = wm_low if wm_low is not None else WeightedMA(bars_low)
     ch = wm_h.closes
     cl = wm_l.closes
     last_h = ch[-1]

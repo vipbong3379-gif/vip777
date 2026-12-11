@@ -7,7 +7,7 @@
 #  하는 일
 #   1) 기존 /opt/kiwoom_relay.py(또는 환경변수)에서 키움 앱키·시크릿키·중계 토큰을 찾아
 #      /opt/radar/config.json 에 보존한다 (키 재입력 없음)
-#   2) /opt/radar 로 최신 코드를 내려받고 flask·requests 를 설치한다
+#   2) /opt/radar 로 최신 코드를 내려받고 flask·requests·websockets 를 설치한다
 #   3) kiwoom-relay.service 를 멈추고 radar.service(포트 80)를 등록·시작한다
 #   4) /health 와 /chart 를 실제로 호출해 정상인지 확인하고 결과를 보여 준다
 #
@@ -21,7 +21,7 @@ DATA_DIR="$APP_DIR/data"
 CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
-FILES="server.py engine.py backtest.py kiwoom.py trader.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+FILES="server.py engine.py backtest.py kiwoom.py trader.py ws_feed.py static/index.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
 
 say()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
@@ -139,20 +139,21 @@ done
 chmod +x "$APP_DIR/server.py" 2>/dev/null || true
 ok "코드 준비 완료 ($APP_DIR)  [실패 $fail개]"
 
-say "4/6 파이썬 패키지 (flask · requests)"
-if python3 -c "import flask, requests" >/dev/null 2>&1; then
+say "4/6 파이썬 패키지 (flask · requests · websockets)"
+if python3 -c "import flask, requests, websockets" >/dev/null 2>&1; then
   ok "이미 설치되어 있음"
 else
   apt-get update -qq >/dev/null 2>&1 || true
-  if apt-get install -y -qq python3-flask python3-requests >/dev/null 2>&1 \
-     && python3 -c "import flask, requests" >/dev/null 2>&1; then
+  if apt-get install -y -qq python3-flask python3-requests python3-websockets >/dev/null 2>&1 \
+     && python3 -c "import flask, requests, websockets" >/dev/null 2>&1; then
     ok "apt 로 설치 완료"
   else
     warn "apt 설치 실패 → pip 로 시도합니다"
-    python3 -m pip install --quiet --break-system-packages flask requests >/dev/null 2>&1 \
-      || python3 -m pip install --quiet flask requests >/dev/null 2>&1 \
-      || die "flask·requests 설치 실패"
-    python3 -c "import flask, requests" >/dev/null 2>&1 || die "flask·requests 를 불러오지 못했습니다"
+    python3 -m pip install --quiet --break-system-packages flask requests websockets >/dev/null 2>&1 \
+      || python3 -m pip install --quiet flask requests websockets >/dev/null 2>&1 \
+      || die "flask·requests·websockets 설치 실패"
+    python3 -c "import flask, requests, websockets" >/dev/null 2>&1 \
+      || die "flask·requests·websockets 를 불러오지 못했습니다"
     ok "pip 로 설치 완료"
   fi
 fi
@@ -258,6 +259,10 @@ case "$TRADER" in
   *'"enabled":false'*) ok "🤖 자동매매 API 정상 · 시작 상태 OFF" ;;
   *) warn "🤖 자동매매 API 응답: ${TRADER:0:160}" ;;
 esac
+case "$TRADER" in
+  *'"ws"'*) ok "⚡ 실시간 WebSocket 상태 필드 정상 (ws)" ;;
+  *) warn "⚡ 실시간 상태(ws)가 응답에 없습니다 — ws_feed.py 배포를 확인하세요" ;;
+esac
 
 IP=$(curl -s --max-time 5 https://api.ipify.org 2>/dev/null || true)
 cat <<DONE
@@ -272,6 +277,7 @@ cat <<DONE
    · 스캔은 이 서버가 직접 끝까지 돌립니다 (폰 꺼도 계속)
    · 🤖 자동매매는 설치 직후 «OFF + 🧪 가상» — 앱에서 직접 켜야 돕니다
    · 📈 +5% 닿으면 롤링 익절(고점 대비 -2%p) · ⏸️ 신규 매수만 정지해도 보유 감시는 계속
+   · ⚡ 장중에는 키움 실시간 체결(WebSocket)로 수 초 안에 판정 — 연결이 안 되면 3분 순환(REST)으로 자동 대체
    · 💰 실전은 🔐 «실전 잠금 PIN» 을 먼저 정해야 켜집니다 (PIN 없이 OFF·🚨 긴급 청산은 즉시)
    · 예전 키움 중계(/health, /chart)도 이 서버가 그대로 받습니다
 

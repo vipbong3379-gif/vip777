@@ -1,0 +1,5 @@
+# 짝선 레이더 서버 — 설치 시 install.sh 가 같은 패키지를 apt/pip 로 넣는다.
+# (Ubuntu: python3-flask python3-requests python3-websockets)
+flask>=2.0
+requests>=2.25
+websockets>=10.0

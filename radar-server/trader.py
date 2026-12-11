@@ -41,6 +41,7 @@ import traceback
 
 import engine
 import kiwoom
+import ws_feed
 
 KST = engine.KST
 
@@ -102,6 +103,16 @@ _scan_fn = None             # (code, market) -> engine.scan_stock 결과
 _busy_fn = None             # () -> True 이면 스캔·백테스트가 도는 중 (양보)
 
 AUTOLOOP = True             # 테스트는 False 로 두고 _sell_pass/_buy_pass 를 직접 부른다
+
+# ============================================== ⚡ 실시간 WebSocket(0B) 설정
+WS_AUTOSTART = True         # 테스트는 False — 네트워크·스레드 없이 직접 부른다
+WS_PRICE_TTL_S = 15.0       # 이보다 오래된 틱 가격은 손절 판정에 쓰지 않는다
+WS_JUDGE_GAP_S = 12.0       # 같은 종목을 틱으로 다시 판정하는 최소 간격(초)
+WS_HOT_GAP_S = 5.0          # 1분봉 마감·급등 신호는 이 간격으로 더 자주
+WS_HOT_PER_PASS = 8         # 한 바퀴에 처리할 마감·급등 판정 수
+WS_COOL_PER_PASS = 4        # 한 바퀴에 처리할 일반 틱 판정 수
+WS_ACTIVE_MIN = 10          # 이만큼 구독되면 REST 3분 순환 대신 실시간이 매수를 맡는다
+WS_PRELOAD_TICS = (("1", 1), ("5", 1), ("15", 1), ("60", 1))   # 3·10·30분봉은 1·5·15분봉에서 집계
 
 
 def setup(client_factory=None, candidates_fn=None, price_fn=None, scan_fn=None, busy_fn=None):
@@ -326,6 +337,7 @@ def _ensure():
 def reload():
     """테스트·초기화용 — 다음 접근 때 디스크에서 다시 읽는다."""
     global _store, _last_sell_at, _last_buy_at
+    _ws_halt()
     with _lock:
         _store = None
         _quote_cache.clear()
@@ -337,6 +349,11 @@ def reload():
                       "last_started_at": "", "last_finished_at": "", "last_summary": "",
                       "today_scanned": 0, "day": ""})
         del _scan_feed[:]
+    with _ws_lock:
+        _ws_judged.clear()
+        _ws_meta.clear()
+        _ws_state.update({"loaded": 0, "pool": 0, "last_pool_at": "", "error": "",
+                          "loading": False})
     return _ensure()
 
 
@@ -546,6 +563,7 @@ def _scan_view(s=None, st=None):
     enabled = bool(st.get("enabled"))
     paused = bool(s.get("pause_new_buys")) and enabled
     live = (st.get("mode") or "paper") == "live"
+    ws = ws_status()
     next_s = None
     if not enabled:
         kind, text = "off", "OFF"
@@ -557,6 +575,14 @@ def _scan_view(s=None, st=None):
                 f"{int(p.get('done') or 0)}/{int(p.get('total') or 0)}종목")
         if p.get("current_name"):
             text += f" ({p['current_name']})"
+    elif ws.get("state") == "live":
+        kind = "live"
+        text = (f"⚡ 실시간 감시 중 · {int(ws.get('subscribed') or 0)}종목 · "
+                f"틱 {int(ws.get('ticks') or 0):,}건")
+    elif ws.get("state") == "loading":
+        kind = "loading"
+        text = (f"⏳ 실시간 시세 준비 중 · {int(ws.get('loaded') or 0)}/"
+                f"{int(ws.get('pool') or 0)}종목")
     elif not _in_entry_window(now):
         kind, text = "outside", "매수 시간 외 · 보유 감시 중"
     elif live and now.time() < KRX_OPEN:
@@ -584,6 +610,7 @@ def _scan_view(s=None, st=None):
         "state_text": text,
         "next_buy_in_s": next_s,
         "buy_every_s": int(s.get("buy_every_s") or 0),
+        "ws": ws,
     }
 
 
@@ -624,6 +651,12 @@ def default_price(code, market=None):
 
 def _quote(code, market, fresh=False):
     now = time.time()
+    # ⚡ 실시간 체결가가 있으면 그것부터 (네이버·키움 REST 호출 없이 수 초 내 현재가)
+    if _price_fn is None:
+        wp = _ws_price(code)
+        if wp:
+            _quote_cache[code] = (now, wp)
+            return wp
     if not fresh:
         hit = _quote_cache.get(code)
         if hit and now - hit[0] < QUOTE_TTL_S:
@@ -823,6 +856,10 @@ def set_enabled(on, mode=None, reason="", pin=None):
     _stop_evt.clear() if _state()["enabled"] else _stop_evt.set()
     if _state()["enabled"] and AUTOLOOP:
         _ensure_loop()
+    if _state()["enabled"]:
+        _ws_begin()
+    else:
+        _ws_halt()
     return snapshot()
 
 
@@ -863,6 +900,7 @@ def set_pause(pause, pin=None, reason=""):
         _stop_evt.clear()
         if AUTOLOOP:
             _ensure_loop()
+        _ws_begin()
     return snapshot()
 
 
@@ -893,7 +931,8 @@ def _loop():
             if (time.time() - _last_buy_at >= float(s["buy_every_s"])
                     and not _buy_busy.is_set()):
                 _last_buy_at = time.time()
-                if not s["pause_new_buys"]:      # ⏸️ 신규 매수만 정지 → 감시만 돌린다
+                # ⏸️ 신규 매수만 정지 → 감시만 돌린다 / ⚡ 실시간이 붙었으면 REST 3분 순환은 쉰다
+                if not s["pause_new_buys"] and not ws_active():
                     _buy_busy.set()
                     threading.Thread(target=_buy_worker, args=(now,), daemon=True,
                                      name="trader-buy").start()
@@ -924,6 +963,7 @@ def _off(reason):
         st["off_reason"] = str(reason)[:160]
     _save()
     _stop_evt.set()
+    _ws_halt()
 
 
 # ================================================================= 매도
@@ -945,47 +985,56 @@ def _sell_pass(now=None, force=False):
     if not force and not st["enabled"]:
         return acts
     _roll_day(now)
-    trig = float(s["rolling_trigger_pct"])
-    drop = float(s["rolling_drop_pct"])
     for pos in list(st["positions"]):
         price = _quote(pos["code"], pos.get("market"), fresh=True)
         if not price:
             _note(f"{pos.get('name')} 시세를 못 받아 손절 감시를 건너뜀")
             continue
-        ret = _ret(pos, price)
-        ret_r = round(ret, 2)
-        pos["price"] = round(price, 2)
-        pos["ret_pct"] = ret_r
-        # 📈 보유 중 최고 수익률(peak) 추적 — 롤링 익절의 기준선
-        try:
-            peak = float(pos.get("peak_pct") or 0.0)
-        except (TypeError, ValueError):
-            peak = 0.0
-        peak = round(max(peak, ret_r, 0.0), 2)
-        pos["peak_pct"] = peak
-        line = round(peak - drop, 2)
-        if trig > 0 and peak >= trig and not pos.get("rolling_active"):
-            pos["rolling_active"] = True
-            _log("rolling", code=pos.get("code"), name=pos.get("name"), mode=pos.get("mode"),
-                 peak=peak, line=line,
-                 why=f"📈 롤링 시작 — 고점 {peak:+.2f}% · 청산선 {line:+.2f}%")
-        why = ""
-        if ret_r <= float(s["stop_pct"]):
-            why = f"손절 {s['stop_pct']:+.1f}%"
-            if ret_r < float(s["stop_pct"]):
-                why = f"손절 (수익률 {ret_r:+.2f}%)"
-        elif pos.get("rolling_active") and trig > 0 and ret_r <= line:
-            why = f"📈 롤링 익절 (고점 {peak:+.2f}% → {ret_r:+.2f}%)"
-        elif _should_eod_exit(now, pos, s):
-            why = "장마감 청산"
-        if why:
-            act = _exit(pos, price, why)
-            if act:
-                acts.append(act)
-            if not _state()["enabled"]:
-                break
+        act = _exit_check(pos, price, now, s)
+        if act:
+            acts.append(act)
+        if not _state()["enabled"]:
+            break
     _save()
     return acts
+
+
+def _exit_check(pos, price, now, s):
+    """보유 종목 하나의 손절·📈 롤링 익절·장마감 청산 판정 — 30초 폴링과 실시간 틱이 함께 쓴다.
+
+    현재가·고점(peak)·롤링 청산선을 갱신하고, 조건을 넘으면 `_exit` 로 청산한다.
+    """
+    ret = _ret(pos, price)
+    ret_r = round(ret, 2)
+    pos["price"] = round(float(price), 2)
+    pos["ret_pct"] = ret_r
+    trig = float(s["rolling_trigger_pct"])
+    drop = float(s["rolling_drop_pct"])
+    # 📈 보유 중 최고 수익률(peak) 추적 — 롤링 익절의 기준선
+    try:
+        peak = float(pos.get("peak_pct") or 0.0)
+    except (TypeError, ValueError):
+        peak = 0.0
+    peak = round(max(peak, ret_r, 0.0), 2)
+    pos["peak_pct"] = peak
+    line = round(peak - drop, 2)
+    if trig > 0 and peak >= trig and not pos.get("rolling_active"):
+        pos["rolling_active"] = True
+        _log("rolling", code=pos.get("code"), name=pos.get("name"), mode=pos.get("mode"),
+             peak=peak, line=line,
+             why=f"📈 롤링 시작 — 고점 {peak:+.2f}% · 청산선 {line:+.2f}%")
+    why = ""
+    if ret_r <= float(s["stop_pct"]):
+        why = f"손절 {s['stop_pct']:+.1f}%"
+        if ret_r < float(s["stop_pct"]):
+            why = f"손절 (수익률 {ret_r:+.2f}%)"
+    elif pos.get("rolling_active") and trig > 0 and ret_r <= line:
+        why = f"📈 롤링 익절 (고점 {peak:+.2f}% → {ret_r:+.2f}%)"
+    elif _should_eod_exit(now, pos, s):
+        why = "장마감 청산"
+    if not why:
+        return None
+    return _exit(pos, price, why)
 
 
 def _exit(pos, price, why):
@@ -1291,6 +1340,438 @@ def _enter(now, cand, price, qty, j):
             "ord_no": ord_no}
 
 
+# ===================================================== ⚡ 실시간 WebSocket(0B)
+#  키움 WebSocket 체결 틱으로 1분봉을 만들고, 보유 손절은 틱마다,
+#  매수 포착은 1분봉 마감·급등 순간마다 바로 판정한다.
+_ws_feed_obj = None
+_ws_lock = threading.RLock()
+_ws_state = {"loaded": 0, "pool": 0, "last_pool_at": "", "error": "", "loading": False}
+_ws_meta = {}               # code -> {name, market, chg}
+_ws_prices = {}             # code -> (epoch, price)
+_ws_held = set()            # 지금 보유 중인 코드 (틱마다 손절 감시)
+_ws_exit = set()            # 가격이 움직인 보유 종목 — 바로 손절·롤링 체크
+_ws_hot = {}                # code -> epoch (1분봉 마감·5분 고가 돌파)
+_ws_cool = {}               # code -> epoch (그 밖의 틱 — 천천히 돌아가며 판정)
+_ws_judged = {}             # code -> epoch (마지막 판정 시각)
+_ws_evt = threading.Event()
+_ws_worker = None
+_ws_boot = None
+
+
+def ws_feed_client():
+    """프로세스에 하나뿐인 실시간 피드."""
+    global _ws_feed_obj
+    with _ws_lock:
+        if _ws_feed_obj is None:
+            _ws_feed_obj = ws_feed.Feed()
+        return _ws_feed_obj
+
+
+def _ws_base():
+    try:
+        return client().base
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _ws_token(force=False):
+    return client().token(force=bool(force))
+
+
+def _ws_price(code):
+    """실시간 마지막 체결가 — WS_PRICE_TTL_S 안의 값만 인정한다."""
+    with _ws_lock:
+        hit = _ws_prices.get(str(code))
+    if not hit:
+        return None
+    if time.time() - hit[0] > WS_PRICE_TTL_S:
+        return None
+    return hit[1]
+
+
+def ws_active():
+    """실시간이 실제로 매수 감시를 맡을 만큼 붙었는가(아니면 REST 3분 순환이 계속)."""
+    f = _ws_feed_obj
+    if f is None:
+        return False
+    s = f.status()
+    return bool(s.get("connected")) and int(s.get("subscribed") or 0) >= WS_ACTIVE_MIN
+
+
+def ws_status():
+    """화면·API 에 내려 줄 실시간 상태.
+
+    state: off(꺼짐) · connecting(접속 중) · loading(과거 봉 프리로드 중) ·
+           live(실시간 감시) · fallback(REST 보조 감시)
+    """
+    st = _state()
+    out = {"available": ws_feed.Feed.available(), "state": "off", "connected": False,
+           "subscribed": 0, "ticks": 0, "last_tick_at": "", "error": "",
+           "loaded": 0, "pool": 0}
+    f = _ws_feed_obj
+    fs = f.status() if f is not None else {}
+    if fs:
+        for k in ("available", "connected", "subscribed", "ticks", "last_tick_at",
+                  "error", "want", "books"):
+            if k in fs:
+                out[k] = fs[k]
+    with _ws_lock:
+        out["loaded"] = int(_ws_state.get("loaded") or 0)
+        out["pool"] = int(_ws_state.get("pool") or out.get("subscribed") or 0)
+        loading = bool(_ws_state.get("loading"))
+        if _ws_state.get("error") and not out.get("error"):
+            out["error"] = _ws_state["error"]
+    if not st.get("enabled"):
+        out["state"] = "off"
+    elif loading:
+        out["state"] = "loading"
+    elif out["connected"] and int(out["subscribed"] or 0) > 0:
+        out["state"] = "live"
+    elif fs.get("state") == "connecting" or not out["available"]:
+        out["state"] = "connecting" if out["available"] else "fallback"
+    else:
+        out["state"] = "fallback"
+    return out
+
+
+def _ws_begin():
+    """ON 되면 WebSocket 을 붙이고, 후보 풀의 과거 분봉을 백그라운드로 프리로드한다."""
+    global _ws_worker, _ws_boot
+    if not (WS_AUTOSTART and AUTOLOOP) or _client_factory is None:
+        return
+    f = ws_feed_client()
+    if not f.available():
+        with _ws_lock:
+            _ws_state["error"] = "websockets 패키지가 없어 REST 보조 감시로 돕니다"
+        return
+    try:
+        f.configure(token_fn=_ws_token, base=_ws_base())
+        f.on_tick = _ws_on_tick
+        f.on_minute = _ws_on_minute
+        f.start()
+    except Exception as e:  # noqa: BLE001
+        with _ws_lock:
+            _ws_state["error"] = str(e)[:120]
+        return
+    with _ws_lock:
+        _ws_state["loading"] = True        # 배지에 "준비 중"이 바로 뜨게
+        if _ws_worker is None or not _ws_worker.is_alive():
+            _ws_worker = threading.Thread(target=_ws_worker_loop, daemon=True,
+                                          name="trader-ws")
+            _ws_worker.start()
+        if _ws_boot is None or not _ws_boot.is_alive():
+            _ws_boot = threading.Thread(target=_ws_boot_loop, daemon=True,
+                                        name="trader-ws-boot")
+            _ws_boot.start()
+
+
+def _ws_halt():
+    """OFF — 실시간 수신을 닫고 대기열을 비운다(다시 ON 이면 처음부터).
+
+    `Feed.stop()` 이 최대 2초 기다리지만 실제로는 즉시 끝난다(수신 루프가 0.25초마다 종료 확인).
+    여기서 끝내 두어야 바로 다시 ON 했을 때 옛 스레드와 새 스레드가 겹치지 않는다.
+    """
+    f = _ws_feed_obj
+    if f is not None:
+        try:
+            f.stop(wait=2.0)
+        except Exception:  # noqa: BLE001
+            pass
+    with _ws_lock:
+        _ws_exit.clear()
+        _ws_hot.clear()
+        _ws_cool.clear()
+        _ws_prices.clear()
+        _ws_held.clear()
+        _ws_state["loading"] = False
+
+
+# ------------------------------------------------------------- 후보 풀·프리로드
+def _ws_pool():
+    """거래대금 상위 후보 — 등락 +3% 미만(초단타 대상)을 앞에, 나머지를 뒤에."""
+    rows = []
+    for c in _candidates():
+        code = str(c.get("code") or "")
+        if len(code) != 6:
+            continue
+        chg = _num(c.get("chg"))
+        rows.append({"code": code, "name": str(c.get("name") or code),
+                     "market": str(c.get("market") or "KOSPI"), "chg": chg,
+                     "price": _num(c.get("price"))})
+    cool = [r for r in rows if r["chg"] is None or r["chg"] < CHG_MAX]
+    ids = {id(r) for r in cool}
+    hot = [r for r in rows if id(r) not in ids]
+    out = (cool + hot)[:CANDIDATES_N]
+    with _ws_lock:
+        _ws_state["pool"] = len(out)
+        _ws_state["last_pool_at"] = _now().strftime("%H:%M:%S")
+        for r in out:
+            m = _ws_meta.setdefault(r["code"], {})
+            m.update({"name": r["name"], "market": r["market"], "chg": r["chg"]})
+    return out
+
+
+def _ws_desired(pool=None):
+    """구독할 코드 — 보유 종목 먼저, 그다음 프리로드가 끝난 후보(최대 100)."""
+    pool = pool if pool is not None else _ws_pool()
+    held = [str(p.get("code")) for p in _state()["positions"] if p.get("code")]
+    f = ws_feed_client()
+    out, seen = [], set()
+    for code in held + [r["code"] for r in pool]:
+        if code in seen:
+            continue
+        seen.add(code)
+        if not f.loaded(code):
+            continue
+        out.append(code)
+        if len(out) >= ws_feed.MAX_CODES:
+            break
+    return out
+
+
+def _ws_load_code(code, market="KOSPI"):
+    """한 종목의 과거 1·5·15·60분봉과 일봉을 1회 받아 메모리에 올린다.
+
+    3·10·30분봉은 받은 1·5·15분봉에서 engine 과 같은 규칙으로 집계한다.
+    """
+    f = ws_feed_client()
+    try:
+        bars, _source, _errs = engine.fetch_kiwoom_bars(code, timeout=5.0,
+                                                        tics=WS_PRELOAD_TICS)
+    except Exception as e:  # noqa: BLE001
+        with _ws_lock:
+            _ws_state["error"] = f"{code} 과거 봉 실패: {str(e)[:70]}"
+        return False
+    for tic, arr in (bars or {}).items():
+        f.seed(code, tic, arr)
+    f.derive(code)
+    daily = None
+    try:
+        daily = engine.fetch_bars(engine.yahoo_symbol(code, market or "KOSPI"),
+                                  "1d", "15y", timeout=5.0, max_attempts=1)
+    except Exception:  # noqa: BLE001
+        daily = None
+    if daily:
+        f.set_daily(code, daily[-120:])     # 5·20·60일선에 필요한 만큼만
+    return True
+
+
+def _ws_preload(initial=False):
+    """풀 전체(최대 100종목) 과거 봉을 채우고, 준비된 종목부터 구독을 넓힌다."""
+    pool = _ws_pool()
+    f = ws_feed_client()
+    todo = [r for r in pool if not f.loaded(r["code"])]
+    have = {r["code"] for r in todo}
+    for p in _state()["positions"]:
+        code = str(p.get("code") or "")
+        if code and code not in have and not f.loaded(code):
+            meta = _ws_meta.get(code) or {}
+            todo.insert(0, {"code": code, "market": meta.get("market") or "KOSPI"})
+            have.add(code)
+    with _ws_lock:
+        _ws_state["loading"] = bool(todo)
+    for i, r in enumerate(todo):
+        if not _state()["enabled"]:
+            break
+        _ws_load_code(r["code"], r.get("market") or "KOSPI")
+        with _ws_lock:
+            _ws_state["loaded"] = f.loaded()
+        if (i + 1) % 4 == 0 or i + 1 == len(todo):
+            f.set_codes(_ws_desired(pool))
+    with _ws_lock:
+        _ws_state["loaded"] = f.loaded()
+        _ws_state["loading"] = False
+    desired = _ws_desired(pool)
+    f.set_codes(desired)
+    f.keep_only(desired)          # 구독에서 빠진 종목의 봉은 버린다(메모리 상한)
+    with _ws_lock:
+        _ws_state["loaded"] = f.loaded()
+    return f.loaded()
+
+
+def _ws_boot_loop():
+    """프리로드 → 10분마다 풀(거래대금 상위)만 갱신. 새 종목만 과거 봉을 받는다."""
+    try:
+        loaded = _ws_preload(initial=True)
+        while True:
+            # 하나도 못 채웠으면 1분 뒤 다시 (키움 일시 오류·장 시작 직후 대비)
+            if _stop_evt.wait(600.0 if loaded else 60.0):
+                break
+            if not _state()["enabled"]:
+                break
+            loaded = _ws_preload(initial=False)
+    except Exception as e:  # noqa: BLE001
+        with _ws_lock:
+            _ws_state["error"] = "프리로드 오류: " + str(e)[:110]
+
+
+# --------------------------------------------------------------- 틱 → 대기열
+def _ws_on_tick(code, tick, hot=False):
+    """WebSocket 수신 스레드에서 부른다 — 여기서는 큐에 넣기만 한다."""
+    price = _num(tick.get("price")) if isinstance(tick, dict) else None
+    if not price or price <= 0:
+        return
+    with _ws_lock:
+        _ws_prices[code] = (time.time(), float(price))
+        if code in _ws_held:
+            _ws_exit.add(code)
+        if hot:
+            _ws_hot[code] = time.time()
+        elif code not in _ws_held:
+            _ws_cool[code] = time.time()
+    _ws_evt.set()
+
+
+def _ws_on_minute(code, bar):
+    """1분봉이 마감되면 그 종목을 바로 판정 대기열 맨 앞으로."""
+    with _ws_lock:
+        _ws_hot[code] = time.time()
+    _ws_evt.set()
+
+
+def _ws_sync_held():
+    held = {str(p.get("code")) for p in _state()["positions"] if p.get("code")}
+    with _ws_lock:
+        _ws_held.clear()
+        _ws_held.update(held)
+
+
+def _ws_worker_loop():
+    """틱이 들어온 보유 종목은 즉시 손절·롤링, 후보는 돌아가며 매수 판정."""
+    while True:
+        _ws_evt.wait(1.0)
+        _ws_evt.clear()
+        if not _state()["enabled"]:
+            break
+        try:
+            _ws_sync_held()
+            _ws_exit_pass()
+            _ws_buy_scan()
+        except Exception as e:  # noqa: BLE001
+            _note("실시간 엔진 오류: " + str(e)[:100])
+
+
+def _ws_exit_pass(now=None):
+    """보유 종목 중 가격이 움직인 것만 즉시 손절·롤링 익절 판정 (수 초 내)."""
+    st = _state()
+    if not st["enabled"]:
+        return []
+    with _ws_lock:
+        codes = set(_ws_exit)
+        _ws_exit.clear()
+    if not codes:
+        return []
+    now = now or _now()
+    s = settings()
+    acts = []
+    for pos in list(st["positions"]):
+        if str(pos.get("code")) not in codes:
+            continue
+        price = _ws_price(pos["code"])
+        if not price:
+            continue
+        act = _exit_check(pos, price, now, s)
+        if act:
+            acts.append(act)
+        if not _state()["enabled"]:
+            break
+    _save()
+    return acts
+
+
+def _ws_buy_scan(now=None):
+    """대기열에서 이번 바퀴에 판정할 종목을 골라 매수 판정(⚡ 초단타 안전픽)."""
+    s = settings()
+    st = _state()
+    if not st["enabled"] or s["pause_new_buys"]:
+        return []
+    now = now or _now()
+    if len(st["positions"]) >= int(s["max_positions"]):
+        return []
+    if not _in_entry_window(now):
+        return []
+    if (st.get("mode") or "paper") == "live" and now.time() < KRX_OPEN:
+        return []
+    t = time.time()
+    with _ws_lock:
+        hot = [c for c in _ws_hot if t - _ws_judged.get(c, 0.0) >= WS_HOT_GAP_S]
+        cool = [c for c in _ws_cool if t - _ws_judged.get(c, 0.0) >= WS_JUDGE_GAP_S]
+        hot.sort(key=lambda c: _ws_judged.get(c, 0.0))
+        cool.sort(key=lambda c: _ws_judged.get(c, 0.0))
+        batch = hot[:WS_HOT_PER_PASS] + cool[:WS_COOL_PER_PASS]
+        for c in hot[:WS_HOT_PER_PASS]:
+            _ws_hot.pop(c, None)
+        for c in batch:
+            _ws_cool.pop(c, None)
+    acts = []
+    for code in batch:
+        if not _state()["enabled"]:
+            break
+        if len(_state()["positions"]) >= int(s["max_positions"]):
+            break
+        act = _ws_try_buy(code, now)
+        if act:
+            acts.append(act)
+    _ws_note(batch)
+    return acts
+
+
+def _ws_try_buy(code, now=None):
+    """한 종목을 메모리 봉만으로 판정해, ⚡ 안전픽이면 바로 산다."""
+    s = settings()
+    st = _state()
+    if code in {p.get("code") for p in st["positions"]}:
+        return None
+    if code in set(st.get("entered") or []):
+        return None
+    f = ws_feed_client()
+    if not f.loaded(code):
+        return None
+    meta = _ws_meta.get(code) or {}
+    name = str(meta.get("name") or code)
+    res = f.judge(code)
+    _ws_judged[code] = time.time()
+    if not res:
+        return None
+    j = judge(res)
+    if not j["ultra"]:
+        if j["tfs"]:
+            _scan_feed_add(code, name, "skip", _skip_reason(res, j))
+        return None
+    price = float(res.get("price") or 0)
+    if price <= 0:
+        _scan_feed_add(code, name, "skip", "현재가를 못 받음")
+        return None
+    qty = int(int(s["budget_per_stock"]) // price)
+    if qty < 1:
+        _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
+        _log("skip", code=code, name=name, price=round(price, 2),
+             why=f"1주 값({int(price):,}원)이 1종목 금액({int(s['budget_per_stock']):,}원)보다 커요")
+        return None
+    cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI"}
+    act = _enter(now or _now(), cand, price, qty, j)
+    if act:
+        _scan_feed_add(code, name, "pass", f"⚡ 실시간 안전픽 · {int(act['qty'])}주 매수")
+    else:
+        _scan_feed_add(code, name, "skip", "안전픽 · 매수는 건너뜀 (예수금·중복)")
+    return act
+
+
+def _ws_note(batch=None):
+    """레이더에 "지금 몇 종목을 실시간으로 보고 있는지"를 남긴다."""
+    f = _ws_feed_obj
+    if f is None:
+        return
+    st = f.status()
+    if not int(st.get("subscribed") or 0):
+        return
+    with _lock:
+        _scan["pool_size"] = int(st["subscribed"])
+        _scan["last_summary"] = (f"실시간 {int(st.get('subscribed') or 0)}종목 감시 · "
+                                 f"틱 {int(st.get('ticks') or 0):,}건")
+        _scan["last_finished_at"] = _now().strftime("%H:%M:%S")
+
+
 # ================================================================= 수동 제어
 def set_mode(mode, pin=None):
     """🧪 가상 ↔ 💰 실전 전환. 보유 종목은 각자 진입했을 때의 모드로 청산된다.
@@ -1389,8 +1870,10 @@ def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False, keep_monitor
         _stop_evt.clear()
         if AUTOLOOP:
             _ensure_loop()
+        _ws_begin()
     else:
         _stop_evt.set()
+        _ws_halt()
     return {"ok": True, "sold": acts, "left": len(st["positions"]),
             "enabled": bool(st["enabled"]), "paused": bool(st["enabled"]),
             "kept": [{"code": p.get("code"), "name": p.get("name"),

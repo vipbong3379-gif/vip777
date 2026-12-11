@@ -1,0 +1,844 @@
+"""⚡ 키움 WebSocket 실시간 시세(`0B` 주식체결) 수신 + 실시간 1분봉 빌더.
+
+`🤖 자동매매`가 3분마다 REST 차트를 다시 받는 대신, 장중에 흘러오는 **체결 틱**로
+1분봉을 직접 만들고 그 자리에서 짝선 돌파를 판정할 수 있게 해 주는 모듈이다.
+
+연결 규격 (키움 REST API 실시간시세)
+  · URL    `wss://api.kiwoom.com:10000/api/dostk/websocket` (모의: mockapi 호스트)
+  · 로그인 `{"trnm": "LOGIN", "token": access_token}` → `trnm=LOGIN`, `return_code=0`
+  · PING   받은 JSON 을 **그대로 echo** (websockets.connect(ping_interval=None))
+  · 등록   `{"trnm": "REG", "grp_no": "1", "refresh": "1",
+             "data": [{"item": [...], "type": ["0B"]}]}` — 한 번에 100종목까지
+  · 수신   `trnm=REAL`, `data[].values` 의 FID:
+             `20` 체결시간 HHmmss · `10` 현재가 · `12` 등락률 · `15` 단건 거래량
+             `13` 누적거래량 · `14` 누적거래대금(백만원)
+  · 주의   등록·해지 응답에만 `return_code` 가 있고 REAL 에는 없다 → `trnm` 으로 먼저 가른다.
+  · 끊기면  2→4→8→16→30초 지수 백오프로 다시 붙고, 로그인·등록을 처음부터 다시 한다.
+
+이 모듈은 네트워크·스레드만 맡고, 판정(짝선 돌파·⚡ 초단타 안전픽)은 `trader.py` 가
+`judge()` 결과를 `engine.ultra_safe_ok` 계열 규칙에 그대로 넣어 한다.
+`websockets` 가 없으면 `available()` 이 False 이고, 자동매매는 예전 REST 폴링으로 돈다.
+
+테스트(tests/test_ws_feed.py)는 네트워크 없이 틱 파싱·1분봉·집계·판정만 직접 부른다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import bisect
+import datetime as dt
+import json
+import os
+import threading
+import time
+from array import array
+
+import engine
+import kiwoom
+
+try:                                    # 서버에 websockets 가 없어도 앱은 떠야 한다
+    import websockets                   # type: ignore
+except Exception:                       # noqa: BLE001
+    websockets = None
+
+KST = engine.KST
+
+WS_PORT = 10000
+WS_PATH = "/api/dostk/websocket"
+WS_PATHS = ("/api/dostk/websocket", "/api/websocket")   # 문서·구현마다 경로 표기가 달라 둘 다 시도
+DEFAULT_HOST = "wss://api.kiwoom.com"
+
+MAX_CODES = 100                     # 등록 1회에 넣을 수 있는 종목 수 (전체 실시간 한도 200)
+BACKOFF_MIN = 2.0
+BACKOFF_MAX = 30.0
+
+# 분봉별로 들고 있을 최대 봉 수 — 메모리(512MB 서버)와 8가중 이평선 깊이의 균형
+MAX_BARS = {1: 900, 3: 600, 5: 600, 10: 400, 15: 400, 30: 400, 60: 400}
+TF_OF_TIC = {"1": 1, "3": 3, "5": 5, "10": 10, "15": 15, "30": 30, "60": 60}
+AGGREGATE_TFS = (3, 5, 10, 15, 30, 60)   # 1분봉에서 다시 집는 상위 분봉
+
+
+# =============================================================== 작은 순수 함수
+def ws_url(base=None, path=None):
+    """`https://api.kiwoom.com` → `wss://api.kiwoom.com:10000/api/dostk/websocket`.
+
+    `KIWOOM_WS_URL` 환경변수가 있으면 그 주소를 그대로 쓴다(로컬 가짜 서버 시험용).
+    """
+    override = str(os.environ.get("KIWOOM_WS_URL") or "").strip()
+    if override:
+        return override, "ws" if override.startswith("ws://") else "wss", ""
+    b = str(base or DEFAULT_HOST).strip().rstrip("/")
+    if not b:
+        b = DEFAULT_HOST
+    if b.startswith("ws://") or b.startswith("wss://"):
+        host = b.split("://", 1)[1].split("/", 1)[0].split(":")[0]
+    else:
+        host = b.split("://", 1)[-1].split("/", 1)[0].split(":")[0]
+    if not host:
+        host = "api.kiwoom.com"
+    # 실시간은 운영·모의 모두 wss + 10000 포트 (모의는 mockapi.kiwoom.com)
+    return f"wss://{host}:{WS_PORT}{path or WS_PATH}", "wss", host
+
+
+def candidate_urls(base=None):
+    """문서 표기가 갈리는 실시간 경로를 순서대로 — 404 면 다음 것으로 넘어간다."""
+    if os.environ.get("KIWOOM_WS_URL"):
+        return [ws_url(base)[0]]
+    urls = []
+    for p in WS_PATHS:
+        u, _s, _h = ws_url(base, p)
+        if u not in urls:
+            urls.append(u)
+    return urls
+
+
+def backoff(attempt):
+    """재접속 대기 — 2, 4, 8, 16, 30, 30…초."""
+    n = max(0, int(attempt))
+    return min(BACKOFF_MAX, BACKOFF_MIN * (2 ** min(n, 5)))
+
+
+def tick_epoch(hhmmss, now=None):
+    """`20` 체결시간 `HHmmss` → 오늘(KST) 그 시각의 epoch 초. 이상하면 현재 시각."""
+    now = now or dt.datetime.now(KST)
+    s = str(hhmmss or "").strip()
+    if len(s) == 6 and s.isdigit():
+        h, m, sec = int(s[0:2]), int(s[2:4]), int(s[4:6])
+        if 0 <= h < 24 and 0 <= m < 60 and 0 <= sec < 60:
+            return int(now.replace(hour=h, minute=m, second=sec, microsecond=0).timestamp())
+    return int(now.timestamp())
+
+
+def day_start(ts):
+    """그 시각이 속한 KST 날짜의 00:00 epoch 초."""
+    d = dt.datetime.fromtimestamp(int(ts), KST)
+    return int(d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+
+
+def parse_tick(row, now=None):
+    """REAL `data[]` 한 줄(0B) → 틱 dict. 다른 type 이거나 값이 없으면 None.
+
+    반환: {code, price, chg, vol, acc_vol, tv_eok, time, ts}
+      vol    — 이번 체결 수량(부호 없는 절대값)
+      tv_eok — 누적거래대금 **억원** (`14` 는 백만원 단위라 100 으로 나눈다)
+    """
+    if not isinstance(row, dict):
+        return None
+    if str(row.get("type") or "").strip() != "0B":
+        return None
+    code = kiwoom.clean_code(row.get("item"))
+    vals = row.get("values")
+    if not code or not isinstance(vals, dict):
+        return None
+    price = kiwoom.num(vals.get("10"))
+    if price is None or price <= 0:
+        return None
+    vol = kiwoom.num(vals.get("15"))
+    acc = kiwoom.num(vals.get("13"))
+    tv = kiwoom.num(vals.get("14"))
+    return {
+        "code": code,
+        "price": float(price),
+        "chg": kiwoom.num(vals.get("12")),
+        "vol": abs(float(vol)) if vol is not None else 0.0,
+        "acc_vol": float(acc) if acc is not None else None,
+        "tv_eok": (float(tv) / 100.0) if tv is not None else None,   # 백만원 → 억원
+        "time": str(vals.get("20") or "").strip(),
+        "ts": tick_epoch(vals.get("20"), now),
+    }
+
+
+def resample(rows1, span_min):
+    """1분봉 → n분봉. KST(UTC+9=540분)가 3·5·10·15·30·60 의 배수라 epoch 격자와 일치한다."""
+    span = max(60, int(span_min) * 60)
+    out = []
+    key = None
+    for b in rows1 or []:
+        k = int(b["t"]) - (int(b["t"]) % span)
+        if k != key:
+            out.append({"t": k, "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": b["v"]})
+            key = k
+            continue
+        m = out[-1]
+        if b["h"] > m["h"]:
+            m["h"] = b["h"]
+        if b["l"] < m["l"]:
+            m["l"] = b["l"]
+        m["c"] = b["c"]
+        m["v"] += b["v"]
+    return out
+
+
+# ==================================================================== 봉 저장소
+class Series:
+    """한 종목·한 분봉의 OHLCV — 512MB 서버를 위해 `array('d')` 로 촘촘히 담는다.
+
+    `rows()` 는 매번 dict 사본을 만들어 준다(engine 이 dict 를 기대한다).
+    돌려준 dict 를 고치지 말 것 — 저장소와 무관한 사본이다.
+    """
+
+    __slots__ = ("tf", "max_bars", "t", "o", "h", "l", "c", "v")
+
+    def __init__(self, tf, max_bars=None):
+        self.tf = int(tf)
+        self.max_bars = int(max_bars or MAX_BARS.get(self.tf, 400))
+        self.t = array("d")
+        self.o = array("d")
+        self.h = array("d")
+        self.l = array("d")
+        self.c = array("d")
+        self.v = array("d")
+
+    def __len__(self):
+        return len(self.t)
+
+    def clear(self):
+        for a in (self.t, self.o, self.h, self.l, self.c, self.v):
+            del a[:]
+
+    def last_t(self):
+        return int(self.t[-1]) if self.t else 0
+
+    def last_close(self):
+        return float(self.c[-1]) if self.c else 0.0
+
+    def _push(self, b):
+        self.t.append(float(int(b["t"])))
+        self.o.append(float(b["o"]))
+        self.h.append(float(b["h"]))
+        self.l.append(float(b["l"]))
+        self.c.append(float(b["c"]))
+        self.v.append(float(b["v"] or 0.0))
+
+    def extend(self, bars):
+        for b in bars or []:
+            try:
+                self._push(b)
+            except (KeyError, TypeError, ValueError):
+                continue
+        self.trim()
+
+    def trim(self):
+        over = len(self.t) - self.max_bars
+        if over > 0:
+            for a in (self.t, self.o, self.h, self.l, self.c, self.v):
+                del a[:over]
+
+    def append_bar(self, t, o, h, l, c, v=0.0):
+        self._push({"t": t, "o": o, "h": h, "l": l, "c": c, "v": v})
+        if len(self.t) > self.max_bars:
+            self.trim()
+
+    def update_last(self, price, vol):
+        """마지막 봉에 체결 하나를 반영 — 고가·저가·종가·거래량."""
+        i = len(self.c) - 1
+        if i < 0:
+            return
+        if price > self.h[i]:
+            self.h[i] = price
+        if price < self.l[i]:
+            self.l[i] = price
+        self.c[i] = price
+        self.v[i] += float(vol or 0.0)
+
+    def drop_from(self, ts):
+        """`ts` 이후(포함) 봉을 버린다 — 오늘 봉을 실시간 봉으로 갈아 끼울 때."""
+        i = bisect.bisect_left(self.t, float(ts))
+        if i < len(self.t):
+            for a in (self.t, self.o, self.h, self.l, self.c, self.v):
+                del a[i:]
+
+    def rows(self):
+        return [{"t": int(self.t[i]), "o": self.o[i], "h": self.h[i],
+                 "l": self.l[i], "c": self.c[i], "v": self.v[i]}
+                for i in range(len(self.t))]
+
+    def recent_closes(self, n):
+        return [self.c[i] for i in range(max(0, len(self.c) - n), len(self.c))]
+
+
+class Book:
+    """한 종목의 실시간 봉 묶음 + 마지막 틱 정보 + 일봉 배열."""
+
+    def __init__(self, code):
+        self.code = str(code)
+        self.series = {tf: Series(tf) for tf in (1, 3, 5, 10, 15, 30, 60)}
+        self.daily = []                 # [{"t","o","h","l","c","v"}] 최근 120일
+        self.daily_align = None         # rev / fwd / mix / None
+        self.price = None
+        self.chg = None
+        self.tv_eok = None
+        self.tick_at = 0.0
+        self.tick_hms = ""
+        self.acc_vol = None
+
+    # -------------------------------------------------------------- 봉 채우기
+    def add_tick(self, tick, now=None):
+        """틱 하나 반영 → (방금 마감된 1분봉 또는 None, 급등 신호 여부)."""
+        p = float(tick["price"])
+        ts = int(tick.get("ts") or time.time())
+        ms = ts - (ts % 60)
+        prev_high = self._recent_high()
+        s1 = self.series[1]
+        closed = None
+        vol = self._inc_volume(tick)
+        if len(s1) == 0 or ms > s1.last_t():
+            if len(s1):
+                closed = {"t": s1.last_t(), "o": s1.o[-1], "h": s1.h[-1],
+                          "l": s1.l[-1], "c": s1.c[-1], "v": s1.v[-1]}
+            s1.append_bar(ms, p, p, p, p, vol)
+        elif ms == s1.last_t():
+            s1.update_last(p, vol)
+        # 과거 분(늦게 온 틱)은 봉을 건드리지 않고 현재가만 갱신한다
+        self.price = p
+        self.chg = tick.get("chg") if tick.get("chg") is not None else self.chg
+        if tick.get("tv_eok") is not None:
+            self.tv_eok = float(tick["tv_eok"])
+        self.tick_at = time.time()
+        self.tick_hms = str(tick.get("time") or "")
+        hot = bool(prev_high and p > prev_high)
+        return closed, hot
+
+    def _recent_high(self):
+        """직전 5개 '완성된' 1분봉의 고가 최고 — 지금 체결이 이를 넘으면 급등 신호."""
+        s1 = self.series[1]
+        n = len(s1)
+        if n < 7:
+            return None
+        return max(s1.h[i] for i in range(n - 6, n - 1))
+
+    def _inc_volume(self, tick):
+        """이번 체결 수량 — 누적거래량 차이를 우선 쓰고(놓친 틱 보정), 없으면 단건 값."""
+        acc = tick.get("acc_vol")
+        prev = self.acc_vol
+        vol = float(tick.get("vol") or 0.0)
+        if acc is None:
+            return vol
+        acc = float(acc)
+        if prev is None or acc < prev:      # 새 장 시작·리셋
+            self.acc_vol = acc
+            return vol
+        inc = acc - prev
+        self.acc_vol = acc
+        return inc if inc >= 0 else vol
+
+    # ---------------------------------------------------------------- 상위 봉
+    def refresh(self, today_start_ts):
+        """오늘 구간의 3·5·10·15·30·60분봉을 실시간 1분봉으로 다시 만든다.
+
+        과거 날짜 봉은 프리로드(REST) 그대로 두고, 오늘 봉만 갈아 끼운다.
+        """
+        s1 = self.series[1]
+        if len(s1) < 2:
+            return
+        i = bisect.bisect_left(s1.t, float(today_start_ts))
+        rows1 = [{"t": int(s1.t[k]), "o": s1.o[k], "h": s1.h[k],
+                  "l": s1.l[k], "c": s1.c[k], "v": s1.v[k]}
+                 for k in range(i, len(s1))]
+        if not rows1:
+            return
+        for tf in AGGREGATE_TFS:
+            self.series[tf].drop_from(today_start_ts)
+            self.series[tf].extend(resample(rows1, tf))
+
+    def prev_close(self):
+        """전일 종가 — 틱 등락률(12)에서 역산, 없으면 일봉 마지막 종가."""
+        if self.price and self.chg is not None:
+            try:
+                d = 1.0 + float(self.chg) / 100.0
+                if d > 0:
+                    return round(float(self.price) / d, 2)
+            except (TypeError, ValueError):
+                pass
+        if self.daily:
+            return float(self.daily[-1].get("c") or 0.0) or None
+        return None
+
+
+# ====================================================================== 피드
+class Feed:
+    """WebSocket 수신 스레드 + 종목별 봉 저장소. 프로세스에 하나만 둔다."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._books = {}
+        self._desired = []
+        self._subscribed = []
+        self._ticks = 0
+        self._day = ""
+        self._last_tick_at = ""
+        self._last_tick_ts = 0.0
+        self._state = "off"
+        self._error = ""
+        self._connects = 0
+        self._drops = 0
+        self._token_fn = None
+        self._base = None
+        self._thread = None
+        self._loop = None
+        self._ws = None
+        self._sub_evt = None
+        self._stop = threading.Event()
+        self.on_tick = None             # (code, tick, hot) — 수 초 안에 끝나야 한다
+        self.on_minute = None           # (code, closed_bar)
+
+    # ------------------------------------------------------------- 준비 상태
+    @staticmethod
+    def available():
+        return websockets is not None
+
+    def configure(self, token_fn, base=None):
+        """토큰 발급 함수 `(force=False) -> str` 와 REST base(호스트 추출용)."""
+        self._token_fn = token_fn
+        self._base = base
+
+    def start(self):
+        if not self.available():
+            with self._lock:
+                self._state = "off"
+                self._error = "websockets 패키지가 없습니다"
+            return False
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return True
+            self._stop.clear()
+            self._state = "connecting"
+            self._error = ""
+            self._thread = threading.Thread(target=self._thread_main, daemon=True,
+                                            name="ws-feed")
+            self._thread.start()
+        return True
+
+    def stop(self, wait=3.0):
+        self._stop.set()
+        loop, ws = self._loop, self._ws
+        try:
+            if loop and ws is not None:
+                asyncio.run_coroutine_threadsafe(ws.close(), loop)
+        except Exception:               # noqa: BLE001
+            pass
+        t = self._thread
+        if t and t.is_alive() and wait:
+            t.join(timeout=wait)
+        with self._lock:
+            self._subscribed = []
+            self._state = "off"
+
+    # ------------------------------------------------------------- 구독 목록
+    def set_codes(self, codes):
+        """구독할 6자리 코드 목록(최대 100). 바뀐 만큼만 REG/REMOVE 로 반영한다."""
+        want, seen = [], set()
+        for c in codes or []:
+            c = kiwoom.clean_code(c)
+            if c and c not in seen:
+                seen.add(c)
+                want.append(c)
+        want = want[:MAX_CODES]
+        with self._lock:
+            if want == self._desired:
+                return
+            self._desired = want
+            evt, loop = self._sub_evt, self._loop
+        if evt is not None and loop is not None:
+            try:
+                loop.call_soon_threadsafe(evt.set)
+            except Exception:           # noqa: BLE001
+                pass
+
+    def codes(self):
+        with self._lock:
+            return list(self._desired)
+
+    def subscribed(self):
+        with self._lock:
+            return list(self._subscribed)
+
+    # --------------------------------------------------------------- 봉 심기
+    def _book(self, code):
+        code = kiwoom.clean_code(code)
+        b = self._books.get(code)
+        if b is None:
+            b = self._books[code] = Book(code)
+        return b
+
+    def seed(self, code, tic, bars):
+        """프리로드한 과거 봉을 심는다. `tic` 은 `1`·`5`·`15`·`60` 같은 문자열."""
+        tf = TF_OF_TIC.get(str(tic))
+        if tf is None:
+            return
+        code = kiwoom.clean_code(code)
+        if not code:
+            return
+        with self._lock:
+            self._book(code).series[tf].clear()
+            self._book(code).series[tf].extend(bars or [])
+
+    def derive(self, code):
+        """1분봉→3분, 5분→10분, 15분→30분봉을 engine 과 같은 규칙으로 집계한다."""
+        code = kiwoom.clean_code(code)
+        with self._lock:
+            b = self._books.get(code)
+            if b is None:
+                return
+            if len(b.series[1]) >= 30 and len(b.series[3]) < 30:
+                b.series[3].extend(engine.aggregate3(b.series[1].rows()))
+            if len(b.series[5]) >= 30 and len(b.series[10]) < 30:
+                b.series[10].extend(engine.aggregate10(b.series[5].rows()))
+            if len(b.series[15]) >= 30 and len(b.series[30]) < 30:
+                b.series[30].extend(engine.aggregate2(b.series[15].rows()))
+
+    def set_daily(self, code, bars):
+        """일봉(최근 60~120개) — 일봉 배열(5·20·60일선) 판정에 쓴다."""
+        code = kiwoom.clean_code(code)
+        if not code:
+            return
+        rows = [b for b in (bars or []) if isinstance(b, dict) and b.get("c")]
+        with self._lock:
+            b = self._book(code)
+            b.daily = rows[-120:]
+            b.daily_align = engine.daily_align(b.daily)["daily_align"]
+
+    def loaded(self, code=None):
+        """과거 봉이 심어진 종목 수(또는 그 종목이 준비됐는지)."""
+        with self._lock:
+            if code is not None:
+                b = self._books.get(kiwoom.clean_code(code))
+                return bool(b and len(b.series[60]) >= 30 and len(b.series[1]) >= 30)
+            return sum(1 for b in self._books.values()
+                       if len(b.series[60]) >= 30 and len(b.series[1]) >= 30)
+
+    def keep_only(self, codes):
+        """구독하지 않는 종목의 봉을 버린다 — 하루 종일 돌려도 메모리가 늘지 않게."""
+        keep = {kiwoom.clean_code(c) for c in (codes or [])}
+        keep.discard("")
+        with self._lock:
+            for code in [c for c in self._books if c not in keep]:
+                del self._books[code]
+        return len(keep)
+
+    # ------------------------------------------------------------------- 시세
+    def price(self, code):
+        """마지막 체결가 → (epoch, price) 또는 None."""
+        with self._lock:
+            b = self._books.get(kiwoom.clean_code(code))
+            if not b or not b.price:
+                return None
+            return b.tick_at, float(b.price)
+
+    def last(self, code):
+        with self._lock:
+            b = self._books.get(kiwoom.clean_code(code))
+            if not b or not b.price:
+                return None
+            return {"price": b.price, "chg": b.chg, "tv_eok": b.tv_eok,
+                    "time": b.tick_hms, "at": b.tick_at}
+
+    def series(self, code, tf):
+        with self._lock:
+            b = self._books.get(kiwoom.clean_code(code))
+            return b.series[int(tf)].rows() if b else []
+
+    # ------------------------------------------------------------------ 판정
+    def judge(self, code, quick=True):
+        """실시간 봉으로 engine 판정 결과(scan_stock 모양)를 만든다.
+
+        REST 재조회 없이 메모리만 쓴다. 봉이 모자라거나, `quick` 이면
+        5↔3·3↔1 돌파가 **가능하지 않은 모양**(상위봉 종가가 모든 짝선 아래)일 때 None.
+        100종목을 1분마다 다시 판정해도 서버가 버티도록, 값싼 사전 검사로
+        가능성이 없는 종목은 6쌍 전체 계산을 건너뛴다.
+        """
+        code = kiwoom.clean_code(code)
+        if not code:
+            return None
+        now_ts = int(time.time())
+        with self._lock:
+            b = self._books.get(code)
+            if b is None or len(b.series[1]) < 30:
+                return None
+            b.refresh(day_start(now_ts))
+            data = {tf: b.series[tf].rows() for tf in (1, 3, 5)}
+            price = b.price
+            chg = b.chg
+            tv_eok = b.tv_eok
+            prev = b.prev_close()
+            daily_align = b.daily_align
+            tick_at = b.tick_at
+        if not price:
+            return None
+        wm = {}
+        for tf in (5, 3):
+            if len(data[tf]) > 20:
+                wm[tf] = engine.WeightedMA(data[tf])
+        if quick and not self._could_break(wm, data):
+            return None
+        with self._lock:
+            b = self._books.get(code)
+            if b is None:
+                return None
+            for tf in (10, 15, 30, 60):
+                data[tf] = b.series[tf].rows()
+        res = {"code": code, "source": "ws", "price": float(price),
+               "prev_close": prev, "daily_align": daily_align,
+               "today_tv_eok": tv_eok, "chg": chg, "errors": [],
+               "last_time": time.strftime("%H:%M:%S", time.localtime(tick_at or now_ts)),
+               "bars": {str(tf): len(v) for tf, v in data.items()}}
+        plan = (("tf_60_30", 60, 30), ("tf_30_15", 30, 15), ("tf_15_10", 15, 10),
+                ("tf_10_5", 10, 5), ("tf_5_3", 5, 3), ("tf_3_1", 3, 1))
+        for key, hi, lo in plan:
+            bh, bl = data[hi], data[lo]
+            if len(bh) <= 20 or len(bl) <= 20:
+                res[key] = {"hits": [], "htf_align": None}
+                continue
+            for tf, rows in ((hi, bh), (lo, bl)):
+                if tf not in wm and len(rows) > 20:
+                    wm[tf] = engine.WeightedMA(rows)
+            pairs = engine.PAIRS_3_1 if (hi, lo) == (3, 1) else engine.PAIRS
+            try:
+                r = engine.analyze(bh, bl, pairs=pairs, max_pair_bars=len(bl),
+                                   chart_points=0, hi_min=hi, lo_min=lo,
+                                   wm_high=wm.get(hi), wm_low=wm.get(lo))
+            except Exception as e:      # noqa: BLE001
+                res["errors"].append(f"{key}:{str(e)[:40]}")
+                res[key] = {"hits": [], "htf_align": None}
+                continue
+            res[key] = {"hits": r["hits"], "htf_align": r["htf_align"],
+                        "best": r["best"], "bars_h": r["bars_h"], "bars_l": r["bars_l"],
+                        "last_high": r["last_high"], "last_low": r["last_low"]}
+        return res
+
+    @staticmethod
+    def _could_break(wm, data):
+        """5↔3 또는 3↔1 돌파가 나올 수 있는 모양인지 싼 값으로 먼저 본다.
+
+        상위봉 종가가 짝선(11~555) 어느 하나라도 위에 있어야 `over` 가 되고,
+        그게 아니면 14쌍 전부 계산해도 포착은 0이다.
+        """
+        highs = [n for n, _n2 in engine.PAIRS]
+        for tf in (5, 3):
+            w = wm.get(tf)
+            rows = data.get(tf) or []
+            if w is None or not rows:
+                continue
+            last = rows[-1]["c"]
+            for n in highs:
+                v = w.ma(n)
+                if v is not None and last >= v:
+                    return True
+        return False
+
+    # ------------------------------------------------------------------ 상태
+    def status(self):
+        with self._lock:
+            return {
+                "available": self.available(),
+                "state": self._state if self.available() else "off",
+                "connected": bool(self._state == "live"),
+                "subscribed": len(self._subscribed),
+                "want": len(self._desired),
+                "ticks": int(self._ticks),
+                "last_tick_at": self._last_tick_at,
+                "error": self._error,
+                "connects": self._connects,
+                "drops": self._drops,
+                "books": len(self._books),
+            }
+
+    # =========================================================== asyncio 쪽
+    def _thread_main(self):
+        try:
+            asyncio.run(self._main())
+        except Exception as e:          # noqa: BLE001
+            with self._lock:
+                self._error = f"{type(e).__name__}: {str(e)[:120]}"
+        finally:
+            with self._lock:
+                self._state = "off"
+                self._subscribed = []
+
+    async def _main(self):
+        self._loop = asyncio.get_running_loop()
+        self._sub_evt = asyncio.Event()
+        attempt = 0
+        urls = candidate_urls(self._base)
+        idx = 0
+        while not self._stop.is_set():
+            try:
+                with self._lock:
+                    self._state = "connecting"
+                await self._session(urls[idx % len(urls)])
+                attempt = 0
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:      # noqa: BLE001
+                msg = f"{type(e).__name__}: {str(e)[:140]}"
+                with self._lock:
+                    self._error = msg
+                    self._drops += 1
+                if "404" in str(e) or "InvalidStatus" in type(e).__name__:
+                    idx += 1            # 경로 표기가 다른 서버 — 다음 후보로
+                    attempt = 0
+            finally:
+                self._ws = None
+                with self._lock:
+                    self._subscribed = []
+                    if self._state != "off":
+                        self._state = "connecting"
+            if self._stop.is_set():
+                break
+            await self._sleep(backoff(attempt))
+            attempt = min(attempt + 1, 5)
+
+    async def _sleep(self, seconds):
+        end = time.time() + float(seconds)
+        while time.time() < end and not self._stop.is_set():
+            await asyncio.sleep(min(0.25, max(0.01, end - time.time())))
+
+    async def _session(self, url):
+        if websockets is None:
+            raise RuntimeError("websockets 없음")
+        if self._token_fn is None:
+            raise RuntimeError("토큰 발급 함수가 없습니다")
+        token = await asyncio.to_thread(self._token_fn, False)
+        token = str(token or "").strip()
+        if not token:
+            raise RuntimeError("키움 토큰이 비었습니다")
+        async with websockets.connect(url, ping_interval=None, open_timeout=12,
+                                      close_timeout=3, max_size=8 * 1024 * 1024) as ws:
+            self._ws = ws
+            await ws.send(json.dumps({"trnm": "LOGIN", "token": token}, ensure_ascii=False))
+            await self._wait_login(ws)
+            with self._lock:
+                self._state = "live"
+                self._error = ""
+                self._connects += 1
+                self._subscribed = []
+            self._sub_evt.clear()
+            sub_task = asyncio.create_task(self._sub_loop(ws))
+            try:
+                if self._desired:
+                    await self._sync_subs(ws)
+                while not self._stop.is_set():
+                    raw = await ws.recv()
+                    self._handle_raw(raw, ws)
+            finally:
+                sub_task.cancel()
+
+    async def _wait_login(self, ws):
+        while True:
+            raw = await asyncio.wait_for(ws.recv(), timeout=12)
+            msg = _loads(raw)
+            if str(msg.get("trnm") or "").upper() != "LOGIN":
+                continue
+            rc = _int(msg.get("return_code"), 0)
+            if rc:
+                raise RuntimeError(f"LOGIN 거부 {rc}: {str(msg.get('return_msg') or '')[:80]}")
+            return
+
+    async def _sub_loop(self, ws):
+        while True:
+            await self._sub_evt.wait()
+            self._sub_evt.clear()
+            try:
+                await self._sync_subs(ws)
+            except Exception as e:      # noqa: BLE001
+                with self._lock:
+                    self._error = f"등록 실패: {str(e)[:100]}"
+                raise
+
+    async def _sync_subs(self, ws):
+        """원하는 목록과 등록된 목록의 차이만 REG / REMOVE 로 보낸다."""
+        with self._lock:
+            want = list(self._desired)
+            have = list(self._subscribed)
+        have_set, want_set = set(have), set(want)
+        add = [c for c in want if c not in have_set]
+        rem = [c for c in have if c not in want_set]
+        if add:
+            await ws.send(json.dumps({"trnm": "REG", "grp_no": "1", "refresh": "1",
+                                      "data": [{"item": add[:MAX_CODES], "type": ["0B"]}]},
+                                     ensure_ascii=False))
+        if rem:
+            await ws.send(json.dumps({"trnm": "REMOVE", "grp_no": "1",
+                                      "data": [{"item": rem[:MAX_CODES], "type": ["0B"]}]},
+                                     ensure_ascii=False))
+        with self._lock:
+            self._subscribed = want
+
+    # --------------------------------------------------------------- 수신 루프
+    def _handle_raw(self, raw, ws):
+        msg = _loads(raw)
+        if not isinstance(msg, dict):
+            return
+        trnm = str(msg.get("trnm") or "").upper()
+        if trnm == "PING":
+            try:
+                ws.send_nowait(raw if isinstance(raw, str) else raw.decode("utf-8", "ignore"))
+            except Exception:           # noqa: BLE001
+                # send_nowait 가 막히면(백프레셔) 이벤트 루프에 예약해 그대로 돌려보낸다
+                loop = self._loop
+                if loop is not None:
+                    loop.create_task(ws.send(_text(raw)))
+            return
+        if trnm in ("LOGIN", "REG", "REMOVE"):
+            rc = _int(msg.get("return_code"), 0)
+            if rc:
+                with self._lock:
+                    self._error = f"{trnm} 오류 {rc}: {str(msg.get('return_msg') or '')[:80]}"
+            return
+        if trnm != "REAL":
+            return
+        self._handle_real(msg)
+
+    def _handle_real(self, msg):
+        events, closed_events = [], []
+        now = dt.datetime.now(KST)
+        day = now.strftime("%Y-%m-%d")
+        with self._lock:
+            if self._day != day:
+                self._day = day
+                self._ticks = 0
+            for row in msg.get("data") or []:
+                t = parse_tick(row, now)
+                if not t:
+                    continue
+                b = self._book(t["code"])
+                closed, hot = b.add_tick(t, now)
+                self._ticks += 1
+                self._last_tick_at = now.strftime("%H:%M:%S")
+                self._last_tick_ts = time.time()
+                events.append((t["code"], t, hot))
+                if closed is not None:
+                    closed_events.append((t["code"], closed))
+        cb_t, cb_m = self.on_tick, self.on_minute
+        if cb_t:
+            for code, t, hot in events:
+                try:
+                    cb_t(code, t, hot)
+                except Exception:       # noqa: BLE001
+                    pass
+        if cb_m:
+            for code, bar in closed_events:
+                try:
+                    cb_m(code, bar)
+                except Exception:       # noqa: BLE001
+                    pass
+
+
+def _loads(raw):
+    try:
+        if isinstance(raw, (bytes, bytearray)):
+            raw = raw.decode("utf-8", "ignore")
+        return json.loads(raw)
+    except Exception:                   # noqa: BLE001
+        return {}
+
+
+def _text(raw):
+    return raw if isinstance(raw, str) else raw.decode("utf-8", "ignore")
+
+
+def _int(v, default=0):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
