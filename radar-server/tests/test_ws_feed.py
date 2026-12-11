@@ -226,6 +226,9 @@ def test_judge_from_memory_bars_is_ultra():
     assert res["tf_60_30"]["htf_align"] == engine.ALIGN_REV
     # 직하위 프레임 배열(5↔3→3분)도 함께 실린다 — 안전픽 2차 조건
     assert "htf_align_low" in res["tf_5_3"] and "htf_align_low" in res["tf_10_5"]
+    # 같은 프레임의 일반 EMA(5·20·60) 배열도 실려 3분이 역배열(bear)이다
+    assert res["tf_5_3"]["ema_align_low"] == engine.EMA_BEAR, res["tf_5_3"].get("ema_align_low")
+    assert "ema_align_low" in res["tf_10_5"]
     assert res["daily_align"] in (engine.ALIGN_REV, engine.ALIGN_MIX)
     hits = res["tf_5_3"]["hits"]
     assert hits, "메모리 5↔3 봉에서 당일 첫 돌파가 잡혀야 한다"
