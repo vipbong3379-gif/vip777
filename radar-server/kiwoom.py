@@ -294,7 +294,7 @@ class Client:
         `retry_gateway=True` 면 **조회성** 호출에 한해 HTTP 502·503·504 와 일시적 연결
         오류를 0.5초 → 1.0초 쉬고 **최대 2회** 다시 보낸다.
         실전 주문(`kt10000` 매수 · `kt10001` 매도)은 응답을 못 받았을 때 다시 보내면
-        이중 주문이 될 수 있어 **재시도하지 않는다** — `_order_market` 이 False 로 못 박는다.
+        이중 주문이 될 수 있어 **재시도하지 않는다** — `_order` 가 False 로 못 박는다.
         """
         tok = self.token()
         headers = {"authorization": "Bearer " + tok, "api-id": api_id,
