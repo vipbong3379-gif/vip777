@@ -1,7 +1,8 @@
 """짝선 레이더 — ⚡ 초단타 안전픽 · 🔗 도미노 연쇄 단위 테스트.
 
 사용자 요구(2026-12-11 키움 10일 검증으로 확정):
-  진입 = `10↔5`·`5↔3`·`3↔1` 중 하나라도 당일 첫 돌파 + **그 직하위 3선(11·22·55) 역배열**
+  진입 = `10↔5`·`5↔3`·`3↔1` 중 하나라도 당일 첫 돌파 + **그 직하위 8가중 3선(11·22·55) 역배열**
+        + **같은 프레임 일반 EMA(5·20·60) 역배열**
         (10↔5→5분 · 5↔3→3분 · 3↔1→1분) + `15·30·60분` 8가중 **모두 역배열**
         + 당일 등락 **+3% 미만** + **일봉 정배열 제외** + 당일 거래대금 **3.6억↑**
   배지 = 카드마다 `🔗 연쇄 N/4` (10↔5·15↔10·30↔15·60↔30 중 몇 개 붙었나)
@@ -10,7 +11,9 @@
  a) htf_align: 상승 봉열 = fwd · 하락 봉열 = rev · 널뛰기 = mix · 55봉 미만 = None
  b) domino_count: 붙은 상위 TF 개수(0~4)와 목록(10↔5 → 60↔30 순)
  c) ultra_safe_ok 조합 — 트리거·HTF 역배열·등락 +3%·일봉 배열·거래대금 경계
- c-2) 직하위 3선 역배열 — 10↔5→5분 · 5↔3→3분 · 3↔1→1분, 정/혼/판정 불가 차단 · OR
+ c-2) 직하위 8가중 3선 역배열 — 10↔5→5분 · 5↔3→3분 · 3↔1→1분, 정/혼/판정 불가 차단 · OR
+ c-3) 일반 EMA(5·20·60) — bear/bull/mix/None · 단순평균 씨앗
+ c-4) 직하위 EMA 역배열까지 둘 다 만족해야 통과 (8가중만 역배열이면 차단)
  d) analyze()/_run_plan 결과마다 htf_align 이 실린다 (9개 TF 전부)
  e) 실시간 스캔 행(_row_from_result) → /api/load 배열 [.., hits, align, rec, chg,
     domino, domino_tfs, ultra] 로 나간다 · 옛 기록은 빈 값으로 안전
@@ -85,16 +88,20 @@ def test_domino_count():
 
 # ------------------------------------------------------------------ c)
 def _htf(*rev, **kw):
-    """15·30·60 은 rev 로, 직하위 프레임(m1·m3·m5)은 기본 rev 인 htf map.
+    """15·30·60 은 rev 로, 직하위 프레임(m1·m3·m5)과 그 EMA(e1·e3·e5)는 기본 통과값.
 
-    sub={"m5": "fwd"} 처럼 직하위 배열을 바꿔 차단 케이스를 만든다.
+    sub={"m5": "fwd"} 로 직하위 8가중 3선 배열을, ema={"e5": "mix"} 로
+    직하위 EMA(5·20·60) 배열을 바꿔 차단 케이스를 만든다.
     """
     base = {t: engine.ALIGN_FWD for t in engine.ULTRA_HTF_TFS}
     for t in rev:
         base[t] = engine.ALIGN_REV
     for k in ("m1", "m3", "m5"):
         base[k] = engine.ALIGN_REV
+    for k in ("e1", "e3", "e5"):
+        base[k] = engine.EMA_BEAR
     base.update(kw.get("sub") or {})
+    base.update(kw.get("ema") or {})
     return base
 
 
@@ -168,14 +175,75 @@ def test_ultra_trigger_sub_frame():
     # ⑤ 상위 15·30·60 역배열은 여전히 필수
     assert ok(["10_5"], _htf("30_15", "60_30"), 1.0, "rev", 5.0) is False
 
-    # ⑥ htf_map 이 직하위 프레임 배열(m1·m3·m5)까지 넘긴다
-    res = {key: {"htf_align": engine.ALIGN_REV, "htf_align_low": engine.ALIGN_REV}
+    # ⑥ htf_map 이 직하위 프레임 배열(m1·m3·m5)과 EMA 배열(e1·e3·e5)까지 넘긴다
+    res = {key: {"htf_align": engine.ALIGN_REV, "htf_align_low": engine.ALIGN_REV,
+                 "ema_align_low": engine.EMA_BEAR}
            for key, _lab, _h, _l in engine.TF_SPECS}
     m = engine.htf_map(res)
     assert m["10_5"] == engine.ALIGN_REV and m["m5"] == engine.ALIGN_REV
     assert m["m3"] == engine.ALIGN_REV and m["m1"] == engine.ALIGN_REV
+    assert m["e5"] == engine.EMA_BEAR and m["e3"] == engine.EMA_BEAR
+    assert m["e1"] == engine.EMA_BEAR
     assert engine.htf_map({"tf_10_5": {"htf_align": "mix"}})["m5"] is None
     print("  ✓ (c-2) 10↔5→5분 · 5↔3→3분 · 3↔1→1분 직하위 3선 역배열 · 정/혼/불가 차단")
+
+
+# ------------------------------------------------- c-3) 직하위 EMA(5·20·60) 역배열
+def test_ema_series_and_align():
+    """일반 EMA(5·20·60) — 하락 봉열이면 bear · 상승 봉열이면 bull · 60봉 미만 None."""
+    down = [200 - i for i in range(70)]
+    up = [100 + i for i in range(70)]
+    flat = [100] * 70
+    assert engine.EMA_PERIODS == (5, 20, 60)
+    assert engine.ema_align(down) == engine.EMA_BEAR
+    assert engine.ema_align(up) == engine.EMA_BULL
+    assert engine.ema_align(flat) == engine.EMA_MIX
+    assert engine.ema_align(down[:59]) is None          # 60봉 미만 → 판정 불가
+    assert engine.ema_align([]) is None
+    # 횡보 → 급등 → 눌림: EMA5 만 높아져 혼조(EMA20 < EMA60)
+    assert engine.ema_align([100] * 40 + [200] * 10 + [150] * 10) == engine.EMA_MIX
+    # ema_series: 앞 period-1 봉은 None, 첫 값은 단순평균 씨앗
+    s = engine.ema_series([10, 20, 30, 40, 50, 60], 5)
+    assert s[:4] == [None] * 4 and s[4] == 30.0, s
+    assert abs(s[5] - (60 * (2 / 6.0) + 30 * (4 / 6.0))) < 1e-9, s
+    assert engine.ema_series([10, 20], 5) == [None, None]
+    print("  ✓ (c-3) EMA(5·20·60) bear/bull/mix/None · 단순평균 씨앗")
+
+
+def test_ultra_trigger_ema_sub_frame():
+    """직하위 8가중 3선이 역배열이어도 EMA(5·20·60)가 역배열이 아니면 차단, 둘 다면 통과."""
+    ok = engine.ultra_safe_ok
+    full = _htf(*engine.ULTRA_HTF_TFS)
+    assert engine.ULTRA_SUB_EMA == {"10_5": "e5", "5_3": "e3", "3_1": "e1"}
+
+    # ① 둘 다 역배열 → 통과
+    assert ok(["10_5"], full, 1.0, "rev", 5.0) is True
+    # ② 8가중 3선은 역배열인데 EMA 가 정배열·혐조·판정 불가 → 차단
+    for ea in (engine.EMA_BULL, engine.EMA_MIX, None):
+        assert ok(["10_5"], _htf(*engine.ULTRA_HTF_TFS, ema={"e5": ea}),
+                  1.0, "rev", 5.0) is False, ea
+        assert engine.ultra_trigger_ok(["10_5"],
+                                       _htf(*engine.ULTRA_HTF_TFS, ema={"e5": ea})) == [], ea
+    # ③ EMA 는 bear 지만 8가중 3선이 정배열 → 차단
+    assert ok(["10_5"], _htf(*engine.ULTRA_HTF_TFS, sub={"m5": engine.ALIGN_FWD}),
+              1.0, "rev", 5.0) is False
+    # ④ 다른 프레임의 EMA 는 그 짝의 기준이 아니다 (5↔3 은 e3)
+    assert ok(["5_3"], _htf(*engine.ULTRA_HTF_TFS, ema={"e3": engine.EMA_BULL}),
+              1.0, "rev", 5.0) is False
+    assert ok(["5_3"], _htf(*engine.ULTRA_HTF_TFS, ema={"e5": engine.EMA_MIX}),
+              1.0, "rev", 5.0) is True
+    assert ok(["3_1"], _htf(*engine.ULTRA_HTF_TFS, ema={"e1": engine.EMA_MIX}),
+              1.0, "rev", 5.0) is False
+    # ⑤ 세 쌍 중 하나만 둘 다 만족해도 통과 (OR)
+    h = _htf(*engine.ULTRA_HTF_TFS, ema={"e5": engine.EMA_BULL, "e1": engine.EMA_BULL})
+    assert ok(["10_5", "5_3", "3_1"], h, 1.0, "rev", 5.0) is True
+    assert engine.ultra_trigger_ok(["10_5", "5_3", "3_1"], h) == ["5_3"]
+    # ⑥ 제외 사유를 위한 내역 — 어느 쪽에서 막혔는지 보인다
+    parts = engine.ultra_trigger_parts(["10_5"], _htf(*engine.ULTRA_HTF_TFS,
+                                                      ema={"e5": engine.EMA_MIX}))
+    assert parts == [{"tf": "10_5", "min": 5, "line": engine.ALIGN_REV,
+                      "ema": engine.EMA_MIX}], parts
+    print("  ✓ (c-4) 직하위 EMA(5·20·60) 역배열까지 둘 다 만족해야 통과 · 정/혼/불가 차단")
 
 
 # ------------------------------------------------------------------ d)
@@ -198,7 +266,10 @@ def test_run_plan_carries_htf_align():
         assert "htf_align_low" in d, (lab, d.keys())
         assert d["htf_align_low"] in (engine.ALIGN_REV, engine.ALIGN_FWD,
                                       engine.ALIGN_MIX, None), (lab, d["htf_align_low"])
-    print("  ✓ (d) 9개 TF 결과마다 htf_align · htf_align_low(역/정/혼/None)이 실린다")
+        assert "ema_align_low" in d, (lab, d.keys())
+        assert d["ema_align_low"] in (engine.EMA_BEAR, engine.EMA_BULL,
+                                      engine.EMA_MIX, None), (lab, d["ema_align_low"])
+    print("  ✓ (d) 9개 TF 결과마다 htf_align · htf_align_low · ema_align_low(역/정/혼/None)이 실린다")
 
 
 # ------------------------------------------------------------------ e)
@@ -214,6 +285,9 @@ def _ultra_res(tfs=("5_3",), htf_rev=engine.ULTRA_HTF_TFS, daily="rev",
                     # 트리거 짝의 직하위 프레임(10↔5→5분·5↔3→3분·3↔1→1분) 3선 역배열
                     "htf_align_low": (engine.ALIGN_REV
                                       if lab in tfs and lab in engine.ULTRA_SUB_TF else None),
+                    # 같은 프레임의 일반 EMA(5·20·60) 역배열
+                    "ema_align_low": (engine.EMA_BEAR
+                                      if lab in tfs and lab in engine.ULTRA_SUB_EMA else None),
                     "rows": [], "chart": None, "default_pair": None,
                     "last_high": 10100.0, "last_low": 10000.0, "bars_h": 60, "bars_l": 60,
                     "last_time": "15:30", "today_day": "2026-12-10",

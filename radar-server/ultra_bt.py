@@ -23,6 +23,7 @@
     전일부터 이평선 위(held)·위→아래 재돌파(rebound)는 제외하고 **당일 처음 아래→위 돌파**만,
     같은 시간대 하위 봉이 모두 짝선 아래일 때만 인정한다.
  4. **안전픽 조건**: 15·30·60분 8가중 **모두 역배열** + **트리거 짝의 직하위 3선 역배열**
+    **+ 같은 프레임 EMA(5·20·60) 역배열**
     (10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분) + 진입 시점 등락 `< +3%` +
     일봉 정배열 제외 + 진입 시점 누적 거래대금 `>= 3.6억`.
     (거래대금은 진입 시점까지의 1분봉 누적 — 실시간 스캔과 같은 값. 프리장 이른 시각엔
@@ -195,6 +196,16 @@ class Series:
         if vals[0] > vals[1] > vals[2]:
             return engine.ALIGN_FWD
         return engine.ALIGN_MIX
+
+    def ema_align(self, ts, periods=engine.EMA_PERIODS):
+        """`ts` 시점 일반 EMA(5·20·60) 배열 — engine.ema_align 과 같은 규칙.
+
+        'bear'(역배열) / 'bull'(정배열) / 'mix' / None(60봉 미만).
+        """
+        k = self.idx_done(ts)
+        if k is None:
+            return None
+        return engine.ema_align([b["c"] for b in self.bars[:k + 1]], periods)
 
     def free(self):
         self._wm = None
@@ -703,13 +714,17 @@ def _tv_until(bars, ds, i_end):
 
 
 def sub_align_ok(series, lo_k, ts_):
-    """트리거 짝의 **직하위 프레임** 3선(11·22·55) 배열 → (배열, 역배열 여부).
+    """트리거 짝의 **직하위 프레임** 두 배열 → (8가중 3선 배열, EMA 배열, 통과 여부).
 
-    `ts_` 시점에 이미 끝난 봉으로 본다. 봉이 모자라거나 그 프레임이 없으면 (None, False).
+    `ts_` 시점에 이미 끝난 봉으로 본다. 8가중 3선(11·22·55)과 일반 EMA(5·20·60)가
+    **둘 다 역배열**이어야 통과. 봉이 모자라거나 그 프레임이 없으면 (None, None, False).
     """
     ser = (series or {}).get(lo_k)
-    al = ser.align(ts_) if ser and ser.n else None
-    return al, al == engine.ALIGN_REV
+    if not ser or not ser.n:
+        return None, None, False
+    al = ser.align(ts_)
+    ea = ser.ema_align(ts_)
+    return al, ea, bool(al == engine.ALIGN_REV and ea == engine.EMA_BEAR)
 
 
 def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, daily=None,
@@ -770,7 +785,7 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             day_chg = round(_pct(dbar["c"], prev_close), 2)
         tv_day = (float(dbar["c"]) * float(dbar.get("v") or 0) / engine.E8) if dbar else None
         picked = {"ultra": False, "loose": False}
-        miss = {"sub": 0, "htf": 0, "chg": 0, "daily": 0, "tv": 0}
+        miss = {"sub": 0, "sub_ema": 0, "htf": 0, "chg": 0, "daily": 0, "tv": 0}
         for ev in triggers:
             if picked["ultra"] and picked["loose"]:
                 break
@@ -800,14 +815,17 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             for k in ("15m", "30m", "60m"):
                 ser = series.get(k)
                 htf[k] = ser.align(s1.ts[i0]) if ser and ser.n else None
-            # 직하위 프레임 3선(11·22·55) 역배열 — 10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분
-            sub_align, f_sub = sub_align_ok(series, lo_k, s1.ts[i0])
+            # 직하위 프레임 3선(11·22·55) **그리고** EMA(5·20·60) 역배열
+            #   10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분
+            sub_align, sub_ema, f_sub = sub_align_ok(series, lo_k, s1.ts[i0])
             f_htf = all(htf.get(k) == engine.ALIGN_REV for k in ("15m", "30m", "60m"))
             f_chg = chg_entry is not None and chg_entry < engine.ULTRA_MAX_CHG
             f_daily = day_align in (engine.ALIGN_REV, engine.ALIGN_MIX)
             f_tv = tv_entry_eok >= engine.ULTRA_MIN_TV_EOK
-            if not f_sub:
+            if sub_align != engine.ALIGN_REV:
                 miss["sub"] += 1
+            elif sub_ema != engine.EMA_BEAR:
+                miss["sub_ema"] += 1
             elif not f_htf:
                 miss["htf"] += 1
             elif not f_chg:
@@ -822,6 +840,7 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 out["triggers"].append({"date": d, "session": ses, "entry": hhmm(s1.ts[i0]),
                                         "tf": ev.get("tf"), "pair": ev["pair"],
                                         "sub": f_sub, "sub_align": sub_align,
+                                        "sub_ema": sub_ema,
                                         "htf": f_htf, "chg": f_chg, "daily": f_daily,
                                         "tv": f_tv, "kind": kind})
             if not kind or picked.get(kind):
@@ -858,7 +877,8 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 "tv_entry_eok": round(tv_entry_eok, 2),
                 "tv_day_eok": round(tv_day, 2) if tv_day is not None else None,
                 "daily_align": day_align, "htf": htf,
-                "sub_align": sub_align,      # 트리거 짝의 직하위 프레임(1·3·5분) 배열
+                "sub_align": sub_align,      # 트리거 짝의 직하위 프레임(1·3·5분) 8가중 3선 배열
+                "sub_ema": sub_ema,          # 같은 프레임의 일반 EMA(5·20·60) 배열
                 "d1_date": next_d,
                 "d1_partial": bool(next_d == now_kst().date().isoformat()
                                    and (now_kst().hour * 60 + now_kst().minute) < CLOSE_HM),
@@ -938,7 +958,7 @@ def build_result(dates, events, meta=None):
         "created_at": now_kst().isoformat(timespec="seconds"),
         "dates": list(dates),
         "entry_rule": ("종목당 하루 1회 — 08:00~20:00 하루 흐름에서 10↔5·5↔3·3↔1 당일 첫 돌파 중 "
-                       "안전픽 조건(직하위 3선 역배열 포함)을 처음 만족한 순간 진입"),
+                       "안전픽 조건(직하위 8가중 3선+EMA(5·20·60) 역배열 포함)을 처음 만족한 순간 진입"),
         "exit_rule": ("20:00 통합 종가 · 15:30 정규장 종가 · -3% 손절 · "
                       "+5% 도달 후 -2%p 롤링 · D+1 종가"),
         "fee_pct": FEE_PCT,

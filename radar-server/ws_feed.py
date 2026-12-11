@@ -587,7 +587,8 @@ class Feed:
         for key, hi, lo in plan:
             bh, bl = data[hi], data[lo]
             if len(bh) <= 20 or len(bl) <= 20:
-                res[key] = {"hits": [], "htf_align": None, "htf_align_low": None}
+                res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
+                            "ema_align_low": None}
                 continue
             for tf, rows in ((hi, bh), (lo, bl)):
                 if tf not in wm and len(rows) > 20:
@@ -599,10 +600,12 @@ class Feed:
                                    wm_high=wm.get(hi), wm_low=wm.get(lo))
             except Exception as e:      # noqa: BLE001
                 res["errors"].append(f"{key}:{str(e)[:40]}")
-                res[key] = {"hits": [], "htf_align": None, "htf_align_low": None}
+                res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
+                            "ema_align_low": None}
                 continue
             res[key] = {"hits": r["hits"], "htf_align": r["htf_align"],
                         "htf_align_low": r.get("htf_align_low"),
+                        "ema_align_low": r.get("ema_align_low"),
                         "best": r["best"], "bars_h": r["bars_h"], "bars_l": r["bars_l"],
                         "last_high": r["last_high"], "last_low": r["last_low"]}
         return res

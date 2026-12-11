@@ -4,8 +4,8 @@
 소액으로 사고, 정해진 손절선·일일 손실한도·장마감 시각에 자동으로 정리한다.
 
 🎯 2026-12-11 사용자 확정 최종 전략
-  · 진입 필터 `⚡ 초단타 안전픽` 유지 (10↔5·5↔3·3↔1 중 하나라도 첫 돌파 + 그 **직하위 3선 역배열**
-    + 15·30·60 역배열 + 등락 <+3% + 일봉 정배열 제외 + 거래대금 ≥ 3.6억).
+  · 진입 필터 `⚡ 초단타 안전픽` 유지 (10↔5·5↔3·3↔1 중 하나라도 첫 돌파 + 그 **직하위 8가중 3선 역배열**
+    + 같은 프레임 **EMA(5·20·60) 역배열** + 15·30·60 역배열 + 등락 <+3% + 일봉 정배열 제외 + 거래대금 ≥ 3.6억).
   · **손절 기본 `-6%`** — `-3%` 는 다음날 아침 흔들림에 먼저 잘려 백테스트 승률이 떨어졌다.
   · **매매 시간대 2종** — 둘 다 19:50 장마감 정리 · 시간대별 거래소 라우팅 동일.
       `all`(기본) **08:00~20:00** — 프리마켓 08:05~08:48 · 정규장 09:00~15:18 · 애프터마켓 15:42~19:50.
@@ -608,14 +608,22 @@ def _skip_reason(res, j):
         return "10↔5·5↔3·3↔1 미돌파"
     htf = j.get("htf") or engine.htf_map(res)
     if not engine.ultra_trigger_ok(tfs, htf):
-        # 돌파는 했지만 그 직하위 프레임의 3선(11·22·55)이 역배열이 아니다
-        names = []
-        for t in trig:
-            key = engine.ULTRA_SUB_TF[t]
-            al = htf.get(key)
-            txt = {engine.ALIGN_FWD: "정배열", engine.ALIGN_MIX: "혼조"}.get(al, "판정 불가")
-            names.append(f"{key[1:]}분 {txt}")
-        return "/".join(names) + " (직하위 3선 역배열 아님)"
+        # 돌파는 했지만 그 직하위 프레임의 8가중 3선(11·22·55) 또는 EMA(5·20·60)가 역배열이 아니다
+        line_bad, ema_bad = [], []
+        for p in engine.ultra_trigger_parts(tfs, htf):
+            m = p["min"]
+            if p["line"] != engine.ALIGN_REV:
+                txt = {engine.ALIGN_FWD: "정배열", engine.ALIGN_MIX: "혼조"}.get(p["line"], "판정 불가")
+                line_bad.append(f"{m}분 {txt}")
+            elif p["ema"] != engine.EMA_BEAR:
+                txt = {engine.EMA_BULL: "정배열", engine.EMA_MIX: "혼조"}.get(p["ema"], "판정 불가")
+                ema_bad.append(f"{m}분 EMA(5·20·60) {txt}")
+        why = []
+        if line_bad:
+            why.append("/".join(line_bad) + " (직하위 3선 역배열 아님)")
+        if ema_bad:
+            why.append("/".join(ema_bad))
+        return " · ".join(why) or "직하위 배열 판정 불가"
     miss = []
     for key, lab, _h, _l in engine.TF_SPECS:
         if lab in engine.ULTRA_HTF_TFS and (res.get(key) or {}).get("htf_align") != engine.ALIGN_REV:

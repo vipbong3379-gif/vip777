@@ -455,6 +455,7 @@ def judge_stock(st, date_iso, day_gap, daily):
             "pairs_all": len(rows),
             "align": (d or {}).get("htf_align"),      # 상위 분봉 8가중 배열(11·22·55)
             "align_low": (d or {}).get("htf_align_low"),   # 짝의 하위 분봉 배열(3↔1→1분 등)
+            "ema_align_low": (d or {}).get("ema_align_low"),  # 그 하위봉 EMA(5·20·60) 배열
             "why": "" if supported else _limit_why(key, sliced),
         }
     entry = st.get("close")

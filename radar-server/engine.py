@@ -1140,6 +1140,8 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
     # (하위 프레임 배열은 직하위 3선 역배열 검사용 — 3↔1의 1분봉처럼 짝의 상위봉이 아닌 프레임)
     tf_align = htf_align(wm_h)
     tf_align_low = htf_align(wm_l)
+    # 직하위 프레임 종가의 일반 EMA(5·20·60) 배열 — 8가중 3선과 **함께** 역배열이어야 통과
+    ema_low = ema_align(wm_l.closes)
 
     chart = None
     if chart_points and chart_points > 0 and (hits or not chart_if_hits):
@@ -1158,6 +1160,7 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
         "hits": hits,
         "htf_align": tf_align,
         "htf_align_low": tf_align_low,
+        "ema_align_low": ema_low,
         "hits_today": len([h for h in hits if h.get("today_break")]),
         "has_today": any(h.get("today_break") for h in hits),
         "today_day": _day(bars_high[-1]["t"]).isoformat() if bars_high else None,
@@ -1262,13 +1265,78 @@ DOMINO_MAX = len(DOMINO_TFS)                # 4
 
 # ⚡ 초단타 안전픽 — 2026-12-10 1분봉 시뮬 + 2026-12-11 키움 10일 검증으로 확정한 최종 필터
 ULTRA_TRIGGER_TFS = ("10_5", "5_3", "3_1")    # 10↔5·5↔3·3↔1 중 하나라도 당일 첫 돌파
-# 트리거별 **직하위 프레임** — 그 프레임의 8가중 3선(11·22·55) 역배열을 함께 요구한다
+# 트리거별 **직하위 프레임** — 그 프레임의 8가중 3선(11·22·55) 역배열 **그리고**
+# 일반 EMA(5·20·60) 역배열을 함께 요구한다
 #   10↔5 첫 돌파 → 5분 · 5↔3 → 3분 · 3↔1 → 1분   (키는 htf_map 이 넣는 'm5'·'m3'·'m1')
 ULTRA_SUB_TF = {"10_5": "m5", "5_3": "m3", "3_1": "m1"}
+# 같은 직하위 프레임의 EMA(5·20·60) 배열 키 ('e5'·'e3'·'e1')
+ULTRA_SUB_EMA = {"10_5": "e5", "5_3": "e3", "3_1": "e1"}
 ULTRA_TRIGGER_TXT = {"10_5": "10↔5", "5_3": "5↔3", "3_1": "3↔1"}
 ULTRA_HTF_TFS = ("15_10", "30_15", "60_30")   # 15·30·60분 상위봉 8가중 역배열
 ULTRA_MAX_CHG = 3.0                         # 당일 등락률 < +3.0%
 ULTRA_MIN_TV_EOK = 3.6                      # 당일 거래대금 >= 3.6억
+
+# ------------------------------------------- 직하위 일반 EMA(5·20·60) 배열
+# 2026-12-11 확정 — 직하위 프레임의 8가중 3선(11·22·55)이 역배열이더라도,
+# 일반 EMA(5·20·60)가 정배열·혼조면 통과시키지 않는다(둘 다 역배열이어야 한다).
+EMA_PERIODS = (5, 20, 60)
+EMA_MIN_BARS = 60                           # 60봉이 모자라면 판정 불가(None)
+EMA_BEAR = "bear"                           # EMA5 < EMA20 < EMA60 (역배열)
+EMA_BULL = "bull"                           # EMA5 > EMA20 > EMA60 (정배열)
+EMA_MIX = "mix"                             # 혼조
+
+
+def ema_series(closes, period):
+    """표준 지수이동평균(EMA) 시계열 — 종가 목록과 같은 길이.
+
+    첫 `period` 봉의 단순평균을 씨앗으로 두고(차트 프로그램과 같은 방식),
+    그 뒤는 `EMA = 종가 × k + 직전EMA × (1−k)` (k = 2/(period+1)).
+    `period` 봉이 모자란 앞자리는 None 이다.
+    """
+    vals = [float(c) for c in (closes or [])]
+    out = [None] * len(vals)
+    n = int(period or 0)
+    if n <= 0 or len(vals) < n:
+        return out
+    k = 2.0 / (n + 1.0)
+    prev = sum(vals[:n]) / float(n)
+    out[n - 1] = prev
+    for i in range(n, len(vals)):
+        prev = vals[i] * k + prev * (1.0 - k)
+        out[i] = prev
+    return out
+
+
+def ema_last(closes, period):
+    """종가 목록의 마지막 EMA 값 — 봉이 모자라면 None."""
+    k = int(period or 0)
+    vals = closes or []
+    if k <= 0 or len(vals) < k:
+        return None
+    return ema_series(vals, k)[-1]
+
+
+def ema_align(closes, periods=EMA_PERIODS):
+    """분봉 종가의 일반 EMA(5·20·60) 배열.
+
+    bear = EMA5 < EMA20 < EMA60 (역배열) · bull = EMA5 > EMA20 > EMA60 (정배열)
+    mix = 그 밖(혼조) · 60봉이 모자라면 None (판정 불가).
+    """
+    ps = tuple(periods or EMA_PERIODS)
+    vals = [float(c) for c in (closes or [])]
+    need = max(int(p) for p in ps) if ps else EMA_MIN_BARS
+    if len(vals) < need:
+        return None
+    m = [ema_last(vals, p) for p in ps]
+    if any(v is None for v in m):
+        return None
+    if len(m) < 3:
+        return None
+    if m[0] < m[1] < m[2]:
+        return EMA_BEAR
+    if m[0] > m[1] > m[2]:
+        return EMA_BULL
+    return EMA_MIX
 
 
 def htf_align(wm_h):
@@ -1297,10 +1365,12 @@ def domino_count(tfs):
     return len(lst), lst
 
 
-def htf_map(res, hi_key="htf_align", lo_key="htf_align_low"):
+def htf_map(res, hi_key="htf_align", lo_key="htf_align_low",
+            lo_ema_key="ema_align_low"):
     """스캔 결과 dict(TF 키 → analyze 결과) → 안전픽용 배열 map.
 
-    `{짝 라벨: 그 상위봉 배열}` 에 더해 **직하위 프레임 배열**을 `m1`·`m3`·`m5`… 로 넣는다.
+    `{짝 라벨: 그 상위봉 배열}` 에 더해 **직하위 프레임 배열**을 `m1`·`m3`·`m5`… 로,
+    그 프레임의 **EMA(5·20·60) 배열**을 `e1`·`e3`·`e5`… 로 넣는다.
     (3↔1 의 하위 1분봉처럼, 다른 짝의 상위봉으로는 못 얻는 프레임까지 한 번에 넘기기 위해)
     """
     out = {}
@@ -1308,17 +1378,37 @@ def htf_map(res, hi_key="htf_align", lo_key="htf_align_low"):
         d = res.get(key) or {}
         out[lab] = d.get(hi_key)
         out["m%d" % lm] = d.get(lo_key)
+        out["e%d" % lm] = d.get(lo_ema_key)
+    return out
+
+
+def ultra_trigger_parts(tfs, htf):
+    """당일 첫 돌파한 트리거 짝마다 직하위 프레임의 두 배열을 모은다.
+
+    반환: `[{"tf": "10_5", "min": 5, "line": 'rev'|…, "ema": 'bear'|…}, …]`
+    — `line` 은 8가중 3선(11·22·55) 배열, `ema` 는 일반 EMA(5·20·60) 배열.
+    자동매매 제외 사유(`trader._skip_reason`)가 어느 쪽에서 막혔는지 읽기 위해 쓴다.
+    """
+    have = set(tfs or [])
+    h = htf or {}
+    out = []
+    for t in ULTRA_TRIGGER_TFS:
+        if t not in have:
+            continue
+        out.append({"tf": t, "min": int(ULTRA_SUB_TF[t][1:]),
+                    "line": h.get(ULTRA_SUB_TF[t]),
+                    "ema": h.get(ULTRA_SUB_EMA[t])})
     return out
 
 
 def ultra_trigger_ok(tfs, htf):
-    """트리거(당일 첫 돌파) + 직하위 3선 역배열을 **함께** 만족한 짝 목록.
+    """트리거(당일 첫 돌파) + 직하위 두 배열을 **함께** 만족한 짝 목록.
 
-    10↔5 는 5분, 5↔3 은 3분, 3↔1 은 1분의 8가중 3선(11·22·55)이 역배열이어야 한다.
+    10↔5 는 5분, 5↔3 은 3분, 3↔1 은 1분의 8가중 3선(11·22·55)이 역배열이고,
+    같은 프레임의 일반 EMA(5·20·60)도 역배열(EMA5 < EMA20 < EMA60)이어야 한다.
     """
-    have = set(tfs or [])
-    return [t for t in ULTRA_TRIGGER_TFS
-            if t in have and (htf or {}).get(ULTRA_SUB_TF[t]) == ALIGN_REV]
+    return [p["tf"] for p in ultra_trigger_parts(tfs, htf)
+            if p["line"] == ALIGN_REV and p["ema"] == EMA_BEAR]
 
 
 def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True):
@@ -1331,7 +1421,8 @@ def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True):
     daily        : 일봉 배열('rev'|'fwd'|'mix'|None)
     today_tv_eok : 당일 거래대금(억원)
 
-    조건: ① 10↔5·5↔3·3↔1 중 하나라도 당일 첫 돌파 + **그 직하위 3선 역배열**
+    조건: ① 10↔5·5↔3·3↔1 중 하나라도 당일 첫 돌파 + **그 직하위 8가중 3선 역배열
+            + 그 직하위 일반 EMA(5·20·60) 역배열**
           ② 15·30·60분 모두 8가중 역배열 ③ 당일 등락 < +3.0%
           ④ 일봉 정배열 제외(역배열·혼조) ⑤ 당일 거래대금 3.6억↑
     """

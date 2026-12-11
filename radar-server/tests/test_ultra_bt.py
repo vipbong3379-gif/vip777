@@ -226,24 +226,44 @@ def test_10m_series_and_sub_frame_align():
                 for i in range(n)]
 
     down1 = flat(1, 300, 300.0, -0.5)          # 1분봉 300개 하락 → 3분봉 100개
-    down5 = flat(5, 60, 200.0, -1.0)           # 5분봉 60개 하락 → 10분봉 30개
+    down5 = flat(5, 80, 200.0, -1.0)           # 5분봉 80개 하락 → 10분봉 40개
     series = ultra_bt.build_series({"1": down1, "5": down5})
-    assert "10m" in series and series["10m"].n == 30, series["10m"].n
+    assert "10m" in series and series["10m"].n == 40, series["10m"].n
 
     late = base + 285 * 60          # 3분봉 55봉 이상이 끝난 시점
-    al3, ok3 = ultra_bt.sub_align_ok(series, "3m", late)
-    assert (al3, ok3) == (engine.ALIGN_REV, True), (al3, ok3)
-    al5, ok5 = ultra_bt.sub_align_ok(series, "5m", late)
-    assert (al5, ok5) == (engine.ALIGN_REV, True), (al5, ok5)
+    late5 = base + 405 * 60         # 5분봉 80봉이 다 끝난 시점(EMA 60봉 확보)
+    al3, ea3, ok3 = ultra_bt.sub_align_ok(series, "3m", late)
+    assert (al3, ea3, ok3) == (engine.ALIGN_REV, engine.EMA_BEAR, True), (al3, ea3, ok3)
+    al5, ea5, ok5 = ultra_bt.sub_align_ok(series, "5m", late5)
+    assert (al5, ea5, ok5) == (engine.ALIGN_REV, engine.EMA_BEAR, True), (al5, ea5, ok5)
     # 10분봉은 55봉이 없어 판정 불가 → 차단 (10↔5 는 5분을 보므로 그대로 통과)
-    assert ultra_bt.sub_align_ok(series, "10m", late) == (None, False)
+    assert ultra_bt.sub_align_ok(series, "10m", late) == (None, None, False)
 
     flat1 = flat(1, 300, 100.0)
     flat5 = flat(5, 60, 100.0)
     s2 = ultra_bt.build_series({"1": flat1, "5": flat5})
-    assert ultra_bt.sub_align_ok(s2, "3m", late) == (engine.ALIGN_MIX, False)
-    assert ultra_bt.sub_align_ok({}, "3m", late) == (None, False)
-    print("  ✓ 10분봉 집계 · 직하위 3선 역배열/혼조/봉부족 판정")
+    assert ultra_bt.sub_align_ok(s2, "3m", late) == (engine.ALIGN_MIX, engine.EMA_MIX, False)
+    assert ultra_bt.sub_align_ok({}, "3m", late) == (None, None, False)
+    # 3선은 역배열인데 EMA(5·20·60)는 혼조 → 차단 (둘 다 역배열이어야 한다)
+    class _Stub:
+        n = 100
+
+        def __init__(self, al, ea):
+            self._al, self._ea = al, ea
+
+        def align(self, _ts):
+            return self._al
+
+        def ema_align(self, _ts):
+            return self._ea
+
+    assert ultra_bt.sub_align_ok({"3m": _Stub(engine.ALIGN_REV, engine.EMA_MIX)},
+                                 "3m", late) == (engine.ALIGN_REV, engine.EMA_MIX, False)
+    assert ultra_bt.sub_align_ok({"3m": _Stub(engine.ALIGN_REV, engine.EMA_BEAR)},
+                                 "3m", late) == (engine.ALIGN_REV, engine.EMA_BEAR, True)
+    assert ultra_bt.sub_align_ok({"3m": _Stub(engine.ALIGN_FWD, engine.EMA_BEAR)},
+                                 "3m", late) == (engine.ALIGN_FWD, engine.EMA_BEAR, False)
+    print("  ✓ 10분봉 집계 · 직하위 3선+EMA 둘 다 역배열이어야 통과 · 혼조/봉부족 판정")
 
 
 # ------------------------------------------------------------------ e) 집계
