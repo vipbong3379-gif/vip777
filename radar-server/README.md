@@ -64,6 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·손절·📈 롤링 익절·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·🔐 실전 잠금 PIN·긴급 청산 옵션 테스트 41개 |
 | `tests/test_ws_feed.py` | ⚡ WebSocket `0B` 파싱·1분봉 빌더·분봉 집계·메모리 판정(`5↔3` 첫 돌파 → 안전픽) 테스트 12개 |
 | `tests/test_ws_trader.py` | ⚡ 실시간 틱 손절·롤링 익절·즉시 매수·WS 현재가 우선·REST 폴백 테스트 10개 |
+| `tests/test_ws_live.py` | ⚡ 로컬 가짜 WS 서버로 LOGIN·PING echo·REG·REAL·재구독·재접속 대기 테스트 2개 |
 | `requirements.txt` | `flask` · `requests` · `websockets` (install.sh 가 apt→pip 순으로 같은 패키지를 설치) |
 
 ## API
@@ -432,7 +433,7 @@ python3 tests/test_ultra.py         # ⚡ 초단타 안전픽·🔗 도미노 �
 python3 tests/test_trader.py        # 🤖 자동매매 ON/OFF·안전장치·키움 주문 mock 테스트
 python3 tests/test_ws_feed.py       # ⚡ WebSocket 0B 파싱·1분봉·메모리 판정 테스트
 python3 tests/test_ws_trader.py     # ⚡ 실시간 틱 손절·롤링·즉시 매수 테스트
-python3 -m pytest tests -q          # 전체 133개
+python3 -m pytest tests -q          # 전체 135개
 ```
 
 ## 문제가 생기면
