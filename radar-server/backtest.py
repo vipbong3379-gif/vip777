@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 
 import engine
+import kiwoom
 
 KST = engine.KST
 TF_ORDER = [lab for _k, lab, _h, _l in engine.TF_SPECS]
@@ -170,7 +171,7 @@ def market_universe(force=False, report=None):
                 if end_type and end_type != "stock":
                     continue
                 name = str(s.get("stockName") or "").strip()
-                if not name or "ETN" in name.upper():
+                if not name or kiwoom.is_non_stock_name(name):
                     continue
                 seen.add(code)
                 out.append({"code": code, "name": name,

@@ -1148,6 +1148,7 @@
                autocomplete="current-password" placeholder="PIN">
       </div>
       <button class="sbtn" id="tsave" type="button">💾 설정 저장</button>
+      <div class="errbox" id="tsaveerr" role="alert" aria-live="polite"></div>
       <div class="thint">상한: 1종목 <b>50만원</b> · 최대 <b>5종목</b> — 서버가 강제합니다(넘기면 자동으로 깎여요). 일일 손실한도 0 = 사용 안 함.</div>
     </div>
 
@@ -3159,12 +3160,18 @@
 
   function tErr(msg){
     var b = $("terr"); if (!b) return;
-    if (!msg){ b.className = "errbox"; b.textContent = ""; return; }
+    if (!msg){ b.className = "errbox"; b.textContent = ""; tSaveErr(""); return; }
     b.className = "errbox on"; b.textContent = msg;
   }
   function tLiveErr(msg){
     var b = $("tliveerr"); if (!b) return;
     b.hidden = !msg; b.textContent = msg || "";
+  }
+  /* 💾 안전 설정 저장 — 오류는 스크롤을 내려 여기 보고 있는 사람 눈앞에도 바로 보여 준다 */
+  function tSaveErr(msg){
+    var b = $("tsaveerr"); if (!b) return;
+    if (!msg){ b.className = "errbox"; b.textContent = ""; return; }
+    b.className = "errbox on"; b.textContent = msg;
   }
   function tOnPinErr(msg){
     var b = $("tonpinerr"); if (!b) return;
@@ -3400,6 +3407,7 @@
     $("tlivenopin").hidden = hasPin;
     $("tliveok").disabled = !hasPin;
     $("tsavepinrow").hidden = !(live && hasPin);
+    if (!(live && hasPin)) tSaveErr("");        /* 실전 PIN 칸이 사라지면 그 안내도 지운다 */
     $("tonpinwrap").hidden = !T.pendingOn;
     if (!T.pendingLive) tLiveErr("");
     if (!T.pendingOn) tOnPinErr("");
@@ -3501,7 +3509,6 @@
   }
 
   function tSaveSettings(){
-    T.dirty = false;
     var d = T.data || {};
     var body = {settings: {
       budget_per_stock: Number($("tbudget").value || 0),
@@ -3515,20 +3522,37 @@
     }};
     var live = d.mode === "live" && d.pin_configured;
     if (live) body.pin = ($("tsavepin").value || "").trim();   /* 실전은 설정 변경에도 PIN */
-    tErr("");
-    var b = $("tsave"); b.disabled = true; b.textContent = "💾 저장 중…";
+    var b = $("tsave");
+    tErr(""); tSaveErr("");
+    if (live && !body.pin){        /* PIN 칸을 비워 두고 눌렀을 때 — 서버에 보내기 전에 바로 알려 준다 */
+      var need = "💰 실전 설정을 바꾸려면 🔐 PIN 이 필요해요 — 위 PIN 칸에 넣고 다시 저장해 주세요";
+      T.dirty = true; tErr(need); tSaveErr(need);
+      try { $("tsavepin").focus(); } catch(e) {}
+      b.textContent = "💾 설정 저장";   /* 버튼은 절대 '저장 중…'에 멈추지 않는다 */
+      return;
+    }
+    T.dirty = false;
+    b.disabled = true; b.textContent = "💾 저장 중…";
     return api("POST", "trader/toggle", body).then(function(r){
       if (!r || !r.ok){
         T.dirty = true;
-        tErr((r && r.error) || "설정을 못 저장했어요");
+        var msg = (r && r.error) || "설정을 못 저장했어요";
+        tErr(msg); tSaveErr(msg);            /* 화면 위쪽 + 버튼 바로 아래에 함께 */
+        b.textContent = "💾 설정 저장";       /* 실패하면 버튼 문구를 즉시 되돌린다 */
         return;
       }
       T.data = r; T.entryStart = null;
       $("tsavepin").value = "";
       tRender(); b.textContent = "💾 저장됨 (상한 넘은 값은 자동으로 깎임)";
       setTimeout(function(){ b.textContent = "💾 설정 저장"; }, 2200);
-    }).catch(function(e){ tErr("저장 오류: " + (e && e.message ? e.message : e)); T.dirty = true; })
-      .then(function(){ b.disabled = false; });
+    }).catch(function(e){
+      var msg = "저장 오류: " + (e && e.message ? e.message : e);
+      tErr(msg); tSaveErr(msg); T.dirty = true;
+      b.textContent = "💾 설정 저장";
+    }).then(function(){
+      b.disabled = false;
+      if (b.textContent === "💾 저장 중…") b.textContent = "💾 설정 저장";   /* 안전판 */
+    });
   }
 
   /* 🔐 PIN 설정 / 변경 */

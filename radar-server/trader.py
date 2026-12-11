@@ -1128,6 +1128,10 @@ def _candidates():
         code = str(c.get("code") or "")
         if len(code) != 6 or code in seen:
             continue
+        # 🚫 ETF·ETN·선물·인버스·레버리지·스팩은 매수·구독 풀에 절대 넣지 않는다
+        #    (유니버스에서 이미 걸러지지만, 다른 후보 출처가 붙어도 여기서 다시 막는다)
+        if kiwoom.is_non_stock_name(c.get("name")):
+            continue
         seen.add(code)
         out.append(c)
     return out

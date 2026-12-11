@@ -21,6 +21,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import threading
 import time
 
@@ -161,6 +162,51 @@ def parse_stock_list(rows):
             "nxt": str(x.get("nxtEnable") or "").strip().upper() == "Y",
         }
     return out
+
+
+# --------------------------------------------- 비주식 상품(ETF·ETN·선물·스팩) 걸러내기
+# 키움 순위(ka10027·ka10032)에는 ETF·ETN 이 그대로 섞여 오고, ka10099 코스피 목록에도
+# ETF 가 들어 있다(실서버 `거래대금 200` 중 40종목이 KODEX·TIGER ETF 였다).
+# 그래서 이름으로 한 번 더 확실하게 걸러 낸다 — 순위 목록·자동매매 풀이 함께 쓴다.
+NON_STOCK_WORDS = (
+    "ETF", "ETN", "인버스", "레버리지", "선물", "스팩", "SPAC", "(합성",
+    "액티브", "커버드콜", "머니마켓", "TRS",
+)
+
+# 운용사 브랜드 — **이름이 브랜드로 시작하고 뒤가 공백·숫자·괄호·끝**일 때만 ETF/ETN 이다.
+# (`에이스테크`·`에스에프에이` 같은 일반 기업명이 `ACE`·`SOL` 부분 일치로 걸리지 않게)
+NON_STOCK_BRANDS = (
+    "KODEX", "TIGER", "KBSTAR", "RISE", "SOL", "ACE", "PLUS", "HANARO",
+    "KOSEF", "ARIRANG", "TIMEFOLIO", "KOACT", "TREX", "FOCUS", "KINDEX",
+    "KTOP", "BNK", "WON", "KIWOOM", "1Q", "TIME", "MIDAS", "DS", "HK",
+    "IBK", "KCGI", "UNICORN", "DAISHIN", "히어로즈", "마이다스", "마이티",
+    "에셋플러스", "파워", "아이엠에셋",
+)
+
+_NON_STOCK_WORD_RE = re.compile("|".join(re.escape(w) for w in NON_STOCK_WORDS))
+_NON_STOCK_BRAND_RE = re.compile(
+    r"^(?:%s)(?=$|[\s\d(])" % "|".join(re.escape(b) for b in NON_STOCK_BRANDS))
+
+
+def is_non_stock_name(name):
+    """종목 이름이 **주식이 아닌 상품**(ETF·ETN·선물·인버스·레버리지·스팩 등)인지.
+
+    실서버에서 `거래대금 200` 200종목 중 40종목이 `KODEX 200선물인버스2X`,
+    `TIGER 미국S&P500` 같은 ETF 로 채워졌다. 키움 종목정보(ka10099)에도 ETF 가
+    들어 있어서 코드 목록만으로는 걸러지지 않는다 — 이름으로 한 번 더 본다.
+
+    · 어디에든 들어 있으면 비주식: 인버스·레버리지·선물·스팩·ETN·ETF·합성·액티브 …
+    · 이름 **첫머리**가 운용사 브랜드(KODEX·TIGER·SOL …)면 비주식
+    · `에이스테크`·`삼성전자`처럼 일반 기업명은 통과(브랜드는 첫머리+공백/숫자만)
+    """
+    s = str(name or "").strip().upper()
+    if not s:
+        return False                 # 이름을 모르면 이름으로는 판단하지 않는다
+    if _NON_STOCK_BRAND_RE.match(s):
+        return True
+    # 리츠(REITs)는 이름에 `액티브`가 붙어도 **상장 주식**이다(예: 신한글로벌액티브리츠)
+    probe = s.replace("액티브", "") if s.endswith("리츠") else s
+    return bool(_NON_STOCK_WORD_RE.search(probe))
 
 
 def _gap():

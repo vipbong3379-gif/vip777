@@ -63,6 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_ultra.py` | ⚡ 초단타 안전픽·🔗 도미노 연쇄·상위봉 8가중 배열 테스트 8개 |
 | `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·손절·📈 롤링 익절·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·🔐 실전 잠금 PIN·긴급 청산 옵션 테스트 41개 |
 | `tests/test_kiwoom_retry.py` | 키움 게이트웨이 502/503/504 재시도(조회성)·주문 미재시도 테스트 6개 |
+| `tests/test_non_stock_filter.py` | 🚫 ETF·ETN·선물·스팩 제외 — 이름 판정 · `top200` 200개 채우기 · 옛 캐시 재조회 · `up3` · 자동매매 풀 · 백테스트 타깃 테스트 7개 |
 | `tests/test_ws_feed.py` | ⚡ WebSocket `0B` 파싱·1분봉 빌더·분봉 집계·메모리 판정(`5↔3` 첫 돌파 → 안전픽) 테스트 12개 |
 | `tests/test_ws_trader.py` | ⚡ 실시간 틱 손절·롤링 익절·즉시 매수·WS 현재가 우선·REST 폴백 테스트 10개 |
 | `tests/test_ws_live.py` | ⚡ 로컬 가짜 WS 서버로 LOGIN·PING echo·REG·REAL·재구독·재접속 대기 테스트 2개 |
@@ -135,7 +136,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 |---|---|
 | `up3` | 오늘 등락률 `+3% 이상` 전 종목 (키움 `ka10027` 순위, KRX+NXT 통합 · 등락률 순) |
 | `up3_top100` | 오늘 `+3% 이상` 중 **당일 거래대금 상위 100종목** (키움 `ka10032` 거래대금 · 10분 캐시) |
-| `top200` | 거래대금 상위 200종목 (키움 `ka10032`, KRX+NXT 통합) |
+| `top200` | 거래대금 상위 200종목 (키움 `ka10032`, KRX+NXT 통합) — **순수 일반주 200개** |
 
 **목록은 네이버 금융을 쓰지 않습니다** (2026-12-11). 네이버가 피클/서버 접근을 막는 일이 있어
 종목 목록을 전부 키움 순위 REST API 로 옮겼습니다. 덕분에 **오전 8시 넥스트(NXT)장**에서도
@@ -148,7 +149,17 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
   응답 `trde_prica` 단위가 **백만원**이라 원으로 환산해 씁니다.
 - 순위 응답에는 **시장(코스피/코스닥)이 없어서**, `ka10099`(종목정보 리스트, `mrkt_tp=0`/`10`)를
   하루 두 번(12시간 캐시, `data/stockmap.json`) 받아 시장·이름을 붙입니다. 이 목록에 없는
-  **ETF·ETN·코넥스는 스캔 대상에서 빠집니다**(예전 네이버 랭킹이 시장 구분으로 걸러 내던 것과 같은 기준).
+  **코넥스 등은 스캔 대상에서 빠집니다**.
+- 🚫 **ETF·ETN·선물·인버스·레버리지·스팩은 이름으로 한 번 더 걸러 냅니다**(2026-12-11).
+  `ka10099` 코스피 목록에도 ETF 가 들어 있는 탓에 그 전에는 `거래대금 200` 200종목 중 **40종목**이
+  `KODEX 200선물인버스2X`·`KODEX 레버리지`·`TIGER 미국S&P500` 같은 ETF 였고, 🤖 자동매매 100종목
+  풀에도 그대로 섞였습니다. 지금은 `kiwoom.is_non_stock_name()` 이
+  · 이름 어디든 `ETF`·`ETN`·`인버스`·`레버리지`·`선물`·`스팩`·`(합성`·`액티브`·`커버드콜`·`머니마켓`
+  · 이름 **첫머리**가 운용사 브랜드(`KODEX `·`TIGER `·`SOL `·`ACE `·`RISE `·`KBSTAR `·`TIME ` 등)
+  인 종목을 비주식으로 봅니다(`에이스테크`·`동남합성`·`신한글로벌액티브리츠` 같은 일반 기업명은 통과).
+  `top200`·`up3`·`trader` 후보·`backtest.py` 일봉 타깃에 모두 적용되고, **200개가 160개로 줄지
+  않도록** 넉넉히(400 → 모자라면 800) 받아 걸러 낸 뒤 200개를 채웁니다. 옛 캐시에 ETF 가 섞여
+  있으면 그 캐시는 버리고 다시 받습니다.
 - `ka10027` 에는 거래대금이 없어서 `tv` 는 `ka10032` 값으로 채우고, 거래대금 상위 400 밖이면
   **현재가×누적거래량 어림값**을 씁니다.
 - 서버가 뜰 때 종목정보·거래대금·등락률 목록을 백그라운드로 미리 받아 둡니다(`_warm_cache`).
@@ -427,6 +438,9 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 - 5회 연속 틀리면 **60초 잠금**(그동안은 정확한 PIN 도 거부, `429`). 성공하면 실패 횟수는 0 으로 돌아갑니다.
 - PIN 변경은 **지금 PIN 을 먼저 확인**한 뒤 새 PIN 으로 바뀝니다(모르는 사람이 바꿔 둘 수 없음).
 - PIN 해시는 서버를 다시 켜도 남습니다(PIN 설정은 유지, 자동매매 ON 만 OFF).
+- 💾 **설정 저장 버튼의 실패 안내** — 실전인데 PIN 을 비우고 저장하면 서버에 보내기 전에
+  `🔐 PIN 이 필요해요` 를 **버튼 바로 아래**에 보여 주고, 틀린 PIN·네트워크 오류로 실패해도
+  버튼 문구가 `💾 저장 중…` 에 멈추지 않고 **즉시 `💾 설정 저장` 으로 돌아옵니다**(2026-12-11).
 
 ### ⏰ 매수 시작 시간
 
@@ -500,7 +514,8 @@ python3 tests/test_trader.py        # 🤖 자동매매 ON/OFF·안전장치·�
 python3 tests/test_ws_feed.py       # ⚡ WebSocket 0B 파싱·1분봉·메모리 판정 테스트
 python3 tests/test_ws_trader.py     # ⚡ 실시간 틱 손절·롤링·즉시 매수 테스트
 python3 tests/test_kiwoom_retry.py   # 키움 502 재시도(조회성)·주문 미재시도 테스트
-python3 -m pytest tests -q          # 전체 141개
+python3 tests/test_non_stock_filter.py  # 🚫 ETF·ETN·선물·스팩 제외 · 200개 채우기 테스트
+python3 -m pytest tests -q          # 전체 148개
 ```
 
 ## 문제가 생기면

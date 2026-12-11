@@ -445,26 +445,37 @@ def kiwoom_value_map(force=False, limit=VALUE_LIMIT):
     return _read_json(VALUEMAP_PATH).get("stocks") or []
 
 
+def non_stock_rows(rows):
+    """[{code,name,...}] 중 ETF·ETN·선물·스팩 같은 **비주식 상품**만 골라 돌려준다.
+
+    옛 캐시(고치기 전에 받아 둔 목록)에 비주식이 섞여 있으면 그 캐시를 쓰지 않는다.
+    """
+    return [s for s in (rows or []) if kiwoom.is_non_stock_name(s.get("name"))]
+
+
 def get_universe(force=False):
-    """📡 거래대금 200 — 키움 거래대금상위(ka10032, KRX+NXT) 상위 종목."""
+    """📡 거래대금 200 — 키움 거래대금상위(ka10032, KRX+NXT) 상위 **순수 일반주 200개**.
+
+    ETF·ETN·선물·인버스·레버리지·스팩은 걸러 낸다. 200개 중 40개가 ETF 였을 때
+    160개로 줄지 않도록, 넉넉히(VALUE_LIMIT) 받아 걸러 낸 뒤 200개를 꾹 채운다.
+    """
     now = time.time()
     if not force and os.path.exists(UNIV_PATH):
         try:
             with open(UNIV_PATH, encoding="utf-8") as f:
                 cached = json.load(f)
-            if now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks"):
+            if (now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks")
+                    and not non_stock_rows(cached.get("stocks"))):
                 cached["cached"] = True
                 return cached
         except Exception:  # noqa: BLE001
             pass
-    stocks = []
+    stocks, dropped = [], 0
     try:
         smap = stock_map()
         full = stock_map_full()
-        vals = kiwoom_value_map(force=force)
 
-        def make(v):
-            info = smap.get(str(v.get("code") or ""))
+        def make(v, info):
             return {
                 "code": str(v.get("code") or ""),
                 "name": (info or {}).get("name") or v.get("name") or str(v.get("code") or ""),
@@ -476,10 +487,31 @@ def get_universe(force=False):
                 "tradable": "",          # ka10032 는 관리종목을 빼고 준다
             }
 
-        kept = [make(v) for v in vals
-                if not full or smap.get(str(v.get("code") or ""))]
-        if vals and not kept:      # 전부 걸러졌다면 종목정보가 어긋난 것 — 그대로 쓴다
-            kept = [make(v) for v in vals]
+        def keep(v):
+            """순수 일반주인지 — ① 이름이 비주식 상품이면 × ② 종목정보(ka10099)에 없으면 ×."""
+            code = str(v.get("code") or "")
+            info = smap.get(code) or {}
+            name = info.get("name") or v.get("name")
+            if kiwoom.is_non_stock_name(name):
+                return False
+            return bool(info) if full else True
+
+        kept, vals, limit = [], [], VALUE_LIMIT
+        for attempt in range(2):        # 걸러 낸 만큼 더 받아 200개를 채운다(400 → 800)
+            vals = kiwoom_value_map(force=bool(force or attempt), limit=limit)
+            kept = [make(v, smap.get(str(v.get("code") or ""))) for v in vals if keep(v)]
+            dropped = len(vals) - len(kept)
+            if len(kept) >= UNIVERSE_N or len(vals) < limit:
+                break
+            limit = min(limit * 2, VALUE_LIMIT * 4)
+        if vals and not kept:
+            # 종목정보(ka10099)가 어긋나 전부 걸러졌다면 이름만 보고 거른다
+            #   → 비주식 상품은 이래도 절대 넣지 않는다(옛 코드는 전부 그대로 썼다)
+            kept = [make(v, smap.get(str(v.get("code") or ""))) for v in vals
+                    if not kiwoom.is_non_stock_name(
+                        (smap.get(str(v.get("code") or "")) or {}).get("name")
+                        or v.get("name"))]
+            dropped = len(vals) - len(kept)
         stocks = kept[:UNIVERSE_N]
     except Exception as e:  # noqa: BLE001
         app.logger.warning("거래대금 목록 실패: %s", str(e)[:160])
@@ -490,7 +522,8 @@ def get_universe(force=False):
             cached["stale"] = True
             return cached
         raise RuntimeError("키움 거래대금 목록 응답이 없어요")
-    payload = {"ts": now, "stocks": stocks, "cached": False, "source": "kiwoom"}
+    payload = {"ts": now, "stocks": stocks, "cached": False, "source": "kiwoom",
+               "dropped": int(dropped)}
     _write_json(UNIV_PATH, payload)
     try:
         nm = _read_json(NAME_PATH)
@@ -637,11 +670,19 @@ def _kiwoom_up3_stocks(rows):
             "tv": int(vmap.get(r["code"]) or r.get("tv_est") or 0),
         }
 
-    out = [make(r, smap.get(r["code"])) for r in rows
-           if not full or smap.get(r["code"])]        # ETF·ETN·코넥스 등 제외
+    def keep(r):
+        """순수 일반주만 — ① ETF·ETN·선물·스팩 이름 × ② ka10099 에 없는(코넥스 등) 종목 ×."""
+        info = smap.get(r["code"]) or {}
+        if kiwoom.is_non_stock_name(info.get("name") or r.get("name")):
+            return False
+        return bool(info) if full else True
+
+    out = [make(r, smap.get(r["code"])) for r in rows if keep(r)]
     if rows and not out:
-        # 전부 걸러졌다면 종목정보(ka10099)가 어긋난 것 — 걸러 내지 않고 그대로 쓴다
-        out = [make(r, smap.get(r["code"])) for r in rows]
+        # 전부 걸러졌다면 종목정보(ka10099)가 어긋난 것 — 이름으로만 거른다
+        out = [make(r, smap.get(r["code"])) for r in rows
+               if not kiwoom.is_non_stock_name((smap.get(r["code"]) or {}).get("name")
+                                               or r.get("name"))]
     out.sort(key=lambda s: -s["chg"])
     return out
 
@@ -657,7 +698,8 @@ def get_up3(force=False):
         try:
             with open(UP3_PATH, encoding="utf-8") as f:
                 cached = json.load(f)
-            if now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks"):
+            if (now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks")
+                    and not non_stock_rows(cached.get("stocks"))):
                 cached["cached"] = True
                 return cached
         except Exception:  # noqa: BLE001
@@ -1375,7 +1417,7 @@ def api_universe():
     stocks = [{"code": s["code"], "name": s["name"], "market": s["market"]}
               for s in u["stocks"]]
     return jsonify(ok=True, mode=mode, stocks=stocks, count=len(stocks),
-                   cached=bool(u.get("cached")),
+                   cached=bool(u.get("cached")), dropped=u.get("dropped"),
                    fetched_at=_label(dt.datetime.fromtimestamp(u["ts"], KST).isoformat()))
 
 
