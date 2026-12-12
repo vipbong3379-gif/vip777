@@ -197,6 +197,16 @@ class Series:
             return engine.ALIGN_FWD
         return engine.ALIGN_MIX
 
+    def long5(self, ts):
+        """`ts` 시점 🧱 장기 5선(111·222·333·444·555) 8가중 배열 — engine.long5_align 과 같은 규칙.
+
+        'rev'(역배열) / 'fwd'(정배열) / 'mix' / None(555봉 미만 = 판정 불가).
+        """
+        k = self.idx_done(ts)
+        if k is None or (k + 1) < engine.LONG5_MIN_BARS:
+            return None
+        return engine.long5_align(self.wm, k)
+
     def ema_align(self, ts, periods=engine.EMA_PERIODS):
         """`ts` 시점 일반 EMA(5·20·60) 배열 — engine.ema_align 과 같은 규칙.
 
@@ -722,28 +732,34 @@ def _tv_until(bars, ds, i_end):
     return tot
 
 
-def sub_align_ok(series, lo_k, ts_):
-    """트리거 짝의 **직하위 프레임** 두 배열 → (8가중 3선 배열, EMA 배열, 통과 여부).
+def sub_align_ok(series, lo_k, ts_, lower_long5_filter=True):
+    """트리거 짝의 **직하위 프레임** 세 배열 → (8가중 3선 배열, EMA 배열, 통과 여부).
 
     `ts_` 시점에 이미 끝난 봉으로 본다. 8가중 3선(11·22·55)과 일반 EMA(5·20·60)가
-    **둘 다 역배열**이어야 통과. 봉이 모자라거나 그 프레임이 없으면 (None, None, False).
+    **둘 다 역배열**이어야 통과하고, `lower_long5_filter`(기본 ON)이면 🧱 장기 5선
+    (111~555)도 완전 역배열이어야 한다(555봉 미만은 판정 불가 → 차단).
+    봉이 모자라거나 그 프레임이 없으면 (None, None, False).
     """
     ser = (series or {}).get(lo_k)
     if not ser or not ser.n:
         return None, None, False
     al = ser.align(ts_)
     ea = ser.ema_align(ts_)
-    return al, ea, bool(al == engine.ALIGN_REV and ea == engine.EMA_BEAR)
+    l5 = ser.long5(ts_)
+    ok = bool(al == engine.ALIGN_REV and ea == engine.EMA_BEAR
+              and ((not lower_long5_filter) or l5 == engine.ALIGN_REV))
+    return al, ea, ok
 
 
 def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, daily=None,
                  fee_pct=FEE_PCT, extra_dates=None, debug=False,
-                 require_daily_support=True):
+                 require_daily_support=True, lower_long5_filter=True):
     """한 종목 → 이벤트 목록 + 진단.
 
     dates     : 이 종목이 대상 풀에 든 날짜(진입 후보일)
     extra_dates: 풀에는 없지만 같은 봉으로 같이 볼 날짜(없음)
     require_daily_support : 🛡️ 일봉 60봉 바닥지지(-1.5%)를 안전픽 필수 조건으로 둘지 (기본 ON)
+    lower_long5_filter    : 🧱 직하위 장기 5선(111~555) 역배열을 필수 조건으로 둘지 (기본 ON)
     반환: {"code","name","market","events":[…],"range":[min,max],"checked":n,"error"}
     """
     out = {"code": code, "name": name, "market": market, "events": [],
@@ -798,8 +814,8 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             day_chg = round(_pct(dbar["c"], prev_close), 2)
         tv_day = (float(dbar["c"]) * float(dbar.get("v") or 0) / engine.E8) if dbar else None
         picked = {"ultra": False, "loose": False}
-        miss = {"sub": 0, "sub_ema": 0, "htf": 0, "chg": 0, "daily": 0, "support": 0,
-                "tv": 0}
+        miss = {"sub": 0, "sub_ema": 0, "long5": 0, "htf": 0, "chg": 0, "daily": 0,
+                "support": 0, "tv": 0}
         for ev in triggers:
             if picked["ultra"] and picked["loose"]:
                 break
@@ -829,9 +845,11 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             for k in ("15m", "30m", "60m"):
                 ser = series.get(k)
                 htf[k] = ser.align(s1.ts[i0]) if ser and ser.n else None
-            # 직하위 프레임 3선(11·22·55) **그리고** EMA(5·20·60) 역배열
+            # 직하위 프레임 3선(11·22·55) **그리고** EMA(5·20·60) 역배열 (+ 🧱 장기 5선 역배열)
             #   10↔5 → 5분 · 5↔3 → 3분
-            sub_align, sub_ema, f_sub = sub_align_ok(series, lo_k, s1.ts[i0])
+            sub_align, sub_ema, f_sub = sub_align_ok(series, lo_k, s1.ts[i0],
+                                                     lower_long5_filter=lower_long5_filter)
+            sub_long5 = series[lo_k].long5(s1.ts[i0]) if series.get(lo_k) else None
             f_htf = all(htf.get(k) == engine.ALIGN_REV for k in ("15m", "30m", "60m"))
             f_chg = chg_entry is not None and chg_entry < engine.ULTRA_MAX_CHG
             f_daily = day_align in (engine.ALIGN_REV, engine.ALIGN_MIX)
@@ -842,6 +860,8 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 miss["sub"] += 1
             elif sub_ema != engine.EMA_BEAR:
                 miss["sub_ema"] += 1
+            elif lower_long5_filter and sub_long5 != engine.ALIGN_REV:
+                miss["long5"] += 1
             elif not f_htf:
                 miss["htf"] += 1
             elif not f_chg:
@@ -858,7 +878,7 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 out["triggers"].append({"date": d, "session": ses, "entry": hhmm(s1.ts[i0]),
                                         "tf": ev.get("tf"), "pair": ev["pair"],
                                         "sub": f_sub, "sub_align": sub_align,
-                                        "sub_ema": sub_ema,
+                                        "sub_ema": sub_ema, "sub_long5": sub_long5,
                                         "htf": f_htf, "chg": f_chg, "daily": f_daily,
                                         "support": f_sup, "daily_gap": day_gap,
                                         "tv": f_tv, "kind": kind})
@@ -901,6 +921,7 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                                   else engine.daily_gap_ok(day_gap)),
                 "sub_align": sub_align,      # 트리거 짝의 직하위 프레임(1·3·5분) 8가중 3선 배열
                 "sub_ema": sub_ema,          # 같은 프레임의 일반 EMA(5·20·60) 배열
+                "sub_long5": sub_long5,      # 🧱 같은 프레임의 장기 5선(111~555) 배열
                 "d1_date": next_d,
                 "d1_partial": bool(next_d == now_kst().date().isoformat()
                                    and (now_kst().hour * 60 + now_kst().minute) < CLOSE_HM),
@@ -1084,7 +1105,8 @@ def resolve_dates(dates=None, days=5):
 
 
 def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None,
-        codes_only=None, save=True, fee_pct=FEE_PCT, require_daily_support=True):
+        codes_only=None, save=True, fee_pct=FEE_PCT, require_daily_support=True,
+        lower_long5_filter=True):
     """세션별 초단타 시뮬 1회. report(phase=…, done=…, total=…, …) 로 진행률을 알린다."""
     t0 = time.time()
 
@@ -1121,7 +1143,8 @@ def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None
         try:
             r = process_code(code, name, market, cdates, pages=pages,
                              gap_days=gap_days, fee_pct=fee_pct,
-                             require_daily_support=require_daily_support)
+                             require_daily_support=require_daily_support,
+                             lower_long5_filter=lower_long5_filter)
         except Exception as e:  # noqa: BLE001
             r = {"code": code, "name": name, "error": f"{type(e).__name__}: {str(e)[:60]}",
                  "events": [], "range": None}
@@ -1139,6 +1162,8 @@ def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None
         "warnings": _warnings(pages, acc.range, ds),
         "errors": acc.errors[:12],
         "error_count": len(acc.errors),
+        "require_daily_support": bool(require_daily_support),
+        "lower_long5_filter": bool(lower_long5_filter),   # 🧱 직하위 장기 5선 역배열 조건
     }
     res = build_result(ds, acc.events, meta)
     if save:
@@ -1173,6 +1198,8 @@ def _main():  # pragma: no cover - 수동 실행용
     ap.add_argument("--out", default="", help="결과 JSON 경로(생략하면 DATA_DIR/ultra_bt)")
     ap.add_argument("--no-daily-support", action="store_true",
                     help="🛡️ 일봉 60봉 바닥지지(-1.5%) 조건을 끈다(68건 모드)")
+    ap.add_argument("--no-long5", action="store_true",
+                    help="🧱 직하위 장기 5선(111~555) 역배열 조건을 끈다(2026-12-12 이전 동작)")
     args = ap.parse_args()
     dates = [d.strip() for d in args.dates.split(",") if d.strip()]
     codes = [c.strip() for c in args.codes.split(",") if c.strip()]
@@ -1182,7 +1209,8 @@ def _main():  # pragma: no cover - 수동 실행용
 
     res = run(dates=dates or None, days=args.days, limit=args.limit,
               pages=args.pages or None, report=rep, codes_only=codes or None,
-              require_daily_support=not args.no_daily_support)
+              require_daily_support=not args.no_daily_support,
+              lower_long5_filter=not args.no_long5)
     if args.out and res.get("ok"):
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False)

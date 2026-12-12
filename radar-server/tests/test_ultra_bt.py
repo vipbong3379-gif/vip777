@@ -235,17 +235,22 @@ def test_10m_series_and_sub_frame_align():
 
     late = base + 285 * 60          # 3분봉 55봉 이상이 끝난 시점
     late5 = base + 405 * 60         # 5분봉 80봉이 다 끝난 시점(EMA 60봉 확보)
+    # 🧱 장기 5선(111~555)은 555봉이 필요 — 3분 100봉·5분 80봉으로는 판정 불가 → 차단
     al3, ea3, ok3 = ultra_bt.sub_align_ok(series, "3m", late)
-    assert (al3, ea3, ok3) == (engine.ALIGN_REV, engine.EMA_BEAR, True), (al3, ea3, ok3)
-    al5, ea5, ok5 = ultra_bt.sub_align_ok(series, "5m", late5)
-    assert (al5, ea5, ok5) == (engine.ALIGN_REV, engine.EMA_BEAR, True), (al5, ea5, ok5)
+    assert (al3, ea3, ok3) == (engine.ALIGN_REV, engine.EMA_BEAR, False), (al3, ea3, ok3)
+    assert series["3m"].long5(late) is None and series["5m"].long5(late5) is None
+    # 그 조건을 끄면 예전처럼 3선·EMA 만 본다
+    al3b, ea3b, ok3b = ultra_bt.sub_align_ok(series, "3m", late, lower_long5_filter=False)
+    assert (al3b, ea3b, ok3b) == (engine.ALIGN_REV, engine.EMA_BEAR, True), (al3b, ea3b, ok3b)
+    al5b, ea5b, ok5b = ultra_bt.sub_align_ok(series, "5m", late5, lower_long5_filter=False)
+    assert (al5b, ea5b, ok5b) == (engine.ALIGN_REV, engine.EMA_BEAR, True), (al5b, ea5b, ok5b)
     # 10분봉은 55봉이 없어 판정 불가 → 차단 (10↔5 는 5분을 보므로 그대로 통과)
-    assert ultra_bt.sub_align_ok(series, "10m", late) == (None, None, False)
+    assert ultra_bt.sub_align_ok(series, "10m", late, lower_long5_filter=False) == (None, None, False)
 
     flat1 = flat(1, 300, 100.0)
     flat5 = flat(5, 60, 100.0)
     s2 = ultra_bt.build_series({"1": flat1, "5": flat5})
-    assert ultra_bt.sub_align_ok(s2, "3m", late) == (engine.ALIGN_MIX, engine.EMA_MIX, False)
+    assert ultra_bt.sub_align_ok(s2, "3m", late, lower_long5_filter=False) == (engine.ALIGN_MIX, engine.EMA_MIX, False)
     assert ultra_bt.sub_align_ok({}, "3m", late) == (None, None, False)
     # 3선은 역배열인데 EMA(5·20·60)는 혼조 → 차단 (둘 다 역배열이어야 한다)
     class _Stub:
@@ -259,6 +264,9 @@ def test_10m_series_and_sub_frame_align():
 
         def ema_align(self, _ts):
             return self._ea
+
+        def long5(self, _ts):
+            return engine.ALIGN_REV
 
     assert ultra_bt.sub_align_ok({"3m": _Stub(engine.ALIGN_REV, engine.EMA_MIX)},
                                  "3m", late) == (engine.ALIGN_REV, engine.EMA_MIX, False)

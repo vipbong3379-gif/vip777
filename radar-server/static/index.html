@@ -227,6 +227,12 @@
   .chip.dsup[aria-pressed="true"]{border-color:#6ee7b7; color:#6ee7b7; background:rgba(110,231,183,.16)}
   .cbt.dsup{color:#6ee7b7; border-color:rgba(110,231,183,.45); background:rgba(110,231,183,.10)}
   .cbt.dsupout{color:#ff9c8a; border-color:rgba(255,156,138,.45); background:rgba(255,156,138,.10)}
+  /* 🧱 직하위 장기 5선(111~555) 역배열 — 필터 칩·배지 */
+  .chip.l5[aria-pressed="true"]{border-color:#b39bff; color:#c0aaff; background:rgba(179,155,255,.16)}
+  .cbt.l5{color:#c0aaff; border-color:rgba(179,155,255,.45); background:rgba(179,155,255,.10)}
+  .cbt.l5.mix{color:#c9c4d8; border-color:rgba(200,196,216,.38); background:rgba(200,196,216,.08)}
+  .cbt.l5.fwdout{color:#ff9c8a; border-color:rgba(255,156,138,.45); background:rgba(255,156,138,.10)}
+  .cbt.l5.none{color:var(--dim); border-color:var(--line2)}
   @media (prefers-color-scheme: light){ .cbt.dm.hot, .cbt.dm.full{color:#fff} }
   .chainbar{display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:0 0 12px;
     padding:9px 11px; border-radius:11px; background:var(--panel); border:1px solid var(--line);
@@ -974,6 +980,8 @@
     <button class="chip ultra" id="ultrabtn" type="button" aria-pressed="false">⚡ 초단타 안전픽</button>
     <button class="chip dsup" id="dsupbtn" type="button" aria-pressed="true"
             title="일봉 완성봉 60봉으로 최근 10봉 저가가 앞 50봉 전저점 대비 -1.5% 안쪽인 종목만 안전픽으로 인정합니다">🛡️ 일봉 바닥지지(-1.5%)</button>
+    <button class="chip l5" id="l5btn" type="button" aria-pressed="false"
+            title="직하위 5분·3분의 장기 5선(8가중 111·222·333·444·555)이 111<222<333<444<555 완전 역배열인 종목만 봅니다 (⚡ 안전픽·자동매매는 기본 ON)">🧱 장기5 역배열</button>
     <button class="chip tday" id="todaybtn" type="button" aria-pressed="true"
             title="당일 처음으로 상위TF 이평선을 아래→위로 뚫은 경우만 포착합니다">⚡ 당일 첫 돌파만</button>
     <button class="chip more" id="morebtn" type="button" aria-expanded="false" aria-controls="morebox">⚙️ 세부 필터 <i class="ar" aria-hidden="true">▾</i></button>
@@ -1055,7 +1063,7 @@
   <div id="traderView" hidden>
     <div class="thead">
       <div class="t">🤖 자동매매</div>
-      <div class="hint" id="thint">⚡ <b>초단타 안전픽</b>(10↔5·5↔3 첫 돌파 + 직하위 5·3분 8가중·EMA(5·20·60) 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면
+      <div class="hint" id="thint">⚡ <b>초단타 안전픽</b>(10↔5·5↔3 첫 돌파 + 직하위 5·3분 8가중·EMA(5·20·60)·장기5(111~555) 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑)이 뜨면
         1종목 <b>10만원</b>까지 사고, <b>-6%</b>면 자동 손절, 매매 시간대는 <b>08:00~20:00</b>(프리 포함) 또는 <b>09:00~20:00</b>(프리 제외) 중에 고르고 <b>19:50</b>에 장마감 정리합니다. 기본은 <b>OFF</b>이고 시작은 언제나 <b>🧪 가상</b>이에요.<br>
         장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.</div>
     </div>
@@ -1192,6 +1200,10 @@
       <label class="tgrow" id="tDsuplabel"><input type="checkbox" id="tDsup" checked>
         <span>🛡️ <b>일봉 60봉 바닥지지 (-1.5%)</b> — 앞 50봉 전저점 대비 최근 10봉 저가가 <b>-1.5%</b> 안쪽인 종목만 삽니다.
           <span class="domhint">(끄면 전저점을 깬 종목도 사는데 ⚠️ 배지로 표시 · 실전에서 바꿀 땐 PIN)</span></span></label>
+      <label class="tgrow" id="tL5label"><input type="checkbox" id="tL5" checked>
+        <span>🧱 <b>직하위 장기5 역배열 (111~555)</b> — 트리거의 직하위 <b>5분·3분</b> 8가중 이평
+          <b>111&lt;222&lt;333&lt;444&lt;555</b>가 <b>완전 역배열</b>인 종목만 삽니다.
+          <span class="domhint">(혼조·정배열·555봉 부족은 제외 · 20거래일 시뮬 77건 승률 72.7%·MDD −63% · 실전에서 바꿀 땐 PIN)</span></span></label>
       <div class="tfield">
         <div class="flab">매매 시간대 <b id="tsesstext">08:00~20:00</b>
           <span class="dim" id="tsessdim">— 프리 08:05 포함 · 시간대별 KRX/NXT 자동 라우팅</span></div>
@@ -1364,6 +1376,7 @@
     rev: sessionStorage.getItem("rev") === "1",        // 📉 역배열만
     ultra: sessionStorage.getItem("ultra") === "1",    // ⚡ 초단타 안전픽
     dsup: sessionStorage.getItem("dsup") !== "0",      // 🛡️ 일봉 바닥지지(-1.5%) — 기본 ON
+    l5: sessionStorage.getItem("l5") === "1",          // 🧱 직하위 장기5(111~555) 역배열만 — 보기 필터(기본 OFF)
     more: sessionStorage.getItem("more") === "1",      // ⚙️ 세부 필터 펼침
     mode: loadMode(),          // up3 | up3_top100 | top200
     view: loadView(),          // radar | watch
@@ -1494,6 +1507,7 @@
       if (mkt !== "all" && st.market !== mkt) continue;
       if (opts.rev && alignOf(st) !== "rev") continue;      // 📉 역배열만
       if (opts.ultra && !ultraOfScan(st)) continue;         // ⚡ 초단타 안전픽
+      if (opts.l5 && !l5Rev(st)) continue;                  // 🧱 장기5 역배열만
       if (opts.rec && !recOfScan(st)) continue;            // 🎯 오늘의 추천
       var list = [], seen = {}, k = 0;
       for (j = 0; j < (st.hits || []).length; j++){
@@ -1520,7 +1534,8 @@
   function countForTf(tf){
     return tfCounts(currentHits(), tf, {pair: S.pair, market: S.market,
                                         today: S.today, min2: S.min2, both: S.both,
-                                        rec: S.rec, rev: S.rev, ultra: S.ultra});
+                                        rec: S.rec, rev: S.rev, ultra: S.ultra,
+                                        l5: S.l5});
   }
   function syncTfCounts(){
     var bar = $("tfbar");
@@ -1642,8 +1657,8 @@
   var DOMINO_TFS = ["10_5", "15_10", "30_15", "60_30"];
   var HTF_ALIGN_TXT = {rev: "역배열", fwd: "정배열", mix: "혼조"};
   /* ⚡ 초단타 안전픽 조건 — 배지 툴팁·안내 문구가 모두 이 한 곳을 쓴다 */
-  var ULTRA_COND_TXT = "10↔5·5↔3 첫 돌파 + 직하위(5·3분) 8가중·EMA(5·20·60) 역배열 + 15·30·60 역배열" +
-                       " + 등락 +3% 미만 + 일봉 정배열 제외 + 거래대금 3.6억↑";
+  var ULTRA_COND_TXT = "10↔5·5↔3 첫 돌파 + 직하위(5·3분) 8가중·EMA(5·20·60)·장기5(111~555) 역배열" +
+                       " + 15·30·60 역배열 + 등락 +3% 미만 + 일봉 정배열 제외 + 거래대금 3.6억↑";
   function dominoList(st){
     var raw = st && st.domino_tfs;
     if (raw && String(raw).length) return String(raw).split(",").filter(Boolean);
@@ -1697,6 +1712,26 @@
            (small ? ' style="font-size:9px"' : '') + '>' +
            (ok ? "🛡️ 일봉지지" : "⚠️ 전저점이탈") + (gap ? " " + esc(gap) : "") + '</span>';
   }
+  /* 🧱 직하위 장기 5선(111~555) 역배열 — 서버가 종목마다 long5('rev'·'fwd'·'mix'·빈값)를 준다.
+     ⚡ 안전픽 조건(자동매매 설정 lower_long5_filter, 기본 ON)과 같은 값을 배지로 보여 준다. */
+  function l5Known(st){
+    return !!(st && st.long5 !== null && st.long5 !== undefined && st.long5 !== "");
+  }
+  function l5Rev(st){ return !!st && st.long5 === "rev"; }
+  function l5Txt(st){
+    if (!l5Known(st)) return "판정 불가(555봉 미만)";
+    return {rev: "역배열 (111<222<333<444<555)", fwd: "정배열", mix: "혼조"}[st.long5] || String(st.long5);
+  }
+  function l5Badge(st, small){
+    if (!l5Known(st)) return "";
+    var rev = l5Rev(st);
+    var cls = rev ? "l5" : (st.long5 === "fwd" ? "l5 fwdout" : "l5 mix");
+    var tip = "🧱 직하위(5·3분) 장기 5선 111·222·333·444·555 — " + l5Txt(st) +
+              (rev ? " → 안전픽 조건 충족" : " → 안전픽 조건 미충족");
+    return '<span class="cbt ' + cls + '" title="' + esc(tip) + '"' +
+           (small ? ' style="font-size:9px"' : '') + '>' +
+           (rev ? "🧱 장기5 역" : (st.long5 === "fwd" ? "🧱 장기5 정" : "🧱 장기5 혼")) + '</span>';
+  }
   function ultraOfBt(x){ return ultraOfScan(x); }
   function ultraKnown(st){
     return !!(st && st.ultra !== null && st.ultra !== undefined && st.ultra !== "");
@@ -1726,11 +1761,12 @@
       var ulr = (s.length > 15 && s[15] !== null && s[15] !== undefined) ? Number(s[15]) : null;
       var ds = (s.length > 16 && s[16] !== null && s[16] !== undefined) ? Number(s[16]) : null;
       var dg = (s.length > 17 && s[17] !== null && s[17] !== undefined) ? s[17] : null;
+      var l5v = (s.length > 18 && s[18] !== null && s[18] !== undefined && s[18] !== "") ? String(s[18]) : null;
       return {code: s[0], name: s[1], market: s[2], price: s[3], prev_close: s[4],
               today_tv_eok: s[5], avg60_tv_eok: s[6], tv_ratio_60: s[7], last_time: null,
               chg: ch, daily_align: al, rec: rc,
               domino: dm, domino_tfs: dmt, ultra: ul,
-              ultra_raw: ulr, daily_support: ds, daily_gap_pct: dg,
+              ultra_raw: ulr, daily_support: ds, daily_gap_pct: dg, long5: l5v,
               hits: hits, tfs: uniqTf(hits), ntf: uniqTf(hits).length, nhit: hits.length,
               has_today: hits.some(function(h){ return h.today_break; }) };
     }
@@ -1746,6 +1782,7 @@
     if (s.ultra_raw === undefined) s.ultra_raw = null;
     if (s.daily_support === undefined) s.daily_support = null;
     if (s.daily_gap_pct === undefined) s.daily_gap_pct = null;
+    if (s.long5 === undefined) s.long5 = null;
     return s;
   }
   function normScan(sc){
@@ -1784,6 +1821,7 @@
       if (inMkt && alignOf(st) === "rev") nRev++;
       if (S.rev && alignOf(st) !== "rev") continue;
       if (S.ultra && !ultraOfScan(st)) continue;          // ⚡ 초단타 안전픽
+      if (S.l5 && !l5Rev(st)) continue;                   // 🧱 장기5 역배열만
       if (st.market === "KOSPI" || st.market === "KOSDAQ") mcnt[st.market]++;
       if (!inMkt) continue;
       list.push({st: st, vh: vh});
@@ -1934,7 +1972,7 @@
       '</div>' +
       tvLine +
       '<div class="c-hits">' +
-        '<div class="cbrow">' + alignBadge(st) + ultraBadge(st) + dsupBadge(st) + dominoBadge(st) + tBadge + badge + bothBadge + '</div>' +
+        '<div class="cbrow">' + alignBadge(st) + ultraBadge(st) + l5Badge(st) + dsupBadge(st) + dominoBadge(st) + tBadge + badge + bothBadge + '</div>' +
         rows + more +
       '</div>' +
     '</div>';
@@ -2430,7 +2468,7 @@
       '<span><span class="num">' + num(price) + '원</span> ' +
         (chg == null ? "" : '<span class="' + chgCls + ' num">' +
           (chg > 0 ? "▲" : chg < 0 ? "▼" : "") + Math.abs(chg).toFixed(2) + '%</span>') + '</span>' +
-      alignBadge(s) + ultraBadge(s, true) + dsupBadge(s, true) + dominoBadge(s) +
+      alignBadge(s) + ultraBadge(s, true) + l5Badge(s, true) + dsupBadge(s, true) + dominoBadge(s) +
       '<span class="cbt' + (nHit >= 2 ? " hot" : "") + '" style="font-size:9.5px">' +
         (nHit >= 2 ? "🔥 " : "") + nHit + '쌍</span>' +
       (tfsWith.length >= 2 ? '<span class="cbt tf2" style="font-size:9px">' + tfsWith.length + '개 TF</span>' : '') +
@@ -3365,12 +3403,15 @@
     var dsup = (s.require_daily_support === false)
       ? "🛡️ 일봉 바닥지지 <b>OFF</b>(전저점이탈도 매수·⚠️ 표시)"
       : "🛡️ <b>일봉 60봉 바닥지지(-1.5%)</b>";
+    var l5s = (s.lower_long5_filter === false)
+      ? "🧱 장기5 역배열 <b>OFF</b>(혼조·정배열도 매수)"
+      : "🧱 <b>직하위 장기5 역배열(111~555)</b>";
     var ovn = s.overnight_rule
       ? "<b>" + eod + "</b> 장마감에 당일 마이너스는 정리하고, <b>애프터장 포착·플러스·🔗 도미노 2+</b>만 <b>D+1</b>까지 보유"
       : "<b>" + eod + "</b> 장마감에 전량 정리";
     el.innerHTML =
       "⚡ <b>초단타 안전픽</b>(10↔5·5↔3 첫 돌파 + 직하위 5·3분 8가중·EMA(5·20·60) 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑) + " +
-      dsup + " 조건이면 " +
+      dsup + " + " + l5s + " 조건이면 " +
       "1종목 <b>" + esc(bTxt) + "</b>까지 사고, <b>" + esc(stopTxt) + "</b>면 자동 손절" + rolling +
       ", 매매 시간대 " + sess + " — " + ovn + "합니다.<br>" +
       "장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.";
@@ -3543,6 +3584,7 @@
             s.eod_exit + " 정리";
       if (s.overnight_rule) sub += " · 🌙 D+1 마감";
       if (s.require_daily_support === false) sub += " · 🛡️ 바닥지지 OFF";
+      if (s.lower_long5_filter === false) sub += " · 🧱 장기5 OFF";
       if (Number(s.rolling_trigger_pct) > 0)
         sub += " · 📈 롤링 +" + s.rolling_trigger_pct + "%→-" + s.rolling_drop_pct + "%p";
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
@@ -3602,6 +3644,7 @@
       $("tHdomino").checked = !!s.hold_domino_overnight;
       $("tOvernight").checked = !!s.overnight_rule;
       $("tDsup").checked = s.require_daily_support !== false;
+      $("tL5").checked = s.lower_long5_filter !== false;
     }
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
@@ -3704,7 +3747,8 @@
       session_mode: tSess(),
       overnight_rule: !!$("tOvernight").checked,
       hold_domino_overnight: !!$("tHdomino").checked,
-      require_daily_support: !!$("tDsup").checked   /* 🛡️ 일봉 60봉 바닥지지(-1.5%) */
+      require_daily_support: !!$("tDsup").checked,  /* 🛡️ 일봉 60봉 바닥지지(-1.5%) */
+      lower_long5_filter: !!$("tL5").checked        /* 🧱 직하위 장기 5선(111~555) 역배열 */
     }};
     var live = d.mode === "live" && d.pin_configured;
     if (live) body.pin = ($("tsavepin").value || "").trim();   /* 실전은 설정 변경에도 PIN */
@@ -4611,10 +4655,11 @@
     } else {
       h = '⚡ 초단타 안전픽 · 🛡️ 바닥지지(-1.5%) → 지금 <b>' + (c.strict || 0) + '종목</b>';
     }
+    if (S.l5) h += ' · 🧱 장기5 역배열만';
     var d = detailFilters().map(function(k){ return DETAIL_TXT[k]; }).filter(Boolean);
     if (d.length) h += ' · ⚙️ ' + d.join('·');
     var warn = "";
-    if (hasSrc && (S.ultra || S.dsup) && !hasUltra(src)) warn = '⚠️ 예전 기록(초단타 판정 없음) — 다시 스캔';
+    if (hasSrc && (S.ultra || S.dsup || S.l5) && !hasUltra(src)) warn = '⚠️ 예전 기록(초단타 판정 없음) — 다시 스캔';
     else if (hasSrc && (S.rev || S.rec) && !hasAlign(src)) warn = '⚠️ 예전 기록(일봉 배열 없음) — 다시 스캔';
     if (warn) h += ' · <span class="warn">' + warn + '</span>';
     return h;
@@ -4625,6 +4670,8 @@
     if (r) r.setAttribute("aria-pressed", S.rev ? "true" : "false");
     if (u) u.setAttribute("aria-pressed", S.ultra ? "true" : "false");
     if (d) d.setAttribute("aria-pressed", S.dsup ? "true" : "false");
+    var l5b = $("l5btn");
+    if (l5b) l5b.setAttribute("aria-pressed", S.l5 ? "true" : "false");
     if (td) td.setAttribute("aria-pressed", S.today ? "true" : "false");
     var h = $("hintline");
     if (h) h.innerHTML = filterHintHTML(src, {rec: nRec, rev: nRev,
@@ -4641,6 +4688,9 @@
     } else if (b.id === "dsupbtn"){
       S.dsup = !S.dsup;
       sessionStorage.setItem("dsup", S.dsup ? "1" : "0");
+    } else if (b.id === "l5btn"){
+      S.l5 = !S.l5;
+      sessionStorage.setItem("l5", S.l5 ? "1" : "0");
     } else if (b.id === "todaybtn"){
       S.today = !S.today;
       sessionStorage.setItem("today", S.today ? "1" : "0");

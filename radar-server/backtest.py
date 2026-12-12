@@ -408,7 +408,7 @@ def _limit_why(key, sliced):
     return "봉 부족 (상장·거래일 부족)"
 
 
-def judge_stock(st, date_iso, day_gap, daily):
+def judge_stock(st, date_iso, day_gap, daily, lower_long5_filter=True):
     """한 종목: D일 15:30 까지로 잘라 9개 TF 판정 + 그 뒤 수익률."""
     code, market = st["code"], st["market"]
     tics = tuple((t, pages_for(t, day_gap)) for t in ("60", "30", "15", "10", "5", "3", "1"))
@@ -456,6 +456,8 @@ def judge_stock(st, date_iso, day_gap, daily):
             "align": (d or {}).get("htf_align"),      # 상위 분봉 8가중 배열(11·22·55)
             "align_low": (d or {}).get("htf_align_low"),   # 짝의 하위 분봉 배열(3↔1→1분 등)
             "ema_align_low": (d or {}).get("ema_align_low"),  # 그 하위봉 EMA(5·20·60) 배열
+            # 🧱 그 하위봉 장기 5선(111~555) 배열 — 555봉 미만이면 None(판정 불가)
+            "long5_align_low": (d or {}).get("long5_align_low"),
             "why": "" if supported else _limit_why(key, sliced),
         }
     entry = st.get("close")
@@ -478,7 +480,8 @@ def judge_stock(st, date_iso, day_gap, daily):
     # 🛡️ 일봉 60봉 바닥지지 — 진입일(D) 봉은 완성봉이 아니므로 빼고 센다
     sup = engine.daily_support(sliced["1d"], today=cut_date)
     ultra, ultra_raw = engine.ultra_flags(hit_tfs, htf_all, st.get("chg"), al["daily_align"],
-                                          tv_eok, daily_gap=sup["daily_gap_pct"])
+                                          tv_eok, daily_gap=sup["daily_gap_pct"],
+                                          lower_long5_filter=lower_long5_filter)
     return {"code": code, "name": st["name"], "market": market,
             "entry": round(float(entry), 2) if entry else None,
             "chg": st.get("chg"), "tv": st.get("tv"), "tv_eok": tv_eok,
@@ -535,8 +538,12 @@ def summarize(rows):
     }
 
 
-def run(date_iso, mode="up3", limit=0, report=None, should_stop=None):
-    """백테스트 1회. report(phase=…, done=…, total=…, …) 로 진행률을 알린다."""
+def run(date_iso, mode="up3", limit=0, report=None, should_stop=None,
+        lower_long5_filter=True):
+    """백테스트 1회. report(phase=…, done=…, total=…, …) 로 진행률을 알린다.
+
+    `lower_long5_filter` : 🧱 직하위 장기 5선(111~555) 역배열 스위치(안전픽·기본 ON).
+    """
     t0 = time.time()
     date_iso = str(date_iso)[:10]
     dt.date.fromisoformat(date_iso)          # 형식 검증
@@ -559,7 +566,8 @@ def run(date_iso, mode="up3", limit=0, report=None, should_stop=None):
     rows, done, total = [], 0, len(sel)
     rep(phase="judge", done=0, total=total)
     with ThreadPoolExecutor(max_workers=4) as ex:
-        futs = {ex.submit(judge_stock, s, date_iso, day_gap, daily.get(s["code"])): s
+        futs = {ex.submit(judge_stock, s, date_iso, day_gap, daily.get(s["code"]),
+                          lower_long5_filter): s
                 for s in sel}
         for fu in as_completed(futs):
             try:

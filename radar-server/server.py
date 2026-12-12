@@ -196,7 +196,9 @@ TV_COLS = (("today_tv_eok", "REAL"), ("avg60_tv_eok", "REAL"),
            ("domino", "INTEGER"), ("domino_tfs", "TEXT"), ("ultra", "INTEGER"),
            # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 스위치 OFF 모드(ultra_raw)와 배지용 값
            ("ultra_raw", "INTEGER"), ("daily_support", "INTEGER"),
-           ("daily_gap_pct", "REAL"))
+           ("daily_gap_pct", "REAL"),
+           # 🧱 직하위 장기 5선(111~555) 상태 — 'rev'·'fwd'·'mix'·빈 값(판정 불가)
+           ("long5", "TEXT"))
 RUN_COLS = (("mode", "TEXT"),)
 
 WATCH_DDL = """CREATE TABLE IF NOT EXISTS watchlist(
@@ -880,12 +882,23 @@ def _slim_tf(d):
         "htf_align_low": d.get("htf_align_low"),
         # 그 하위봉 종가의 EMA(5·20·60) 배열 — 'bear'(역배열)·'bull'·'mix'·None
         "ema_align_low": d.get("ema_align_low"),
+        # 🧱 그 하위봉의 장기 5선(111~555) 8가중 배열 — 'rev'·'fwd'·'mix'·None(555봉 미만)
+        "long5_align_low": d.get("long5_align_low"),
     }
+
+
+def _long5_switch():
+    """🧱 직하위 장기 5선 역배열 스위치 — 자동매매 설정과 같은 값을 레이더·상세 배지에도 쓴다."""
+    try:
+        return bool(trader.settings().get("lower_long5_filter", True))
+    except Exception:              # noqa: BLE001
+        return True
 
 
 def htf_map(res):
     """{TF 라벨: 상위봉 8가중 배열, 'm1'·'m3'·'m5'…: 직하위 프레임 배열,
-        'e1'·'e3'·'e5'…: 그 프레임 EMA(5·20·60) 배열} — 스캔 결과에서.
+        'e1'·'e3'·'e5'…: 그 프레임 EMA(5·20·60) 배열,
+        'l1'·'l3'·'l5'…: 그 프레임 장기 5선(111~555) 배열} — 스캔 결과에서.
 
     ⚡ 초단타 안전픽은 짝의 상위봉(15·30·60)뿐 아니라 **트리거 짝의 직하위 프레임**(1·3·5분)까지
     보므로, 엔진의 공통 변환기(engine.htf_map)를 그대로 쓴다.
@@ -893,21 +906,25 @@ def htf_map(res):
     return engine.htf_map(res)
 
 
-def chain_flags(res, tfs_list, chg, daily):
+def chain_flags(res, tfs_list, chg, daily, lower_long5_filter=True):
     """🔗 도미노 연쇄·⚡ 초단타 안전픽 — 실시간 스캔·상세 공통 계산.
 
     ⚡ 안전픽은 두 값을 함께 준다:
       `ultra`     = 🛡️ 일봉 60봉 바닥지지(-1.5%)까지 만족 (스위치 ON, 기본)
       `ultra_raw` = 바닥지지 조건 없이 (스위치 OFF — 68건 모드, 배지로 구분)
+    🧱 `lower_long5_filter`(직하위 장기 5선 역배열, 기본 ON)는 두 모드 모두에 적용되고,
+    `long5` 로 종목별 상태(rev/fwd/mix/None)를 함께 내려준다.
     """
     htf = htf_map(res)
     dom, dom_tfs = engine.domino_count(tfs_list)
     gap = res.get("daily_gap_pct")
     ultra, ultra_raw = engine.ultra_flags(tfs_list, htf, chg, daily,
-                                         res.get("today_tv_eok"), daily_gap=gap)
+                                         res.get("today_tv_eok"), daily_gap=gap,
+                                         lower_long5_filter=lower_long5_filter)
+    l5 = engine.ultra_long5_state(tfs_list, htf)
     return {"htf": htf, "domino": dom, "domino_tfs": dom_tfs,
             "ultra": 1 if ultra else 0, "ultra_raw": 1 if ultra_raw else 0,
-            "daily_gap_pct": gap,
+            "daily_gap_pct": gap, "long5": l5,
             "daily_support": (None if gap is None
                               else (1 if engine.daily_gap_ok(gap) else 0))}
 
@@ -930,7 +947,8 @@ def _detail_payload(res, code, name, market):
     tfs_list = [lab for key, lab, _hm, _lm in engine.TF_SPECS
                 if (res.get(key) or {}).get("hits")]
     chg = engine.chg_pct(res.get("price"), res.get("prev_close"))
-    flags = chain_flags(res, tfs_list, chg, res.get("daily_align"))
+    flags = chain_flags(res, tfs_list, chg, res.get("daily_align"),
+                        lower_long5_filter=_long5_switch())
     out.update(flags)
     for k in TF_KEYS:
         out[k] = _slim_tf(res.get(k))
@@ -963,13 +981,15 @@ def _row_from_result(r, name, market, code):
         "err": "; ".join(r.get("errors") or [])[:160],
     }
     # 🔗 도미노 연쇄(0~4)·⚡ 초단타 안전픽(0/1) — 카드 배지·필터용
-    flags = chain_flags(r, [h["tf"] for h in hits], out["chg"], align)
+    flags = chain_flags(r, [h["tf"] for h in hits], out["chg"], align,
+                        lower_long5_filter=_long5_switch())
     out["domino"] = flags["domino"]
     out["domino_tfs"] = ",".join(flags["domino_tfs"])
     out["ultra"] = flags["ultra"]
     out["ultra_raw"] = flags["ultra_raw"]
     out["daily_support"] = flags["daily_support"]
     out["daily_gap_pct"] = flags["daily_gap_pct"]
+    out["long5"] = flags["long5"]      # 🧱 직하위 장기 5선(111~555) 상태 — 'rev'·'fwd'·'mix'·None
     best = None
     for key in TF_KEYS:
         d = r.get(key)
@@ -1002,11 +1022,11 @@ def _store_row(c, run, row, detail=None):
                (run,code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,ms,
                 today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,detail,source,
                 daily_align,align_ma5,align_ma20,align_ma60,chg,rec,domino,domino_tfs,ultra,
-                ultra_raw,daily_support,daily_gap_pct)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                ultra_raw,daily_support,daily_gap_pct,long5)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             vals + (row.get("domino"), row.get("domino_tfs"), row.get("ultra"),
                     row.get("ultra_raw"), row.get("daily_support"),
-                    row.get("daily_gap_pct")))
+                    row.get("daily_gap_pct"), row.get("long5")))
     except sqlite3.OperationalError:
         # 옛 DB 에 새 열(domino·domino_tfs·ultra)이 없을 때 — 예전 열만으로 저장한다
         c.execute(
@@ -1203,7 +1223,8 @@ def _bt_worker(date_iso, mode, limit):
     try:
         res = backtest.run(date_iso, mode=mode, limit=limit,
                            report=_bt_report,
-                           should_stop=lambda: _bt.get("stop", False))
+                           should_stop=lambda: _bt.get("stop", False),
+                           lower_long5_filter=_long5_switch())
         with _bt_lock:
             _bt["elapsed_s"] = int(time.time() - _bt["started"])
         if not res.get("ok"):
@@ -1330,12 +1351,13 @@ def api_load():
                     """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
                               today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
                               daily_align,chg,rec,domino,domino_tfs,ultra,
-                              ultra_raw,daily_support,daily_gap_pct FROM rows
+                              ultra_raw,daily_support,daily_gap_pct,long5 FROM rows
                        WHERE run=? AND tfs IS NOT NULL AND tfs<>''""", (run["run"],)).fetchall()
             except sqlite3.OperationalError:
                 # 옛 DB 에 새 열이 없을 때(ALTER 실패) — 예전 열만으로 읽고 새 값은 빈 값으로
                 rows = [dict(r, domino=None, domino_tfs=None, ultra=None,
-                             ultra_raw=None, daily_support=None, daily_gap_pct=None)
+                             ultra_raw=None, daily_support=None, daily_gap_pct=None,
+                             long5=None)
                         for r in c.execute(
                     """SELECT code,name,market,price,prev_close,last_time,hits,tfs,tf120,tf60,err,
                               today_tv_eok,avg60_tv_eok,tv_ratio_60,tv_day,
@@ -1361,6 +1383,7 @@ def api_load():
                 None if r["ultra_raw"] is None else int(r["ultra_raw"]),
                 None if r["daily_support"] is None else int(r["daily_support"]),
                 _num_out(r["daily_gap_pct"]),
+                (r["long5"] if "long5" in r.keys() else None) or None,
             ))
         hits.sort(key=lambda x: (0 if any(h[5] for h in x[0]) else 1,
                                  0 if any(h[6] for h in x[0]) else 1,
@@ -1377,8 +1400,9 @@ def api_load():
             "today_count": sum(1 for h in hits if any(x[5] for x in h[0])),
             "ultra_count": sum(1 for h in hits if h[7] == 1),
             "ultra_raw_count": sum(1 for h in hits if h[8] == 1),
+            "long5_rev_count": sum(1 for h in hits if h[11] == engine.ALIGN_REV),
             "hits": [h[1] + [h[0], h[2], h[3], h[4], h[5], h[6]] +
-                     [h[7], h[8], h[9], h[10]] for h in hits],
+                     [h[7], h[8], h[9], h[10], h[11]] for h in hits],
         }, has=True, watch=watch, modes=have, scan_state=_scan_state())
     except Exception as e:  # noqa: BLE001
         return jsonify(scan=None, has=False, error=str(e)[:120], watch=[])
@@ -1970,7 +1994,8 @@ def _ubt_worker(dates, days, limit, pages):
     try:
         res = ultra_bt.run(dates=dates or None, days=days, limit=limit, pages=pages,
                            report=_ubt_report,
-                           should_stop=lambda: _ubt.get("stop", False))
+                           should_stop=lambda: _ubt.get("stop", False),
+                           lower_long5_filter=_long5_switch())
         with _ubt_lock:
             _ubt["elapsed_s"] = int(time.time() - _ubt["started"])
             if res.get("date_range_1m"):

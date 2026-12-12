@@ -89,10 +89,11 @@ def ultra_res(price=10000, prev_close=9900, domino_tfs=(("10_5", "15_10"))):
            "today_tv_eok": 12.0, "last_time": "09:30", "source": "test"}
     for key, _lab, _h, _l in engine.TF_SPECS:
         res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
-                   "ema_align_low": None}
+                   "ema_align_low": None, "long5_align_low": None}
     res["tf_5_3"]["hits"] = [{"n": 11, "n2": 22}]
     res["tf_5_3"]["htf_align_low"] = "rev"        # 5↔3 의 직하위 3분 3선 역배열
     res["tf_5_3"]["ema_align_low"] = "bear"       # 같은 3분의 EMA(5·20·60) 역배열
+    res["tf_5_3"]["long5_align_low"] = "rev"      # 🧱 같은 3분의 장기 5선(111~555) 역배열
     for key in ("tf_15_10", "tf_30_15", "tf_60_30"):
         res[key]["htf_align"] = "rev"
     for k in domino_tfs:
@@ -1586,7 +1587,8 @@ def test_trigger_10_5_and_lower_frame_reason():
     r = ultra_res()
     r["tf_5_3"] = {"hits": [], "htf_align": "rev", "htf_align_low": "rev"}
     r["tf_10_5"] = {"hits": [{"n": 11, "n2": 22}], "htf_align": "rev",
-                   "htf_align_low": "rev", "ema_align_low": "bear"}
+                   "htf_align_low": "rev", "ema_align_low": "bear",
+                   "long5_align_low": "rev"}
     r["tf_15_10"]["htf_align"] = "rev"
     trader._candidates_fn = lambda: [cand("000001")]
     trader._scan_fn = lambda code, market: r

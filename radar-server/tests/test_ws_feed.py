@@ -99,7 +99,9 @@ def seeded_feed(code="005930", bars=None, fake_5_3=False):
     f.seed(code, "1", bars)
     today0 = ws_feed.day_start(bars[-1]["t"])
     prev = [b for b in bars if b["t"] < today0]
-    for tf in (5, 15, 60):
+    # 프로드로드와 같은 모양 — 3·5·15·60분봉을 과거 봉 **직접**에서 만든다.
+    #  (3분봉을 오늘 1분봉에서만 집계하면 555봉 장기 5선을 못 채운다)
+    for tf in (3, 5, 15, 60):
         f.seed(code, str(tf), ws_feed.resample(prev, tf))
     f.derive(code)
     with f._lock:

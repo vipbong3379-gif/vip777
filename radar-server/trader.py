@@ -77,6 +77,7 @@ DEFAULTS = {
     "rolling_drop_pct": 2.0,        # 📈 고점(peak) 대비 -2.0%p 내려오면 시장가 익절
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
     "require_daily_support": True,  # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 안전픽 필수 조건(기본 ON)
+    "lower_long5_filter": True,     # 🧱 직하위 장기 5선(111~555) 역배열 — 안전픽 필수 조건(기본 ON)
     "daily_loss_limit": -30000,     # 일일 실현손익 한도(원) — 0 이면 끔
     "paper_cash": 500000,           # 🧪 가상 계좌 시작 예수금
     "sell_every_s": 30,             # 매도(손절) 감시 주기
@@ -131,7 +132,7 @@ LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건�
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
-             "require_daily_support")
+             "require_daily_support", "lower_long5_filter")
 STOP_MIN, STOP_MAX = -15.0, -1.0     # 손절선 범위 — 화면(-15% ~ -1%)과 같다
 SETTINGS_VERSION = 2                # 2 = 최종 전략(-6% 손절 · 통합장 · 오버나잇 규칙)
 
@@ -168,7 +169,9 @@ WS_HOT_GAP_S = 5.0          # 1분봉 마감·급등 신호는 이 간격으로 
 WS_HOT_PER_PASS = 8         # 한 바퀴에 처리할 마감·급등 판정 수
 WS_COOL_PER_PASS = 4        # 한 바퀴에 처리할 일반 틱 판정 수
 WS_ACTIVE_MIN = 10          # 이만큼 구독되면 REST 3분 순환 대신 실시간이 매수를 맡는다
-WS_PRELOAD_TICS = (("1", 1), ("5", 1), ("15", 1), ("60", 1))   # 3·10·30분봉은 1·5·15분봉에서 집계
+WS_PRELOAD_TICS = (("1", 1), ("3", 1), ("5", 1), ("15", 1), ("60", 1))   # 10·30분봉은 5·15분봉에서 집계
+#  3분봉을 **직접** 한 페이지(최대 900봉) 받는 이유: 🧱 직하위 장기 5선(111~555)이 555봉을 요구하는데,
+#  1분봉(900봉 ≈ 2.4일)에서 집계하면 3분봉이 300봉뿐이라 장기 5선을 못 만든다(ws_feed 는 600봉까지만 보관).
 
 
 def setup(client_factory=None, candidates_fn=None, price_fn=None, scan_fn=None, busy_fn=None):
@@ -275,6 +278,9 @@ def normalize_settings(raw):
     # 🛡️ 일봉 60봉 바닥지지(-1.5%) 스위치 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
     out["require_daily_support"] = _bool(raw.get("require_daily_support",
                                                DEFAULTS["require_daily_support"]))
+    # 🧱 직하위 장기 5선(111~555) 역배열 스위치 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
+    out["lower_long5_filter"] = _bool(raw.get("lower_long5_filter",
+                                              DEFAULTS["lower_long5_filter"]))
     # 매매 시간대 — 세션 모드가 매수 창·장마감 시각을 정한다(파일의 옛 값은 모드에 맞춰 다시 계산)
     sm = str(raw.get("session_mode") or DEFAULTS["session_mode"]).strip().lower()
     sm = SESSION_ALIASES.get(sm, sm)          # 옛 "reg" → "reg_after"(09:00~20:00)
@@ -626,9 +632,11 @@ def _skip_reason(res, j):
     if not trig:
         return "10↔5·5↔3 미돌파"
     htf = j.get("htf") or engine.htf_map(res)
-    if not engine.ultra_trigger_ok(tfs, htf):
-        # 돌파는 했지만 그 직하위 프레임의 8가중 3선(11·22·55) 또는 EMA(5·20·60)가 역배열이 아니다
-        line_bad, ema_bad = [], []
+    long5_on = bool(settings().get("lower_long5_filter", True))
+    if not engine.ultra_trigger_ok(tfs, htf, require_long5=long5_on):
+        # 돌파는 했지만 그 직하위 프레임의 8가중 3선(11·22·55)·EMA(5·20·60)·장기 5선(111~555)이
+        # 모두 역배열이 아니다
+        line_bad, ema_bad, l5_bad = [], [], []
         for p in engine.ultra_trigger_parts(tfs, htf):
             m = p["min"]
             if p["line"] != engine.ALIGN_REV:
@@ -637,11 +645,16 @@ def _skip_reason(res, j):
             elif p["ema"] != engine.EMA_BEAR:
                 txt = {engine.EMA_BULL: "정배열", engine.EMA_MIX: "혼조"}.get(p["ema"], "판정 불가")
                 ema_bad.append(f"{m}분 EMA(5·20·60) {txt}")
+            elif long5_on and p.get("long5") != engine.ALIGN_REV:
+                txt = {engine.ALIGN_FWD: "정배열", engine.ALIGN_MIX: "혼조"}.get(p.get("long5"), "판정 불가(555봉↓)")
+                l5_bad.append(f"{m}분 장기5 {txt}")
         why = []
         if line_bad:
             why.append("/".join(line_bad) + " (직하위 3선 역배열 아님)")
         if ema_bad:
             why.append("/".join(ema_bad))
+        if l5_bad:
+            why.append("/".join(l5_bad) + " (직하위 장기5 미역배열)")
         return " · ".join(why) or "직하위 배열 판정 불가"
     miss = []
     for key, lab, _h, _l in engine.TF_SPECS:
@@ -1352,22 +1365,28 @@ def _in_entry_window(now):
 def judge(res):
     """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값).
 
-    ⚡ 안전픽은 설정 `require_daily_support`(🛡️ 일봉 60봉 바닥지지 -1.5%, 기본 ON)를 따른다.
-    스위치를 끄면 `ultra_raw`(68건 모드)로 판정하고, `daily_ok` 로 배지 상태를 알린다.
+    ⚡ 안전픽은 설정 두 스위치를 따른다 — 둘 다 **기본 ON**:
+      `require_daily_support` 🛡️ 일봉 60봉 바닥지지(-1.5%) · `lower_long5_filter` 🧱 직하위 장기 5선 역배열.
+    바닥지지를 끄면 `ultra_raw`(68건 모드)로 판정하고, `daily_ok` 로 배지 상태를 알린다.
     """
     tfs = [lab for key, lab, _h, _l in engine.TF_SPECS
            if (res.get(key) or {}).get("hits")]
-    # 짝 라벨 배열 + 직하위 프레임(m1·m3·m5) 배열을 한 번에
+    # 짝 라벨 배열 + 직하위 프레임(m1·m3·m5) 배열·EMA(e1·e3·e5)·장기 5선(l1·l3·l5)을 한 번에
     htf = engine.htf_map(res)
     chg = engine.chg_pct(res.get("price"), res.get("prev_close"))
     dom, dom_tfs = engine.domino_count(tfs)
     gap = res.get("daily_gap_pct")
+    s = settings()
+    long5_on = bool(s.get("lower_long5_filter", True))
     strict, raw = engine.ultra_flags(tfs, htf, chg, res.get("daily_align"),
-                                    res.get("today_tv_eok"), daily_gap=gap)
-    need = bool(settings().get("require_daily_support", True))
+                                    res.get("today_tv_eok"), daily_gap=gap,
+                                    lower_long5_filter=long5_on)
+    need = bool(s.get("require_daily_support", True))
+    l5 = engine.ultra_long5_state(tfs, htf)
     return {"ultra": bool(strict if need else raw), "ultra_raw": bool(raw),
             "daily_ok": (None if gap is None else engine.daily_gap_ok(gap)),
             "daily_gap": gap, "tfs": tfs, "tfs_str": ",".join(tfs),
+            "long5": l5, "long5_ok": (l5 == engine.ALIGN_REV) if l5 else None,
             "domino": dom, "domino_tfs": dom_tfs, "chg": chg, "htf": htf}
 
 
@@ -1827,9 +1846,10 @@ def _ws_desired(pool=None):
 
 
 def _ws_load_code(code, market="KOSPI"):
-    """한 종목의 과거 1·5·15·60분봉과 일봉을 1회 받아 메모리에 올린다.
+    """한 종목의 과거 1·3·5·15·60분봉과 일봉을 1회 받아 메모리에 올린다.
 
-    3·10·30분봉은 받은 1·5·15분봉에서 engine 과 같은 규칙으로 집계한다.
+    10·30분봉은 받은 5·15분봉에서 engine 과 같은 규칙으로 집계한다.
+    3분봉은 **직접** 받는다 — 🧱 장기 5선(111~555)이 555봉을 요구하는데 1분봉에서 집계하면 모자란다.
     """
     f = ws_feed_client()
     try:

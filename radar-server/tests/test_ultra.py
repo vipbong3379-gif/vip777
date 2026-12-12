@@ -92,10 +92,11 @@ def test_domino_count():
 
 # ------------------------------------------------------------------ c)
 def _htf(*rev, **kw):
-    """15·30·60 은 rev 로, 직하위 프레임(m1·m3·m5)과 그 EMA(e1·e3·e5)는 기본 통과값.
+    """15·30·60 은 rev 로, 직하위 프레임(m1·m3·m5)·EMA(e1·e3·e5)·장기5선(l1·l3·l5)은 기본 통과값.
 
     sub={"m5": "fwd"} 로 직하위 8가중 3선 배열을, ema={"e5": "mix"} 로
-    직하위 EMA(5·20·60) 배열을 바꿔 차단 케이스를 만든다.
+    직하위 EMA(5·20·60) 배열을, l5={"l5": "mix"} 로 직하위 장기 5선(111~555) 배열을
+    바꿔 차단 케이스를 만든다.
     """
     base = {t: engine.ALIGN_FWD for t in engine.ULTRA_HTF_TFS}
     for t in rev:
@@ -104,8 +105,11 @@ def _htf(*rev, **kw):
         base[k] = engine.ALIGN_REV
     for k in ("e1", "e3", "e5"):
         base[k] = engine.EMA_BEAR
+    for k in ("l1", "l3", "l5"):
+        base[k] = engine.ALIGN_REV
     base.update(kw.get("sub") or {})
     base.update(kw.get("ema") or {})
+    base.update(kw.get("l5") or {})
     return base
 
 
@@ -261,7 +265,7 @@ def test_ultra_trigger_ema_sub_frame():
     parts = engine.ultra_trigger_parts(["10_5"], _htf(*engine.ULTRA_HTF_TFS,
                                                       ema={"e5": engine.EMA_MIX}))
     assert parts == [{"tf": "10_5", "min": 5, "line": engine.ALIGN_REV,
-                      "ema": engine.EMA_MIX}], parts
+                      "ema": engine.EMA_MIX, "long5": engine.ALIGN_REV}], parts
     print("  ✓ (c-4) 직하위 EMA(5·20·60) 역배열까지 둘 다 만족해야 통과 · 정/혼/불가 차단")
 
 
@@ -308,6 +312,9 @@ def _ultra_res(tfs=("5_3",), htf_rev=engine.ULTRA_HTF_TFS, daily="rev",
                     # 같은 프레임의 일반 EMA(5·20·60) 역배열
                     "ema_align_low": (engine.EMA_BEAR
                                       if lab in tfs and lab in engine.ULTRA_SUB_EMA else None),
+                    # 🧱 같은 프레임의 장기 5선(111~555) 역배열
+                    "long5_align_low": (engine.ALIGN_REV
+                                        if lab in tfs and lab in engine.ULTRA_SUB_LONG5 else None),
                     "rows": [], "chart": None, "default_pair": None,
                     "last_high": 10100.0, "last_low": 10000.0, "bars_h": 60, "bars_l": 60,
                     "last_time": "15:30", "today_day": "2026-12-10",

@@ -53,7 +53,10 @@ BACKOFF_MIN = 2.0
 BACKOFF_MAX = 30.0
 
 # 분봉별로 들고 있을 최대 봉 수 — 메모리(512MB 서버)와 8가중 이평선 깊이의 균형
+#  3·5분은 🧱 장기 5선(111~555)을 계산해야 해서 **555봉 이상**이 필요하다(상한 600봉).
 MAX_BARS = {1: 900, 3: 600, 5: 600, 10: 400, 15: 400, 30: 400, 60: 400}
+#  장기 5선(111~555) 판정에 필요한 봉 수 — 프리로드는 이보다 많은 봉을 받아 와야 한다
+LONG5_MIN_BARS = engine.LONG5_MIN_BARS
 TF_OF_TIC = {"1": 1, "3": 3, "5": 5, "10": 10, "15": 15, "30": 30, "60": 60}
 AGGREGATE_TFS = (3, 5, 10, 15, 30, 60)   # 1분봉에서 다시 집는 상위 분봉
 
@@ -598,7 +601,7 @@ class Feed:
             bh, bl = data[hi], data[lo]
             if len(bh) <= 20 or len(bl) <= 20:
                 res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
-                            "ema_align_low": None}
+                            "ema_align_low": None, "long5_align_low": None}
                 continue
             for tf, rows in ((hi, bh), (lo, bl)):
                 if tf not in wm and len(rows) > 20:
@@ -611,11 +614,12 @@ class Feed:
             except Exception as e:      # noqa: BLE001
                 res["errors"].append(f"{key}:{str(e)[:40]}")
                 res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
-                            "ema_align_low": None}
+                            "ema_align_low": None, "long5_align_low": None}
                 continue
             res[key] = {"hits": r["hits"], "htf_align": r["htf_align"],
                         "htf_align_low": r.get("htf_align_low"),
                         "ema_align_low": r.get("ema_align_low"),
+                        "long5_align_low": r.get("long5_align_low"),
                         "best": r["best"], "bars_h": r["bars_h"], "bars_l": r["bars_l"],
                         "last_high": r["last_high"], "last_low": r["last_low"]}
         return res

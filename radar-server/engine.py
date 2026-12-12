@@ -1177,6 +1177,8 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
     tf_align_low = htf_align(wm_l)
     # 직하위 프레임 종가의 일반 EMA(5·20·60) 배열 — 8가중 3선과 **함께** 역배열이어야 통과
     ema_low = ema_align(wm_l.closes)
+    # 🧱 직하위 프레임 장기 5선(111~555) 배열 — 555봉 미만이면 None(판정 불가)
+    long5_low = long5_align(wm_l)
 
     chart = None
     if chart_points and chart_points > 0 and (hits or not chart_if_hits):
@@ -1196,6 +1198,7 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
         "htf_align": tf_align,
         "htf_align_low": tf_align_low,
         "ema_align_low": ema_low,
+        "long5_align_low": long5_low,
         "hits_today": len([h for h in hits if h.get("today_break")]),
         "has_today": any(h.get("today_break") for h in hits),
         "today_day": _day(bars_high[-1]["t"]).isoformat() if bars_high else None,
@@ -1294,6 +1297,12 @@ REC_PAIR_TF = "15_10"   # 15↔10 포착이면 1쌍이어도 추천
 
 # ------------------------------------------- 상위 분봉 8가중 배열(11·22·55)
 HTF_MA = (11, 22, 55)                       # 8가중 이평선 배열 기준
+# 🧱 직하위 장기 5선(111·222·333·444·555) — 2026-12-12 시뮬(`report_short_long_53_105.md`)
+#   직하위(5·3분) 장기 5선이 **완전 역배열**(111<222<333<444<555)이면 143건 +2.40%(승률 76.2%),
+#   혼조 66건 +0.91% (p=0.006). 계좌 20일 총액은 −19,416원이지만 MDD −63%·승률 +5%p.
+#   사용자 확정(2026-12-12)으로 **기본 ON** 조건으로 넣는다 — 555봉(3분 약 4.3일·5분 약 7.2일) 필요.
+LONG5_MA = (111, 222, 333, 444, 555)        # 8가중 이평선 장기 5선 기간
+LONG5_MIN_BARS = 555                        # 555봉이 모자라면 판정 불가(None) → 차단
 # 🔗 도미노 연쇄 — 아래에서 위로 이어지는 상위 분봉 4단 (10↔5 → 60↔30)
 DOMINO_TFS = ("10_5", "15_10", "30_15", "60_30")
 DOMINO_MAX = len(DOMINO_TFS)                # 4
@@ -1309,6 +1318,8 @@ ULTRA_TRIGGER_TFS = ("10_5", "5_3")            # 10↔5·5↔3 중 하나라도 
 ULTRA_SUB_TF = {"10_5": "m5", "5_3": "m3"}
 # 같은 직하위 프레임의 EMA(5·20·60) 배열 키 ('e5'·'e3')
 ULTRA_SUB_EMA = {"10_5": "e5", "5_3": "e3"}
+# 같은 직하위 프레임의 🧱 장기 5선(111~555) 배열 키 ('l5'·'l3') — 2026-12-12 추가, 기본 ON
+ULTRA_SUB_LONG5 = {"10_5": "l5", "5_3": "l3"}
 ULTRA_TRIGGER_TXT = {"10_5": "10↔5", "5_3": "5↔3"}
 # 예전 3짝(3↔1 포함) 이름 — 옛 기록·문서를 읽을 때만 쓴다
 ULTRA_TRIGGER_TFS_OLD = ("10_5", "5_3", "3_1")
@@ -1405,14 +1416,88 @@ def domino_count(tfs):
     return len(lst), lst
 
 
+# ------------------------------------------- 🧱 직하위 장기 5선(111~555) 8가중 배열
+def _as_wm(x):
+    """WeightedMA 또는 봉 리스트 → WeightedMA (이미 만든 것은 그대로)."""
+    if x is None:
+        return None
+    if hasattr(x, "ma") and hasattr(x, "n"):
+        return x
+    try:
+        return WeightedMA(list(x))
+    except Exception:               # noqa: BLE001
+        return None
+
+
+def long5_align(bars_or_wm, idx=None):
+    """🧱 직하위 장기 5선(111·222·333·444·555) 8가중 배열.
+
+    rev = 111 < 222 < 333 < 444 < 555 (역배열 · 짧은 선이 아래)
+    fwd = 111 > 222 > 333 > 444 > 555 (정배열)
+    mix = 그 밖(동률·엇갈림) · None = 판정 불가(봉 부족 `LONG5_MIN_BARS` 미만)
+    idx : 기준 봉 인덱스(기본 마지막 봉) — 백테스트가 과거 시점을 볼 때 쓴다.
+    """
+    wm = _as_wm(bars_or_wm)
+    if wm is None or not wm.n:
+        return None
+    k = wm.n - 1 if idx is None else int(idx)
+    if k < 0 or k > wm.n - 1:
+        return None
+    if k + 1 < LONG5_MIN_BARS:
+        return None
+    vals = []
+    for p in LONG5_MA:
+        v = wm.ma(p, k)
+        if v is None:
+            return None
+        vals.append(v)
+    if all(vals[i] < vals[i + 1] for i in range(len(vals) - 1)):
+        return ALIGN_REV
+    if all(vals[i] > vals[i + 1] for i in range(len(vals) - 1)):
+        return ALIGN_FWD
+    return ALIGN_MIX
+
+
+def long5_reverse(bars_or_wm, idx=None):
+    """🧱 직하위 장기 5선 **완전 역배열** 여부 — 봉이 모자라면 False (안전한 쪽).
+
+    판정 사유는 `long5_reason()` / `long5_info()` 로 받는다.
+    """
+    return long5_align(bars_or_wm, idx) == ALIGN_REV
+
+
+def long5_reason(bars_or_wm, idx=None):
+    """🧱 장기 5선 판정 사유 한 줄 — 로그·화면용 (예: '봉 부족 (480봉 < 555봉)')."""
+    wm = _as_wm(bars_or_wm)
+    n = int(getattr(wm, "n", 0) or 0)
+    k = n - 1 if idx is None else int(idx)
+    used = 0 if k < 0 else min(n, k + 1)
+    if not n or used < LONG5_MIN_BARS:
+        return f"봉 부족 ({used}봉 < {LONG5_MIN_BARS}봉)"
+    al = long5_align(wm, idx)
+    if al is None:
+        return "판정 불가 (이평 값 없음)"
+    return {ALIGN_REV: "역배열", ALIGN_FWD: "정배열"}.get(al, "혼조")
+
+
+def long5_info(bars_or_wm, idx=None):
+    """🧱 장기 5선 판정 묶음 — {배열, 역배열 여부, 봉 수, 사유}."""
+    wm = _as_wm(bars_or_wm)
+    al = long5_align(wm, idx)
+    return {"long5_align": al, "long5_reverse": al == ALIGN_REV,
+            "long5_bars": int(getattr(wm, "n", 0) or 0),
+            "long5_why": long5_reason(wm, idx)}
+
+
 def htf_map(res, hi_key="htf_align", lo_key="htf_align_low",
-            lo_ema_key="ema_align_low"):
+            lo_ema_key="ema_align_low", lo_long5_key="long5_align_low"):
     """스캔 결과 dict(TF 키 → analyze 결과) → 안전픽용 배열 map.
 
     `{짝 라벨: 그 상위봉 배열}` 에 더해 **직하위 프레임 배열**을 `m1`·`m3`·`m5`… 로,
-    그 프레임의 **EMA(5·20·60) 배열**을 `e1`·`e3`·`e5`… 로 넣는다.
+    그 프레임의 **EMA(5·20·60) 배열**을 `e1`·`e3`·`e5`… 로,
+    그 프레임의 **🧱 장기 5선(111~555) 배열**을 `l1`·`l3`·`l5`… 로 넣는다.
     (다른 짝의 상위봉으로는 못 얻는 프레임까지 한 번에 넘기기 위해서 — 안전픽 트리거는
-     10↔5(m5)·5↔3(m3) 둘만 쓰고, m1·e1 은 3↔1 짝의 표시·옛 기록 호환용으로 남긴다)
+     10↔5(m5)·5↔3(m3) 둘만 쓰고, m1·e1·l1 은 3↔1 짝의 표시·옛 기록 호환용으로 남긴다)
     """
     out = {}
     for key, lab, _hm, lm in TF_SPECS:
@@ -1420,14 +1505,16 @@ def htf_map(res, hi_key="htf_align", lo_key="htf_align_low",
         out[lab] = d.get(hi_key)
         out["m%d" % lm] = d.get(lo_key)
         out["e%d" % lm] = d.get(lo_ema_key)
+        out["l%d" % lm] = d.get(lo_long5_key)
     return out
 
 
 def ultra_trigger_parts(tfs, htf):
-    """당일 첫 돌파한 트리거 짝마다 직하위 프레임의 두 배열을 모은다.
+    """당일 첫 돌파한 트리거 짝마다 직하위 프레임의 세 배열을 모은다.
 
-    반환: `[{"tf": "10_5", "min": 5, "line": 'rev'|…, "ema": 'bear'|…}, …]`
-    — `line` 은 8가중 3선(11·22·55) 배열, `ema` 는 일반 EMA(5·20·60) 배열.
+    반환: `[{"tf": "10_5", "min": 5, "line": 'rev'|…, "ema": 'bear'|…, "long5": 'rev'|…}, …]`
+    — `line` 은 8가중 3선(11·22·55) 배열, `ema` 는 일반 EMA(5·20·60) 배열,
+    `long5` 는 🧱 장기 5선(111~555) 배열(`l5`·`l3`).
     자동매매 제외 사유(`trader._skip_reason`)가 어느 쪽에서 막혔는지 읽기 위해 쓴다.
     """
     have = set(tfs or [])
@@ -1438,27 +1525,60 @@ def ultra_trigger_parts(tfs, htf):
             continue
         out.append({"tf": t, "min": int(ULTRA_SUB_TF[t][1:]),
                     "line": h.get(ULTRA_SUB_TF[t]),
-                    "ema": h.get(ULTRA_SUB_EMA[t])})
+                    "ema": h.get(ULTRA_SUB_EMA[t]),
+                    "long5": h.get(ULTRA_SUB_LONG5[t])})
     return out
 
 
-def ultra_trigger_ok(tfs, htf):
-    """트리거(당일 첫 돌파) + 직하위 두 배열을 **함께** 만족한 짝 목록.
+def _trigger_pass(p, require_long5=True):
+    """트리거 한 짝이 직하위 세 배열을 모두 만족하는가."""
+    if p.get("line") != ALIGN_REV or p.get("ema") != EMA_BEAR:
+        return False
+    return (not require_long5) or p.get("long5") == ALIGN_REV
+
+
+def ultra_trigger_ok(tfs, htf, require_long5=True):
+    """트리거(당일 첫 돌파) + 직하위 배열을 **함께** 만족한 짝 목록.
 
     10↔5 는 5분, 5↔3 은 3분의 8가중 3선(11·22·55)이 역배열이고,
     같은 프레임의 일반 EMA(5·20·60)도 역배열(EMA5 < EMA20 < EMA60)이어야 한다.
+    `require_long5`(기본 True)이면 같은 프레임의 🧱 장기 5선(111~555)도
+    **완전 역배열**(111<222<333<444<555)이어야 한다 — 봉 부족(판정 불가)은 차단.
     (3↔1 은 2026-12-12 부로 트리거에서 빠졌다 — `ULTRA_TRIGGER_TFS` 참고)
     """
     return [p["tf"] for p in ultra_trigger_parts(tfs, htf)
-            if p["line"] == ALIGN_REV and p["ema"] == EMA_BEAR]
+            if _trigger_pass(p, require_long5)]
+
+
+def ultra_long5_state(tfs, htf):
+    """🧱 트리거 짝의 직하위 장기 5선 상태 — 배지·모달 표시용 한 값.
+
+    8가중 3선·EMA 까지 통과한 짝의 장기 5선을 우선하고, 그중 하나라도 역배열이면 'rev'.
+    통과한 짝이 없으면 길게 보지 않고 첫 트리거 짝의 값을 그대로 준다.
+    (rev · fwd · mix · None(판정 불가·트리거 없음))
+    """
+    parts = ultra_trigger_parts(tfs, htf)
+    if not parts:
+        return None
+    picked = [p for p in parts
+              if p.get("line") == ALIGN_REV and p.get("ema") == EMA_BEAR] or parts
+    vals = [p.get("long5") for p in picked]
+    if ALIGN_REV in vals:
+        return ALIGN_REV
+    if ALIGN_FWD in vals:
+        return ALIGN_FWD
+    if ALIGN_MIX in vals:
+        return ALIGN_MIX
+    return None
 
 
 def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True,
-                  daily_gap=None, require_daily_support=True):
+                  daily_gap=None, require_daily_support=True, lower_long5_filter=True):
     """⚡ 초단타 안전픽 판정 (실시간 스캔·백테스트 공통).
 
     tfs          : 포착된 타임프레임 라벨 목록 (당일 첫 돌파만 hits 에 들어온다)
-    htf          : {짝 라벨: 'rev'|'fwd'|'mix', 'm1'·'m3'·'m5': 직하위 프레임 배열}
+    htf          : {짝 라벨: 'rev'|'fwd'|'mix', 'm1'·'m3'·'m5': 직하위 프레임 배열,
+                    'e1'·'e3'·'e5': 그 프레임 EMA 배열, 'l1'·'l3'·'l5': 그 프레임 장기 5선 배열}
                    — 보통 `htf_map()` 결과를 그대로 넘긴다
     chg          : 당일 등락률(%)
     daily        : 일봉 배열('rev'|'fwd'|'mix'|None)
@@ -1467,16 +1587,19 @@ def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True,
     require_daily_support : 🛡️ 일봉 60봉 바닥지지(-1.5%) 스위치 (**기본 ON**)
                    ON  이면 `daily_gap >= -1.5` 여야 통과(부족·판정 불가는 차단)
                    OFF 이면 이 조건 없이 통과(68건 모드) — 배지로만 구분한다
+    lower_long5_filter : 🧱 직하위 장기 5선(111~555) 역배열 스위치 (**기본 ON**)
+                   ON  이면 직하위 5분·3분의 `111<222<333<444<555` 여야 통과
+                       (혼조·정배열·봉 부족 555봉 미만은 차단)
 
     조건: ① 10↔5·5↔3 중 하나라도 당일 첫 돌파 + **그 직하위 8가중 3선 역배열
-            + 그 직하위 일반 EMA(5·20·60) 역배열**
+            + 그 직하위 일반 EMA(5·20·60) 역배열 + 그 직하위 장기 5선 역배열(스위치 ON)**
           ② 15·30·60분 모두 8가중 역배열 ③ 당일 등락 < +3.0%
           ④ 일봉 정배열 제외(역배열·혼조) ⑤ 당일 거래대금 3.6억↑
           ⑥ 🛡️ 일봉 60봉 바닥지지 -1.5% (스위치 ON 일 때)
     """
     if not today_break:
         return False
-    if not ultra_trigger_ok(tfs, htf):
+    if not ultra_trigger_ok(tfs, htf, require_long5=bool(lower_long5_filter)):
         return False
     for t in ULTRA_HTF_TFS:
         if (htf or {}).get(t) != ALIGN_REV:
@@ -1613,13 +1736,17 @@ def daily_gap_ok(gap):
         return False
 
 
-def ultra_flags(tfs, htf, chg, daily, today_tv_eok=None, today_break=True, daily_gap=None):
+def ultra_flags(tfs, htf, chg, daily, today_tv_eok=None, today_break=True, daily_gap=None,
+                lower_long5_filter=True):
     """안전픽 두 모드 — (스위치 ON 결과, 스위치 OFF 결과)를 한 번에.
 
     화면은 ON 결과로 거르고, OFF 로 돌리면 배지(🛡️/⚠️)로 구분해 보여 준다.
+    🧱 `lower_long5_filter`(직하위 장기 5선 역배열, 기본 ON)는 **두 모드에 똑같이** 적용된다
+    — 배지의 'OFF'는 일봉 바닥지지 한 가지 기준만 바꾸는 예전 의미를 그대로 둔다.
     """
     base = ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok, today_break,
-                         daily_gap=daily_gap, require_daily_support=False)
+                         daily_gap=daily_gap, require_daily_support=False,
+                         lower_long5_filter=lower_long5_filter)
     strict = bool(base) and daily_gap_ok(daily_gap)
     return bool(strict), bool(base)
 
