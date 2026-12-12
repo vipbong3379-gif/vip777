@@ -4,7 +4,7 @@
 
 검증 항목
  a) TF_SPECS 에 9개 타임프레임이 순서대로 있고 5↔3(5·3분)·3↔1(3·1분)이 붙었는가
- b) 5↔3 은 2배수 PAIRS(14쌍), 3↔1 은 3배수 PAIRS_3_1(14쌍)인가
+ b) 5↔3 은 5/3배수 PAIRS_5_3(14쌍), 3↔1 은 3배수 PAIRS_3_1(14쌍)인가
  c) 1분봉 -> 3분봉 집계(aggregate3)가 3분 격자·OHLC 를 맞게 만드는가
  d) 5↔3 판정 — 상위 5분봉이 당일 처음 아래→위 돌파 + 하위 3분봉 짝선 미돌파면 포착
  e) 3↔1 판정 — 3분봉 ↔ 1분봉도 같은 규칙으로 포착
@@ -96,10 +96,17 @@ def test_tf_specs_include_short_tf():
 
 
 def test_pairs_5_3_and_pairs_3_1():
-    # 5↔3 은 15↔10 과 같은 2배수 14쌍
+    # 2배수 짝(120↔60 · 60↔30 · 30↔15 · 10↔5)은 그대로
     assert engine.PAIRS == [(11, 22), (22, 44), (33, 66), (44, 88), (55, 110),
                             (66, 132), (77, 154), (88, 176), (99, 198), (111, 222),
                             (222, 444), (333, 666), (444, 888), (555, 1110)]
+    # 5↔3 은 5/3배수 14쌍 — 55·110·165 처럼 떨어지는 자리는 정수, 나머지는 소수 2자리
+    assert len(engine.PAIRS_5_3) == 14, engine.PAIRS_5_3
+    assert engine.PAIRS_5_3 == [
+        (11, 18.33), (22, 36.67), (33, 55), (44, 73.33), (55, 91.67), (66, 110),
+        (77, 128.33), (88, 146.67), (99, 165), (111, 185), (222, 370), (333, 555),
+        (444, 740), (555, 925)], engine.PAIRS_5_3
+    assert [n for n, _ in engine.PAIRS_5_3] == [n for n, _ in engine.PAIRS]
     # 3↔1 은 정수 3배수 14쌍
     assert len(engine.PAIRS_3_1) == 14, engine.PAIRS_3_1
     for n, n2 in engine.PAIRS_3_1:
@@ -110,7 +117,12 @@ def test_pairs_5_3_and_pairs_3_1():
     # 1분봉 짝선 1,665봉 + 당일 720봉을 받으려면 1분봉 3페이지(2,700봉)가 필요
     tics = dict(engine.KC_TICS)
     assert tics.get("3") == 2 and tics.get("1") == 3, tics
-    print("  ✓ 5↔3 = 2배수 PAIRS · 3↔1 = 3배수 PAIRS_3_1 (14쌍)")
+    # 타임프레임 라벨/분봉 길이로도 같은 14쌍을 찾는다
+    assert engine.pairs_for_tf("5_3") is engine.PAIRS_5_3
+    assert engine.pairs_for_tf("15_10") is engine.PAIRS_15_10
+    assert engine.pairs_for_tf("", 5, 3) is engine.PAIRS_5_3
+    assert engine.pairs_for_tf("", 60, 30) is engine.PAIRS
+    print("  ✓ 5↔3 = 5/3배수 PAIRS_5_3 · 3↔1 = 3배수 PAIRS_3_1 (14쌍)")
 
 
 # ------------------------------------------------------------------ c)
@@ -151,10 +163,10 @@ def test_judge_5_3():
     assert "tf_5_3" in out and out["tf_5_3"]["tf"] == "5_3"
     res = out["tf_5_3"]
     assert (res["hi_min"], res["lo_min"]) == (5, 3)
-    assert len(res["rows"]) == 14 and res["rows"][-1]["n2"] == 1110
+    assert len(res["rows"]) == 14 and res["rows"][-1]["n2"] == 925
     hit = [r for r in res["rows"] if r.get("matched")]
     assert hit, [(r["n"], r["over"], r["under"], r["break_state"]) for r in res["rows"][:3]]
-    assert all(r["today_break"] and r["n2"] == 2 * r["n"] for r in hit)
+    assert all(r["today_break"] and abs(r["n2"] - round(r["n"] * 5 / 3, 2)) < 1e-9 for r in hit)
     print("  ✓ 5↔3 — 상위 5분봉 당일 첫 돌파 + 하위 3분봉 짝선 미돌파면 포착")
 
 

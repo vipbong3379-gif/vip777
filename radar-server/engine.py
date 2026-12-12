@@ -3,9 +3,11 @@
 - 야후 파이낸스에서 일봉(15년) + 60/30/15/5분봉(+1분봉 7일)을 받아
   (10분봉은 5분봉에서, 3분봉은 1분봉에서, 주봉은 일봉에서 자체 집계)
 - 8가중 이평선(거래량 x 모멘텀/추세/방향 가중)을 계산하고
-- 9개 타임프레임(주↔일 5배수, 일↔120 6배수, 120↔60, 60↔30,
-  30↔15, 15↔10, 10↔5, 5↔3(2배수), 3↔1(3배수))의 짝선(상위TF N ↔ 하위TF kN)
+- 9개 타임프레임(주↔일 5배수, 일↔120 6배수, 120↔60·60↔30·30↔15·10↔5 2배수,
+  15↔10 1.5배수, 5↔3 5/3배수, 3↔1 3배수)의 짝선(상위TF N ↔ 하위TF kN)
   포착 여부를 판정한다.
+- 15↔10·5↔3 처럼 배수가 소수점이면 하위봉 이평 길이가 16.5·18.33 처럼 소수가 되고,
+  그 값은 floor(N)봉·ceil(N)봉 8가중 이평을 frac 비율로 선형 보간해 계산한다.
 
 외부 의존성: requests 만 사용.
 """
@@ -26,31 +28,48 @@ import requests
 
 KST = _dt.timezone(_dt.timedelta(hours=9))
 
-PAIRS = [
-    (11, 22), (22, 44), (33, 66), (44, 88), (55, 110), (66, 132),
-    (77, 154), (88, 176), (99, 198),
-    (111, 222), (222, 444), (333, 666), (444, 888), (555, 1110),
-]
+# 상위봉 이평 길이 14단 — 모든 짝이 같은 상위 11~555 를 쓴다
+BASE_NS = (11, 22, 33, 44, 55, 66, 77, 88, 99, 111, 222, 333, 444, 555)
+
+
+def _ratio_pairs(k):
+    """상위 n ↔ 하위 n*k. k 가 소수 배수면 하위 길이를 소수 2자리까지(정수면 정수)로."""
+    out = []
+    for n in BASE_NS:
+        v = round(n * k, 10)          # 55.00000000000001 같은 부동소수 잔재 제거
+        out.append((n, int(v) if abs(v - round(v)) < 1e-9 else round(v, 2)))
+    return out
+
+
+# 120↔60 · 60↔30 · 30↔15 · 10↔5 (2배수)
+PAIRS = _ratio_pairs(2)
 PAIRS_12 = PAIRS[:12]          # 333↔666 까지 (30분봉 60일 한계)
+# 15분봉↔10분봉 (1.5배수) — 15/10 = 1.5 → 11↔16.5, 22↔33, 33↔49.5 …
+PAIRS_15_10 = _ratio_pairs(1.5)
+# 5분봉↔3분봉 (5/3배수 ≈ 1.6667) — 11↔18.33, 22↔36.67, 33↔55 … 555↔925
+PAIRS_5_3 = _ratio_pairs(5 / 3)
 # 3분봉↔1분봉 (3배수) — 초단타용
-PAIRS_3_1 = [
-    (11, 33), (22, 66), (33, 99), (44, 132), (55, 165), (66, 198),
-    (77, 231), (88, 264), (99, 297),
-    (111, 333), (222, 666), (333, 999), (444, 1332), (555, 1665),
-]
+PAIRS_3_1 = _ratio_pairs(3)
+
+# 타임프레임별 짝 목록 — 배수가 2배가 아닌 곳만 따로 쓴다
+PAIRS_BY_TF = {"15_10": PAIRS_15_10, "5_3": PAIRS_5_3, "3_1": PAIRS_3_1}
+
+
+def pairs_for_tf(label, hi_min=None, lo_min=None):
+    """타임프레임 라벨('15_10' 등) 또는 (상위분, 하위분) → 그 짝에 맞는 14쌍."""
+    p = PAIRS_BY_TF.get(label)
+    if p is not None:
+        return p
+    if hi_min is not None and lo_min:
+        for _key, lab, h, lo in TF_SPECS:
+            if (h, lo) == (hi_min, lo_min):
+                return PAIRS_BY_TF.get(lab, PAIRS)
+    return PAIRS
 
 # 주봉↔일봉 (5배수)
-PAIRS_W = [
-    (11, 55), (22, 110), (33, 165), (44, 220), (55, 275), (66, 330),
-    (77, 385), (88, 440), (99, 495),
-    (111, 555), (222, 1110), (333, 1665), (444, 2220), (555, 2775),
-]
+PAIRS_W = _ratio_pairs(5)
 # 일봉↔120분 (6배수) — 120분봉(~750봉) 한계로 111↔666 10쌍까지
-PAIRS_D = [
-    (11, 66), (22, 132), (33, 198), (44, 264), (55, 330), (66, 396),
-    (77, 462), (88, 528), (99, 594),
-    (111, 666), (222, 1332), (333, 1998), (444, 2664), (555, 3330),
-]
+PAIRS_D = _ratio_pairs(6)
 PAIRS_D_10 = PAIRS_D[:10]
 
 SHORT_MAX = 99  # 단기 그룹: 11~99
@@ -923,18 +942,34 @@ class WeightedMA:
         }
 
     def ma(self, n, idx=None):
-        """idx번째 봉(기본: 최신) 기준 N봉 8가중 이평선."""
+        """idx번째 봉(기본: 최신) 기준 N봉 8가중 이평선.
+
+        N 이 정수면 기존과 100% 같은 구간 누적합 결과.
+        N 이 소수(15↔10 의 16.5, 5↔3 의 18.33 …)면
+        floor(N)봉과 floor(N)+1봉 값을 frac(=N-floor(N)) 비율로 선형 보간한다.
+        """
         if idx is None:
             idx = self.n - 1
-        end = idx + 1
-        start = end - n
-        if start < 0:
+        p = float(n)
+        ip = int(p)
+        frac = p - ip
+        if frac < 1e-9:                       # 정수 기간 — 기존 경로 그대로
+            end = idx + 1
+            start = end - ip
+            if start < 0:
+                return None
+            num = self.cum_mp[end] - self.cum_mp[start]
+            den = self.cum_w[end] - self.cum_w[start]
+            if den <= 0:
+                return None
+            return num / den
+        lo_v = self.ma(ip, idx)
+        if lo_v is None:
             return None
-        num = self.cum_mp[end] - self.cum_mp[start]
-        den = self.cum_w[end] - self.cum_w[start]
-        if den <= 0:
+        hi_v = self.ma(ip + 1, idx)
+        if hi_v is None:
             return None
-        return num / den
+        return lo_v + (hi_v - lo_v) * frac
 
     def ma_series(self, n, count):
         out = []
@@ -1710,9 +1745,9 @@ def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
          "intraday", "intraday"),
         ("tf_30_15", bars30, bars15, 30, 15, PAIRS, note_30_15, lim_30_15,
          "intraday", "intraday"),
-        ("tf_15_10", bars15, bars10, 15, 10, PAIRS, None, None, "intraday", "intraday"),
+        ("tf_15_10", bars15, bars10, 15, 10, PAIRS_15_10, None, None, "intraday", "intraday"),
         ("tf_10_5", bars10, bars5, 10, 5, PAIRS, None, None, "intraday", "intraday"),
-        ("tf_5_3", bars5, bars3, 5, 3, PAIRS, note_5_3, None, "intraday", "intraday"),
+        ("tf_5_3", bars5, bars3, 5, 3, PAIRS_5_3, note_5_3, None, "intraday", "intraday"),
         ("tf_3_1", bars3, bars1, 3, 1, PAIRS_3_1, note_3_1, None, "intraday", "intraday"),
     )
     for key, hi, lo, hi_min, lo_min, pairs, note, limit, k_hi, k_lo in plan:

@@ -216,8 +216,13 @@ def test_daily_120_and_weekly_use_same_rule():
     print("  ✓ 일↔120 · 주↔일 같은 원칙 (전일/전주 아래 → 첫 돌파)")
 
 
-def _v_set(drift=-0.2):
-    """오늘 아침까지 약세(이평 아래) → 11시부터 강한 상승으로 당일 첫 돌파가 나는 합성 봉."""
+def _v_set(drift=-0.2, up_rate=0.002, up_from=12):
+    """오늘 아침까지 약세(이평 아래) → 정오부터 완만한 상승으로 당일 첫 돌파가 나는 합성 봉.
+
+    상승률은 완만해야 한다. 15↔10(1.5배)·5↔3(5/3배) 짝선은 하위 이평이 2배수 때보다
+    짧아서, 급등하면 상위봉이 돌파하는 그 구간에 하위봉도 같이 이평을 넘어버려
+    '상위 첫 돌파 + 하위 미돌파'라는 포착 조건 자체가 만들어지지 않는다.
+    """
     import test_backtest as tbt
 
     def tsx(hh, mm=0):
@@ -232,8 +237,8 @@ def _v_set(drift=-0.2):
         t = tsx(8)
         while t < tsx(20):
             d = dt.datetime.fromtimestamp(t, KST)
-            rate = -0.003 if d.hour < 11 else (
-                0.013 if (d.hour < 15 or (d.hour == 15 and d.minute <= 30)) else 0.0)
+            rate = -0.003 if d.hour < up_from else (
+                up_rate if (d.hour < 15 or (d.hour == 15 and d.minute <= 30)) else 0.0)
             o = p
             c = o * (1 + rate)
             bars.append({"t": t, "o": round(o, 1), "h": round(max(o, c) * 1.002, 1),

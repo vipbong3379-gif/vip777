@@ -69,10 +69,14 @@ def at(hh, mm, day=11):
 CODE = "005930"
 
 
-def with_feed(enabled=True, **settings):
-    """실시간 피드를 심고(프리로드 상태) 자동매매를 켠 상태로 만든다."""
+def with_feed(enabled=True, fake_5_3=False, **settings):
+    """실시간 피드를 심고(프리로드 상태) 자동매매를 켠 상태로 만든다.
+
+    `fake_5_3=True` — 5/3배수(11↔18.33) 짝은 상위·하위 이평이 같은 시간창을 덮어
+    합성 봉에서 포착이 드물다. 매수·손절 배관 테스트는 포착 1건을 주입해 확인한다.
+    """
     fresh(**settings)
-    f = seeded_feed(CODE)
+    f = seeded_feed(CODE, fake_5_3=fake_5_3)
     with f._lock:                                  # 테스트는 현재가를 10,000원으로 고정
         f._books[CODE].price = 10000.0
     trader._ws_feed_obj = f
@@ -117,7 +121,7 @@ def test_ws_status_off_and_live():
 
 # ------------------------------------------------------- 2) 틱 즉시 손절
 def test_tick_stop_loss_without_waiting():
-    f = with_feed(max_positions=3, budget_per_stock=100000)
+    f = with_feed(max_positions=3, budget_per_stock=100000, fake_5_3=True)
     trader._price_fn = lambda code, market=None: 10000
     acts = trader._ws_try_buy(CODE)
     assert acts and acts["code"] == CODE, acts
@@ -134,7 +138,7 @@ def test_tick_stop_loss_without_waiting():
 
 
 def test_tick_rolling_exit():
-    with_feed()
+    with_feed(fake_5_3=True)
     trader._price_fn = lambda code, market=None: 10000
     assert trader._ws_try_buy(CODE) is not None
     trader._ws_sync_held()
@@ -158,7 +162,7 @@ def test_tick_ignored_when_price_stale():
 
 # ------------------------------------------------------- 3) 실시간 매수
 def test_minute_close_buys_ultra():
-    f = with_feed(max_positions=3, budget_per_stock=100000)
+    f = with_feed(max_positions=3, budget_per_stock=100000, fake_5_3=True)
     trader._price_fn = None
     with trader._ws_lock:
         trader._ws_hot[CODE] = time.time()

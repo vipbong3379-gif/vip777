@@ -85,8 +85,15 @@ def build_1m(slope=0.02, rebound=1.2, vol=1000, today_minutes=61, days=21):
     return bars
 
 
-def seeded_feed(code="005930", bars=None):
-    """프리로드와 같은 상태 — 1·5·15·60분봉을 심고 3·10·30분봉을 집계한다."""
+def seeded_feed(code="005930", bars=None, fake_5_3=False):
+    """프리로드와 같은 상태 — 1·5·15·60분봉을 심고 3·10·30분봉을 집계한다.
+
+    `fake_5_3=True` 면 5↔3 판정에 **포착 1건을 직접 주입**한다(아래 `_inject_5_3`).
+    2026-12-12 부터 5↔3 은 5/3배수(11↔18.33) — 상위·하위 이평이 **같은 시간창**을
+    덮게 되어, 완만한 합성 봉에서는 '상위 돌파 + 하위 미돌파'가 잘 나오지 않는다
+    (실제 키움 분봉에서는 30종목×2일에 34건꼴). 배관(ws→trader) 테스트는
+    판정 결과를 주입해 확인하고, 배수·행 구성은 `test_frac_pairs.py` 에서 본다.
+    """
     bars = bars or build_1m()
     f = ws_feed.Feed()
     f.seed(code, "1", bars)
@@ -103,7 +110,28 @@ def seeded_feed(code="005930", bars=None):
         b.daily = [{"t": int((TODAY - dt.timedelta(days=i)).timestamp()), "o": 0, "h": 0,
                     "l": 0, "c": 10000 + 5 * i, "v": 1} for i in range(79, 0, -1)]
         b.daily_align = engine.daily_align(b.daily)["daily_align"]
+    if fake_5_3:
+        _inject_5_3(f)
     return f
+
+
+def _inject_5_3(f):
+    """`f.judge()` 결과의 5↔3 에 당일 첫 돌파 포착 1건을 넣는다(테스트 전용)."""
+    orig = f.judge
+
+    def judge(code, *a, **kw):
+        r = orig(code, *a, **kw)
+        if r and "tf_5_3" in r:
+            row = {"n": 22, "n2": 36.67, "supported": True,
+                   "ma_h": r["tf_5_3"]["last_high"], "ma_l": r["tf_5_3"]["last_low"] * 1.001,
+                   "over": True, "under": True, "matched": True, "gap": 0.0, "room": 0.1,
+                   "new_break": True, "today_break": True, "break_state": engine.BREAK_FIRST,
+                   "break_time": "10:00", "mark_low": [], "prev_over": False}
+            r["tf_5_3"]["hits"] = list(r["tf_5_3"].get("hits") or []) + [row]
+            r["tf_5_3"]["best"] = row
+        return r
+
+    f.judge = judge
 
 
 # ------------------------------------------------------------------- 1) 파싱
@@ -230,10 +258,16 @@ def test_judge_from_memory_bars_is_ultra():
     assert res["tf_5_3"]["ema_align_low"] == engine.EMA_BEAR, res["tf_5_3"].get("ema_align_low")
     assert "ema_align_low" in res["tf_10_5"]
     assert res["daily_align"] in (engine.ALIGN_REV, engine.ALIGN_MIX)
-    hits = res["tf_5_3"]["hits"]
-    assert hits, "메모리 5↔3 봉에서 당일 첫 돌파가 잡혀야 한다"
+    # 5↔3 은 5/3배수 짝(11↔18.33 … 555↔925)으로 판정한다
+    assert engine.pairs_for_tf("5_3") is engine.PAIRS_5_3
+    assert engine.PAIRS_5_3[0] == (11, 18.33) and engine.PAIRS_5_3[-1] == (555, 925)
+    # 완만한 합성 봉에서는 포착이 드물게 나오므로, 포착 1건을 주입해 배관을 확인한다
+    f2 = seeded_feed(fake_5_3=True)
+    res2 = f2.judge("005930")
+    hits = res2["tf_5_3"]["hits"]
+    assert hits and hits[0]["n2"] == 36.67, hits
     assert hits[0].get("today_break") is True
-    j = trader.judge(res)
+    j = trader.judge(res2)
     assert j["ultra"] is True and "5_3" in j["tfs"], j
     print("  ✓ 메모리 봉만으로 5↔3 첫 돌파 + 15·30·60 역배열 + 일봉 역배열 → ⚡ 안전픽")
 

@@ -603,7 +603,7 @@ class Feed:
             for tf, rows in ((hi, bh), (lo, bl)):
                 if tf not in wm and len(rows) > 20:
                     wm[tf] = engine.WeightedMA(rows)
-            pairs = engine.PAIRS_3_1 if (hi, lo) == (3, 1) else engine.PAIRS
+            pairs = engine.pairs_for_tf("", hi, lo)   # 15↔10=1.5배 · 5↔3=5/3배 · 3↔1=3배
             try:
                 r = engine.analyze(bh, bl, pairs=pairs, max_pair_bars=len(bl),
                                    chart_points=0, hi_min=hi, lo_min=lo,
@@ -627,7 +627,7 @@ class Feed:
         상위봉 종가가 짝선(11~555) 어느 하나라도 위에 있어야 `over` 가 되고,
         그게 아니면 14쌍 전부 계산해도 포착은 0이다.
         """
-        highs = [n for n, _n2 in engine.PAIRS]
+        highs = [n for n, _n2 in engine.PAIRS]   # 상위 11~555 는 모든 짝이 같다
         for tf in (10, 5, 3):
             w = wm.get(tf)
             rows = data.get(tf) or []

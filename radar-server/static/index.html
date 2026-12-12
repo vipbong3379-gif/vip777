@@ -1287,7 +1287,7 @@
   <footer>
     8가중 이평선 = 거래량 × (1+모멘텀+추세+방향+이탈) 가중 이동평균<br>
     9개 타임프레임(주↔일 · 일↔120 · 120↔60 · 60↔30 · 30↔15 · 15↔10 · 10↔5 · 5↔3 · 3↔1) · 분봉은 키움 통합차트(KRX+NXT) 직접 수신<br>
-    포착: 당일 처음 상위TF 종가가 MA(N)을 아래→위로 돌파 &amp; 하위TF 종가 &lt; MA(2N) · 당일 위→아래 재돌파·전일부터 위는 제외 · 참고용이며 투자 판단의 책임은 본인에게 있습니다.
+    포착: 당일 처음 상위TF 종가가 MA(N)을 아래→위로 돌파 &amp; 하위TF 종가 &lt; MA(짝 배수 N — 2배·1.5배·5/3배·3배) · 당일 위→아래 재돌파·전일부터 위는 제외 · 참고용이며 투자 판단의 책임은 본인에게 있습니다.
   </footer>
 </div>
 
@@ -2453,7 +2453,7 @@
     for (var j = 0; j < cands.length; j++){
       html += sectionHTML(cands[j].d, cands[j].tf, cands[j].tf === D.tf);
     }
-    html += '<div class="note">포착 = 상위TF 종가 ≥ MA(N) 이고 하위TF 종가 &lt; MA(2N). ' +
+    html += '<div class="note">포착 = 상위TF 종가 ≥ MA(N) 이고 하위TF 종가 &lt; MA(N×배수 — 2배수·15↔10 1.5배·5↔3 5/3배). ' +
             '이격 = 상위TF 종가가 기준선에서 떨어진 정도, 여력 = 하위TF 짝선까지 남은 상승 여지. ' +
             '차트의 반투명 띠가 아직 못 넘은 짝선과의 간격, 주황 띠가 당일 처음 돌파한 상위봉과 시간이 겹치는 하위봉입니다.</div>';
     body.innerHTML = html;
@@ -4695,7 +4695,7 @@
     var t = tr.getAttribute("data-tf");
     var n = parseInt(tr.getAttribute("data-n"), 10);
     if (!t || isNaN(n)) return;
-    var n2 = parseInt(tr.getAttribute("data-n2"), 10);
+    var n2 = parseFloat(tr.getAttribute("data-n2"));   // 15↔10=16.5 · 5↔3=18.33 처럼 소수점 배수
     D.tf = t;
     D.pairs[t] = {n: n, n2: n2};
     syncTfButtons();

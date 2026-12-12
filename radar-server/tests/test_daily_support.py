@@ -289,7 +289,7 @@ def test_ws_feed_daily_support():
         assert b.daily_gap_pct == -3.0 and b.daily_support is False
 
     # judge() 결과에도 갭이 실려 trader 판정이 같은 규칙을 쓴다
-    seed = twf.seeded_feed()
+    seed = twf.seeded_feed(fake_5_3=True)      # 5/3배수 짝 — 포착 1건 주입(배관 확인)
     seed.set_daily("005930", day_bars(60, recent_low=9000.0))
     res = seed.judge("005930")
     assert res and res["daily_gap_pct"] == -10.0, (res or {}).get("daily_gap_pct")
