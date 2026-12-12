@@ -2263,10 +2263,13 @@ def fetch_up3_stocks(min_rate=3.0, max_pages=20, timeout=6.0):
 
 
 # ======================================================= 📈 분봉 차트 (/api/chart)
-#  종목 하나의 한 분봉(1·3·5·10·15·30·60분)을 캔들 + **8가중 이평 14선(11~99 · 111~555)**
+#  종목 하나의 한 분봉(1·3·5·10·15·30·60·120분)을 캔들 + **8가중 이평 14선(11~99 · 111~555)**
 #  + 일반 EMA(5·20·60) 시계열로 내려 준다. 계산은 위의 WeightedMA/ema_series 를 그대로 쓰므로
 #  스캔·자동매매 판정과 같은 값이 나온다(555선까지 보려면 600봉 이상 필요).
-CHART_TFS = (1, 3, 5, 10, 15, 30, 60)         # 지원 분봉
+#  120분봉은 키움 tic_scope 에 없어서 **60분봉을 2시간 격자로 묶어**(aggregate_grid) 만든다 —
+#  스캔의 120↔60 짝 판정과 같은 봉이 된다.
+CHART_TFS = (1, 3, 5, 10, 15, 30, 60, 120)    # 지원 분봉
+CHART_BASE_TF = {120: 60}                      # 120분봉 = 60분봉 tic 을 받아 집계
 CHART_DEFAULT_TF = 5
 CHART_LIMIT_DEFAULT = 180                      # 한 번에 내려 주는 봉 수(화면 기본)
 CHART_LIMIT_MIN, CHART_LIMIT_MAX = 30, 300     # 너무 적으면 못 읽고, 많으면 응답·그리기 부담
@@ -2274,12 +2277,13 @@ CHART_NEED_BARS = 600                          # 8가중 555선 + 화면 여유
 CHART_MA_PERIODS = BASE_NS                     # 11·22·33·44·55·66·77·88·99 / 111·222·333·444·555
 CHART_EMA_PERIODS = EMA_PERIODS                # 5·20·60
 # ka10080 한 페이지 ≈ 900봉 — 1·3분봉만 2페이지(1,800봉)로 더 깊게 받는다
-CHART_PAGES = {1: 2, 3: 2, 5: 1, 10: 1, 15: 1, 30: 1, 60: 1}
+# 120분봉은 60분봉으로 받으므로 2페이지(약 1,800봉 → 120분봉 1,000봉)로 555선까지 채운다
+CHART_PAGES = {1: 2, 3: 2, 5: 1, 10: 1, 15: 1, 30: 1, 60: 1, 120: 2}
 # 야후 fallback(키움 중계가 막혔을 때) — (interval, range, 집계 함수)
 CHART_YAHOO = {1: ("1m", "7d", None), 3: ("1m", "7d", "agg3"),
                5: ("5m", "60d", None), 10: ("5m", "60d", "agg10"),
                15: ("15m", "60d", None), 30: ("30m", "60d", None),
-               60: ("60m", "250d", None)}
+               60: ("60m", "250d", None), 120: ("60m", "250d", "agg120")}
 
 _chart_cache = {}          # (code, tf) -> (시각, bars, source, errors) — 같은 화면을 두 번 열 때 재사용
 _chart_lock = threading.Lock()
@@ -2287,7 +2291,7 @@ CHART_CACHE_TTL = 20.0     # 초 — 마지막 봉이 20초까지만 묵는다
 
 
 def chart_tf(raw):
-    """'5'·5·'5분' → 5 (허용 1·3·5·10·15·30·60 밖이면 기본 5)."""
+    """'5'·5·'5분' → 5 (허용 1·3·5·10·15·30·60·120 밖이면 기본 5)."""
     try:
         v = int(str(raw).strip().replace("분", ""))
     except (TypeError, ValueError):
@@ -2304,7 +2308,7 @@ def chart_limit(raw):
 
 
 def _yahoo_chart_bars(code, market, tf, timeout=4.5, deadline=None):
-    """야후 분봉 fallback — 3·10분봉은 받은 봉에서 집계한다."""
+    """야후 분봉 fallback — 3·10·120분봉은 받은 봉에서 집계한다."""
     interval, rng, agg = CHART_YAHOO[tf]
     bars = fetch_bars(yahoo_symbol(code, market), interval, rng, timeout=timeout,
                       max_attempts=2 if deadline else 3, deadline=deadline)
@@ -2312,6 +2316,8 @@ def _yahoo_chart_bars(code, market, tf, timeout=4.5, deadline=None):
         bars = aggregate3(bars)
     elif agg == "agg10":
         bars = aggregate10(bars)
+    elif agg == "agg120":
+        bars = aggregate_grid(bars, 120)
     return bars
 
 
@@ -2322,14 +2328,18 @@ def fetch_chart_bars(code, market, tf, timeout=6.0, deadline=None):
     (20초 재사용 캐시는 chart_payload 가 맡는다 — 화면을 두 번 열 때 키움 호출을 아낀다)
     """
     tf = chart_tf(tf)
+    base = CHART_BASE_TF.get(tf)          # 120분봉 → 60분봉 받아서 2시간 격자로 집계
+    tic = str(base or tf)
     errors = []
     pages = CHART_PAGES.get(tf, 1)
     bars, source = None, ""
     for cd, src in ((f"{code}_AL", "kiwoom_al"), (str(code), "kiwoom_krx")):
         try:
-            rows = _kc_chart(cd, str(tf), pages, timeout=timeout,
+            rows = _kc_chart(cd, tic, pages, timeout=timeout,
                              attempts=2, deadline=deadline)
             got = kc_rows_to_bars(rows)
+            if base and got:
+                got = aggregate_grid(got, tf)
             if len(got) >= 30:
                 bars, source = got, src
                 break
@@ -2355,6 +2365,8 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
     """📈 분봉 차트 한 장 — 캔들 + 8가중 이평 14선 + EMA(5·20·60) 시계열.
 
     반환 키
+      tf=120 이면 60분봉을 2시간 격자로 집계한 봉을 쓴다.
+
       t·o·h·l·c·v : 최근 limit봉(오름차순). t 는 'MM/DD HH:MM' (포착 시각과 같은 형식)
       ma          : {'11': [...], … '555': [...]} — 봉과 같은 길이, 계산 불가한 앞자리는 None
       ema         : {'5': [...], '20': [...], '60': [...]}

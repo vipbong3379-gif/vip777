@@ -8,9 +8,11 @@
  1) ma/ema 시계열이 WeightedMA·ema_series 와 같은 값(표본 위치 대조)
  2) 가격이 일정하면 모든 이평이 그 가격 (공식이 맞다는 불변식)
  3) 봉이 555개 미만이면 555선은 None, 600봉 이상이면 값이 채워진다
- 4) /api/chart — tf·limit 검증(1·3·5·10·15·30·60, 30~300봉), 시각 문자열 형식
+ 4) /api/chart — tf·limit 검증(1·3·5·10·15·30·60·120, 30~300봉), 시각 문자열 형식
  5) 종목명(q) 검색, 조회 실패 시 ok=false, 20초 캐시와 fresh=1
  6) 🔐 잠금이 켜져 있으면 세션 없이는 401
+ 7) 🆕 tf=120 — 키움 60분봉(tic 60)을 받아 2시간 격자로 집계(aggregate_grid), 555선까지 계산
+     (실제 fetch_chart_bars 경로 — engine._kc_chart 만 가짜 rows 로 바꿔 끼운다)
 
 실행:  python3 tests/test_chart.py      (또는 pytest tests -q)
 """
@@ -175,8 +177,118 @@ def test_payload_limits_and_tf():
         out = engine.chart_payload(CODE, "KOSDAQ", tf=3, limit=10)
         assert out["bars"] == 30                       # 최소 30봉
         assert out["tf_label"] == "3분봉"
+        assert engine.chart_payload(CODE, "KOSDAQ", tf="120", limit=60)["tf"] == 120
+        assert engine.chart_payload(CODE, "KOSDAQ", tf="120분")["tf_label"] == "120분봉"
     assert engine.chart_tf("10분") == 10
+    assert engine.chart_tf("120") == 120
     assert engine.chart_tf(None) == 5
+
+
+# ============================================================ 🆕 120분봉
+def _grid_days(n=150, end=dt.date(2026, 12, 11)):
+    """평일 n일(오름차순) — 60분봉 09:00~15:00 격자의 기준."""
+    out, d = [], end
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d -= dt.timedelta(days=1)
+    return sorted(out)
+
+
+def _bars_60m(days=150, price=10000.0):
+    """60분봉 bars(오름차순) — 하루 7봉(09:00…15:00)."""
+    out, px = [], price
+    for day in _grid_days(days):
+        for h in range(9, 16):
+            t = dt.datetime(day.year, day.month, day.day, h, 0, tzinfo=KST)
+            px += 5.0
+            out.append({"t": int(t.timestamp()), "o": px - 3, "h": px + 6, "l": px - 6,
+                        "c": px, "v": 1000})
+    return out
+
+
+def _kc_rows_60m(days=150, price=10000.0):
+    """ka10080 응답 모양(최신순) — cntr_tm 12자리 + 부호·쉼표 없는 가격."""
+    rows = []
+    for b in _bars_60m(days, price):
+        ts = dt.datetime.fromtimestamp(b["t"], KST).strftime("%Y%m%d%H%M%S")
+        rows.append({"cntr_tm": ts, "open_pric": str(int(b["o"])), "high_pric": str(int(b["h"])),
+                     "low_pric": str(int(b["l"])), "cur_prc": str(int(b["c"])),
+                     "trde_qty": str(int(b["v"]))})
+    return rows[::-1]
+
+
+def test_tf120_builds_2hour_bars_from_60min():
+    """tf=120 은 키움 tic 60 을 받아 2시간 격자(09–11·11–13·13–15·15)로 묶는다."""
+    rows = _kc_rows_60m(40)
+    days = _grid_days(40)
+    seen = []
+    old = engine._kc_chart
+
+    def fake_kc(cd, tic, pages, timeout=6.0, attempts=3, deadline=None):
+        seen.append((str(cd), str(tic), int(pages)))
+        return rows
+
+    engine._kc_chart = fake_kc
+    try:
+        bars, source, errors = engine.fetch_chart_bars(CODE, "KOSDAQ", 120)
+    finally:
+        engine._kc_chart = old
+    assert seen and seen[0][1] == "60", "120분봉은 60분봉(tic 60)으로 받아야 한다"
+    assert seen[0][2] == engine.CHART_PAGES[120], "555선까지 볼 만큼 60분봉을 깊게 받는다"
+    assert len(bars) == 40 * 4, "하루 4봉(09–11·11–13·13–15·15)"
+    assert engine.hhmm(bars[0]["t"]) == days[0].strftime("%m/%d") + " 09:00"
+    assert bars[1]["t"] - bars[0]["t"] == 7200, "같은 날 2시간 간격"
+    assert bars[4]["t"] - bars[3]["t"] > 7200, "날이 바뀌면 다음날 09:00 부터"
+    # 집계: 09시+10시 두 봉 → 시가=09시 시가, 종가=10시 종가, 고가/저가 극값, 거래량 합
+    first_day = [b for b in _bars_60m(40) if engine._day(b["t"]) == days[0]]
+    assert bars[0]["o"] == engine._px(first_day[0]["o"])
+    assert bars[0]["c"] == engine._px(first_day[1]["c"])
+    assert bars[0]["h"] == engine._px(first_day[1]["h"])
+    assert bars[0]["l"] == engine._px(first_day[0]["l"])
+    assert bars[0]["v"] == first_day[0]["v"] + first_day[1]["v"]
+
+
+def test_tf120_payload_has_555_and_api():
+    """120분봉도 같은 이평 계산 — 150일(600봉)이면 555선이 채워지고 API 로도 120 이 나간다."""
+    rows = _kc_rows_60m(150)
+    old = engine._kc_chart
+    engine._kc_chart = lambda cd, tic, pages, timeout=6.0, attempts=3, deadline=None: rows
+    try:
+        engine._chart_cache.clear()
+        out = engine.chart_payload(CODE, "KOSDAQ", tf=120, limit=120)
+        j = client().get(f"/api/chart?code={CODE}&tf=120&limit=120").get_json()
+        j2 = client().get(f"/api/chart?code={CODE}&tf=999").get_json()
+    finally:
+        engine._kc_chart = old
+        engine._chart_cache.clear()
+    assert out["tf"] == 120 and out["tf_label"] == "120분봉"
+    assert out["total"] == 600 and out["bars"] == 120
+    assert out["ma"]["555"][-1] is not None, "120분봉 600개면 555선이 계산된다"
+    assert out["t"][-1].endswith(":00")
+    assert j["ok"] is True and j["tf"] == 120 and len(j["c"]) == 120
+    assert set(j["ma"]) == {str(p) for p in engine.CHART_MA_PERIODS}
+    assert j2["tf"] == engine.CHART_DEFAULT_TF       # 허용 밖 tf 는 기본 5
+
+
+def test_tf120_yahoo_fallback_aggregates():
+    """키움 중계가 막혔을 때도 야후 60분봉을 2시간 격자로 묶는다."""
+    bars60 = _bars_60m(20)
+    calls = []
+    old = engine.fetch_bars
+
+    def fake(symbol, interval, rng, timeout=4.5, max_attempts=3, deadline=None):
+        calls.append((interval, rng))
+        return bars60
+
+    engine.fetch_bars = fake
+    try:
+        got = engine._yahoo_chart_bars(CODE, "KOSDAQ", 120)
+    finally:
+        engine.fetch_bars = old
+    assert calls and calls[0][0] == "60m"
+    assert len(got) == 20 * 4
+    assert got[1]["t"] - got[0]["t"] == 7200
 
 
 # ============================================================ 4~5 API

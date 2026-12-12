@@ -488,7 +488,7 @@
   .mfnote button{border:0; background:none; color:var(--ok); font-family:inherit; font-size:10px;
     font-weight:800; padding:0 1px; cursor:pointer; text-decoration:underline}
   /* 🆕 짝 2단 · ▲ 매수 ▼ 청산 라벨 */
-  .mfpchips{display:flex; gap:3px; flex-wrap:wrap}
+  .mfpchips{display:flex; gap:3px; flex-wrap:wrap; flex:1 1 auto; min-width:0}
   .mfpchip{border:1px solid var(--line2); background:var(--panel); color:var(--muted); font-family:inherit;
     font-size:10px; font-weight:800; padding:4px 7px; border-radius:7px; cursor:pointer; letter-spacing:-.02em}
   .mfpchip[aria-pressed="true"]{background:#ff7a1a; border-color:#ff7a1a; color:#fff}
@@ -2651,8 +2651,8 @@
 
      🆕 짝 2단 — 위(상위 분봉) + 아래(하위 분봉) 두 패널이 **같은 시간 창**을 함께 본다.
      🆕 ▲ 매수 / ▼ 청산 / 포착 마커 — 라벨은 캔들을 절대 가리키지 않는 상·하단 빈 띠에만 놓는다. */
-  var MF_TFS = [1, 3, 5, 10, 15, 30, 60];
-  var MF_PAIRS = [[10, 5], [5, 3], [15, 10], [30, 15], [60, 30]];   /* 위 ↔ 아래 */
+  var MF_TFS = [1, 3, 5, 10, 15, 30, 60, 120];
+  var MF_PAIRS = [[120, 60], [60, 30], [30, 15], [15, 10], [10, 5], [5, 3], [3, 1]];   /* 위 ↔ 아래 */
   var MF_SHORT = [11, 22, 33, 44, 55, 66, 77, 88, 99];
   var MF_LONG = [111, 222, 333, 444, 555];
   var MF_EMAS = [5, 20, 60];
@@ -2665,7 +2665,7 @@
   var MF_MK = {pick: "#ff7a1a", buy: "#e0344a", sell: "#2b6cd4"};
   var MF = {code: "", name: "", market: "", tf: 5, data: null, cache: {}, req: 0,
             mode: "single", tf2: 0, data2: null, req2: 0, lastPair: [5, 3],
-            trades: [], tfsPref: "", tfsNext: "", userTf: false,
+            trades: [], tfsPref: "", tfsNext: "", userTf: false, pairAuto: false,
             show: {short: true, long: true, ema: true},
             view: {count: 90, start: null}, x: null, tmap: null,
             plan: null, err: "", drag: null, pinch: null};
@@ -2942,11 +2942,17 @@
   }
 
   /* 포착 짝이 없고 매수·청산 기록이 있으면 그 거래의 짝으로 2단을 열어 준다
-     (사용자가 직접 분봉 버튼을 누른 뒤에는 건드리지 않는다) */
+     (사용자가 직접 분봉 버튼을 누른 뒤에는 건드리지 않는다).
+     🆕 기본 짝으로 열린 화면(pairAuto)은 거래 짝이 다르면 그 짝으로 바꿔 준다. */
   function mfMaybePairFromTrades(){
-    if (MF.mode === "pair" || MF.userTf || mfPlanPair()) return;
+    if (MF.userTf || mfPlanPair()) return;
     var pr = mfTradesPair();
-    if (pr) mfSetPair(pr[0], pr[1]);
+    if (!pr) return;
+    if (MF.mode === "pair" && MF.tf2){
+      if (!MF.pairAuto) return;
+      if (Number(pr[0]) === Number(MF.tf) && Number(pr[1]) === Number(MF.tf2)) return;
+    }
+    mfSetPair(pr[0], pr[1]);
   }
 
   function mfPickMark(){
@@ -3040,7 +3046,10 @@
       var tp = mfTradesPair();
       el.innerHTML = pairTxt + (tp
         ? ("▲ 매수·▼ 청산 자리를 그 분봉에 맞춰 표시했어요.")
-        : "이 종목은 지금 포착된 짝이 없어요 — 이평선만 참고용으로 봐 주세요.");
+        : (pair
+            ? ("지금 포착된 짝은 없어서 기본 짝 2단(" + MF.tf + "↔" + MF.tf2 +
+               ")으로 열었어요 — 이평선은 참고용으로 봐 주세요.")
+            : "이 종목은 지금 포착된 짝이 없어요 — 이평선만 참고용으로 봐 주세요."));
       return;
     }
     var tf = Number(MF.tf);
@@ -3896,7 +3905,9 @@
   }
 
   /* renderDetail 이 상세 HTML 을 갈아끼운 뒤 부른다.
-     기본 보기: 포착 짝(2단) → 매수 당시 짝(2단) → 단일 분봉. */
+     기본 보기: 포착 짝(2단) → 매수 당시 짝(2단) → **기본 짝 2단(마지막 짝, 처음엔 5↔3)**.
+     🆕 포착도 매수도 없는 종목도 두 패널(짝 2단)로 열린다 — 한 칸만 뜨던 문제 수정.
+     단일 분봉은 위의 1·3·5…120분 버튼을 누를 때 그때 전환된다. */
   function mfMount(s){
     if (!s || !s.code) return;
     var same = (MF.code === s.code);
@@ -3904,6 +3915,8 @@
     MF.name = s.name || "";
     MF.market = s.market || "";
     MF.plan = mfPlan(s);
+    MF.data = null;
+    MF.data2 = null;
     if (!same){
       MF.cache = {};
       MF.trades = [];
@@ -3915,32 +3928,22 @@
     }
     MF.tfsNext = "";
     mfBind();
+    MF.pairAuto = false;
     var pr = mfPlanPair() || mfTfsPair(MF.tfsPref);
-    if (pr){
-      var hit = same ? mfCacheGet(pr[0]) : null, hit2 = same ? mfCacheGet(pr[1]) : null;
-      MF.mode = "pair"; MF.tf = pr[0]; MF.tf2 = pr[1]; MF.lastPair = [pr[0], pr[1]];
-      MF.userTf = false;
-      if (hit && hit2){
-        MF.data = hit; MF.data2 = hit2;
-        if (hit.trades && hit.trades.length) MF.trades = hit.trades;
-        mfMsg(""); mfApplyTop(); return;
-      }
-      mfSetPair(pr[0], pr[1]);
-      return;
+    if (!pr){                                     /* 🆕 포착·매수 짝이 없어도 기본 2단 */
+      pr = (MF.lastPair && mfPairSupported(MF.lastPair[0], MF.lastPair[1]))
+           ? MF.lastPair : [5, 3];
+      MF.pairAuto = true;
     }
-    var tf = (MF.plan && MF.plan.hi && MF_TFS.indexOf(Number(MF.plan.hi)) >= 0)
-             ? Number(MF.plan.hi)
-             : (MF_TFS.indexOf(Number(MF.tf)) >= 0 ? Number(MF.tf) : 5);
-    MF.mode = "single"; MF.tf = tf; MF.tf2 = 0; MF.data2 = null;
+    var hit = same ? mfCacheGet(pr[0]) : null, hit2 = same ? mfCacheGet(pr[1]) : null;
+    MF.mode = "pair"; MF.tf = pr[0]; MF.tf2 = pr[1]; MF.lastPair = [pr[0], pr[1]];
     MF.userTf = false;
-    var hit3 = same ? mfCacheGet(tf) : null;
-    if (hit3){
-      MF.data = hit3;
-      if (hit3.trades && hit3.trades.length) MF.trades = hit3.trades;
+    if (hit && hit2){
+      MF.data = hit; MF.data2 = hit2;
+      if (hit.trades && hit.trades.length) MF.trades = hit.trades;
       mfMsg(""); mfApplyTop(); return;
     }
-    MF.data = null;
-    mfLoadTop(tf);
+    mfSetPair(pr[0], pr[1]);
   }
 
   function sectionHTML(d, tfKey, open){
