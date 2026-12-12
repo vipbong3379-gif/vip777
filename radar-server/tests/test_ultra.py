@@ -1,17 +1,19 @@
 """짝선 레이더 — ⚡ 초단타 안전픽 · 🔗 도미노 연쇄 단위 테스트.
 
 사용자 요구(2026-12-11 키움 10일 검증으로 확정):
-  진입 = `10↔5`·`5↔3`·`3↔1` 중 하나라도 당일 첫 돌파 + **그 직하위 8가중 3선(11·22·55) 역배열**
+  진입 = `10↔5`·`5↔3` 중 하나라도 당일 첫 돌파 + **그 직하위 8가중 3선(11·22·55) 역배열**
         + **같은 프레임 일반 EMA(5·20·60) 역배열**
-        (10↔5→5분 · 5↔3→3분 · 3↔1→1분) + `15·30·60분` 8가중 **모두 역배열**
+        (10↔5→5분 · 5↔3→3분) + `15·30·60분` 8가중 **모두 역배열**
         + 당일 등락 **+3% 미만** + **일봉 정배열 제외** + 당일 거래대금 **3.6억↑**
+  2026-12-12 사용자 확정 — **`3↔1` 은 트리거에서 제외**(3↔1 만 돌파하면 안전픽 아님).
   배지 = 카드마다 `🔗 연쇄 N/4` (10↔5·15↔10·30↔15·60↔30 중 몇 개 붙었나)
 
 검증 항목
  a) htf_align: 상승 봉열 = fwd · 하락 봉열 = rev · 널뛰기 = mix · 55봉 미만 = None
  b) domino_count: 붙은 상위 TF 개수(0~4)와 목록(10↔5 → 60↔30 순)
  c) ultra_safe_ok 조합 — 트리거·HTF 역배열·등락 +3%·일봉 배열·거래대금 경계
- c-2) 직하위 8가중 3선 역배열 — 10↔5→5분 · 5↔3→3분 · 3↔1→1분, 정/혼/판정 불가 차단 · OR
+ c-2) 직하위 8가중 3선 역배열 — 10↔5→5분 · 5↔3→3분, 정/혼/판정 불가 차단 · OR
+ c-2b) `3↔1` 만 돌파한 경우는 1분봉 배열이 완벽해도 **차단** (트리거 제외 회귀 테스트)
  c-3) 일반 EMA(5·20·60) — bear/bull/mix/None · 단순평균 씨앗
  c-4) 직하위 EMA 역배열까지 둘 다 만족해야 통과 (8가중만 역배열이면 차단)
  d) analyze()/_run_plan 결과마다 htf_align 이 실린다 (9개 TF 전부)
@@ -123,8 +125,9 @@ def test_ultra_safe_matrix():
     full = _htf(*engine.ULTRA_HTF_TFS)
     # ① 5↔3 첫 돌파 + ② 15·30·60 역배열 + ③ 등락 +1% + ④ 일봉 역배열 + ⑤ 5억
     assert ok(["5_3"], full, 1.0, "rev", 5.0) is True
-    # 3↔1 도 트리거
-    assert ok(["3_1"], full, -2.0, "mix", 3.6) is True
+    # 3↔1 은 트리거가 아니다 (2026-12-12 3↔1 제거) — 1분봉 배열이 완벽해도 차단
+    assert ok(["3_1"], full, -2.0, "mix", 3.6) is False
+    assert engine.ULTRA_TRIGGER_TFS_OLD == ("10_5", "5_3", "3_1")
     # 10↔5 도 트리거 (2026-12-11 키움 10일 검증으로 추가)
     assert ok(["10_5"], full, 1.0, "rev", 5.0) is True
     # ① 트리거가 아닌 짝만 있으면 제외 (15↔10·30↔15·60↔30)
@@ -153,11 +156,11 @@ def test_ultra_safe_matrix():
 
 # ------------------------------------------------- c-2) 직하위 3선 역배열
 def test_ultra_trigger_sub_frame():
-    """10↔5 → 5분 · 5↔3 → 3분 · 3↔1 → 1분 의 3선(11·22·55) 역배열이 함께 필요하다."""
+    """10↔5 → 5분 · 5↔3 → 3분 의 3선(11·22·55) 역배열이 함께 필요하다."""
     ok = _ok
     full = _htf(*engine.ULTRA_HTF_TFS)
-    assert engine.ULTRA_TRIGGER_TFS == ("10_5", "5_3", "3_1")
-    assert engine.ULTRA_SUB_TF == {"10_5": "m5", "5_3": "m3", "3_1": "m1"}
+    assert engine.ULTRA_TRIGGER_TFS == ("10_5", "5_3")
+    assert engine.ULTRA_SUB_TF == {"10_5": "m5", "5_3": "m3"}
 
     # ① 10↔5 첫 돌파 + 5분 역배열 → 통과
     assert ok(["10_5"], full, 1.0, "rev", 5.0) is True
@@ -175,15 +178,17 @@ def test_ultra_trigger_sub_frame():
               1.0, "rev", 5.0) is False
     assert ok(["5_3"], _htf(*engine.ULTRA_HTF_TFS, sub={"m5": "rev"}),
               1.0, "rev", 5.0) is True          # 5분이 rev 라도 5↔3 의 기준은 3분
-    # 3↔1 은 1분
+    # ③-b 3↔1 만 돌파 — 1분봉 배열(m1)이 역배열이어도 트리거가 아니라서 차단
+    assert ok(["3_1"], full, 1.0, "rev", 5.0) is False
     assert ok(["3_1"], _htf(*engine.ULTRA_HTF_TFS, sub={"m1": "mix"}),
               1.0, "rev", 5.0) is False
-    assert ok(["3_1"], full, 1.0, "rev", 5.0) is True
+    assert engine.ultra_trigger_ok(["3_1"], full) == []
+    assert engine.ultra_trigger_parts(["3_1"], full) == []
 
-    # ④ 세 쌍이 함께 잡혔을 때 — 하나만 직하위 역배열이어도 통과 (OR)
-    h = _htf(*engine.ULTRA_HTF_TFS, sub={"m5": "fwd", "m3": "fwd"})
-    assert ok(["10_5", "5_3", "3_1"], h, 1.0, "rev", 5.0) is True
-    assert engine.ultra_trigger_ok(["10_5", "5_3", "3_1"], h) == ["3_1"]
+    # ④ 두 쌍이 함께 잡혔을 때 — 하나만 직하위 역배열이어도 통과 (OR)
+    h = _htf(*engine.ULTRA_HTF_TFS, sub={"m5": "fwd", "m3": "rev"})
+    assert ok(["10_5", "5_3"], h, 1.0, "rev", 5.0) is True
+    assert engine.ultra_trigger_ok(["10_5", "5_3"], h) == ["5_3"]
 
     # ⑤ 상위 15·30·60 역배열은 여전히 필수
     assert ok(["10_5"], _htf("30_15", "60_30"), 1.0, "rev", 5.0) is False
@@ -198,7 +203,7 @@ def test_ultra_trigger_sub_frame():
     assert m["e5"] == engine.EMA_BEAR and m["e3"] == engine.EMA_BEAR
     assert m["e1"] == engine.EMA_BEAR
     assert engine.htf_map({"tf_10_5": {"htf_align": "mix"}})["m5"] is None
-    print("  ✓ (c-2) 10↔5→5분 · 5↔3→3분 · 3↔1→1분 직하위 3선 역배열 · 정/혼/불가 차단")
+    print("  ✓ (c-2) 10↔5→5분 · 5↔3→3분 직하위 3선 역배열 · 정/혼/불가 차단 · 3↔1 차단")
 
 
 # ------------------------------------------------- c-3) 직하위 EMA(5·20·60) 역배열
@@ -227,7 +232,7 @@ def test_ultra_trigger_ema_sub_frame():
     """직하위 8가중 3선이 역배열이어도 EMA(5·20·60)가 역배열이 아니면 차단, 둘 다면 통과."""
     ok = _ok
     full = _htf(*engine.ULTRA_HTF_TFS)
-    assert engine.ULTRA_SUB_EMA == {"10_5": "e5", "5_3": "e3", "3_1": "e1"}
+    assert engine.ULTRA_SUB_EMA == {"10_5": "e5", "5_3": "e3"}
 
     # ① 둘 다 역배열 → 통과
     assert ok(["10_5"], full, 1.0, "rev", 5.0) is True
@@ -245,12 +250,13 @@ def test_ultra_trigger_ema_sub_frame():
               1.0, "rev", 5.0) is False
     assert ok(["5_3"], _htf(*engine.ULTRA_HTF_TFS, ema={"e5": engine.EMA_MIX}),
               1.0, "rev", 5.0) is True
-    assert ok(["3_1"], _htf(*engine.ULTRA_HTF_TFS, ema={"e1": engine.EMA_MIX}),
+    # ④-b 3↔1 은 트리거가 아니다 (EMA(e1) 가 역배열이어도 무관)
+    assert ok(["3_1"], _htf(*engine.ULTRA_HTF_TFS, ema={"e1": engine.EMA_BEAR}),
               1.0, "rev", 5.0) is False
-    # ⑤ 세 쌍 중 하나만 둘 다 만족해도 통과 (OR)
-    h = _htf(*engine.ULTRA_HTF_TFS, ema={"e5": engine.EMA_BULL, "e1": engine.EMA_BULL})
-    assert ok(["10_5", "5_3", "3_1"], h, 1.0, "rev", 5.0) is True
-    assert engine.ultra_trigger_ok(["10_5", "5_3", "3_1"], h) == ["5_3"]
+    # ⑤ 두 쌍 중 하나만 둘 다 만족해도 통과 (OR)
+    h = _htf(*engine.ULTRA_HTF_TFS, ema={"e5": engine.EMA_BULL, "e3": engine.EMA_BEAR})
+    assert ok(["10_5", "5_3"], h, 1.0, "rev", 5.0) is True
+    assert engine.ultra_trigger_ok(["10_5", "5_3"], h) == ["5_3"]
     # ⑥ 제외 사유를 위한 내역 — 어느 쪽에서 막혔는지 보인다
     parts = engine.ultra_trigger_parts(["10_5"], _htf(*engine.ULTRA_HTF_TFS,
                                                       ema={"e5": engine.EMA_MIX}))
@@ -296,7 +302,7 @@ def _ultra_res(tfs=("5_3",), htf_rev=engine.ULTRA_HTF_TFS, daily="rev",
     for key, lab, _h, _l in engine.TF_SPECS:
         align = engine.ALIGN_REV if lab in htf_rev else None
         res[key] = {"tf": lab, "htf_align": align,
-                    # 트리거 짝의 직하위 프레임(10↔5→5분·5↔3→3분·3↔1→1분) 3선 역배열
+                    # 트리거 짝의 직하위 프레임(10↔5→5분·5↔3→3분) 3선 역배열
                     "htf_align_low": (engine.ALIGN_REV
                                       if lab in tfs and lab in engine.ULTRA_SUB_TF else None),
                     # 같은 프레임의 일반 EMA(5·20·60) 역배열

@@ -1603,13 +1603,29 @@ def test_trigger_10_5_and_lower_frame_reason():
     j = trader.judge(r2)
     assert j["ultra"] is False
     assert "5분 정배열" in trader._skip_reason(r2, j), trader._skip_reason(r2, j)
-    # ③ 트리거가 아예 없으면 문구도 새 트리거 3종
+    # ③ 트리거가 아예 없으면 문구도 새 트리거 2종
     r3 = ultra_res()
     for key in ("tf_5_3", "tf_10_5", "tf_3_1"):
         r3[key] = {"hits": [], "htf_align": "rev", "htf_align_low": "rev",
                    "ema_align_low": "bear"}
-    assert trader._skip_reason(r3, trader.judge(r3)) == "10↔5·5↔3·3↔1 미돌파"
-    print("  ✓ 10↔5 트리거 매수 · 직하위 5분 정배열 차단 사유 · 미돌파 문구")
+    assert trader._skip_reason(r3, trader.judge(r3)) == "10↔5·5↔3 미돌파"
+    # ④ 3↔1 만 돌파해도 트리거가 아니다 (2026-12-12 3↔1 제거) — 진입하지 않는다
+    fresh()
+    r4 = ultra_res()
+    for key in ("tf_5_3", "tf_10_5"):
+        r4[key] = {"hits": [], "htf_align": "rev", "htf_align_low": "rev",
+                   "ema_align_low": "bear"}
+    r4["tf_3_1"] = {"hits": [{"n": 11, "n2": 33}], "htf_align": "rev",
+                    "htf_align_low": "rev", "ema_align_low": "bear"}
+    j4 = trader.judge(r4)
+    assert j4["ultra"] is False, j4
+    assert trader._skip_reason(r4, j4) == "10↔5·5↔3 미돌파", trader._skip_reason(r4, j4)
+    trader._candidates_fn = lambda: [cand("000001")]
+    trader._scan_fn = lambda code, market: r4
+    trader._price_fn = lambda code, market=None: 10000
+    on()
+    assert trader._buy_pass(at(9, 30)) == [], "3↔1 단독 돌파로는 매수하지 않는다"
+    print("  ✓ 10↔5 트리거 매수 · 직하위 5분 정배열 차단 사유 · 미돌파 문구 · 3↔1 단독 차단")
 
 
 def test_lower_frame_ema_reason():
