@@ -1824,6 +1824,12 @@ def api_chart():
         return jsonify(ok=False, code=code, name=name,
                        error=f"{tf}분봉을 받지 못했어요: {e}"[:180]), 200
     out.update(ok=True, name=name or code)
+    # 🆕 ▲ 매수 · ▼ 청산 마커 — 자동매매 보유/체결 기록이 있으면 함께 보낸다
+    try:
+        out["trades"] = trader.trades_for(code)
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("chart trades %s 실패: %s", code, e)
+        out["trades"] = []
     return jsonify(out)
 
 

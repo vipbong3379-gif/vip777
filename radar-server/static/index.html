@@ -487,6 +487,28 @@
   .mfnote{font-size:10px; color:var(--dim); margin:3px 2px 0; line-height:1.45}
   .mfnote button{border:0; background:none; color:var(--ok); font-family:inherit; font-size:10px;
     font-weight:800; padding:0 1px; cursor:pointer; text-decoration:underline}
+  /* 🆕 짝 2단 · ▲ 매수 ▼ 청산 라벨 */
+  .mfpchips{display:flex; gap:3px; flex-wrap:wrap}
+  .mfpchip{border:1px solid var(--line2); background:var(--panel); color:var(--muted); font-family:inherit;
+    font-size:10px; font-weight:800; padding:4px 7px; border-radius:7px; cursor:pointer; letter-spacing:-.02em}
+  .mfpchip[aria-pressed="true"]{background:#ff7a1a; border-color:#ff7a1a; color:#fff}
+  .mftog.mfpairog i.p2{display:inline-block; width:10px; height:8px; border-top:2px solid currentColor;
+    border-bottom:2px solid currentColor; margin-right:4px; vertical-align:-1px; background:none; border-radius:0}
+  .mftog.mfpairog[aria-pressed="true"]{background:#2ee6a8; border-color:#2ee6a8; color:#101010}
+  .mfpan{position:relative}
+  .mfpan[hidden]{display:none}
+  .mfpan + .mfpan{border-top:1px solid var(--line2)}
+  .mftag{position:absolute; left:7px; top:22px; font:800 8px/1 'JetBrains Mono',ui-monospace,monospace;
+    color:#4b5b70; background:rgba(255,255,255,.9); border:1px solid #dbe3ec; border-radius:4px;
+    padding:2px 4px; pointer-events:none; letter-spacing:-.02em; z-index:1}
+  .mfmkbar{display:flex; gap:9px; align-items:center; margin:5px 2px 0; font-size:9.5px; color:var(--muted)}
+  .mfmkbar b{font-weight:900}
+  .mfmkbar .rt{margin-left:auto; color:var(--dim)}
+  .cdgo{display:inline-block; margin-left:5px; font-size:8.5px; font-weight:800; color:var(--ok);
+    border:1px solid rgba(46,230,168,.45); background:rgba(46,230,168,.12); border-radius:5px;
+    padding:0 4px; vertical-align:1px; white-space:nowrap; flex:0 0 auto}
+  .logrow.link{cursor:pointer}
+  .logrow.link:active{background:var(--panel2)}
   .note{font-size:11px; color:var(--muted); background:var(--panel); border:1px solid var(--line);
     border-radius:10px; padding:8px 10px; line-height:1.5}
   .loading{padding:40px 10px; text-align:center; color:var(--muted); font-size:13px}
@@ -2429,12 +2451,13 @@
     return out;
   }
 
-  function openDetail(code, market){
+  function openDetail(code, market, tfs){
     $("sheet").className = "sheet on";
     $("sheet").setAttribute("aria-hidden", "false");
     $("sheet-title").textContent = "불러오는 중…";
     $("sheet-sub").textContent = code || "";
     $("sheet-body").innerHTML = '<div class="loading"><span class="dotspin"></span>9개 타임프레임 짝선 전부 계산하는 중이에요</div>';
+    MF.tfsNext = tfs || "";       /* 포착·매수 당시 짝(예: 10_5) → 분봉 차트 기본 2단 */
     D = { stock: null, tf: null, pairs: {}, cached: false,
           viewHi: D.viewHi || freshView(), viewLo: D.viewLo || freshView() };
     var today = todayStr();
@@ -2621,9 +2644,13 @@
   }
 
   /* ================= 📈 분봉 차트 — 8가중 이평 11~99·111~555 + EMA 5·20·60 =================
-     상세 시트(포착 카드·보유 종목·검색) 안에서 종목 하나의 분봉을 캔들 + 이평 17선으로 그린다.
-     값은 서버 /api/chart 가 engine.WeightedMA 로 계산한 것을 그대로 쓰므로 판정과 100% 같다. */
+     상세 시트(포착 카드·보유 종목·거래 내역) 안에서 종목 하나의 분봉을 캔들 + 이평 17선으로 그린다.
+     값은 서버 /api/chart 가 engine.WeightedMA 로 계산한 것을 그대로 쓰므로 판정과 100% 같다.
+
+     🆕 짝 2단 — 위(상위 분봉) + 아래(하위 분봉) 두 패널이 **같은 시간 창**을 함께 본다.
+     🆕 ▲ 매수 / ▼ 청산 / 포착 마커 — 라벨은 캔들을 절대 가리키지 않는 상·하단 빈 띠에만 놓는다. */
   var MF_TFS = [1, 3, 5, 10, 15, 30, 60];
+  var MF_PAIRS = [[10, 5], [5, 3], [15, 10], [30, 15], [60, 30]];   /* 위 ↔ 아래 */
   var MF_SHORT = [11, 22, 33, 44, 55, 66, 77, 88, 99];
   var MF_LONG = [111, 222, 333, 444, 555];
   var MF_EMAS = [5, 20, 60];
@@ -2631,11 +2658,17 @@
                   66: "#1b2430", 77: "#0aa3c2", 88: "#8b97a8", 99: "#ef6c1a",
                   111: "#e5343f", 222: "#2563eb", 333: "#128a4b", 444: "#d3a000", 555: "#8b3fd9"};
   var MF_ECOLOR = {5: "#d63384", 20: "#00897b", 60: "#5a6b80"};
-  var MF_LIMIT = 300, MF_H = 250, MF_ZMIN = 20;
+  var MF_LIMIT = 300, MF_H = 250, MF_H2 = 232, MF_ZMIN = 20;
+  var MF_BAND = 12;                     /* 마커 라벨이 들어가는 위·아래 빈 띠 높이(px) */
+  var MF_MK = {pick: "#ff7a1a", buy: "#e0344a", sell: "#2b6cd4"};
   var MF = {code: "", name: "", market: "", tf: 5, data: null, cache: {}, req: 0,
+            mode: "single", tf2: 0, data2: null, req2: 0, lastPair: [5, 3],
+            trades: [], tfsPref: "", tfsNext: "", userTf: false,
             show: {short: true, long: true, ema: true},
             view: {count: 90, start: null}, x: null, tmap: null,
-            plan: null, marks: [], err: "", drag: null, pinch: null};
+            plan: null, err: "", drag: null, pinch: null};
+
+  function mfPanelH(){ return (MF.mode === "pair" && MF.tf2) ? MF_H2 : MF_H; }
 
   /* 상세 종목 데이터에서 '가장 먼저 볼 포착' — 오늘 첫 돌파 중 가장 짧은 상위봉 우선 */
   function mfPlan(s){
@@ -2686,6 +2719,18 @@
       h += '<button type="button" data-mftf="' + tf + '" aria-pressed="false">' + tf + '분</button>';
     });
     h += '</div></div>' +
+      /* 🆕 짝 2단 — 위·아래 두 분봉을 같은 시간 창으로 */
+      '<div class="mfbar mfpairbar" id="mfpairs">' +
+        '<button type="button" class="mftog mfpairog" data-mfpair="toggle" aria-pressed="false"' +
+          ' title="위(상위)·아래(하위) 두 분봉을 같은 시간 창으로 봅니다"><i class="p2"></i>짝 2단</button>' +
+        '<span class="mfpchips">' +
+        MF_PAIRS.map(function(pr){
+          return '<button type="button" class="mfpchip" data-mfpair="' + pr[0] + '_' + pr[1] + '"' +
+                 ' aria-pressed="false" title="위 ' + pr[0] + '분봉 · 아래 ' + pr[1] + '분봉">' +
+                 pr[0] + '↔' + pr[1] + '</button>';
+        }).join("") +
+        '</span>' +
+      '</div>' +
       '<div class="mfbar" id="mftogs">' +
         '<button type="button" class="mftog" data-mfg="short" aria-pressed="true">' +
           '<i style="background:' + MF_COLOR[11] + '"></i>단기 9선</button>' +
@@ -2700,12 +2745,21 @@
           '<button type="button" data-mfz="all">전체</button>' +
           '<span class="num" id="mfzcnt"></span></span>' +
       '</div>' +
-      '<div class="mfbox" id="mfbox"><canvas id="mfcv" aria-label="분봉 차트"></canvas>' +
+      '<div class="mfbox" id="mfbox">' +
+        '<div class="mfpan" id="mfpan1"><span class="mftag" id="mftag1"></span>' +
+          '<canvas id="mfcv" aria-label="분봉 차트"></canvas></div>' +
+        '<div class="mfpan" id="mfpan2" hidden><span class="mftag" id="mftag2"></span>' +
+          '<canvas id="mfcv2" aria-label="하위 분봉 차트"></canvas></div>' +
         '<div class="mfmsg" id="mfmsg">차트를 불러오는 중…</div></div>' +
+      '<div class="mfmkbar" id="mfmkbar">' +
+        '<span><b style="color:' + MF_MK.buy + '">▲</b> 매수</span>' +
+        '<span><b style="color:' + MF_MK.sell + '">▼</b> 청산</span>' +
+        '<span><b style="color:' + MF_MK.pick + '">┆</b> 포착</span>' +
+        '<span class="rt" id="mftradehint"></span></div>' +
       '<div class="mflegend" id="mflegend">' + mfLegendHTML() + '</div>' +
       '<div class="mfstat num" id="mfstat"></div>' +
       '<div class="mfnote" id="mfnote"></div>' +
-      '<div class="hint">차트를 <b>좌우로 끌면</b> 이동, <b>두 손가락</b>으로 확대·축소, ' +
+      '<div class="hint" id="mfhint2">차트를 <b>좌우로 끌면</b> 이동, <b>두 손가락</b>으로 확대·축소, ' +
         '<b>누르면</b> 그 봉의 시·고·저·종과 이평 값이 보입니다.</div>' +
       '</div>';
     return h;
@@ -2726,56 +2780,115 @@
 
   function mfDefaultCount(n){ return Math.max(MF_ZMIN, Math.min(n, 60)); }
 
-  function mfLoad(tf, fresh){
-    if (!MF.code) return;
-    tf = Number(tf) || 5;
-    MF.tf = tf;
-    mfMarks();
-    mfSyncUI();
+  function mfPairSupported(hi, lo){
+    for (var i = 0; i < MF_PAIRS.length; i++)
+      if (MF_PAIRS[i][0] === Number(hi) && MF_PAIRS[i][1] === Number(lo)) return true;
+    return false;
+  }
+
+  /* "10_5,5_3" 같은 tfs 문자열 → 짝 2단 후보 [10,5] */
+  function mfTfsPair(str){
+    var parts = String(str || "").split(",");
+    for (var i = 0; i < parts.length; i++){
+      var m = /^(\d+)_(\d+)$/.exec(parts[i].trim());
+      if (m && mfPairSupported(Number(m[1]), Number(m[2]))) return [Number(m[1]), Number(m[2])];
+    }
+    return null;
+  }
+
+  function mfPlanPair(){
+    var p = MF.plan;
+    if (!p || !p.hi || !p.lo) return null;
+    var hi = Number(p.hi), lo = Number(p.lo);
+    return mfPairSupported(hi, lo) ? [hi, lo] : null;
+  }
+
+  function mfTradesPair(){
+    var best = null;
+    (MF.trades || []).forEach(function(t){           /* 로그는 오래된 것부터 → 마지막이 최근 */
+      var pr = mfTfsPair(t && t.tfs);
+      if (pr) best = pr;
+    });
+    return best;
+  }
+
+  /* 차트 한 장 받기 — 상위(top)는 MF.data, 하위는 MF.data2 로 */
+  function mfFetch(tf, fresh, cb){
     var hit = fresh ? null : mfCacheGet(tf);
-    if (hit){ mfApply(hit); return; }
-    var my = ++MF.req;
-    MF.err = "";
-    mfMsg('<span class="dotspin"></span>' + tf + '분봉 불러오는 중…');
+    if (hit){ cb(hit); return; }
     api("GET", "chart?code=" + encodeURIComponent(MF.code) + "&tf=" + tf +
         "&limit=" + MF_LIMIT + "&market=" + encodeURIComponent(MF.market || ""))
       .then(function(d){
-        if (my !== MF.req) return;
-        if (!d || !d.ok || !d.c || !d.c.length){
-          MF.data = null;
-          MF.err = (d && d.error) || "차트를 받지 못했어요";
-          mfMsg(esc(MF.err));
-          mfSyncUI(); mfStat();
-          return;
-        }
+        if (!d || !d.ok || !d.c || !d.c.length){ cb(null, (d && d.error) || "차트를 받지 못했어요"); return; }
         MF.cache[String(tf)] = {at: Date.now(), d: d};
-        mfApply(d);
+        cb(d);
       })
-      .catch(function(e){
-        if (my !== MF.req) return;
-        MF.data = null;
-        MF.err = (e && e.message) || "차트를 받지 못했어요";
-        mfMsg(esc(MF.err));
-        mfSyncUI(); mfStat();
-      });
+      .catch(function(e){ cb(null, (e && e.message) || "차트를 받지 못했어요"); });
   }
 
-  function mfApply(d){
-    MF.data = d;
-    MF.err = "";
+  function mfLoadTop(tf, fresh){
+    if (!MF.code) return;
+    tf = Number(tf) || 5;
+    var my = ++MF.req;
+    var hit = fresh ? null : mfCacheGet(tf);
+    if (hit){
+      if (hit.trades && hit.trades.length) MF.trades = hit.trades;
+      MF.data = hit; mfApplyTop(); return;
+    }
+    MF.data = null;
+    mfMsg('<span class="dotspin"></span>' + tf + '분봉 불러오는 중…');
+    mfFetch(tf, true, function(d, err){
+      if (my !== MF.req || Number(MF.tf) !== tf) return;
+      if (!d){
+        MF.err = err || "차트를 받지 못했어요";
+        mfMsg(esc(MF.err)); mfSyncUI(); mfStat();
+        return;
+      }
+      if (d.trades && d.trades.length) MF.trades = d.trades;
+      MF.data = d;
+      mfApplyTop();
+      mfMaybePairFromTrades();
+    });
+  }
+
+  function mfLoadLow(tf2, fresh){
+    if (!MF.code || !tf2) return;
+    tf2 = Number(tf2) || 3;
+    var my = ++MF.req2;
+    var hit = fresh ? null : mfCacheGet(tf2);
+    if (hit){
+      if (hit.trades && hit.trades.length && !(MF.trades || []).length) MF.trades = hit.trades;
+      MF.data2 = hit; mfApplyLow(); return;
+    }
+    MF.data2 = null;
+    mfFetch(tf2, true, function(d, err){
+      if (my !== MF.req2 || Number(MF.tf2) !== tf2 || MF.mode !== "pair") return;
+      if (!d){ MF.err = err || ""; MF.data2 = null; mfDraw(); mfStat(); return; }
+      if (d.trades && d.trades.length && !(MF.trades || []).length) MF.trades = d.trades;
+      MF.data2 = d;
+      mfApplyLow();
+    });
+  }
+
+  function mfApplyTop(){
+    var d = MF.data;
+    if (!d) return;
     MF.x = null;
     var n = (d.c || []).length;
     MF.view = {count: mfDefaultCount(n), start: null};
     MF.tmap = {};
     for (var i = 0; i < n; i++) MF.tmap[d.t[i]] = i;
-    mfMarks();
-    /* 포착 시각이 기본 화면(최근 봉) 밖이면 그 순간이 보이게 옮겨 놓는다 */
-    if (MF.marks.length){
-      var mi = MF.tmap[MF.marks[0].t];
-      var cnt = MF.view.count;
-      if (mi != null && mi < n - cnt + 1){
-        MF.view.start = Math.max(0, Math.min(n - cnt, mi - cnt * 0.7));
-      }
+    /* 🆕 마커(포착 · ▲ 매수 · ▼ 청산)가 다 보이게 — 거래 기록이 있으면 거래가 우선 */
+    var mk0 = mfPanelMarks({data: d, tf: Number(MF.tf), top: true}, 0, n);
+    if (mk0.length){
+      var first = mk0[0].idx, last = mk0[mk0.length - 1].idx;
+      var need = (last - first) + 1;
+      var cnt0 = Math.max(MF.view.count, Math.round(need * 1.5) + 6);
+      cnt0 = Math.max(MF_ZMIN, Math.min(n, cnt0));
+      var maxStart0 = Math.max(0, n - cnt0);
+      var pad0 = Math.max(2, (cnt0 - need) / 2);
+      MF.view.count = cnt0;
+      MF.view.start = Math.max(0, Math.min(maxStart0, first - pad0));
     }
     mfMsg("");
     mfSyncUI();
@@ -2783,14 +2896,76 @@
     mfStat();
   }
 
-  function mfMarks(){
-    MF.marks = [];
-    var p = MF.plan;
-    if (!p) return;
-    if (Number(p.hi) === Number(MF.tf) && p.bt) MF.marks.push({t: p.bt, label: "포착"});
-    if (Number(p.lo) === Number(MF.tf)){
-      (p.mark || []).forEach(function(t){ if (t) MF.marks.push({t: t, label: "짝"}); });
+  function mfApplyLow(){
+    mfMsg("");
+    mfSyncUI();
+    mfDraw();
+    mfStat();
+  }
+
+  /* 단일 보기 — 위 패널 하나 */
+  function mfLoad(tf, fresh){
+    if (!MF.code) return;
+    tf = Number(tf) || 5;
+    MF.mode = "single";
+    MF.tf = tf;
+    MF.tf2 = 0;
+    MF.data2 = null;
+    mfSyncUI();
+    mfShowPanels();
+    mfLoadTop(tf, fresh);
+  }
+
+  /* 짝 2단 — 위 hi · 아래 lo */
+  function mfSetPair(hi, lo, fresh){
+    if (!MF.code) return;
+    hi = Number(hi) || 5; lo = Number(lo) || 3;
+    var sameTop = (Number(MF.tf) === hi && MF.data);
+    MF.mode = "pair"; MF.tf = hi; MF.tf2 = lo; MF.lastPair = [hi, lo];
+    mfSyncUI();
+    mfShowPanels();
+    if (sameTop){ mfDraw(); mfStat(); }
+    else mfLoadTop(hi, fresh);
+    mfLoadLow(lo, fresh);
+  }
+
+  function mfTogglePair(){
+    if (MF.mode === "pair"){
+      MF.mode = "single"; MF.tf2 = 0; MF.data2 = null;
+      mfSyncUI(); mfShowPanels(); mfDraw(); mfStat();
+      return;
     }
+    var pr = mfPlanPair() || mfTradesPair() || MF.lastPair || [5, 3];
+    mfSetPair(pr[0], pr[1]);
+  }
+
+  /* 포착 짝이 없고 매수·청산 기록이 있으면 그 거래의 짝으로 2단을 열어 준다
+     (사용자가 직접 분봉 버튼을 누른 뒤에는 건드리지 않는다) */
+  function mfMaybePairFromTrades(){
+    if (MF.mode === "pair" || MF.userTf || mfPlanPair()) return;
+    var pr = mfTradesPair();
+    if (pr) mfSetPair(pr[0], pr[1]);
+  }
+
+  function mfPickMark(){
+    var p = MF.plan;
+    if (!p || !p.bt) return null;
+    return {tf: Number(p.hi), t: p.bt, n: p.n, n2: p.n2};
+  }
+
+  function mfShowPanels(){
+    var p2 = $("mfpan2");
+    if (p2) p2.hidden = !(MF.mode === "pair" && MF.tf2);
+    var H = mfPanelH();
+    var c1 = $("mfcv"), c2 = $("mfcv2");
+    if (c1) c1.style.height = H + "px";
+    if (c2) c2.style.height = H + "px";
+  }
+
+  function mfCountTrades(){
+    var b = 0, s = 0;
+    (MF.trades || []).forEach(function(t){ if (t.buy_ts) b++; if (t.sell_ts) s++; });
+    return {buy: b, sell: s};
   }
 
   function mfSyncUI(){
@@ -2798,14 +2973,25 @@
     for (var i = 0; i < bs.length; i++){
       var t = Number(bs[i].getAttribute("data-mftf"));
       bs[i].setAttribute("aria-pressed", t === Number(MF.tf) ? "true" : "false");
-      var isPair = MF.plan && Number(MF.plan.lo) === t && Number(MF.plan.hi) !== t;
-      bs[i].className = isPair ? "pair" : "";
-      bs[i].title = isPair ? "포착 짝의 하위 분봉" : "";
+      var isLow = (MF.mode === "pair" && Number(MF.tf2) === t);
+      bs[i].className = isLow ? "pair" : "";
+      bs[i].title = isLow ? "지금 아래 패널의 하위 분봉" : "";
+    }
+    var pb = $("mfpairs") ? $("mfpairs").querySelectorAll("button") : [];
+    for (var j = 0; j < pb.length; j++){
+      var v = pb[j].getAttribute("data-mfpair"), on = false;
+      if (v === "toggle") on = (MF.mode === "pair");
+      else {
+        var mm = /^(\d+)_(\d+)$/.exec(v || "");
+        on = !!(mm && MF.mode === "pair" &&
+                Number(mm[1]) === Number(MF.tf) && Number(mm[2]) === Number(MF.tf2));
+      }
+      pb[j].setAttribute("aria-pressed", on ? "true" : "false");
     }
     var ts = $("mftogs") ? $("mftogs").querySelectorAll("button[data-mfg]") : [];
-    for (var j = 0; j < ts.length; j++){
-      var g = ts[j].getAttribute("data-mfg");
-      ts[j].setAttribute("aria-pressed", MF.show[g] ? "true" : "false");
+    for (var k2 = 0; k2 < ts.length; k2++){
+      var g2 = ts[k2].getAttribute("data-mfg");
+      ts[k2].setAttribute("aria-pressed", MF.show[g2] ? "true" : "false");
     }
     var lgs = $("mflegend") ? $("mflegend").querySelectorAll(".lg") : [];
     for (var k = 0; k < lgs.length; k++){
@@ -2819,10 +3005,26 @@
         zc.textContent = Math.round(w.count) + "/" + d.c.length + "봉";
       } else zc.textContent = "";
     }
+    var t1 = $("mftag1");
+    if (t1) t1.textContent = Number(MF.tf) + "분봉" + (MF.mode === "pair" ? " · 위" : "");
+    var t2 = $("mftag2");
+    if (t2) t2.textContent = (MF.mode === "pair" && MF.tf2) ? Number(MF.tf2) + "분봉 · 아래" : "";
+    var th = $("mftradehint");
+    if (th){
+      var n = mfCountTrades();
+      th.textContent = (n.buy || n.sell) ? ("자동매매 매수 " + n.buy + " · 청산 " + n.sell) : "";
+    }
     var hint = $("mfhint");
     if (hint){
       var p = MF.plan;
-      hint.textContent = p ? (p.hi + "↔" + p.lo + " 포착" + (p.bt ? " " + p.bt.slice(6) : "")) : "";
+      var pairTf = (MF.mode === "pair" && MF.tf2) ? (MF.tf + "↔" + MF.tf2) : "";
+      if (p){
+        var samePair = pairTf && Number(p.hi) === Number(MF.tf) && Number(p.lo) === Number(MF.tf2);
+        hint.textContent = (pairTf && !samePair ? pairTf + " · " : "") + p.hi + "↔" + p.lo +
+          " 포착" + (p.bt ? " " + p.bt.slice(6) : "");
+      } else {
+        hint.textContent = pairTf;
+      }
     }
     mfNote();
   }
@@ -2830,23 +3032,27 @@
   function mfNote(){
     var el = $("mfnote");
     if (!el) return;
-    var p = MF.plan;
+    var p = MF.plan, pair = (MF.mode === "pair" && MF.tf2);
+    var pairTxt = pair ? ("위 <b>" + MF.tf + "분봉</b> · 아래 <b>" + MF.tf2 + "분봉</b>이 같은 시간 창을 봅니다. ") : "";
     if (!p){
-      el.innerHTML = "이 종목은 지금 포착된 짝이 없어요 — 이평선만 참고용으로 봐 주세요.";
+      var tp = mfTradesPair();
+      el.innerHTML = pairTxt + (tp
+        ? ("▲ 매수·▼ 청산 자리를 그 분봉에 맞춰 표시했어요.")
+        : "이 종목은 지금 포착된 짝이 없어요 — 이평선만 참고용으로 봐 주세요.");
       return;
     }
     var tf = Number(MF.tf);
     if (tf === Number(p.hi)){
-      el.innerHTML = "주황 세로선 = <b>" + esc(p.bt.slice(6)) + "</b> " + p.hi +
+      el.innerHTML = pairTxt + "주황 세로선 = <b>" + esc(p.bt.slice(6)) + "</b> " + p.hi +
         "분봉 당일 첫 돌파(" + p.n + "↔" + p.n2 + ") — 그 순간 이평선을 아래→위로 뚫었습니다.";
       return;
     }
     if (tf === Number(p.lo)){
-      el.innerHTML = "주황 세로선 = 포착 때 확인한 " + p.lo + "분봉(짝 하위봉)입니다. " +
+      el.innerHTML = pairTxt + "주황 세로선 = 포착 때 확인한 " + p.lo + "분봉(짝 하위봉)입니다. " +
         '<button type="button" data-mfjump="' + p.hi + '">' + p.hi + "분봉 돌파 보기 ›</button>";
       return;
     }
-    el.innerHTML = "포착은 <b>" + p.hi + "분봉</b>(" + p.hi + "↔" + p.lo + ")" +
+    el.innerHTML = pairTxt + "포착은 <b>" + p.hi + "분봉</b>(" + p.hi + "↔" + p.lo + ")" +
       (p.bt ? " " + esc(p.bt.slice(6)) : "") + " — " +
       '<button type="button" data-mfjump="' + p.hi + '">포착 봉 보기 ›</button>';
   }
@@ -2861,13 +3067,15 @@
     return {start: s, count: count, maxStart: maxStart};
   }
 
-  function mfGeom(){
-    var cv = $("mfcv");
+  function mfGeomOf(cv, H){
     if (!cv) return null;
     var W = Math.round(cv.clientWidth || (cv.parentNode ? cv.parentNode.clientWidth : 0) || 330);
-    return {W: W, H: MF_H, L: 4, R: 46, T: 12, B: 18,
-            pw: Math.max(20, W - 4 - 46), ph: Math.max(20, MF_H - 12 - 18)};
+    var T = 20, B = 18, L = 4, R = 46;
+    return {W: W, H: H, L: L, R: R, T: T, B: B,
+            pw: Math.max(20, W - L - R), ph: Math.max(20, H - T - B)};
   }
+
+  function mfGeom(){ return mfGeomOf($("mfcv"), mfPanelH()); }
 
   function mfSeriesList(){
     var out = [];
@@ -2888,12 +3096,146 @@
     return (d.ma || {})[s.key];
   }
 
+  /* ---------------- 시각 ↔ 봉 ---------------- */
+  function mfTsMin(s){
+    var m = /^(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})$/.exec(String(s || ""));
+    if (!m) return null;
+    return ((+m[1]) * 31 + (+m[2])) * 1440 + (+m[3]) * 60 + (+m[4]);
+  }
+  function mfGap(a, b){
+    var pa = mfTsMin(a), pb = mfTsMin(b);
+    if (pa == null || pb == null) return 1e9;
+    return Math.abs(pa - pb);
+  }
+  /* 'MM/DD HH:MM' → 가장 가까운 봉 (봉이 비는 구간이 있어도 안전) */
+  function mfNearestIdx(d, key){
+    if (!d || !d.t || !d.t.length) return -1;
+    var lo = 0, hi = d.t.length - 1;
+    if (key <= d.t[0]) return 0;
+    if (key >= d.t[hi]) return hi;
+    while (lo < hi){
+      var mid = (lo + hi) >> 1;
+      if (d.t[mid] < key) lo = mid + 1; else hi = mid;
+    }
+    if (lo > 0 && mfGap(d.t[lo - 1], key) <= mfGap(d.t[lo], key)) return lo - 1;
+    return lo;
+  }
+  function mfLowerBound(arr, key){
+    var lo = 0, hi = arr.length;
+    while (lo < hi){
+      var mid = (lo + hi) >> 1;
+      if (arr[mid] < key) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+  /* 자동매매 ISO 시각 → 그 분봉의 'MM/DD HH:MM' (분은 봉 길이로 내린다) */
+  function mfTradeTime(iso, tf){
+    var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(iso || ""));
+    if (!m) return "";
+    var hh = +m[4], mn = +m[5], step = Number(tf) || 0;
+    if (step > 1) mn = Math.floor(mn / step) * step;
+    return ("0" + m[2]).slice(-2) + "/" + ("0" + m[3]).slice(-2) + " " +
+           ("0" + hh).slice(-2) + ":" + ("0" + mn).slice(-2);
+  }
+
+  /* 하위 패널 — 상위 패널의 시간 창을 그대로 옮긴다(같은 시간 비교) */
+  function mfShareWindow(d, win, dTop){
+    var nt = dTop.c.length, n = d.c.length;
+    if (!n) return {start: 0, count: 0, maxStart: 0};
+    var a = Math.max(0, Math.min(nt - 1, Math.floor(win.start)));
+    var b = Math.max(0, Math.min(nt - 1, Math.ceil(win.start + win.count) - 1));
+    var t0 = dTop.t[a], t1 = dTop.t[b];
+    var i0 = Math.max(0, Math.min(n - 1, mfLowerBound(d.t, t0)));
+    var i1 = Math.min(n, mfLowerBound(d.t, t1 + "~"));      /* t1 봉까지 포함 */
+    if (i1 <= i0) i1 = Math.min(n, i0 + 1);
+    return {start: i0, count: i1 - i0, maxStart: Math.max(0, n - (i1 - i0))};
+  }
+
+  /* ---------------- 마커 (포착 · ▲ 매수 · ▼ 청산) ---------------- */
+  function mfMarkText(m, withPrice){
+    var hm = m.t ? String(m.t).slice(6) : "";
+    if (m.kind === "buy")
+      return "▲ 매수 " + hm + ((withPrice && m.price) ? " · " + mfPxNum(m.price) + "원" : "");
+    if (m.kind === "sell"){
+      var r = (m.ret == null || isNaN(m.ret)) ? "" :
+              " " + (Number(m.ret) > 0 ? "+" : "") + Number(m.ret).toFixed(2) + "%";
+      return "▼ 청산 " + hm + ((withPrice && m.price) ? " · " + mfPxNum(m.price) + "원" : "") +
+             (withPrice ? r : "");
+    }
+    return "포착 " + hm;
+  }
+  function mfPxNum(v){
+    var x = Number(v);
+    if (isNaN(x)) return "—";
+    return Math.abs(x) >= 1000 ? Math.round(x).toLocaleString("ko-KR") : x.toFixed(2);
+  }
+
+  function mfPanelMarks(p, i0, i1){
+    var d = p.data, t = Number(p.tf), out = [], seen = {};
+    function add(kind, key, opt){
+      if (!key) return;
+      var idx = mfNearestIdx(d, key);
+      if (idx < 0 || idx < i0 - 0.5 || idx >= i1 + 0.5) return;
+      var id = kind + "@" + idx;
+      if (seen[id]) return;
+      seen[id] = 1;
+      out.push({kind: kind, idx: idx, t: key,
+                price: (opt || {}).price, ret: (opt || {}).ret});
+    }
+    var pk = mfPickMark();
+    if (pk && t === Number(pk.tf)) add("pick", pk.t);
+    (MF.trades || []).forEach(function(tr){
+      if (tr.buy_ts) add("buy", mfTradeTime(tr.buy_ts, t), {price: tr.buy_price});
+      if (tr.sell_ts) add("sell", mfTradeTime(tr.sell_ts, t), {price: tr.sell_price, ret: tr.ret});
+    });
+    out.sort(function(a, b){ return a.idx - b.idx; });
+    return out;
+  }
+
+  /* ---------------- 그리기 ---------------- */
   function mfDraw(){
-    var cv = $("mfcv");
+    if (!MF.data || !MF.data.c || !MF.data.c.length) return;
+    mfShowPanels();
+    var win = mfView(MF.data.c.length);
+    mfPaint({id: "mfcv", data: MF.data, tf: Number(MF.tf), top: true}, win);
+    if (MF.mode === "pair" && MF.tf2){
+      if (MF.data2 && MF.data2.c && MF.data2.c.length){
+        mfPaint({id: "mfcv2", data: MF.data2, tf: Number(MF.tf2), top: false},
+                mfShareWindow(MF.data2, win, MF.data));
+      } else {
+        mfBlankPanel("mfcv2", Number(MF.tf2) + "분봉 불러오는 중…");
+      }
+    }
+  }
+
+  function mfBlankPanel(id, msg){
+    var cv = $(id);
     if (!cv) return;
-    var geo = mfGeom();
-    if (!geo) return;
-    var W = geo.W, H = geo.H;
+    var H = mfPanelH();
+    var geo = mfGeomOf(cv, H);
+    var dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    if (cv.width !== Math.round(geo.W * dpr) || cv.height !== Math.round(H * dpr)){
+      cv.width = Math.round(geo.W * dpr);
+      cv.height = Math.round(H * dpr);
+    }
+    cv.style.height = H + "px";
+    var g = cv.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = "#f7f9fc";
+    g.fillRect(0, 0, geo.W, H);
+    g.fillStyle = "#7c8ba0";
+    g.font = "700 10px 'JetBrains Mono', ui-monospace, monospace";
+    g.textAlign = "center";
+    g.fillText(msg || "", geo.W / 2, H / 2);
+  }
+
+  function mfPaint(p, win){
+    var cv = $(p.id);
+    if (!cv) return;
+    var H = mfPanelH();
+    var geo = mfGeomOf(cv, H);
+    var W = geo.W;
     var dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)){
       cv.width = Math.round(W * dpr);
@@ -2906,16 +3248,21 @@
     g.clearRect(0, 0, W, H);
     g.fillStyle = "#f7f9fc";
     g.fillRect(0, 0, W, H);
-    var d = MF.data;
-    if (!d || !d.c || !d.c.length) return;
 
-    var L = geo.L, T = geo.T, pw = geo.pw, ph = geo.ph, R = geo.R, B = geo.B;
+    var d = p.data;
+    if (!d || !d.c || !d.c.length) return;
+    var L = geo.L, T = geo.T, pw = geo.pw, ph = geo.ph, R = geo.R;
     var n = d.c.length;
-    var win = mfView(n);
     var i0 = Math.max(0, Math.floor(win.start));
     var i1 = Math.min(n, Math.ceil(win.start + win.count));
     if (i1 <= i0) i1 = Math.min(n, i0 + 1);
     var series = mfSeriesList();
+
+    /* 마커를 먼저 구해 두고 — 있으면 위·아래에 라벨 띠를 비워 둔다 */
+    var mk = mfPanelMarks(p, i0, i1);
+    var rows = mk.length > 2 ? 2 : (mk.length ? 1 : 0);
+    var band = rows * MF_BAND;
+
     var lo = Infinity, hi = -Infinity, i, k, v;
     var cLo = Infinity, cHi = -Infinity;
     for (i = i0; i < i1; i++){
@@ -2960,6 +3307,12 @@
     if (hi - lo < Math.max(1, hi * 0.002)){ hi += 1; lo -= 1; }
     var pad = (hi - lo) * 0.07;
     lo -= pad; hi += pad;
+    if (band){
+      /* 라벨 띠만큼 위·아래를 더 벌려 캔들이 띠 안으로 절대 들어오지 않게 한다 */
+      var sp0 = hi - lo;
+      var extra = sp0 * band / Math.max(8, ph - 2 * band);
+      lo -= extra; hi += extra;
+    }
     var span = hi - lo;
     function xf(idx){ return L + pw * ((idx - win.start + 0.5) / win.count); }
     function yf(val){ return T + ph * (1 - (val - lo) / span); }
@@ -2981,19 +3334,31 @@
       }
     }
 
-    /* 날짜가 바뀌는 자리 — 옅은 세로선 + 날짜 */
+    /* 날짜가 바뀌는 자리 — 옅은 세로선 + 날짜(차트 위 띠) */
+    var dayStart = [];
     var lastDay = "";
     for (i = i0; i < i1; i++){
       var day = String(d.t[i]).slice(0, 5);
       if (i > i0 && day !== lastDay){
         var dx = Math.round(xf(i - 0.5)) + 0.5;
-        g.strokeStyle = "#d6dfea"; g.lineWidth = 1;
+        g.strokeStyle = "#e2e9f1"; g.lineWidth = 1;
         g.beginPath(); g.moveTo(dx, T); g.lineTo(dx, T + ph); g.stroke();
-        g.fillStyle = "#93a1b3"; g.textAlign = "left";
-        g.fillText(day, dx + 3, T + 6);
+        dayStart.push({x: dx, lab: day});
       }
       lastDay = day;
     }
+    g.font = "700 8px 'JetBrains Mono', ui-monospace, monospace";
+    g.textAlign = "left";
+    var lastRight = -999;
+    for (k = 0; k < dayStart.length; k++){
+      var dl = dayStart[k];
+      var lw0 = g.measureText(dl.lab).width;
+      if (dl.x + 2 < lastRight + 3 || dl.x + lw0 + 3 > L + pw) continue;
+      lastRight = dl.x + lw0 + 2;
+      g.fillStyle = "#a4b0c0";
+      g.fillText(dl.lab, dl.x + 2, T - 7);
+    }
+
     /* 아래 시간 눈금 — 왼쪽·가운데·오른쪽 */
     g.font = "8.5px 'JetBrains Mono', ui-monospace, monospace";
     g.textAlign = "center";
@@ -3005,7 +3370,11 @@
                  T + ph + 10);
     }
 
-    /* 캔들 */
+    /* 캔들 — 아래 시간축·가격축으로 삐져나가지 않게 그림 영역에 가둔다 */
+    g.save();
+    g.beginPath();
+    g.rect(L, T, pw, ph);
+    g.clip();
     var bw = Math.max(1, Math.min(9, pw / win.count * 0.62));
     for (i = i0; i < i1; i++){
       var o = d.o[i], c = d.c[i], hh = d.h[i], ll = d.l[i];
@@ -3045,133 +3414,222 @@
       g.stroke();
       g.restore();
     }
-
-    /* 장기선이 화면 밖이면 아래쪽에 ▽·△ 마커로만 알린다 */
+    g.restore();          /* 캔들·이평 클립 해제 */
+    /* 장기선이 화면 밖이면 ▽·△ 마커로만 알린다 (아래 띠는 라벨이 피해 간다) */
+    var clipRow = null;
     if (clipped.length){
       g.font = "700 8.5px 'JetBrains Mono', ui-monospace, monospace";
       g.textAlign = "left";
       var mx0 = L + 3;
+      var rowY = band ? (T + ph - 11) : (T + ph - 22);   /* 라벨과 같은 줄은 피하고 아래 줄에 */
       for (k = 0; k < clipped.length; k++){
         var ct = (clipped[k].above ? "△" : "▽") + clipped[k].n;
         var cw = g.measureText(ct).width + 5;
         if (mx0 + cw > L + pw - 2) break;
-        g.fillStyle = "rgba(255,255,255,.88)";
-        g.fillRect(mx0, T + ph - 22, cw, 11);
+        g.fillStyle = "rgba(255,255,255,.9)";
+        g.fillRect(mx0, rowY, cw, 11);
         g.fillStyle = clipped[k].color;
-        g.fillText(ct, mx0 + 2, T + ph - 16);
+        g.fillText(ct, mx0 + 2, rowY + 6);
         mx0 += cw + 4;
       }
+      clipRow = {x0: L, x1: mx0};
     }
 
-    /* 🎯 포착 시점 세로 마커 */
-    if (MF.marks && MF.marks.length && MF.tmap){
-      var labPrev = -99;
-      for (k = 0; k < MF.marks.length; k++){
-        var m = MF.marks[k];
-        var mi = MF.tmap[m.t];
-        if (mi == null || mi < i0 || mi >= i1) continue;
-        var mx = xf(mi);
+    /* 🎯 포착 · ▲ 매수 · ▼ 청산 — 선은 봉 위에, 라벨은 캔들이 없는 띠에만 */
+    if (mk.length){
+      /* usedTop/usedBot[행] = 그 행에서 이미 차지한 x 구간들 */
+      var usedTop = [[[L, L + 52]]], usedBot = [[]];   /* 왼쪽 위 분봉 이름표 자리 */
+      if (clipRow) usedBot[0].push([clipRow.x0, clipRow.x1 + 2]);      var mfFree = function(list, row, x0, wpx){
+        var arr = list[row] || (list[row] = []);
+        for (var u = 0; u < arr.length; u++)
+          if (x0 < arr[u][1] + 2 && x0 + wpx > arr[u][0] - 2) return false;
+        return true;
+      };
+      var mfTake = function(list, row, x0, wpx){
+        var arr = list[row] || (list[row] = []);
+        arr.push([x0, x0 + wpx]);
+      };
+      for (k = 0; k < mk.length; k++){
+        var m = mk[k];
+        var col2 = MF_MK[m.kind] || "#7c8ba0";
+        var mx = xf(m.idx);
+        if (mx < L || mx > L + pw) continue;
+        /* 세로 점선 — 시점 표시 */
         g.save();
-        g.strokeStyle = "#ff7a1a";
-        g.lineWidth = 1.3;
-        g.setLineDash([3, 3]);
-        g.beginPath(); g.moveTo(mx, T); g.lineTo(mx, T + ph); g.stroke();
+        g.strokeStyle = col2;
+        g.globalAlpha = (m.kind === "pick") ? 0.55 : 0.34;
+        g.lineWidth = 1;
+        g.setLineDash(m.kind === "pick" ? [3, 3] : [2, 3]);
+        g.beginPath(); g.moveTo(Math.round(mx) + 0.5, T); g.lineTo(Math.round(mx) + 0.5, T + ph); g.stroke();
         g.restore();
-        var lab = m.label + " " + String(m.t).slice(6);
-        g.font = "700 8.5px 'JetBrains Mono', ui-monospace, monospace";
-        var lw = g.measureText(lab).width + 6;
-        var lx = Math.max(L + 1, Math.min(L + pw - lw, mx - lw / 2));
-        if (!(labPrev >= 0 && lx - labPrev < 34)){    /* 3분봉처럼 마커가 붙어 있으면 라벨은 하나만 */
-          g.fillStyle = "#ff7a1a";
-          g.fillRect(lx, T + 1, lw, 11);
-          g.fillStyle = "#fff";
-          g.textAlign = "left";
-          g.fillText(lab, lx + 3, T + 7);
-          labPrev = lx + lw;
+
+        /* 체결가 점 — 정확한 가격 자리 */
+        if (m.price){
+          var py = yf(m.price);
+          if (py >= T && py <= T + ph){
+            g.fillStyle = "#fff";
+            g.beginPath(); g.arc(mx, py, 3.3, 0, Math.PI * 2); g.fill();
+            g.fillStyle = col2;
+            g.beginPath(); g.arc(mx, py, 2.1, 0, Math.PI * 2); g.fill();
+          }
         }
+        /* 작은 삼각 — 캔들 고가 위 / 저가 아래 빈 자리 */
+        if (m.kind === "buy" || m.kind === "sell"){
+          var ay = (m.kind === "buy") ? yf(d.h[m.idx]) - 4 : yf(d.l[m.idx]) + 4;
+          var fits = (m.kind === "buy") ? (ay - 5 >= T + band) : (ay + 5 <= T + ph - band);
+          if (fits){
+            g.fillStyle = col2;
+            g.beginPath();
+            if (m.kind === "buy"){
+              g.moveTo(mx, ay - 4.6); g.lineTo(mx - 3.4, ay + 1.6); g.lineTo(mx + 3.4, ay + 1.6);
+            } else {
+              g.moveTo(mx, ay + 4.6); g.lineTo(mx - 3.4, ay - 1.6); g.lineTo(mx + 3.4, ay - 1.6);
+            }
+            g.closePath(); g.fill();
+          }
+        }
+        /* 라벨 — 그 x 주변 캔들이 위쪽에 몰렸으면 아래 띠, 아니면 위 띠 */
+        g.font = "700 8px 'JetBrains Mono', ui-monospace, monospace";
+        var txt = mfMarkText(m, true);
+        var wpx = g.measureText(txt).width + 7;
+        if (wpx > pw - 10){
+          txt = mfMarkText(m, false);
+          wpx = g.measureText(txt).width + 7;
+        }
+        var halfBars = Math.max(1, Math.round((wpx / 2) / Math.max(0.5, pw / win.count)));
+        var a2 = Math.max(i0, m.idx - halfBars), b2 = Math.min(i1 - 1, m.idx + halfBars);
+        var sum = 0, cnt = 0;
+        for (var q = a2; q <= b2; q++){ sum += (yf(d.h[q]) + yf(d.l[q])) / 2; cnt++; }
+        var avg = cnt ? (sum / cnt) : (T + ph / 2);
+        var side = (avg < T + ph / 2) ? "bot" : "top";     /* 캔들이 위쪽 → 라벨은 아래 */
+        var order = (side === "top") ? ["top", "bot"] : ["bot", "top"];
+        var list1 = {top: usedTop, bot: usedBot};
+        var placed = false, bx = 0, brow = 0, bside = "";
+        for (var os = 0; os < 2 && !placed; os++){
+          var sd = order[os];
+          for (var rw = 0; rw < rows && !placed; rw++){
+            var cands = [mx - wpx / 2, mx - wpx / 2 + 16, mx - wpx / 2 - 16,
+                         mx - wpx / 2 + 30, mx - wpx / 2 - 30];
+            for (var ci = 0; ci < cands.length; ci++){
+              var x0 = Math.max(L + 1, Math.min(L + pw - wpx - 1, cands[ci]));
+              if (mfFree(list1[sd], rw, x0, wpx)){
+                bx = x0; brow = rw; bside = sd; placed = true;
+                mfTake(list1[sd], rw, x0, wpx);
+                break;
+              }
+            }
+          }
+        }
+        if (!placed) continue;
+        var by = (bside === "top") ? (T + 1 + brow * MF_BAND)
+                                   : (T + ph - 11 - brow * MF_BAND);
+        g.fillStyle = "rgba(255,255,255,.95)";
+        g.fillRect(bx, by, wpx, 11);
+        g.strokeStyle = col2;
+        g.lineWidth = 1;
+        g.strokeRect(bx + 0.5, by + 0.5, wpx - 1, 10);
+        g.fillStyle = col2;
+        g.textAlign = "left";
+        g.fillText(txt, bx + 3.5, by + 6);
       }
     }
 
-    /* 십자선 — 누른 봉의 가격·이평 값 */
-    if (MF.x != null){
-      var xi = Math.max(i0, Math.min(i1 - 1, Math.round(MF.x)));
-      var cx = xf(xi), cy = yf(d.c[xi]);
-      g.save();
-      g.strokeStyle = "rgba(40,58,80,.55)";
-      g.lineWidth = 1;
-      g.setLineDash([2, 3]);
-      g.beginPath(); g.moveTo(cx, T); g.lineTo(cx, T + ph); g.stroke();
-      g.beginPath(); g.moveTo(L, cy); g.lineTo(L + pw, cy); g.stroke();
-      g.restore();
-      /* 오른쪽 이평 값 열 — 가격 눈금 위에 겹치지 않게 열을 살짝 지우고 색으로 적는다 */
-      var labs = [];
-      for (k = 0; k < series.length; k++){
-        var s2 = series[k], a2 = mfArr(d, s2);
-        if (!a2) continue;
-        var vv = a2[xi];
-        if (vv == null || isNaN(vv)) continue;
-        labs.push({y: yf(vv), txt: (s2.grp === "ema" ? "E" : "") + s2.key + " " + px(vv),
-                   color: s2.color});
-      }
-      labs.push({y: cy, txt: px(d.c[xi]), color: "#26364a", price: true});
-      labs.sort(function(a, b){ return a.y - b.y; });
-      g.fillStyle = "rgba(247,249,252,.92)";
-      g.fillRect(L + pw + 1, T - 2, R - 1, ph + 4);
-      var rows = [], prevY = -99;
-      g.font = "700 8px 'JetBrains Mono', ui-monospace, monospace";
-      for (k = 0; k < labs.length; k++){
-        rows.push({y: Math.max(T + 5, Math.min(T + ph - 4, labs[k].y)),
-                   txt: labs[k].txt, color: labs[k].color, price: !!labs[k].price});
-      }
-      var nlab = rows.length, avail = ph - 9;
-      var step = nlab > 1 ? Math.min(8.5, avail / (nlab - 1)) : 8.5;
-      var span0 = nlab ? (rows[nlab - 1].y - rows[0].y) : 0;
-      if (nlab > 1 && span0 < step * (nlab - 1)){
-        /* 값들이 한 줄에 몰려 있으면(횡보 구간) 열 안에서 위아래로 고르게 편다 */
-        var mid = (rows[0].y + rows[nlab - 1].y) / 2;
-        var top = Math.max(T + 5, Math.min(T + ph - 4 - step * (nlab - 1),
-                                          mid - step * (nlab - 1) / 2));
-        for (k = 0; k < nlab; k++) rows[k].y = top + k * step;
+    /* 십자선 — 누른 봉의 가격·이평 값 (아래 패널은 같은 시각의 봉) */
+    if (MF.x != null && MF.data){
+      var xi;
+      if (p.top){
+        xi = Math.max(i0, Math.min(i1 - 1, Math.round(MF.x)));
       } else {
-        for (k = 0; k < nlab; k++){
-          if (rows[k].y - prevY < step) rows[k].y = prevY + step;
-          prevY = rows[k].y;
-        }
-        var over = rows[nlab - 1].y - (T + ph - 4);
-        if (over > 0) for (k = 0; k < nlab; k++) rows[k].y -= over;
+        var tiTop = Math.max(0, Math.min(MF.data.c.length - 1, Math.round(MF.x)));
+        xi = mfNearestIdx(d, MF.data.t[tiTop]);
+        if (xi < i0 || xi >= i1) xi = -1;
       }
-      g.textAlign = "right";
-      for (k = 0; k < rows.length; k++){
-        if (!rows[k].price){
-          g.fillStyle = rows[k].color;
-          g.fillText(rows[k].txt, W - 2, rows[k].y);
-          continue;
+      if (xi >= 0){
+        var cx = xf(xi), cy = yf(d.c[xi]);
+        g.save();
+        g.strokeStyle = "rgba(40,58,80,.55)";
+        g.lineWidth = 1;
+        g.setLineDash([2, 3]);
+        g.beginPath(); g.moveTo(cx, T); g.lineTo(cx, T + ph); g.stroke();
+        g.beginPath(); g.moveTo(L, cy); g.lineTo(L + pw, cy); g.stroke();
+        g.restore();
+        /* 오른쪽 이평 값 열 — 가격 눈금 위에 겹치지 않게 열을 살짝 지우고 색으로 적는다 */
+        var labs = [];
+        for (k = 0; k < series.length; k++){
+          var s3 = series[k], a3 = mfArr(d, s3);
+          if (!a3) continue;
+          var vv3 = a3[xi];
+          if (vv3 == null || isNaN(vv3)) continue;
+          labs.push({y: yf(vv3), txt: (s3.grp === "ema" ? "E" : "") + s3.key + " " + px(vv3),
+                     color: s3.color});
         }
-        /* 십자선 가격은 검정 라벨로 — 이평 값과 같은 열에서 겹치지 않게 자리를 잡는다 */
-        g.font = "700 8.5px 'JetBrains Mono', ui-monospace, monospace";
-        var bw = g.measureText(rows[k].txt).width + 6;
-        g.fillStyle = "#26364a";
-        g.fillRect(W - 1 - bw, rows[k].y - 5.5, bw, 11);
-        g.fillStyle = "#fff";
-        g.fillText(rows[k].txt, W - 3, rows[k].y);
+        labs.push({y: cy, txt: px(d.c[xi]), color: "#26364a", price: true});
+        labs.sort(function(a, b){ return a.y - b.y; });
+        g.fillStyle = "rgba(247,249,252,.92)";
+        g.fillRect(L + pw + 1, T - 2, R - 1, ph + 4);
+        var rows2 = [], prevY = -99;
         g.font = "700 8px 'JetBrains Mono', ui-monospace, monospace";
+        for (k = 0; k < labs.length; k++){
+          rows2.push({y: Math.max(T + 5, Math.min(T + ph - 4, labs[k].y)),
+                      txt: labs[k].txt, color: labs[k].color, price: !!labs[k].price});
+        }
+        var nlab = rows2.length, avail = ph - 9;
+        var step = nlab > 1 ? Math.min(8.5, avail / (nlab - 1)) : 8.5;
+        var span0b = nlab ? (rows2[nlab - 1].y - rows2[0].y) : 0;
+        if (nlab > 1 && span0b < step * (nlab - 1)){
+          var mid2 = (rows2[0].y + rows2[nlab - 1].y) / 2;
+          var top2 = Math.max(T + 5, Math.min(T + ph - 4 - step * (nlab - 1),
+                                            mid2 - step * (nlab - 1) / 2));
+          for (k = 0; k < nlab; k++) rows2[k].y = top2 + k * step;
+        } else {
+          for (k = 0; k < nlab; k++){
+            if (rows2[k].y - prevY < step) rows2[k].y = prevY + step;
+            prevY = rows2[k].y;
+          }
+          var over = rows2[nlab - 1].y - (T + ph - 4);
+          if (over > 0) for (k = 0; k < nlab; k++) rows2[k].y -= over;
+        }
+        g.textAlign = "right";
+        for (k = 0; k < rows2.length; k++){
+          if (!rows2[k].price){
+            g.fillStyle = rows2[k].color;
+            g.fillText(rows2[k].txt, W - 2, rows2[k].y);
+            continue;
+          }
+          g.font = "700 8.5px 'JetBrains Mono', ui-monospace, monospace";
+          var bw2 = g.measureText(rows2[k].txt).width + 6;
+          g.fillStyle = "#26364a";
+          g.fillRect(W - 1 - bw2, rows2[k].y - 5.5, bw2, 11);
+          g.fillStyle = "#fff";
+          g.fillText(rows2[k].txt, W - 3, rows2[k].y);
+          g.font = "700 8px 'JetBrains Mono', ui-monospace, monospace";
+        }
+        /* 아래 시각 라벨 */
+        var tt = String(d.t[xi]).slice(6);
+        g.font = "700 9px 'JetBrains Mono', ui-monospace, monospace";
+        var tw = g.measureText(tt).width + 6;
+        g.fillStyle = "#26364a";
+        g.fillRect(Math.max(L, Math.min(L + pw - tw, cx - tw / 2)), T + ph + 2, tw, 12);
+        g.fillStyle = "#fff";
+        g.textAlign = "left";
+        g.fillText(tt, Math.max(L + 3, Math.min(L + pw - tw + 3, cx - tw / 2 + 3)), T + ph + 8);
       }
-      /* 아래 시각 라벨 */
-      var tt = String(d.t[xi]).slice(6);
-      g.font = "700 9px 'JetBrains Mono', ui-monospace, monospace";
-      var tw = g.measureText(tt).width + 6;
-      g.fillStyle = "#26364a";
-      g.fillRect(Math.max(L, Math.min(L + pw - tw, cx - tw / 2)), T + ph + 2, tw, 12);
-      g.fillStyle = "#fff";
-      g.textAlign = "left";
-      g.fillText(tt, Math.max(L + 3, Math.min(L + pw - tw + 3, cx - tw / 2 + 3)), T + ph + 8);
     }
   }
 
   /* ---------------- 터치 · 마우스 ---------------- */
-  function mfIdxAt(pxX){
-    var geo = mfGeom(), d = MF.data;
-    if (!geo || !d) return null;
+  function mfIdxAt(pxX, cv){
+    cv = cv || $("mfcv");
+    var d = MF.data;
+    if (!cv || !d) return null;
+    var geo = mfGeomOf(cv, mfPanelH());
+    if (!geo) return null;
+    if (cv.id === "mfcv2" && MF.data2 && MF.data2.c && MF.data2.c.length){
+      var w2 = mfShareWindow(MF.data2, mfView(d.c.length), d);
+      var idx2 = w2.start + ((pxX - geo.L) / geo.pw) * w2.count - 0.5;
+      idx2 = Math.max(0, Math.min(MF.data2.c.length - 1, idx2));
+      return mfNearestIdx(d, MF.data2.t[Math.round(idx2)]);
+    }
     var win = mfView(d.c.length);
     var idx = win.start + ((pxX - geo.L) / geo.pw) * win.count - 0.5;
     return Math.max(0, Math.min(d.c.length - 1, idx));
@@ -3198,6 +3656,7 @@
     MF.view.start = Math.max(0, Math.min(maxStart, centre - count / 2));
     mfSyncUI();
     mfDraw();
+    mfStat();
   }
 
   function mfReset(){
@@ -3206,6 +3665,7 @@
     MF.view = {count: mfDefaultCount(d.c.length), start: null};
     mfSyncUI();
     mfDraw();
+    mfStat();
   }
 
   function mfStat(idx){
@@ -3227,6 +3687,19 @@
       var a = (d.ma || {})[String(p)];
       if (!a || a[i] == null) lack.push(p);
     });
+    var low = "";
+    if (MF.mode === "pair" && MF.data2 && MF.data2.c && MF.data2.c.length){
+      var d2 = MF.data2;
+      var xi2 = mfNearestIdx(d2, d.t[i]);
+      if (xi2 >= 0){
+        var c2 = d2.c[xi2], pv2 = xi2 > 0 ? d2.c[xi2 - 1] : (d2.prev_close || null);
+        var p2 = (pv2 && pv2 > 0) ? ((c2 / pv2 - 1) * 100) : null;
+        low = '<span style="color:var(--dim)">아래 ' + esc(d2.tf) + '분봉 ' + esc(d2.t[xi2]) +
+              ' 종 <b>' + num(c2) + '</b>' +
+              (p2 == null ? "" : ' <span class="' + (p2 > 0 ? "up" : (p2 < 0 ? "dn" : "")) + '">' +
+                (p2 > 0 ? "▲" : p2 < 0 ? "▼" : "") + Math.abs(p2).toFixed(2) + '%</span>') + '</span>';
+      }
+    }
     el.innerHTML =
       '<span><b>' + esc(d.t[i]) + '</b></span>' +
       '<span>시 <b>' + num(o) + '</b> 고 <b>' + num(h) + '</b> 저 <b>' + num(l) +
@@ -3237,20 +3710,21 @@
       '<span>' + esc(d.tf) + '분봉 · ' + num(n) + '봉' +
         (lack.length ? ' · ' + lack.join("·") + '선은 봉 부족' : '') + '</span>' +
       (i === n - 1 ? '<span style="color:var(--dim)">최근 봉</span>' :
-        '<span style="color:var(--dim)">최근 봉 ' + esc(String(d.t[n - 1]).slice(6)) + '</span>');
+        '<span style="color:var(--dim)">최근 봉 ' + esc(String(d.t[n - 1]).slice(6)) + '</span>') +
+      low;
   }
 
-  function mfIndexFromEvent(e){
-    var cv = $("mfcv");
+  function mfIndexFromEvent(e, cv){
+    cv = cv || $("mfcv");
     if (!cv) return null;
     var r = cv.getBoundingClientRect();
     var t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
     if (t == null || t.clientX == null) return null;
-    return mfIdxAt(t.clientX - r.left);
+    return mfIdxAt(t.clientX - r.left, cv);
   }
 
   function mfTouchStart(e){
-    var cv = $("mfcv");
+    var cv = e.currentTarget || $("mfcv");
     if (!cv || !MF.data) return;
     if (e.touches && e.touches.length >= 2){
       var a = e.touches[0], b = e.touches[1];
@@ -3262,11 +3736,11 @@
       return;
     }
     var t0 = (e.touches && e.touches[0]) || e;
-    var idx = mfIndexFromEvent(e);
+    var idx = mfIndexFromEvent(e, cv);
     MF.x = idx;
     MF.drag = {x0: t0.clientX, y0: t0.clientY, axis: null, moved: 0,
                start0: mfView(MF.data.c.length).start};
-    var geo = mfGeom();
+    var geo = mfGeomOf($("mfcv"), mfPanelH());
     if (geo) MF.drag.perBar = geo.pw / mfView(MF.data.c.length).count;
     mfStat(idx);
     mfDraw();
@@ -3301,7 +3775,7 @@
     var start = MF.drag.start0 - dx / (MF.drag.perBar || 4);
     MF.view.start = Math.max(0, Math.min(win.maxStart, start));
     MF.view.count = win.count;
-    MF.x = mfIndexFromEvent(e);
+    MF.x = mfIndexFromEvent(e, e.currentTarget);
     mfStat(MF.x);
     mfDraw();
     if (e.cancelable) e.preventDefault();
@@ -3322,7 +3796,7 @@
   function mfMouseMove(e){
     if (!MF.data) return;
     if (e.buttons === 1 || MF.drag){ mfTouchMove(e); return; }
-    var idx = mfIndexFromEvent(e);
+    var idx = mfIndexFromEvent(e, e.currentTarget);
     if (idx == null) return;
     if (MF.x == null || Math.abs((MF.x || 0) - idx) > 0.4){
       MF.x = idx;
@@ -3348,8 +3822,23 @@
         var b = e.target.closest ? e.target.closest("button[data-mftf]") : null;
         if (!b) return;
         var tf = Number(b.getAttribute("data-mftf"));
-        if (tf === Number(MF.tf) && MF.data) return;
+        MF.userTf = true;
+        if (MF.mode === "single" && tf === Number(MF.tf) && MF.data) return;
         mfLoad(tf);
+      });
+    }
+    /* 🆕 짝 2단 칩 */
+    var pairBox = $("mfpairs");
+    if (pairBox && !pairBox.getAttribute("data-bound")){
+      pairBox.setAttribute("data-bound", "1");
+      pairBox.addEventListener("click", function(e){
+        var b = e.target.closest ? e.target.closest("button[data-mfpair]") : null;
+        if (!b) return;
+        var v = b.getAttribute("data-mfpair");
+        MF.userTf = true;
+        if (v === "toggle"){ mfTogglePair(); return; }
+        var mm = /^(\d+)_(\d+)$/.exec(v || "");
+        if (mm) mfSetPair(Number(mm[1]), Number(mm[2]));
       });
     }
     var togBox = $("mftogs");
@@ -3377,11 +3866,13 @@
       note.addEventListener("click", function(e){
         var b = e.target.closest ? e.target.closest("button[data-mfjump]") : null;
         if (!b) return;
+        MF.userTf = true;
         mfLoad(Number(b.getAttribute("data-mfjump")));
       });
     }
-    var cv = $("mfcv");
-    if (cv && !cv.getAttribute("data-bound")){
+    ["mfcv", "mfcv2"].forEach(function(id){
+      var cv = $(id);
+      if (!cv || cv.getAttribute("data-bound")) return;
       cv.setAttribute("data-bound", "1");
       cv.addEventListener("touchstart", mfTouchStart, {passive: false});
       cv.addEventListener("touchmove", mfTouchMove, {passive: false});
@@ -3392,7 +3883,7 @@
       cv.addEventListener("mouseup", mfMouseUp);
       cv.addEventListener("mouseleave", mfMouseUp);
       cv.addEventListener("wheel", mfWheel, {passive: false});
-    }
+    });
     if (!mfBind.resize){
       mfBind.resize = 1;
       window.addEventListener("resize", function(){
@@ -3402,7 +3893,8 @@
     }
   }
 
-  /* renderDetail 이 상세 HTML 을 갈아끼운 뒤 부른다 — 포착 종목이면 그 트리거 분봉으로 바로 연다 */
+  /* renderDetail 이 상세 HTML 을 갈아끼운 뒤 부른다.
+     기본 보기: 포착 짝(2단) → 매수 당시 짝(2단) → 단일 분봉. */
   function mfMount(s){
     if (!s || !s.code) return;
     var same = (MF.code === s.code);
@@ -3410,15 +3902,43 @@
     MF.name = s.name || "";
     MF.market = s.market || "";
     MF.plan = mfPlan(s);
-    if (!same) MF.cache = {};
+    if (!same){
+      MF.cache = {};
+      MF.trades = [];
+      MF.userTf = false;
+      MF.x = null;
+      MF.tfsPref = MF.tfsNext || "";
+    } else if (MF.tfsNext){
+      MF.tfsPref = MF.tfsNext;
+    }
+    MF.tfsNext = "";
     mfBind();
-    var tf;
-    if (MF.plan && MF.plan.hi) tf = Number(MF.plan.hi);
-    else tf = MF_TFS.indexOf(Number(MF.tf)) >= 0 ? Number(MF.tf) : 5;
-    /* 같은 종목에서 다시 그려졌을 뿐이면 받아 둔 값을 그대로 다시 그린다 */
-    var hit = same ? mfCacheGet(tf) : null;
-    if (hit){ MF.tf = tf; mfApply(hit); return; }
-    mfLoad(tf, true);
+    var pr = mfPlanPair() || mfTfsPair(MF.tfsPref);
+    if (pr){
+      var hit = same ? mfCacheGet(pr[0]) : null, hit2 = same ? mfCacheGet(pr[1]) : null;
+      MF.mode = "pair"; MF.tf = pr[0]; MF.tf2 = pr[1]; MF.lastPair = [pr[0], pr[1]];
+      MF.userTf = false;
+      if (hit && hit2){
+        MF.data = hit; MF.data2 = hit2;
+        if (hit.trades && hit.trades.length) MF.trades = hit.trades;
+        mfMsg(""); mfApplyTop(); return;
+      }
+      mfSetPair(pr[0], pr[1]);
+      return;
+    }
+    var tf = (MF.plan && MF.plan.hi && MF_TFS.indexOf(Number(MF.plan.hi)) >= 0)
+             ? Number(MF.plan.hi)
+             : (MF_TFS.indexOf(Number(MF.tf)) >= 0 ? Number(MF.tf) : 5);
+    MF.mode = "single"; MF.tf = tf; MF.tf2 = 0; MF.data2 = null;
+    MF.userTf = false;
+    var hit3 = same ? mfCacheGet(tf) : null;
+    if (hit3){
+      MF.data = hit3;
+      if (hit3.trades && hit3.trades.length) MF.trades = hit3.trades;
+      mfMsg(""); mfApplyTop(); return;
+    }
+    MF.data = null;
+    mfLoadTop(tf);
   }
 
   function sectionHTML(d, tfKey, open){
@@ -4518,8 +5038,10 @@
           roll = '<small class="roll dim">📈 고점 ' + sign(p.peak_pct) + '% (롤링 +' +
                  p.rolling_trigger_pct + '%부터)</small>';
         return '<div class="posrow" data-code="' + esc(p.code) + '" data-market="' +
-          esc(p.market || "") + '" title="눌러서 분봉 차트 보기"><div class="nm">' + esc(p.name) +
+          esc(p.market || "") + '" data-tfs="' + esc(p.tfs || "") + '" title="눌러서 분봉 차트 보기"><div class="nm">' +
+          esc(p.name) + '<span class="cdgo">차트 ›</span>' +
           '<small>' + esc(p.code) + ' · ' + num(p.qty) + '주 · 평단 ' + num(p.entry_price) + '원' +
+          (p.entry_at ? ' · ' + esc(String(p.entry_at).slice(11, 16)) + ' 매수' : '') +
           (p.domino ? ' · 🔗' + p.domino + '/4' : '') +
           (p.daily_ok === true ? ' · 🛡️ 바닥지지' : (p.daily_ok === false ? ' · ⚠️ 전저점이탈' : '')) +
           (p.mode === "live" ? ' · 💰실전' : '') +
@@ -4550,8 +5072,15 @@
         am = '<span class="am ' + (e.pnl > 0 ? "up" : (e.pnl < 0 ? "down" : "")) + '">' + sign(e.pnl, 0) + '원</span>';
       else if (e.side === "buy") am = '<span class="am">' + num(e.qty) + '주</span>';
       var bd = (e.name ? '<b>' + esc(e.name) + '</b> ' : '') + esc(e.why || "");
-      return '<div class="logrow"><span class="tm">' + esc(e.t || "") + '</span>' +
-        '<span class="bd">' + tag + bd + '</span>' + am + '</div>';
+      /* 🆕 매수·매도 기록은 종목이 있으면 눌러서 분봉 차트(▲ 매수·▼ 청산)로 간다 */
+      var code = String(e.code || "");
+      var link = /^\d{6}$/.test(code) && (e.side === "buy" || e.side === "sell");
+      return '<div class="logrow' + (link ? " link" : "") + '"' +
+        (link ? ' data-code="' + esc(code) + '" data-market="" data-tfs="' + esc(e.tfs || "") + '"' +
+                ' title="눌러서 분봉 차트 보기"' : '') + '>' +
+        '<span class="tm">' + esc(e.t || "") + '</span>' +
+        '<span class="bd">' + tag + bd + '</span>' +
+        (link ? '<span class="cdgo">차트 ›</span>' : '') + am + '</div>';
     }).join("");
   }
 
@@ -5337,11 +5866,19 @@
     showErr("");
     openDetail(q, "");
   });
-  // 📈 자동매매 보유 종목 — 누르면 상세 + 분봉 차트
+  // 📈 자동매매 보유 종목 — 누르면 상세 + 분봉 차트(짝 2단 + ▲ 매수)
   if ($("tpos")) $("tpos").addEventListener("click", function(e){
     var row = e.target.closest ? e.target.closest(".posrow[data-code]") : null;
     if (!row) return;
-    openDetail(row.getAttribute("data-code"), row.getAttribute("data-market") || "");
+    openDetail(row.getAttribute("data-code"), row.getAttribute("data-market") || "",
+               row.getAttribute("data-tfs") || "");
+  });
+  // 📈 자동매매 거래 내역(매수·청산) — 눌러도 같은 상세 + 짝 2단(▲ 매수 · ▼ 청산)
+  if ($("tlog")) $("tlog").addEventListener("click", function(e){
+    var row = e.target.closest ? e.target.closest(".logrow[data-code]") : null;
+    if (!row) return;
+    openDetail(row.getAttribute("data-code"), row.getAttribute("data-market") || "",
+               row.getAttribute("data-tfs") || "");
   });
   $("q").addEventListener("keydown", function(e){
     if (e.key === "Enter"){ e.preventDefault(); $("onebtn").click(); }

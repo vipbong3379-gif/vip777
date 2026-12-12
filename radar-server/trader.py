@@ -919,6 +919,70 @@ def _pos_view(p, fresh=False):
     }
 
 
+# ================================================= 📈 차트 마커용 매수·청산 기록
+TRADE_DAYS = 7                      # 차트에 표시할 거래 기록 되짚는 기간(일)
+
+
+def trades_for(code, days=TRADE_DAYS):
+    """한 종목의 매수·청산 짝 — 지금 보유(positions) + 체결 로그(log)에서 만든다.
+
+    분봉 차트의 ▲ 매수 · ▼ 청산 마커가 쓸 최소 정보만 돌려준다.
+      [{"buy_ts": "2026-12-11T09:12:33", "buy_price": 12340.0,
+        "sell_ts": "2026-12-11T13:05:10" | None, "sell_price": .. | None,
+        "ret": -4.42 | None, "qty": 10, "mode": "paper"|"live",
+        "tfs": "10_5,5_3", "open": True|False}]
+    """
+    code = str(code or "").strip()
+    if not code:
+        return []
+    st = _state()
+    try:
+        cutoff = (_now() - dt.timedelta(days=max(1, int(days)))).strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        cutoff = ""
+    out, pending = [], []
+    for e in st.get("log") or []:
+        if not isinstance(e, dict) or str(e.get("code") or "") != code:
+            continue
+        day = str(e.get("day") or "")
+        if day and cutoff and day < cutoff:
+            continue
+        side = str(e.get("side") or "")
+        ts = (day + "T" + str(e.get("t") or "")) if day else ""
+        if side == "buy":
+            pending.append({"buy_ts": ts, "buy_price": _num(e.get("price")),
+                            "sell_ts": None, "sell_price": None, "ret": None,
+                            "qty": _int(e.get("qty")) or 0, "mode": e.get("mode") or "paper",
+                            "tfs": str(e.get("tfs") or "")})
+        elif side == "sell":
+            if pending:
+                tr = pending.pop(0)
+            else:                      # 매수 기록이 지워졌어도 청산은 남긴다
+                tr = {"buy_ts": "", "buy_price": _num(e.get("entry")), "qty": 0,
+                      "mode": e.get("mode") or "paper", "tfs": ""}
+            tr["sell_ts"] = ts
+            tr["sell_price"] = _num(e.get("price"))
+            tr["ret"] = None if e.get("ret") is None else round(float(e.get("ret")), 2)
+            if not tr.get("qty"):
+                tr["qty"] = _int(e.get("qty")) or 0
+            out.append(tr)
+    out.extend(pending)
+    # 지금 보유 중이면 entry_at 을 매수 시각으로 (로그에 같은 매수가 있으면 중복하지 않는다)
+    for p in st.get("positions") or []:
+        if str(p.get("code") or "") != code:
+            continue
+        ts = str(p.get("entry_at") or "")
+        dup = any((str(t.get("buy_ts") or "")[:16] == ts[:16]) for t in out if t.get("buy_ts"))
+        if dup:
+            continue
+        out.append({"buy_ts": ts, "buy_price": _num(p.get("entry_price")),
+                    "sell_ts": None, "sell_price": None, "ret": None,
+                    "qty": _int(p.get("qty")) or 0, "mode": p.get("mode") or "paper",
+                    "tfs": str(p.get("tfs") or ""), "open": True})
+    out.sort(key=lambda t: str(t.get("buy_ts") or ""))
+    return out[-8:]
+
+
 def snapshot(include_account=False, fresh_quotes=False):
     """화면·API 공통 상태. 보유 종목은 현재가·수익률까지 붙여 준다."""
     s = settings()
