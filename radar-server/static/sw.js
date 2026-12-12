@@ -1,6 +1,6 @@
 /* 짝선 레이더 서비스 워커 — 화면·아이콘만 캐시하고 API/중계는 절대 캐시하지 않는다.
    🔐 잠금 화면(X-Radar-Gate)은 캐시하지 않고, 캐시돼 있던 앱 화면도 지운다. */
-const CACHE = "radar-shell-v5";        // 2026-12-13 🆕 120분봉 · 120↔60 · 3↔1 칩 + 기본 짝 2단 — 옛 화면 캐시 비우기
+const CACHE = "radar-shell-v6";        // 2026-12-13 🆕 ⚡ C12 원터치 프리셋(짝별 금액·trail·점심 게이트) — 옛 화면 캐시 비우기
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {

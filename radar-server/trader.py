@@ -75,6 +75,13 @@ DEFAULTS = {
     "hold_domino_overnight": False,  # 🔗 도미노 2개 이상이면 다음 날까지 보유 (오버나잇 규칙 끔일 때만 쓰임)
     "rolling_trigger_pct": 5.0,     # 📈 +5% 닿으면 롤링(트레일링) 익절 감시 시작 — 0 이면 끔
     "rolling_drop_pct": 2.0,        # 📈 고점(peak) 대비 -2.0%p 내려오면 시장가 익절
+    # ⚡ C12 프리셋이 쓰는 이름 — `trail_*` 는 `rolling_*` 의 별칭(둘은 항상 같은 값으로 저장된다)
+    "trail_start_pct": 5.0,         # 📈 롤링 시작 % (rolling_trigger_pct 와 같은 값)
+    "trail_drop_pct": 2.0,          # 📈 고점 대비 하락 %p (rolling_drop_pct 와 같은 값)
+    # ⚡ 짝별 1종목 금액 — 0 이면 `budget_per_stock` 을 쓴다(둘 다 잡히면 더 큰 금액)
+    "order_krw_5_3": 0,             # 5↔3 트리거 매수 금액(원)
+    "order_krw_10_5": 0,            # 10↔5 트리거 매수 금액(원)
+    "skip_midday": False,           # 🕚 11:30~15:41 신규 매수 진입 차단 — 청산·손절·롤링 감시는 계속
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
     "require_daily_support": True,  # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 안전픽 필수 조건(기본 ON)
     "lower_long5_filter": True,     # 🧱 직하위 장기 5선(111~555) 역배열 — 안전픽 필수 조건(기본 ON)
@@ -132,7 +139,26 @@ LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건�
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
-             "require_daily_support", "lower_long5_filter")
+             "require_daily_support", "lower_long5_filter", "skip_midday")
+# `trail_*` ↔ `rolling_*` 별칭 — 저장·조회 어느 이름으로 와도 같은 값을 본다
+TRAIL_ALIASES = (("rolling_trigger_pct", "trail_start_pct"),
+                 ("rolling_drop_pct", "trail_drop_pct"))
+# ⚡ 짝별 매수 금액 설정 키 — 트리거 짝 키(engine.ULTRA_TRIGGER_TFS: "5_3"·"10_5")와 짝지어 둔다
+PAIR_ORDER_KEYS = {"5_3": "order_krw_5_3", "10_5": "order_krw_10_5"}
+# 🕚 점심 게이트 — 이 시간대에는 **신규 매수만** 막는다(청산·손절·롤링은 계속)
+MIDDAY_FROM = dt.time(11, 30)
+MIDDAY_TO = dt.time(15, 41)
+MIDDAY_NEXT = dt.time(15, 42)        # 게이트가 풀려 다시 사는 시각(애프터마켓 시작)
+
+# ⚡ 원터치 구성 프리셋 — 화면의 버튼 한 번으로 저장되는 조합(서버가 단일 출처)
+PRESETS = {
+    # 2026-12-13 20거래일 시뮬(C12) — 5↔3 25만·10↔5 15만 + 롤링 +6%→-2%p + 오전·애프터만
+    "c12": {"budget_per_stock": 250000, "order_krw_5_3": 250000, "order_krw_10_5": 150000,
+            "rolling_trigger_pct": 6.0, "rolling_drop_pct": 2.0, "skip_midday": True},
+    # 현행 기본 — 15만원 균등 · 짝별 금액 없음 · 롤링 +5%→-2%p · 하루 종일 진입
+    "default": {"budget_per_stock": 150000, "order_krw_5_3": 0, "order_krw_10_5": 0,
+                "rolling_trigger_pct": 5.0, "rolling_drop_pct": 2.0, "skip_midday": False},
+}
 STOP_MIN, STOP_MAX = -15.0, -1.0     # 손절선 범위 — 화면(-15% ~ -1%)과 같다
 SETTINGS_VERSION = 2                # 2 = 최종 전략(-6% 손절 · 통합장 · 오버나잇 규칙)
 
@@ -254,6 +280,29 @@ def _bool(v):
     return bool(v)
 
 
+def _alias_src(raw, canon, alias):
+    """별칭(`trail_*`)과 본이름(`rolling_*`) 중 실제로 들어온 값을 고른다.
+
+    둘 다 있으면 본이름을 믿고, 본이름만 없으면 별칭을 읽는다(옛·새 설정 파일 모두 호환).
+    """
+    if canon in raw and raw.get(canon) is not None:
+        return raw.get(canon)
+    if alias in raw and raw.get(alias) is not None:
+        return raw.get(alias)
+    return DEFAULTS[canon]
+
+
+def _krw(v, dflt=0, lo=0):
+    """금액 설정 — None·빈값은 기본, 0 은 '기본 금액 쓰기'(0 유지), 그 밖은 1만~50만원 안으로."""
+    n = _num(v)
+    if n is None:
+        return int(dflt)
+    n = int(round(n))
+    if n <= 0:
+        return 0
+    return max(MIN_BUDGET, min(HARD_MAX_BUDGET, n))
+
+
 def normalize_settings(raw):
     """들어온 설정을 기본값 + 안전 상한 안으로 접어 넣는다."""
     raw = raw if isinstance(raw, dict) else {}
@@ -289,11 +338,19 @@ def normalize_settings(raw):
     for k in TIME_KEYS:
         out[k] = win[k]
     out["rolling_trigger_pct"] = round(_clampf(
-        raw.get("rolling_trigger_pct", DEFAULTS["rolling_trigger_pct"]),
+        _alias_src(raw, "rolling_trigger_pct", "trail_start_pct"),
         0.0, 30.0, DEFAULTS["rolling_trigger_pct"]), 2)
     out["rolling_drop_pct"] = round(_clampf(
-        raw.get("rolling_drop_pct", DEFAULTS["rolling_drop_pct"]),
+        _alias_src(raw, "rolling_drop_pct", "trail_drop_pct"),
         0.5, 15.0, DEFAULTS["rolling_drop_pct"]), 2)
+    # ⚡ 짝별 1종목 금액 — 0 = 기본 금액, 그 밖은 1만~50만원 상한 안으로
+    out["order_krw_5_3"] = _krw(raw.get("order_krw_5_3", DEFAULTS["order_krw_5_3"]), 0)
+    out["order_krw_10_5"] = _krw(raw.get("order_krw_10_5", DEFAULTS["order_krw_10_5"]), 0)
+    # 🕚 점심 게이트 — 옛 설정 파일에는 없으므로 False(현행)로 채운다
+    out["skip_midday"] = _bool(raw.get("skip_midday", DEFAULTS["skip_midday"]))
+    # 🇦 `trail_start_pct`·`trail_drop_pct` 는 `rolling_*` 의 별칭 — 어느 이름이 와도 같은 값으로 맞춘다
+    for canon, alias in TRAIL_ALIASES:
+        out[alias] = out[canon]
     out["sell_every_s"] = _clampi(raw.get("sell_every_s", DEFAULTS["sell_every_s"]),
                                   10, 600, DEFAULTS["sell_every_s"])
     out["buy_every_s"] = _clampi(raw.get("buy_every_s", DEFAULTS["buy_every_s"]),
@@ -694,6 +751,8 @@ def _next_window_text(now, s=None):
     """다음 매수 시간대를 짧게 — 예: `다음 15:42 애프터마켓`. 오늘 창이 다 지났으면 `오늘 매수 끝`."""
     s = s or settings()
     t = now.time()
+    if _midday_blocked(now, s):
+        return f"다음 {MIDDAY_NEXT.strftime('%H:%M')} 부터 애프터마켓"
     allow = MODE_SESSIONS.get(s.get("session_mode") or "all", MODE_SESSIONS["all"])
     specs = [(a, b, lab) for name, a, b, _ex, lab in ENTRY_SESSIONS if name in allow]
     for a, b, lab in specs:
@@ -724,6 +783,9 @@ def _scan_view(s=None, st=None):
                 f"{int(p.get('done') or 0)}/{int(p.get('total') or 0)}종목")
         if p.get("current_name"):
             text += f" ({p['current_name']})"
+    elif _midday_blocked(now, s):
+        # 🕚 C12 게이트 — 11:30~15:41 은 **신규 매수만** 막고 보유 감시는 계속 돈다
+        kind, text = "midday", f"🕚 11:30~15:41 신규 진입 차단 ({_next_window_text(now, s)}) · 보유 감시 중"
     elif ws.get("state") == "live":
         kind = "live"
         text = (f"⚡ 실시간 감시 중 · {int(ws.get('subscribed') or 0)}종목 · "
@@ -759,6 +821,8 @@ def _scan_view(s=None, st=None):
         "state_text": text,
         "next_buy_in_s": next_s,
         "buy_every_s": int(s.get("buy_every_s") or 0),
+        "skip_midday": bool(s.get("skip_midday")),
+        "midday_blocked": bool(_midday_blocked(now, s)),
         "ws": ws,
     }
 
@@ -916,6 +980,7 @@ def _pos_view(p, fresh=False):
         "rolling_trigger_pct": trig,
         "rolling_drop_pct": drop,
         "rolling_line": round(peak - drop, 2) if rolling else None,
+        "budget": int(p.get("budget") or 0),      # ⚡ 그 매수에 적용된 1종목 금액(짝별)
     }
 
 
@@ -997,6 +1062,7 @@ def snapshot(include_account=False, fresh_quotes=False):
         "mode": st.get("mode") or "paper",
         "pin_configured": pin_configured(),     # 이 bool 만 — 해시·평문은 절대 안 보낸다
         "settings": s,
+        "preset": preset_name(s),               # ⚡ 지금 설정이 어느 구성 프리셋과 같은지(c12·default·"")
         "limits": {"max_budget": HARD_MAX_BUDGET, "max_positions": HARD_MAX_POSITIONS,
                    "min_budget": MIN_BUDGET},
         "positions": positions,
@@ -1024,6 +1090,8 @@ def snapshot(include_account=False, fresh_quotes=False):
             "eod_exit": s["eod_exit"],
             "session_mode": s["session_mode"],
             "overnight_rule": bool(s["overnight_rule"]),
+            "skip_midday": bool(s["skip_midday"]),
+            "midday_blocked": bool(_midday_blocked(_now(), s)),
             "exchange": _order_exchange(_now()),
         },
         "now": _now().isoformat(timespec="seconds"),
@@ -1423,7 +1491,45 @@ def _order_exchange(now=None):
 
 
 def _in_entry_window(now):
-    return bool(_entry_session(now)[0])
+    return bool(_entry_session(now)[0]) and not _midday_blocked(now)
+
+
+def _midday_blocked(now, s=None):
+    """🕚 점심 게이트 — `skip_midday` 가 켜져 있고 11:30~15:41 이면 True(신규 매수만 막힌다)."""
+    s = s or settings()
+    if not s.get("skip_midday"):
+        return False
+    return MIDDAY_FROM <= (now or _now()).time() <= MIDDAY_TO
+
+
+def max_order_budget(s=None):
+    """이 설정에서 한 종목에 쓸 수 있는 가장 큰 금액 — 후보의 1주 가격을 미리 걸러낼 때."""
+    s = s or settings()
+    vals = [int(s.get("budget_per_stock") or 0)]
+    for key in PAIR_ORDER_KEYS.values():
+        v = int(s.get(key) or 0)
+        if v > 0:
+            vals.append(v)
+    return max(vals)
+
+
+def pair_budget(s=None, j=None):
+    """트리거 짝에 맞는 1종목 매수 금액.
+
+    · `order_krw_5_3`·`order_krw_10_5` 가 0 이면 `budget_per_stock` 을 그대로 쓴다(현행 호환)
+    · 두 짝이 동시에 잡히면 **더 큰 금액**으로 산다(브리프 지정)
+    """
+    s = s or settings()
+    base = int(s.get("budget_per_stock") or 0)
+    # judge() 의 tfs 는 짝 키("5_3"·"10_5")지만, 화면·로그처럼 "5↔3" 로 오는 호출도 받아 준다
+    tfs = {str(t).replace("↔", "_").strip() for t in ((j or {}).get("tfs") or [])}
+    vals = []
+    for lab, key in PAIR_ORDER_KEYS.items():
+        if lab not in tfs:
+            continue
+        v = int(s.get(key) or 0)
+        vals.append(v if v > 0 else base)
+    return max(vals) if vals else base
 
 
 def judge(res):
@@ -1523,7 +1629,7 @@ def _buy_pass(now=None):
 
     held = {p.get("code") for p in st["positions"]}
     entered = set(st.get("entered") or [])
-    budget = float(s["budget_per_stock"])
+    budget = float(max_order_budget(s))
     pool = []
     for c in _candidates():
         code = c["code"]
@@ -1604,13 +1710,13 @@ def _buy_pass(now=None):
             if price <= 0:
                 _scan_feed_add(code, name, "skip", "현재가를 못 받음")
                 continue
-            qty = int(int(s["budget_per_stock"]) // price)
+            qty = int(int(pair_budget(s, j)) // price)
             if qty < 1:
                 _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
                 _log("skip", code=code, name=name, price=round(price, 2),
-                     why=f"1주 값({int(price):,}원)이 1종목 금액({int(s['budget_per_stock']):,}원)보다 커요")
+                     why=f"1주 값({int(price):,}원)이 1종목 금액({int(pair_budget(s, j)):,}원)보다 커요")
                 continue
-            act = _enter(now, c, price, qty, j)
+            act = _enter(now, c, price, qty, j, budget=pair_budget(s, j))
             if act:
                 _scan_feed_add(code, name, "pass",
                                f"⚡ 안전픽{_daily_suffix(j)} · {int(act['qty'])}주 매수")
@@ -1641,8 +1747,11 @@ def _default_scan(code, market):
                              chart_if_hits=False)
 
 
-def _enter(now, cand, price, qty, j):
+def _enter(now, cand, price, qty, j, budget=None):
     """한 종목 매수(가상=장부, 실전=현재 시간대·종목에 맞는 거래소로 주문). 중복 매수는 잠금 안에서 다시 확인한다.
+
+    `budget` 은 이 매수에 적용할 1종목 금액 — 짝별 금액(`order_krw_5_3`·`order_krw_10_5`)이 있으면
+    호출하는 쪽이 넘겨 준다. 안 주면 `budget_per_stock`(현행).
 
     · 정규장(09:00~15:18)          → KRX 시장가
     · 프리(08:05~08:48)·애프터 초반(15:42~15:59) → NXT 최유리지정가 · NXT 미상장 종목은 제외
@@ -1650,6 +1759,7 @@ def _enter(now, cand, price, qty, j):
     """
     s = settings()
     code = str(cand["code"])
+    cap = float(budget if budget else s["budget_per_stock"])
     sess, _default_ex = _entry_session(now, s)
     exch, after = _route(sess, cand.get("nxt"), now)
     with _exec_lock:
@@ -1661,7 +1771,7 @@ def _enter(now, cand, price, qty, j):
         if len(st["positions"]) >= int(s["max_positions"]):
             return None
         cost = float(price) * qty
-        if cost > float(s["budget_per_stock"]) + 1e-6:
+        if cost > cap + 1e-6:
             return None                  # 1종목 금액 상한 넘김 — 안전상 매수 안 함
         mode = st.get("mode") or "paper"
         if sess and exch is None:
@@ -1672,7 +1782,7 @@ def _enter(now, cand, price, qty, j):
             return None
         if mode == "live" and qty > 1 and (exch == "NXT" or after):
             # 최유리호가로 체결돼 판정가보다 조금 높을 수 있어 2% 여유(NXT · KRX 애프터마켓)
-            qty = max(1, int(float(s["budget_per_stock"]) // (float(price) * 1.02)))
+            qty = max(1, int(cap // (float(price) * 1.02)))
             cost = float(price) * qty
         ord_no = ""
         if mode == "paper":
@@ -1705,7 +1815,7 @@ def _enter(now, cand, price, qty, j):
             "daily_gap": j.get("daily_gap"), "daily_ok": j.get("daily_ok"),
             "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
             "price": round(float(price), 2), "ret_pct": 0.0,
-            "peak_pct": 0.0, "rolling_active": False,
+            "peak_pct": 0.0, "rolling_active": False, "budget": int(cap),
         }
         st["positions"].append(pos)
         entered = list(st.get("entered") or [])
@@ -2129,15 +2239,15 @@ def _ws_try_buy(code, now=None):
     if price <= 0:
         _scan_feed_add(code, name, "skip", "현재가를 못 받음")
         return None
-    qty = int(int(s["budget_per_stock"]) // price)
+    qty = int(int(pair_budget(s, j)) // price)
     if qty < 1:
         _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
         _log("skip", code=code, name=name, price=round(price, 2),
-             why=f"1주 값({int(price):,}원)이 1종목 금액({int(s['budget_per_stock']):,}원)보다 커요")
+             why=f"1주 값({int(price):,}원)이 1종목 금액({int(pair_budget(s, j)):,}원)보다 커요")
         return None
     cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI",
             "nxt": meta.get("nxt")}
-    act = _enter(now or _now(), cand, price, qty, j)
+    act = _enter(now or _now(), cand, price, qty, j, budget=pair_budget(s, j))
     if act:
         _scan_feed_add(code, name, "pass", f"⚡ 실시간 안전픽 · {int(act['qty'])}주 매수")
     else:
@@ -2186,11 +2296,12 @@ def update_settings(patch, pin=None):
 
     💰 실전 상태에서 값이 실제로 바뀌면(금액·종목수·손절선 등) 🔐 PIN 이 필요하다.
     🧪 가상에서는 PIN 없이 그대로 저장된다.
+    `trail_start_pct`·`trail_drop_pct` 별칭도 받는다(`rolling_*` 와 같은 값으로 맞춘다).
     """
     with _lock:
         cur = settings()
         merged = dict(cur)
-        merged.update({k: v for k, v in (patch or {}).items() if k in DEFAULTS})
+        merged.update(_expand_patch(patch))
         new = normalize_settings(merged)
         if new != cur and (_state().get("mode") or "paper") == "live":
             _require_live_pin(pin)
@@ -2199,6 +2310,46 @@ def update_settings(patch, pin=None):
             _state()["paper_cash"] = float(new["paper_cash"])
         _save()
     return new
+
+
+def _expand_patch(patch):
+    """들어온 설정 조각을 실제 저장 키로 편다 — 모르는 키는 버리고 `trail_*` 별칭은 양쪽에 채운다."""
+    out = {k: v for k, v in (patch or {}).items() if k in DEFAULTS}
+    for canon, alias in TRAIL_ALIASES:
+        if alias in out:
+            out[canon] = out[alias]
+        elif canon in out:
+            out[alias] = out[canon]
+    return out
+
+
+def preset_name(s=None):
+    """지금 설정이 어느 프리셋과 똑같은지 — `c12` · `default` · ""(어중간)."""
+    s = s or settings()
+
+    def _same(a, b):
+        try:
+            return abs(float(a) - float(b)) < 1e-9
+        except (TypeError, ValueError):
+            return False
+
+    for name, spec in PRESETS.items():
+        if all(_same(s.get(k), v) for k, v in spec.items()):
+            return name
+    return ""
+
+
+def apply_preset(name, patch=None, pin=None):
+    """⚡ 원터치 구성 프리셋 저장 — `c12` · `default` (+ 같은 요청에 실린 다른 설정).
+
+    저장만 한다(켜고 끄는 것은 호출하는 쪽이 `set_enabled` 로 따로) — 실전 PIN 원칙은 그대로.
+    """
+    key = str(name or "").strip().lower()
+    if key not in PRESETS:
+        raise ValueError("모르는 프리셋이에요: " + str(name)[:20])
+    body = dict(PRESETS[key])
+    body.update(patch or {})
+    return update_settings(body, pin=pin)
 
 
 def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False, keep_monitor=False):

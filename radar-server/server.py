@@ -2204,6 +2204,54 @@ def api_trader_status():
         return jsonify(ok=False, error=str(e)[:200]), 500
 
 
+@app.get("/api/trader/config")
+def api_trader_config_get():
+    """⚙️ 자동매매 설정 읽기 — `settings`(짝별 금액·trail_*·skip_midday 포함) + `preset`."""
+    try:
+        s = trader.settings()
+        return jsonify(ok=True, settings=s, preset=trader.preset_name(s),
+                       presets=sorted(trader.PRESETS.keys()),
+                       limits={"max_budget": trader.HARD_MAX_BUDGET,
+                               "max_positions": trader.HARD_MAX_POSITIONS,
+                               "min_budget": trader.MIN_BUDGET})
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("trader config 읽기 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
+@app.post("/api/trader/config")
+def api_trader_config():
+    """⚡ 구성 프리셋·설정 저장 — `{preset:"c12"|"default"}` 또는 `{settings:{...}}`.
+
+    `{enabled:true}` 를 같이 주면 **저장한 그 설정으로 바로 매매를 켠다**(가상은 PIN 없이,
+    실전은 기존 ON 과 같은 🔐 PIN 원칙). `trader/toggle` 과 같은 저장 경로를 쓴다.
+    """
+    body = request.get_json(silent=True) or {}
+    pin = body.get("pin")
+    try:
+        preset = str(body.get("preset") or "").strip().lower()
+        if preset:
+            trader.apply_preset(preset, patch=(body.get("settings") if isinstance(body.get("settings"), dict) else None), pin=pin)
+        elif isinstance(body.get("settings"), dict):
+            trader.update_settings(body["settings"], pin=pin)
+        if "enabled" in body:
+            out = trader.set_enabled(bool(body["enabled"]),
+                                     reason=str(body.get("reason") or "구성 프리셋 적용")[:80], pin=pin)
+        else:
+            out = trader.snapshot()
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)[:120]), 400
+    except trader.PinError as e:
+        return jsonify(ok=False, error=e.message,
+                       pin_configured=trader.pin_configured()), e.status
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("trader config 저장 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+    out = dict(out)
+    out["preset"] = trader.preset_name()
+    return jsonify(out)
+
+
 @app.post("/api/trader/toggle")
 def api_trader_toggle():
     """ON/OFF 스위치 · 가상/실전 모드 전환 · 안전 설정 저장 — 실전에 닿는 것은 `pin` 필요."""

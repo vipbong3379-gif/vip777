@@ -690,6 +690,23 @@
   .empty2{padding:16px 4px; text-align:center; color:var(--dim); font-size:11.5px; line-height:1.6}
   .rbtn.ghost{width:100%; margin-top:8px; margin-bottom:6px; background:var(--panel); color:var(--muted)}
   .sbtn.ghost{background:transparent; color:var(--muted)}
+  /* ⚡ 구성 프리셋 — 한 번 눌러 C12 / 현행 세팅으로 */
+  .tpreset{margin:-2px 0 12px; border:1px solid var(--line2); border-radius:12px; padding:10px;
+    background:linear-gradient(180deg, rgba(255,176,32,.07), var(--panel))}
+  .tpreset .ptitle{display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:900;
+    color:var(--text); margin-bottom:2px}
+  .tpreset .ptitle .cur{font-size:9px; font-weight:800; color:var(--ok);
+    background:rgba(46,230,168,.14); border:1px solid rgba(46,230,168,.45);
+    border-radius:99px; padding:2px 7px}
+  .pbtn{display:flex; flex-direction:column; gap:2px; width:100%; text-align:left; margin-top:6px;
+    border:1px solid var(--line2); background:var(--panel2); color:var(--text); font-family:inherit;
+    padding:9px 10px; border-radius:10px; cursor:pointer; line-height:1.35}
+  .pbtn:active{transform:scale(.995)}
+  .pbtn[disabled]{opacity:.55}
+  .pbtn b{font-size:12.5px; font-weight:900}
+  .pbtn small{font-size:10px; color:var(--dim); font-weight:600; white-space:normal}
+  .pbtn[aria-pressed="true"]{border-color:var(--accent); background:var(--accent-soft)}
+  .pbtn[aria-pressed="true"] small{color:var(--muted)}
   .alertopts{margin-top:6px}
   .pausewrap{margin-top:11px; border-top:1px solid var(--line); padding-top:10px}
   .pausebtn{width:100%; border:1px solid rgba(255,176,32,.45); background:rgba(255,176,32,.10);
@@ -1236,8 +1253,26 @@
 
     <div class="tcard">
       <div class="ct">🛡️ 안전 설정</div>
+      <div class="tpreset" id="tpreset">
+        <div class="ptitle">⚡ 구성 프리셋
+          <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
+        <button type="button" class="pbtn" id="tpresetC12" data-preset="c12" aria-pressed="false">
+          <b>🚀 C12 세팅 적용 (일평균 1.37%)</b>
+          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 롤링 <b>+6%→-2%p</b> · <b>11:30~15:41</b> 신규 진입 차단</small>
+        </button>
+        <button type="button" class="pbtn" id="tpresetDef" data-preset="default" aria-pressed="false">
+          <b>🛡️ 현행 기본 복원</b>
+          <small>1종목 <b>15만</b> · 짝별 금액 없음 · 롤링 <b>+5%→-2%p</b> · 하루 종일 진입</small>
+        </button>
+        <div class="thint" id="tpresethint">누르면 서버에 바로 저장되고, 자동매매가 꺼져 있으면 <b>그 세팅으로 바로 켜요</b> — 💰 실전은 🔐 PIN 확인을 거칩니다.</div>
+        <div class="pinerr" id="tpreseterr" hidden></div>
+      </div>
       <div class="frow"><label for="tbudget">1종목 매수 금액</label>
         <input id="tbudget" type="number" inputmode="numeric" min="10000" max="500000" step="10000"><span class="unit">원</span></div>
+      <div class="frow"><label for="tbudget53">⚡ 5↔3 매수 금액 <i class="dim">(0=기본)</i></label>
+        <input id="tbudget53" type="number" inputmode="numeric" min="0" max="500000" step="10000"><span class="unit">원</span></div>
+      <div class="frow"><label for="tbudget105">⚡ 10↔5 매수 금액 <i class="dim">(0=기본)</i></label>
+        <input id="tbudget105" type="number" inputmode="numeric" min="0" max="500000" step="10000"><span class="unit">원</span></div>
       <div class="frow"><label for="tmaxpos">최대 동시 보유</label>
         <input id="tmaxpos" type="number" inputmode="numeric" min="1" max="10" step="1"><span class="unit">개</span></div>
       <div class="frow"><label for="tstop">손절 기준</label>
@@ -1268,6 +1303,10 @@
         <span>🧱 <b>직하위 장기5 역배열 (111~555)</b> — 트리거의 직하위 <b>5분·3분</b> 8가중 이평
           <b>111&lt;222&lt;333&lt;444&lt;555</b>가 <b>완전 역배열</b>인 종목만 삽니다.
           <span class="domhint">(혼조·정배열·555봉 부족은 제외 · 20거래일 시뮬 77건 승률 72.7%·MDD −63% · 실전에서 바꿀 땐 PIN)</span></span></label>
+      <label class="tgrow" id="tSkipMidlabel"><input type="checkbox" id="tSkipMid">
+        <span>🕚 <b>11:30~15:41 신규 진입 차단</b> — 오전·애프터장에만 새로 사고, 점심 시간대에는 보유 종목
+          <b>손절·📈 롤링 익절·장마감 청산</b>만 계속 감시해요.
+          <span class="domhint">(C12 권장 · 보유 감시는 끄지 않아요)</span></span></label>
       <div class="tfield">
         <div class="flab">매매 시간대 <b id="tsesstext">08:00~20:00</b>
           <span class="dim" id="tsessdim">— 프리 08:05 포함 · 시간대별 KRX/NXT 자동 라우팅</span></div>
@@ -4761,9 +4800,22 @@
   /* 🤖 자동매매 제목 아래 설명 — 저장된 설정값을 그대로 반영(금액·손절·롤링·시간대·오버나잇) */
   function tHeadHint(s){
     var el = $("thint"); if (!el || !s) return;
+    var won = function(v){
+      v = Number(v) || 0;
+      return v >= 10000 ? (Math.round(v / 1000) / 10) + "만원" : Math.round(v).toLocaleString() + "원";
+    };
     var budget = Number(s.budget_per_stock) || 0;
     var bTxt = budget >= 10000 ? (Math.round(budget / 1000) / 10) + "만원"
                                : budget.toLocaleString() + "원";
+    /* ⚡ 짝별 금액 — 0 이면 '기본 금액'이라는 뜻이니 표시하지 않는다 */
+    var pair53 = Number(s.order_krw_5_3) || 0, pair105 = Number(s.order_krw_10_5) || 0;
+    var pairTxt = "";
+    if (pair53 > 0 || pair105 > 0){
+      var pcs = [];
+      if (pair53 > 0) pcs.push("5↔3 <b>" + esc(won(pair53)) + "</b>");
+      if (pair105 > 0) pcs.push("10↔5 <b>" + esc(won(pair105)) + "</b>");
+      pairTxt = " (" + pcs.join(" · ") + ")";
+    }
     var stop = Number(s.stop_pct) || 0;
     var stopTxt = (stop > 0 ? "+" : "") + (Math.round(stop * 10) / 10) + "%";
     var trig = Number(s.rolling_trigger_pct) || 0;
@@ -4784,11 +4836,14 @@
     var ovn = s.overnight_rule
       ? "<b>" + eod + "</b> 장마감에 당일 마이너스는 정리하고, <b>애프터장 포착·플러스·🔗 도미노 2+</b>만 <b>D+1</b>까지 보유"
       : "<b>" + eod + "</b> 장마감에 전량 정리";
+    var midday = s.skip_midday
+      ? ", <b>11:30~15:41</b>에는 새로 사지 않고 보유만 감시"
+      : "";
     el.innerHTML =
       "⚡ <b>초단타 안전픽</b>(10↔5·5↔3 첫 돌파 + 직하위 5·3분 8가중·EMA(5·20·60) 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑) + " +
       dsup + " + " + l5s + " 조건이면 " +
-      "1종목 <b>" + esc(bTxt) + "</b>까지 사고, <b>" + esc(stopTxt) + "</b>면 자동 손절" + rolling +
-      ", 매매 시간대 " + sess + " — " + ovn + "합니다.<br>" +
+      "1종목 <b>" + esc(bTxt) + "</b>" + pairTxt + "까지 사고, <b>" + esc(stopTxt) + "</b>면 자동 손절" + rolling +
+      ", 매매 시간대 " + sess + midday + " — " + ovn + "합니다.<br>" +
       "장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.";
   }
   /* 손절선 추천 칩 — 지금 입력값과 같으면 눌린 모양 */
@@ -4798,6 +4853,27 @@
     var bs = $("tstopchips").querySelectorAll("button[data-stop]");
     for (var i = 0; i < bs.length; i++)
       bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-stop") === v ? "true" : "false");
+  }
+
+  /* ⚡ 구성 프리셋 칩 — 지금 설정이 어느 프리셋과 똑같은지(서버 `preset`) 표시 */
+  function tPresetChips(){
+    var cur = (T.data && T.data.preset) || "";
+    var ids = {c12: "tpresetC12", "default": "tpresetDef"};
+    for (var k in ids){
+      var b = $(ids[k]); if (!b) continue;
+      b.setAttribute("aria-pressed", k === cur ? "true" : "false");
+    }
+    var c = $("tpresetcur");
+    if (c){
+      c.hidden = !cur;
+      c.textContent = cur === "c12" ? "🚀 C12 적용 중"
+                    : (cur === "default" ? "🛡️ 현행 기본" : "");
+    }
+  }
+  function tPresetErr(msg){
+    var b = $("tpreseterr"); if (!b) return;
+    if (!msg){ b.hidden = true; b.innerHTML = ""; return; }
+    b.hidden = false; b.innerHTML = msg;
   }
 
   /* 📡 큰 레이더 아이콘 + 실시간 탐색 현황 */
@@ -4857,6 +4933,9 @@
       } else {
         txt = "🔄 " + (p.cycle_no ? p.cycle_no + "회차" : "새 회차") + " 준비 중 · 후보 고르는 중";
       }
+      T.nextAt = null;
+    } else if (p.state_kind === "midday"){
+      txt = "🕚 " + (p.state_text || "11:30~15:41 신규 진입 차단 · 보유 감시 중");
       T.nextAt = null;
     } else if (ws.state === "live"){
       txt = "⚡ 실시간 감시 중 · " + num(ws.subscribed || 0) + "종목";
@@ -5011,6 +5090,8 @@
     if (!T.dirty){
       T.sess = s.session_mode;
       tSet("tbudget", s.budget_per_stock);
+      tSet("tbudget53", s.order_krw_5_3 || 0);
+      tSet("tbudget105", s.order_krw_10_5 || 0);
       tSet("tmaxpos", s.max_positions);
       tSet("tstop", s.stop_pct);
       tSet("trolltrig", s.rolling_trigger_pct);
@@ -5020,10 +5101,11 @@
       $("tOvernight").checked = !!s.overnight_rule;
       $("tDsup").checked = s.require_daily_support !== false;
       $("tL5").checked = s.lower_long5_filter !== false;
+      $("tSkipMid").checked = !!s.skip_midday;
     }
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
-    tSessChips(); tStopChips();
+    tSessChips(); tStopChips(); tPresetChips();
     tRenderPos(); tRenderLog();
   }
 
@@ -5124,6 +5206,8 @@
     var d = T.data || {};
     var body = {settings: {
       budget_per_stock: Number($("tbudget").value || 0),
+      order_krw_5_3: Number($("tbudget53").value || 0),
+      order_krw_10_5: Number($("tbudget105").value || 0),
       max_positions: Number($("tmaxpos").value || 0),
       stop_pct: Number($("tstop").value || 0),
       rolling_trigger_pct: Number($("trolltrig").value || 0),
@@ -5133,7 +5217,8 @@
       overnight_rule: !!$("tOvernight").checked,
       hold_domino_overnight: !!$("tHdomino").checked,
       require_daily_support: !!$("tDsup").checked,  /* 🛡️ 일봉 60봉 바닥지지(-1.5%) */
-      lower_long5_filter: !!$("tL5").checked        /* 🧱 직하위 장기 5선(111~555) 역배열 */
+      lower_long5_filter: !!$("tL5").checked,        /* 🧱 직하위 장기 5선(111~555) 역배열 */
+      skip_midday: !!$("tSkipMid").checked            /* 🕚 11:30~15:41 신규 진입 차단 */
     }};
     var live = d.mode === "live" && d.pin_configured;
     if (live) body.pin = ($("tsavepin").value || "").trim();   /* 실전은 설정 변경에도 PIN */
@@ -5167,6 +5252,65 @@
     }).then(function(){
       b.disabled = false;
       if (b.textContent === "💾 저장 중…") b.textContent = "💾 설정 저장";   /* 안전판 */
+    });
+  }
+
+  /* ⚡ 구성 프리셋 적용 — 저장하고, 꺼져 있으면 그 세팅으로 바로 켠다(💰 실전은 PIN 확인) */
+  var PRESET_DESC = {
+    c12: "5↔3 25만 · 10↔5 15만 · 롤링 +6%→-2%p · 11:30~15:41 진입 차단",
+    "default": "1종목 15만 · 롤링 +5%→-2%p · 하루 종일 진입"
+  };
+  function tApplyPreset(name){
+    var d = T.data || {};
+    if (!d.settings) return;
+    var live = d.mode === "live";
+    var nm = name === "c12" ? "🚀 C12 세팅" : "🛡️ 현행 기본";
+    tErr(""); tSaveErr(""); tPresetErr("");
+    var body = {preset: name};
+    if (live){
+      if (!d.pin_configured){
+        tPresetErr("🔐 실전 모드에서는 PIN 이 먼저 필요해요 — 아래 <b>🔐 실전 잠금 PIN</b> 카드에서 정해 주세요");
+        T.pinNeed = true; tRender(); return;
+      }
+      var pin = ($("tsavepin").value || "").trim();
+      if (!pin){
+        var need = "💰 실전에서는 세팅 변경에도 🔐 PIN 이 필요해요 — 아래 <b>🔐 PIN</b> 칸에 넣고 다시 눌러 주세요";
+        T.dirty = true; tPresetErr(need); tSaveErr(need);
+        try { $("tsavepin").focus(); } catch(e) {}
+        return;
+      }
+      body.pin = pin;
+    } else if (!d.enabled){
+      body.enabled = true;            /* 꺼져 있으면 저장한 그 세팅으로 바로 매매 시작 */
+    }
+    var b12 = $("tpresetC12"), bdf = $("tpresetDef");
+    if (b12) b12.disabled = true;
+    if (bdf) bdf.disabled = true;
+    return api("POST", "trader/config", body).then(function(r){
+      if (!r || !r.ok){
+        var msg = (r && r.error) || "프리셋을 저장하지 못했어요";
+        tPresetErr(msg); tErr(msg);
+        return;
+      }
+      T.data = r; T.dirty = false; T.sess = null;
+      if ($("tsavepin")) $("tsavepin").value = "";
+      tRender();
+      if (live && !r.enabled){
+        /* 💰 실전은 사용자가 PIN 을 넣고 '실전 가동 시작'을 누를 때만 켜진다 */
+        T.pendingOn = true; tRender();
+        tPresetErr(nm + " 저장 완료 — 🔐 PIN 을 넣고 <b>실전 가동 시작</b>을 누르면 이 세팅으로 바로 시작해요");
+        setTimeout(function(){ var el = $("tonpin"); if (el) el.focus(); }, 80);
+        return;
+      }
+      tPresetErr("");
+      tSay("⚡ <b>" + nm + "</b> 적용" + (r.enabled ? " · 자동매매 <b>가동 중</b>" : "") +
+           ' <span class="tst">' + (PRESET_DESC[name] || "") + "</span>");
+    }).catch(function(e){
+      var msg = "프리셋 저장 오류: " + (e && e.message ? e.message : e);
+      tPresetErr(msg); tErr(msg);
+    }).then(function(){
+      if (b12) b12.disabled = false;
+      if (bdf) bdf.disabled = false;
     });
   }
 
@@ -5507,10 +5651,22 @@
     tx.innerHTML = "매수 체결! <b>" + esc(name || "") + "</b> " + num(qty) + "주 · " +
                    num(price) + "원" +
                    (preview ? ' <span class="tst">(테스트)</span>' : "");
+    var ic = $("ttoastic"); if (ic) ic.textContent = "🟢";
     box.classList.add("on");
     box.setAttribute("aria-hidden", "false");
     if (T.toastTimer) clearTimeout(T.toastTimer);
     T.toastTimer = setTimeout(tToastHide, TOAST_MS);
+  }
+  /* ⚡ 일반 알림 토스트 — 매수 체결 알림과 같은 박스를 쓴다(프리셋 적용 등) */
+  function tSay(html){
+    var box = $("ttoast"), tx = $("ttoasttx");
+    if (!box || !tx) return;
+    var ic = $("ttoastic"); if (ic) ic.textContent = "⚡";
+    tx.innerHTML = html;
+    box.classList.add("on");
+    box.setAttribute("aria-hidden", "false");
+    if (T.toastTimer) clearTimeout(T.toastTimer);
+    T.toastTimer = setTimeout(tToastHide, 5000);
   }
   /* 테스트·미리보기용 표본 — 최근 매수 로그 → 보유 종목 순으로 쓴다 */
   function tLastBuy(){
@@ -5625,6 +5781,13 @@
     }
     T.pendingOn = false;
     tToggle(!d.enabled);
+  });
+  /* ⚡ 구성 프리셋 버튼 — 한 번 눌러 저장(+꺼져 있으면 바로 켜기) */
+  $("tpreset").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-preset]");
+    if (!b || !T.data) return;
+    tAudioUnlock();
+    tApplyPreset(b.getAttribute("data-preset"));
   });
   $("tpause").addEventListener("click", function(){
     var d = T.data; if (!d) return;
