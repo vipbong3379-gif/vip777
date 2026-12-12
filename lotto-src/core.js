@@ -264,7 +264,19 @@ function mergeDraws(base, extra) {
   return out;
 }
 
-function validateDrawInput(no, nums, bonus) {
+/* "2026-12-12T00:00:00Z" · "2026.12.12" · "2026/12/12" → "2026-12-12" (없거나 이상하면 "") */
+function normalizeDrawDate(date) {
+  var s = String(date || "").trim();
+  var m = s.match(/(\d{4})[-.\/년\s]*(\d{1,2})[-.\/월\s]*(\d{1,2})/);
+  if (!m) return "";
+  var y = Number(m[1]), mo = Number(m[2]), da = Number(m[3]);
+  if (!y || mo < 1 || mo > 12 || da < 1 || da > 31) return "";
+  var t = new Date(y, mo - 1, da, 12, 0, 0);
+  if (!isFinite(t.getTime()) || t.getFullYear() !== y || t.getMonth() !== mo - 1 || t.getDate() !== da) return "";
+  return y + "-" + ("0" + mo).slice(-2) + "-" + ("0" + da).slice(-2);
+}
+
+function validateDrawInput(no, nums, bonus, date) {
   var n = Number(no);
   if (!n || n < 1 || n > 9999 || Math.floor(n) !== n) return { ok: false, message: "회차는 1~9999 사이 숫자로 넣어 주세요." };
   var list = String(nums).split(/[^0-9]+/).filter(Boolean).map(Number);
@@ -279,7 +291,7 @@ function validateDrawInput(no, nums, bonus) {
   var b = Number(bonus) || 0;
   if (b && (b < 1 || b > 45)) return { ok: false, message: "보너스 번호는 1~45 사이여야 합니다." };
   if (b && seen[b]) return { ok: false, message: "보너스 번호가 당첨번호와 겹칩니다." };
-  return { ok: true, draw: { no: n, date: "", nums: list.sort(function (a, c) { return a - c; }), bonus: b } };
+  return { ok: true, draw: { no: n, date: normalizeDrawDate(date), nums: list.sort(function (a, c) { return a - c; }), bonus: b } };
 }
 
 /* ═══════════════ 통계 ═══════════════ */
@@ -5334,8 +5346,10 @@ function defaultStats() {
 }
 function invalidateStats() { _statsCache = null; _allDrawsCache = null; }
 
-function addDraw(no, nums, bonus) {
-  var v = validateDrawInput(no, nums, bonus);
+/* date 는 선택 — "2026-12-12" 처럼 추첨일을 주면 통계·최근 회차 카드가 그 날짜를 쓴다.
+   전에는 날짜가 늘 빈 문자열이라 온라인에서 받은 회차의 추첨일이 비어 있었다. */
+function addDraw(no, nums, bonus, date) {
+  var v = validateDrawInput(no, nums, bonus, date);
   if (!v.ok) return v;
   var extra = storeGet(EXTRA_KEY, []);
   extra = extra.filter(function (x) { return x.no !== v.draw.no; });
@@ -5557,6 +5571,7 @@ var LottoCore = {
   LOTTO_DISCLAIMER: LOTTO_DISCLAIMER,
   BALL_COLORS: BALL_COLORS, ballColor: ballColor, ballTextColor: ballTextColor,
   parseRawDraws: parseRawDraws, mergeDraws: mergeDraws, validateDrawInput: validateDrawInput,
+  normalizeDrawDate: normalizeDrawDate,
   computeStats: computeStats, decadeIndex: decadeIndex, decadeLabel: decadeLabel,
   makeRng: makeRng, hashSeed: hashSeed, clamp: clamp, sumOf: sumOf, mean: mean,
   cleanResultNumbers: cleanResultNumbers,
