@@ -1762,6 +1762,71 @@ def api_scan_one():
     return jsonify(ok=True, stock=live)
 
 
+# ------------------------------------------------------- 📈 분봉 차트 API
+@app.get("/api/chart")
+@app.post("/api/chart")
+def api_chart():
+    """📈 종목 하나의 분봉 차트 — 캔들 + 8가중 이평 14선 + EMA(5·20·60).
+
+    입력  code(6자리) 또는 q(종목명) · tf(1·3·5·10·15·30·60, 기본 5)
+          · limit(30~300봉, 기본 180) · fresh=1 이면 20초 캐시를 건너뛴다
+    화면: 포착 카드·보유 종목을 누르거나 검색으로 상세를 열면 이 차트가 함께 뜬다.
+    """
+    body = request.get_json(silent=True) or {}
+
+    def arg(name):
+        v = body.get(name)
+        if v is None or v == "":
+            v = request.args.get(name)
+        return "" if v is None else str(v).strip()
+
+    q = arg("code") or arg("q")
+    if not q:
+        return jsonify(ok=False, error="종목 코드나 이름을 먼저 넣어 주세요."), 400
+    tf = engine.chart_tf(arg("tf") or engine.CHART_DEFAULT_TF)
+    limit = engine.chart_limit(arg("limit") or engine.CHART_LIMIT_DEFAULT)
+    fresh = arg("fresh") in ("1", "true", "yes", "on")
+    market = arg("market").upper()
+    code, name = "", ""
+    if len(q) == 6 and q.isdigit():
+        code, name = q, ""
+        try:
+            info = (stock_map() or {}).get(code) or {}
+            name = str(info.get("name") or "")
+            market = market or str(info.get("market") or "").upper()
+        except Exception:  # noqa: BLE001
+            info = {}
+        if not name and os.path.exists(NAME_PATH):
+            try:
+                with open(NAME_PATH, encoding="utf-8") as f:
+                    for nm, v in (json.load(f) or {}).items():
+                        if (v or {}).get("code") == code:
+                            name = nm
+                            market = market or str(v.get("market") or "").upper()
+                            break
+            except Exception:  # noqa: BLE001
+                pass
+    else:
+        try:
+            st = resolve_stock(q)
+        except Exception as e:  # noqa: BLE001
+            return jsonify(ok=False, error=f"종목 조회 실패: {e}"[:160]), 200
+        if not st or not st.get("code"):
+            return jsonify(ok=False, error=f"'{q}' 종목을 찾지 못했어요."), 200
+        code, name = st["code"], st.get("name") or st["code"]
+        market = market or str(st.get("market") or "").upper()
+    market = market if market in ("KOSPI", "KOSDAQ") else "KOSPI"
+    try:
+        out = engine.chart_payload(code, market, tf=tf, limit=limit, fresh=fresh,
+                                   deadline=time.time() + 16.0)
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("chart %s(%s분) 실패: %s", code, tf, e)
+        return jsonify(ok=False, code=code, name=name,
+                       error=f"{tf}분봉을 받지 못했어요: {e}"[:180]), 200
+    out.update(ok=True, name=name or code)
+    return jsonify(out)
+
+
 # ------------------------------------------------------------ 관심종목 API
 def _resolve_watch_target(code, name, market):
     code = (code or "").strip()

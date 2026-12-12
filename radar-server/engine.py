@@ -95,7 +95,7 @@ TF_SPECS = (
 TF_LABELS = {k: lab for k, lab, _h, _l in TF_SPECS}
 
 SESSION_OPEN_MIN = 9 * 60      # 09:00
-SESSION_LAST_10M = 380         # 15:20 (15:20~15:30 마지막 10분봉)
+SESSION_LAST_10M = 380         # 15:20 — 정규장 마지막 10분봉(15:20~15:30 단일가). 이후는 15:30·15:40 …
 
 UA = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -572,12 +572,15 @@ def daily_trade_value(bars):
 
 
 def _bucket10(ts):
-    """한국장(09:00~15:30) 기준 10분 격자 시작 시각. 15:25 이후 봉은 15:20으로."""
+    """10분봉 격자 시작 시각 — **시계 기준 10분**(09:00·09:10 … 15:20 · 15:30 · 15:40 … 19:50).
+
+    2026-12-12 수정: 예전에는 15:25 이후를 전부 15:20 한 봉으로 몰아서
+    통합차트(08:00~20:00)의 애프터장 10분봉(에코프로 12/07 15:45 등)이 사라졌다.
+    키움 ka10080 10분봉과 같게 정규장 마지막 봉만 15:20(15:20~15:30 단일가)이고,
+    15:30부터는 15:30·15:40 … 19:50 으로 정각 10분씩 나뉜다(프리마켓 08:00~ 도 같은 규칙).
+    """
     d = _dt.datetime.fromtimestamp(ts, KST)
-    m = d.hour * 60 + d.minute - SESSION_OPEN_MIN
-    b = SESSION_LAST_10M if m >= SESSION_LAST_10M else (m // 10) * 10
-    base = d.replace(hour=9, minute=0, second=0, microsecond=0) + _dt.timedelta(minutes=b)
-    return int(base.timestamp())
+    return int(d.replace(minute=(d.minute // 10) * 10, second=0, microsecond=0).timestamp())
 
 
 def aggregate_week(bars_day):
@@ -610,7 +613,7 @@ def aggregate_week(bars_day):
 
 
 def aggregate10(bars5):
-    """5분봉 -> 한국장 10분봉 (09:00, 09:10, … 15:20 격자)."""
+    """5분봉 -> 10분봉 (09:00, 09:10, … 15:20 · 애프터장 15:30, 15:40 … 19:50 격자)."""
     out = []
     cur = None
     for b in bars5:
@@ -2257,6 +2260,151 @@ def fetch_up3_stocks(min_rate=3.0, max_pages=20, timeout=6.0):
         if not d.get("hasNext"):
             break
     return parse_up3(items, min_rate)
+
+
+# ======================================================= 📈 분봉 차트 (/api/chart)
+#  종목 하나의 한 분봉(1·3·5·10·15·30·60분)을 캔들 + **8가중 이평 14선(11~99 · 111~555)**
+#  + 일반 EMA(5·20·60) 시계열로 내려 준다. 계산은 위의 WeightedMA/ema_series 를 그대로 쓰므로
+#  스캔·자동매매 판정과 같은 값이 나온다(555선까지 보려면 600봉 이상 필요).
+CHART_TFS = (1, 3, 5, 10, 15, 30, 60)         # 지원 분봉
+CHART_DEFAULT_TF = 5
+CHART_LIMIT_DEFAULT = 180                      # 한 번에 내려 주는 봉 수(화면 기본)
+CHART_LIMIT_MIN, CHART_LIMIT_MAX = 30, 300     # 너무 적으면 못 읽고, 많으면 응답·그리기 부담
+CHART_NEED_BARS = 600                          # 8가중 555선 + 화면 여유
+CHART_MA_PERIODS = BASE_NS                     # 11·22·33·44·55·66·77·88·99 / 111·222·333·444·555
+CHART_EMA_PERIODS = EMA_PERIODS                # 5·20·60
+# ka10080 한 페이지 ≈ 900봉 — 1·3분봉만 2페이지(1,800봉)로 더 깊게 받는다
+CHART_PAGES = {1: 2, 3: 2, 5: 1, 10: 1, 15: 1, 30: 1, 60: 1}
+# 야후 fallback(키움 중계가 막혔을 때) — (interval, range, 집계 함수)
+CHART_YAHOO = {1: ("1m", "7d", None), 3: ("1m", "7d", "agg3"),
+               5: ("5m", "60d", None), 10: ("5m", "60d", "agg10"),
+               15: ("15m", "60d", None), 30: ("30m", "60d", None),
+               60: ("60m", "250d", None)}
+
+_chart_cache = {}          # (code, tf) -> (시각, bars, source, errors) — 같은 화면을 두 번 열 때 재사용
+_chart_lock = threading.Lock()
+CHART_CACHE_TTL = 20.0     # 초 — 마지막 봉이 20초까지만 묵는다
+
+
+def chart_tf(raw):
+    """'5'·5·'5분' → 5 (허용 1·3·5·10·15·30·60 밖이면 기본 5)."""
+    try:
+        v = int(str(raw).strip().replace("분", ""))
+    except (TypeError, ValueError):
+        return CHART_DEFAULT_TF
+    return v if v in CHART_TFS else CHART_DEFAULT_TF
+
+
+def chart_limit(raw):
+    try:
+        v = int(float(raw))
+    except (TypeError, ValueError):
+        return CHART_LIMIT_DEFAULT
+    return max(CHART_LIMIT_MIN, min(CHART_LIMIT_MAX, v))
+
+
+def _yahoo_chart_bars(code, market, tf, timeout=4.5, deadline=None):
+    """야후 분봉 fallback — 3·10분봉은 받은 봉에서 집계한다."""
+    interval, rng, agg = CHART_YAHOO[tf]
+    bars = fetch_bars(yahoo_symbol(code, market), interval, rng, timeout=timeout,
+                      max_attempts=2 if deadline else 3, deadline=deadline)
+    if agg == "agg3":
+        bars = aggregate3(bars)
+    elif agg == "agg10":
+        bars = aggregate10(bars)
+    return bars
+
+
+def fetch_chart_bars(code, market, tf, timeout=6.0, deadline=None):
+    """한 종목·한 분봉의 봉(오름차순). 키움 통합차트(_AL) → 실패하면 야후.
+
+    반환: (bars, source, errors). 둘 다 실패하면 RuntimeError.
+    (20초 재사용 캐시는 chart_payload 가 맡는다 — 화면을 두 번 열 때 키움 호출을 아낀다)
+    """
+    tf = chart_tf(tf)
+    errors = []
+    pages = CHART_PAGES.get(tf, 1)
+    bars, source = None, ""
+    for cd, src in ((f"{code}_AL", "kiwoom_al"), (str(code), "kiwoom_krx")):
+        try:
+            rows = _kc_chart(cd, str(tf), pages, timeout=timeout,
+                             attempts=2, deadline=deadline)
+            got = kc_rows_to_bars(rows)
+            if len(got) >= 30:
+                bars, source = got, src
+                break
+            errors.append(f"{src}:{len(got)}봉")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{src}:{str(e)[:50]}")
+    if bars is None:
+        try:
+            got = _yahoo_chart_bars(code, market, tf, timeout=timeout, deadline=deadline)
+            if len(got) >= 30:
+                bars, source = got, "yahoo"
+            else:
+                errors.append(f"yahoo:{len(got)}봉")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"yahoo:{str(e)[:50]}")
+    if not bars:
+        raise RuntimeError("; ".join(errors)[:160] or "분봉 없음")
+    return bars, source, errors
+
+
+def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
+                  timeout=6.0, deadline=None, fresh=False):
+    """📈 분봉 차트 한 장 — 캔들 + 8가중 이평 14선 + EMA(5·20·60) 시계열.
+
+    반환 키
+      t·o·h·l·c·v : 최근 limit봉(오름차순). t 는 'MM/DD HH:MM' (포착 시각과 같은 형식)
+      ma          : {'11': [...], … '555': [...]} — 봉과 같은 길이, 계산 불가한 앞자리는 None
+      ema         : {'5': [...], '20': [...], '60': [...]}
+      prev_close  : 직전 거래일 종가(등락률 계산용)
+      total       : 계산에 쓴 전체 봉 수(555선 판정 여부를 화면이 알 수 있게)
+    """
+    tf = chart_tf(tf)
+    limit = chart_limit(limit)
+    key = (str(code), tf)
+    hit = None
+    if not fresh:
+        with _chart_lock:
+            hit = _chart_cache.get(key)
+        if hit and (time.time() - hit[0]) >= CHART_CACHE_TTL:
+            hit = None
+    if hit:
+        bars, source, errors = hit[1], "cache:" + hit[2], list(hit[3])
+    else:
+        bars, source, errors = fetch_chart_bars(code, market, tf, timeout=timeout,
+                                               deadline=deadline)
+        with _chart_lock:
+            _chart_cache[key] = (time.time(), bars, source, errors)
+            if len(_chart_cache) > 64:          # 오래된 것부터 정리(메모리 512MB 서버)
+                for k in sorted(_chart_cache, key=lambda x: _chart_cache[x][0])[:16]:
+                    _chart_cache.pop(k, None)
+    wm = WeightedMA(bars)
+    n = wm.n
+    k = min(limit, n)
+    ma, ema = {}, {}
+    for p in CHART_MA_PERIODS:
+        ma[str(p)] = [None if v is None else round(v, 2) for v in wm.ma_series(p, k)]
+    for p in CHART_EMA_PERIODS:
+        ser = ema_series(wm.closes, p)[n - k:]
+        ema[str(p)] = [None if v is None else round(v, 2) for v in ser]
+    tail = bars[n - k:]
+    return {
+        "code": str(code), "market": market, "tf": tf, "tf_label": f"{tf}분봉",
+        "source": source, "errors": errors,
+        "total": n, "bars": k, "need_bars": CHART_NEED_BARS,
+        "t": [hhmm(b["t"]) for b in tail],
+        "o": [_px(b["o"]) for b in tail],
+        "h": [_px(b["h"]) for b in tail],
+        "l": [_px(b["l"]) for b in tail],
+        "c": [_px(b["c"]) for b in tail],
+        "v": [int(b["v"] or 0) for b in tail],
+        "ma": ma, "ema": ema,
+        "prev_close": _px(_prev_day_close(bars)) if _prev_day_close(bars) else None,
+        "last_time": hhmm(tail[-1]["t"]),
+        "last_day": _day(tail[-1]["t"]).isoformat(),
+    }
 
 
 def scan_stock(code, market, timeout=4.5, chart_points=0, deadline=None,

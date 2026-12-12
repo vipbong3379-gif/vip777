@@ -448,6 +448,45 @@
   .cstat em.wait{color:#fff; background:var(--up)}
   .cstat em.flat{color:var(--dim); background:var(--panel2)}
   .hint{font-size:10.5px; color:var(--dim); margin:-2px 0 0 2px}
+
+  /* ---------- 📈 분봉 차트 (8가중 이평 11~99 · 111~555 + EMA) ---------- */
+  .mfsec{margin-bottom:16px}
+  .mfsec .chead{display:flex; align-items:center; gap:8px; margin-bottom:7px; flex-wrap:wrap}
+  .mfsec .chead h3{margin:0; flex:1 1 auto; min-width:0; font-size:12.5px}
+  .mfsec .chead h3 .cnt{font-size:10px; color:var(--dim); font-weight:600; letter-spacing:0}
+  .mftf button.pair{box-shadow:inset 0 0 0 1.5px #2ee6a8}
+  .mftf button[aria-pressed="true"]{box-shadow:none}
+  .mfbar{display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin:0 0 6px}
+  .mfbar .sp{flex:1 1 auto}
+  .mftog{border:1px solid var(--line2); background:var(--panel); color:var(--muted); font-family:inherit;
+    font-size:10px; font-weight:800; padding:4px 8px; border-radius:7px; cursor:pointer; letter-spacing:-.02em}
+  .mftog[aria-pressed="true"]{color:var(--text); border-color:var(--line2); background:var(--panel2)}
+  .mftog[aria-pressed="false"]{opacity:.5}
+  .mftog i{display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; vertical-align:-1px}
+  .mfz{display:flex; align-items:center; gap:3px; margin-left:auto}
+  .mfz button{border:1px solid var(--line2); background:var(--panel2); color:var(--text); font-family:inherit;
+    font-size:13px; font-weight:800; line-height:1; height:25px; min-width:27px; padding:0 6px; border-radius:7px; cursor:pointer}
+  .mfz button[data-mfz="all"]{font-size:10px; font-weight:700; color:var(--muted)}
+  .mfz button:active{background:var(--accent); border-color:var(--accent); color:#101010}
+  .mfz .num{font-size:9.5px; color:var(--dim); min-width:44px; text-align:right}
+  .mfbox{position:relative; border:1px solid var(--line2); border-radius:12px; overflow:hidden; background:#f7f9fc}
+  .mfbox canvas{display:block; width:100%; height:250px; touch-action:pan-y; cursor:crosshair;
+    -webkit-user-select:none; user-select:none}
+  .mfmsg{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:0 22px;
+    font-size:11.5px; color:#53637a; text-align:center; line-height:1.5; background:rgba(247,249,252,.94)}
+  .mfmsg[hidden]{display:none}
+  .mflegend{display:flex; flex-wrap:wrap; gap:3px 7px; margin:6px 2px 0; font-size:9.5px; color:var(--muted); line-height:1.5}
+  .mflegend .lg{display:inline-flex; align-items:center; letter-spacing:-.02em; white-space:nowrap}
+  .mflegend .lg.off{opacity:.28}
+  .mflegend i{display:inline-block; width:12px; height:2px; vertical-align:middle; margin-right:3px; border-radius:2px}
+  .mflegend i.d{border-top:2px dashed currentColor; height:0; background:none !important}
+  .mflegend i.e{border-top:1px dashed currentColor; height:0; background:none !important}
+  .mfstat{display:flex; flex-wrap:wrap; gap:2px 9px; margin:5px 2px 0; font-size:10px; color:var(--muted)}
+  .mfstat b{color:var(--text); font-weight:700}
+  .mfstat .up{color:var(--up)} .mfstat .dn{color:var(--down)}
+  .mfnote{font-size:10px; color:var(--dim); margin:3px 2px 0; line-height:1.45}
+  .mfnote button{border:0; background:none; color:var(--ok); font-family:inherit; font-size:10px;
+    font-weight:800; padding:0 1px; cursor:pointer; text-decoration:underline}
   .note{font-size:11px; color:var(--muted); background:var(--panel); border:1px solid var(--line);
     border-radius:10px; padding:8px 10px; line-height:1.5}
   .loading{padding:40px 10px; text-align:center; color:var(--muted); font-size:13px}
@@ -596,6 +635,8 @@
   .acctout td{padding:6px 3px; text-align:right; border-top:1px solid var(--line);
     font-family:"JetBrains Mono",ui-monospace,monospace}
   .posrow{display:flex; align-items:center; gap:8px; padding:9px 0; border-top:1px solid var(--line)}
+  .posrow[data-code]{cursor:pointer}
+  .posrow[data-code]:active{background:var(--panel2)}
   .posrow:first-child{border-top:0}
   .posrow .nm{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     font-size:13px; font-weight:800}
@@ -965,7 +1006,7 @@
       <div class="stopper"><button id="stopbtn">중지</button></div>
     </div>
     <div class="search">
-      <input id="q" type="search" inputmode="text" autocomplete="off" placeholder="종목명 또는 6자리 코드">
+      <input id="q" type="search" inputmode="text" autocomplete="off" placeholder="종목명·6자리 코드 → 분봉차트까지">
       <button id="onebtn">검사</button>
     </div>
     <div class="errbox" id="errbox"></div>
@@ -2423,6 +2464,9 @@
     $("sheet").className = "sheet";
     $("sheet").setAttribute("aria-hidden", "true");
     D.stock = null;
+    MF.req++;                        // 늦게 온 분봉 응답이 닫힌 화면에 그리지 않게
+    MF.data = null;
+    MF.code = "";
   }
 
   function renderDetail(s, opt){
@@ -2490,6 +2534,7 @@
       '</div>';
     }
     html += chainBarHTML(s);
+    html += mfSectionHTML();          // 📈 분봉 차트 — 포착 트리거 봉으로 바로 열린다
     html += chartSectionHTML(cands);
     for (var j = 0; j < cands.length; j++){
       html += sectionHTML(cands[j].d, cands[j].tf, cands[j].tf === D.tf);
@@ -2499,6 +2544,7 @@
             '차트의 반투명 띠가 아직 못 넘은 짝선과의 간격, 주황 띠가 당일 처음 돌파한 상위봉과 시간이 겹치는 하위봉입니다.</div>';
     body.innerHTML = html;
     body.scrollTop = scrollTop;
+    mfMount(s);                      // 분봉 차트 (포착 종목이면 그 트리거 분봉)
     bindChartGestures($("chartwrap"));
     renderCharts();
     markSel();
@@ -2572,6 +2618,807 @@
       '</div>' +
       '<div class="cplotwrap"><div class="cplot"></div><div class="cgest" aria-hidden="true"></div></div>' +
     '</div>';
+  }
+
+  /* ================= 📈 분봉 차트 — 8가중 이평 11~99·111~555 + EMA 5·20·60 =================
+     상세 시트(포착 카드·보유 종목·검색) 안에서 종목 하나의 분봉을 캔들 + 이평 17선으로 그린다.
+     값은 서버 /api/chart 가 engine.WeightedMA 로 계산한 것을 그대로 쓰므로 판정과 100% 같다. */
+  var MF_TFS = [1, 3, 5, 10, 15, 30, 60];
+  var MF_SHORT = [11, 22, 33, 44, 55, 66, 77, 88, 99];
+  var MF_LONG = [111, 222, 333, 444, 555];
+  var MF_EMAS = [5, 20, 60];
+  var MF_COLOR = {11: "#e5343f", 22: "#2563eb", 33: "#128a4b", 44: "#d3a000", 55: "#8b3fd9",
+                  66: "#1b2430", 77: "#0aa3c2", 88: "#8b97a8", 99: "#ef6c1a",
+                  111: "#e5343f", 222: "#2563eb", 333: "#128a4b", 444: "#d3a000", 555: "#8b3fd9"};
+  var MF_ECOLOR = {5: "#d63384", 20: "#00897b", 60: "#5a6b80"};
+  var MF_LIMIT = 300, MF_H = 250, MF_ZMIN = 20;
+  var MF = {code: "", name: "", market: "", tf: 5, data: null, cache: {}, req: 0,
+            show: {short: true, long: true, ema: true},
+            view: {count: 90, start: null}, x: null, tmap: null,
+            plan: null, marks: [], err: "", drag: null, pinch: null};
+
+  /* 상세 종목 데이터에서 '가장 먼저 볼 포착' — 오늘 첫 돌파 중 가장 짧은 상위봉 우선 */
+  function mfPlan(s){
+    if (!s) return null;
+    var picks = [];
+    for (var i = 0; i < TF_ORDER.length; i++){
+      var d = s["tf_" + TF_ORDER[i]];
+      if (!d || !d.rows) continue;
+      for (var j = 0; j < d.rows.length; j++){
+        var r = d.rows[j];
+        if (!r.matched) continue;
+        picks.push({tf: TF_ORDER[i], hi: Number(d.hi_min) || 0, lo: Number(d.lo_min) || 0,
+                    n: r.n, n2: r.n2, today: !!r.today_break,
+                    trig: (TF_ORDER[i] === "10_5" || TF_ORDER[i] === "5_3"),
+                    bt: r.break_time || "", mark: r.mark_low || []});
+      }
+    }
+    if (!picks.length) return null;
+    picks.sort(function(a, b){
+      if (a.today !== b.today) return a.today ? -1 : 1;
+      if (a.trig !== b.trig) return a.trig ? -1 : 1;
+      return a.hi - b.hi;
+    });
+    return picks[0];
+  }
+
+  function mfLegendHTML(){
+    var h = "";
+    MF_SHORT.forEach(function(n){
+      h += '<span class="lg" data-g="short"><i style="background:' + MF_COLOR[n] + '"></i>' + n + '</span>';
+    });
+    MF_LONG.forEach(function(n){
+      h += '<span class="lg" data-g="long"><i class="d" style="color:' + MF_COLOR[n] +
+           '"></i>' + n + '</span>';
+    });
+    MF_EMAS.forEach(function(n){
+      h += '<span class="lg" data-g="ema"><i class="e" style="color:' + MF_ECOLOR[n] +
+           '"></i>EMA' + n + '</span>';
+    });
+    return h;
+  }
+
+  function mfSectionHTML(){
+    var h = '<div class="sec mfsec" id="mfsec">' +
+      '<div class="chead"><h3>📈 분봉 차트 <span class="cnt" id="mfhint"></span></h3>' +
+        '<div class="tfmini mftf" id="mftf">';
+    MF_TFS.forEach(function(tf){
+      h += '<button type="button" data-mftf="' + tf + '" aria-pressed="false">' + tf + '분</button>';
+    });
+    h += '</div></div>' +
+      '<div class="mfbar" id="mftogs">' +
+        '<button type="button" class="mftog" data-mfg="short" aria-pressed="true">' +
+          '<i style="background:' + MF_COLOR[11] + '"></i>단기 9선</button>' +
+        '<button type="button" class="mftog" data-mfg="long" aria-pressed="true">' +
+          '<i style="border-top:2px dashed ' + MF_COLOR[111] +
+          '; background:none; height:0"></i>장기 5선</button>' +
+        '<button type="button" class="mftog" data-mfg="ema" aria-pressed="true">' +
+          '<i style="background:' + MF_ECOLOR[5] + '"></i>EMA</button>' +
+        '<span class="mfz">' +
+          '<button type="button" data-mfz="out" aria-label="축소">－</button>' +
+          '<button type="button" data-mfz="in" aria-label="확대">＋</button>' +
+          '<button type="button" data-mfz="all">전체</button>' +
+          '<span class="num" id="mfzcnt"></span></span>' +
+      '</div>' +
+      '<div class="mfbox" id="mfbox"><canvas id="mfcv" aria-label="분봉 차트"></canvas>' +
+        '<div class="mfmsg" id="mfmsg">차트를 불러오는 중…</div></div>' +
+      '<div class="mflegend" id="mflegend">' + mfLegendHTML() + '</div>' +
+      '<div class="mfstat num" id="mfstat"></div>' +
+      '<div class="mfnote" id="mfnote"></div>' +
+      '<div class="hint">차트를 <b>좌우로 끌면</b> 이동, <b>두 손가락</b>으로 확대·축소, ' +
+        '<b>누르면</b> 그 봉의 시·고·저·종과 이평 값이 보입니다.</div>' +
+      '</div>';
+    return h;
+  }
+
+  /* ---------------- 상태 · 요청 ---------------- */
+  function mfMsg(text){
+    var el = $("mfmsg");
+    if (!el) return;
+    el.innerHTML = text || "";
+    el.hidden = !text;
+  }
+
+  function mfCacheGet(tf){
+    var c = MF.cache[String(tf)];
+    return (c && (Date.now() - c.at) < 30000) ? c.d : null;
+  }
+
+  function mfDefaultCount(n){ return Math.max(MF_ZMIN, Math.min(n, 60)); }
+
+  function mfLoad(tf, fresh){
+    if (!MF.code) return;
+    tf = Number(tf) || 5;
+    MF.tf = tf;
+    mfMarks();
+    mfSyncUI();
+    var hit = fresh ? null : mfCacheGet(tf);
+    if (hit){ mfApply(hit); return; }
+    var my = ++MF.req;
+    MF.err = "";
+    mfMsg('<span class="dotspin"></span>' + tf + '분봉 불러오는 중…');
+    api("GET", "chart?code=" + encodeURIComponent(MF.code) + "&tf=" + tf +
+        "&limit=" + MF_LIMIT + "&market=" + encodeURIComponent(MF.market || ""))
+      .then(function(d){
+        if (my !== MF.req) return;
+        if (!d || !d.ok || !d.c || !d.c.length){
+          MF.data = null;
+          MF.err = (d && d.error) || "차트를 받지 못했어요";
+          mfMsg(esc(MF.err));
+          mfSyncUI(); mfStat();
+          return;
+        }
+        MF.cache[String(tf)] = {at: Date.now(), d: d};
+        mfApply(d);
+      })
+      .catch(function(e){
+        if (my !== MF.req) return;
+        MF.data = null;
+        MF.err = (e && e.message) || "차트를 받지 못했어요";
+        mfMsg(esc(MF.err));
+        mfSyncUI(); mfStat();
+      });
+  }
+
+  function mfApply(d){
+    MF.data = d;
+    MF.err = "";
+    MF.x = null;
+    var n = (d.c || []).length;
+    MF.view = {count: mfDefaultCount(n), start: null};
+    MF.tmap = {};
+    for (var i = 0; i < n; i++) MF.tmap[d.t[i]] = i;
+    mfMarks();
+    /* 포착 시각이 기본 화면(최근 봉) 밖이면 그 순간이 보이게 옮겨 놓는다 */
+    if (MF.marks.length){
+      var mi = MF.tmap[MF.marks[0].t];
+      var cnt = MF.view.count;
+      if (mi != null && mi < n - cnt + 1){
+        MF.view.start = Math.max(0, Math.min(n - cnt, mi - cnt * 0.7));
+      }
+    }
+    mfMsg("");
+    mfSyncUI();
+    mfDraw();
+    mfStat();
+  }
+
+  function mfMarks(){
+    MF.marks = [];
+    var p = MF.plan;
+    if (!p) return;
+    if (Number(p.hi) === Number(MF.tf) && p.bt) MF.marks.push({t: p.bt, label: "포착"});
+    if (Number(p.lo) === Number(MF.tf)){
+      (p.mark || []).forEach(function(t){ if (t) MF.marks.push({t: t, label: "짝"}); });
+    }
+  }
+
+  function mfSyncUI(){
+    var bs = $("mftf") ? $("mftf").querySelectorAll("button") : [];
+    for (var i = 0; i < bs.length; i++){
+      var t = Number(bs[i].getAttribute("data-mftf"));
+      bs[i].setAttribute("aria-pressed", t === Number(MF.tf) ? "true" : "false");
+      var isPair = MF.plan && Number(MF.plan.lo) === t && Number(MF.plan.hi) !== t;
+      bs[i].className = isPair ? "pair" : "";
+      bs[i].title = isPair ? "포착 짝의 하위 분봉" : "";
+    }
+    var ts = $("mftogs") ? $("mftogs").querySelectorAll("button[data-mfg]") : [];
+    for (var j = 0; j < ts.length; j++){
+      var g = ts[j].getAttribute("data-mfg");
+      ts[j].setAttribute("aria-pressed", MF.show[g] ? "true" : "false");
+    }
+    var lgs = $("mflegend") ? $("mflegend").querySelectorAll(".lg") : [];
+    for (var k = 0; k < lgs.length; k++){
+      var grp = lgs[k].getAttribute("data-g");
+      if (MF.show[grp]) lgs[k].classList.remove("off"); else lgs[k].classList.add("off");
+    }
+    var zc = $("mfzcnt"), d = MF.data;
+    if (zc){
+      if (d && d.c && d.c.length){
+        var w = mfView(d.c.length);
+        zc.textContent = Math.round(w.count) + "/" + d.c.length + "봉";
+      } else zc.textContent = "";
+    }
+    var hint = $("mfhint");
+    if (hint){
+      var p = MF.plan;
+      hint.textContent = p ? (p.hi + "↔" + p.lo + " 포착" + (p.bt ? " " + p.bt.slice(6) : "")) : "";
+    }
+    mfNote();
+  }
+
+  function mfNote(){
+    var el = $("mfnote");
+    if (!el) return;
+    var p = MF.plan;
+    if (!p){
+      el.innerHTML = "이 종목은 지금 포착된 짝이 없어요 — 이평선만 참고용으로 봐 주세요.";
+      return;
+    }
+    var tf = Number(MF.tf);
+    if (tf === Number(p.hi)){
+      el.innerHTML = "주황 세로선 = <b>" + esc(p.bt.slice(6)) + "</b> " + p.hi +
+        "분봉 당일 첫 돌파(" + p.n + "↔" + p.n2 + ") — 그 순간 이평선을 아래→위로 뚫었습니다.";
+      return;
+    }
+    if (tf === Number(p.lo)){
+      el.innerHTML = "주황 세로선 = 포착 때 확인한 " + p.lo + "분봉(짝 하위봉)입니다. " +
+        '<button type="button" data-mfjump="' + p.hi + '">' + p.hi + "분봉 돌파 보기 ›</button>";
+      return;
+    }
+    el.innerHTML = "포착은 <b>" + p.hi + "분봉</b>(" + p.hi + "↔" + p.lo + ")" +
+      (p.bt ? " " + esc(p.bt.slice(6)) : "") + " — " +
+      '<button type="button" data-mfjump="' + p.hi + '">포착 봉 보기 ›</button>';
+  }
+
+  /* ---------------- 보이는 구간 ---------------- */
+  function mfView(n){
+    var v = MF.view || {count: 90, start: null};
+    var count = Math.max(MF_ZMIN, Math.min(n, Math.round(v.count || 90)));
+    var maxStart = Math.max(0, n - count);
+    var s = (v.start == null || isNaN(v.start)) ? maxStart : Number(v.start);
+    s = Math.max(0, Math.min(maxStart, s));
+    return {start: s, count: count, maxStart: maxStart};
+  }
+
+  function mfGeom(){
+    var cv = $("mfcv");
+    if (!cv) return null;
+    var W = Math.round(cv.clientWidth || (cv.parentNode ? cv.parentNode.clientWidth : 0) || 330);
+    return {W: W, H: MF_H, L: 4, R: 46, T: 12, B: 18,
+            pw: Math.max(20, W - 4 - 46), ph: Math.max(20, MF_H - 12 - 18)};
+  }
+
+  function mfSeriesList(){
+    var out = [];
+    if (MF.show.short) MF_SHORT.forEach(function(n){
+      out.push({key: String(n), color: MF_COLOR[n], w: 1.15, dash: null, grp: "short"});
+    });
+    if (MF.show.long) MF_LONG.forEach(function(n){
+      out.push({key: String(n), color: MF_COLOR[n], w: 1.5, dash: [5, 3], grp: "long"});
+    });
+    if (MF.show.ema) MF_EMAS.forEach(function(n){
+      out.push({key: String(n), color: MF_ECOLOR[n], w: 1, dash: [4, 2, 1, 2], grp: "ema"});
+    });
+    return out;
+  }
+
+  function mfArr(d, s){
+    if (s.grp === "ema") return (d.ema || {})[s.key];
+    return (d.ma || {})[s.key];
+  }
+
+  function mfDraw(){
+    var cv = $("mfcv");
+    if (!cv) return;
+    var geo = mfGeom();
+    if (!geo) return;
+    var W = geo.W, H = geo.H;
+    var dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)){
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+    }
+    cv.style.height = H + "px";
+    var g = cv.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = "#f7f9fc";
+    g.fillRect(0, 0, W, H);
+    var d = MF.data;
+    if (!d || !d.c || !d.c.length) return;
+
+    var L = geo.L, T = geo.T, pw = geo.pw, ph = geo.ph, R = geo.R, B = geo.B;
+    var n = d.c.length;
+    var win = mfView(n);
+    var i0 = Math.max(0, Math.floor(win.start));
+    var i1 = Math.min(n, Math.ceil(win.start + win.count));
+    if (i1 <= i0) i1 = Math.min(n, i0 + 1);
+    var series = mfSeriesList();
+    var lo = Infinity, hi = -Infinity, i, k, v;
+    var cLo = Infinity, cHi = -Infinity;
+    for (i = i0; i < i1; i++){
+      if (d.l[i] < cLo) cLo = d.l[i];
+      if (d.h[i] > cHi) cHi = d.h[i];
+    }
+    function mfSpan(list){
+      var a = cLo, b = cHi;
+      for (var kk = 0; kk < list.length; kk++){
+        var aa = mfArr(d, list[kk]);
+        if (!aa) continue;
+        for (var jj = i0; jj < i1; jj++){
+          var vv = aa[jj];
+          if (vv == null || isNaN(vv)) continue;
+          if (vv < a) a = vv;
+          if (vv > b) b = vv;
+        }
+      }
+      return {lo: a, hi: b};
+    }
+    var all = mfSpan(series);
+    var cSpan = (cHi > cLo) ? (cHi - cLo) : Math.max(1, Math.abs(cHi) * 0.004);
+    var clipped = [];
+    if ((all.hi - all.lo) > cSpan * 2.2){
+      /* 장기선이 가격에서 너무 멀리 떨어졌으면 눈금은 캔들 + 단기·EMA 에 맞춘다.
+         장기선은 화면 밖으로 나가고, 아래쪽에 ▽ 마커로 '밖에 있음'만 알린다. */
+      var near = series.filter(function(s){ return s.grp !== "long"; });
+      all = mfSpan(near);
+      (function(base){
+        series.forEach(function(s){
+          if (s.grp !== "long") return;
+          var aa = mfArr(d, s);
+          if (!aa) return;
+          var last = aa[Math.min(d.c.length - 1, i1 - 1)];
+          if (last != null && !isNaN(last) && (last < base.lo || last > base.hi))
+            clipped.push({n: s.key, color: s.color, above: last > base.hi});
+        });
+      })(all);
+    }
+    lo = all.lo; hi = all.hi;
+    if (!isFinite(lo) || !isFinite(hi)){ lo = 0; hi = 1; }
+    if (hi - lo < Math.max(1, hi * 0.002)){ hi += 1; lo -= 1; }
+    var pad = (hi - lo) * 0.07;
+    lo -= pad; hi += pad;
+    var span = hi - lo;
+    function xf(idx){ return L + pw * ((idx - win.start + 0.5) / win.count); }
+    function yf(val){ return T + ph * (1 - (val - lo) / span); }
+    function px(vv){ return vv >= 1000 ? Math.round(vv).toLocaleString("ko-KR") : Number(vv).toFixed(2); }
+
+    /* 격자 + 오른쪽 가격 눈금 */
+    g.font = "9px 'JetBrains Mono', ui-monospace, monospace";
+    g.textBaseline = "middle";
+    g.textAlign = "left";
+    for (k = 0; k <= 4; k++){
+      var yv = lo + span * (k / 4);
+      var yy = Math.round(yf(yv)) + 0.5;
+      g.strokeStyle = k === 0 || k === 4 ? "#dbe3ec" : "#e8eef5";
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(L, yy); g.lineTo(L + pw, yy); g.stroke();
+      if (MF.x == null){          /* 십자선 때는 그 열에 이평 값이 들어가므로 눈금 글자는 뺀다 */
+        g.fillStyle = "#7c8ba0";
+        g.fillText(px(yv), L + pw + 4, yy);
+      }
+    }
+
+    /* 날짜가 바뀌는 자리 — 옅은 세로선 + 날짜 */
+    var lastDay = "";
+    for (i = i0; i < i1; i++){
+      var day = String(d.t[i]).slice(0, 5);
+      if (i > i0 && day !== lastDay){
+        var dx = Math.round(xf(i - 0.5)) + 0.5;
+        g.strokeStyle = "#d6dfea"; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(dx, T); g.lineTo(dx, T + ph); g.stroke();
+        g.fillStyle = "#93a1b3"; g.textAlign = "left";
+        g.fillText(day, dx + 3, T + 6);
+      }
+      lastDay = day;
+    }
+    /* 아래 시간 눈금 — 왼쪽·가운데·오른쪽 */
+    g.font = "8.5px 'JetBrains Mono', ui-monospace, monospace";
+    g.textAlign = "center";
+    g.fillStyle = "#93a1b3";
+    for (k = 0; k <= 2; k++){
+      var ti = Math.max(i0, Math.min(i1 - 1, Math.round(win.start + (win.count - 1) * (k / 2))));
+      var tx = xf(ti);
+      g.fillText(String(d.t[ti]).slice(6), Math.max(L + 15, Math.min(L + pw - 15, tx)),
+                 T + ph + 10);
+    }
+
+    /* 캔들 */
+    var bw = Math.max(1, Math.min(9, pw / win.count * 0.62));
+    for (i = i0; i < i1; i++){
+      var o = d.o[i], c = d.c[i], hh = d.h[i], ll = d.l[i];
+      var up = c >= o;
+      var col = up ? "#e0344a" : "#2b6cd4";
+      var x = xf(i);
+      g.strokeStyle = col;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(Math.round(x) + 0.5, yf(hh));
+      g.lineTo(Math.round(x) + 0.5, yf(ll));
+      g.stroke();
+      var yo = yf(o), yc = yf(c);
+      var top = Math.min(yo, yc), hgt = Math.max(1, Math.abs(yc - yo));
+      g.fillStyle = col;
+      g.fillRect(x - bw / 2, top, Math.max(1, bw), hgt);
+    }
+
+    /* 이평선 17개 */
+    for (k = 0; k < series.length; k++){
+      var s = series[k], sa = mfArr(d, s);
+      if (!sa) continue;
+      g.save();
+      g.strokeStyle = s.color;
+      g.lineWidth = s.w;
+      g.setLineDash(s.dash || []);
+      g.lineJoin = "round";
+      g.beginPath();
+      var pen = false;
+      for (i = i0; i < i1; i++){
+        v = sa[i];
+        if (v == null || isNaN(v)){ pen = false; continue; }
+        var xx = xf(i), yv2 = yf(v);
+        if (!pen){ g.moveTo(xx, yv2); pen = true; }
+        else g.lineTo(xx, yv2);
+      }
+      g.stroke();
+      g.restore();
+    }
+
+    /* 장기선이 화면 밖이면 아래쪽에 ▽·△ 마커로만 알린다 */
+    if (clipped.length){
+      g.font = "700 8.5px 'JetBrains Mono', ui-monospace, monospace";
+      g.textAlign = "left";
+      var mx0 = L + 3;
+      for (k = 0; k < clipped.length; k++){
+        var ct = (clipped[k].above ? "△" : "▽") + clipped[k].n;
+        var cw = g.measureText(ct).width + 5;
+        if (mx0 + cw > L + pw - 2) break;
+        g.fillStyle = "rgba(255,255,255,.88)";
+        g.fillRect(mx0, T + ph - 22, cw, 11);
+        g.fillStyle = clipped[k].color;
+        g.fillText(ct, mx0 + 2, T + ph - 16);
+        mx0 += cw + 4;
+      }
+    }
+
+    /* 🎯 포착 시점 세로 마커 */
+    if (MF.marks && MF.marks.length && MF.tmap){
+      var labPrev = -99;
+      for (k = 0; k < MF.marks.length; k++){
+        var m = MF.marks[k];
+        var mi = MF.tmap[m.t];
+        if (mi == null || mi < i0 || mi >= i1) continue;
+        var mx = xf(mi);
+        g.save();
+        g.strokeStyle = "#ff7a1a";
+        g.lineWidth = 1.3;
+        g.setLineDash([3, 3]);
+        g.beginPath(); g.moveTo(mx, T); g.lineTo(mx, T + ph); g.stroke();
+        g.restore();
+        var lab = m.label + " " + String(m.t).slice(6);
+        g.font = "700 8.5px 'JetBrains Mono', ui-monospace, monospace";
+        var lw = g.measureText(lab).width + 6;
+        var lx = Math.max(L + 1, Math.min(L + pw - lw, mx - lw / 2));
+        if (!(labPrev >= 0 && lx - labPrev < 34)){    /* 3분봉처럼 마커가 붙어 있으면 라벨은 하나만 */
+          g.fillStyle = "#ff7a1a";
+          g.fillRect(lx, T + 1, lw, 11);
+          g.fillStyle = "#fff";
+          g.textAlign = "left";
+          g.fillText(lab, lx + 3, T + 7);
+          labPrev = lx + lw;
+        }
+      }
+    }
+
+    /* 십자선 — 누른 봉의 가격·이평 값 */
+    if (MF.x != null){
+      var xi = Math.max(i0, Math.min(i1 - 1, Math.round(MF.x)));
+      var cx = xf(xi), cy = yf(d.c[xi]);
+      g.save();
+      g.strokeStyle = "rgba(40,58,80,.55)";
+      g.lineWidth = 1;
+      g.setLineDash([2, 3]);
+      g.beginPath(); g.moveTo(cx, T); g.lineTo(cx, T + ph); g.stroke();
+      g.beginPath(); g.moveTo(L, cy); g.lineTo(L + pw, cy); g.stroke();
+      g.restore();
+      /* 오른쪽 이평 값 열 — 가격 눈금 위에 겹치지 않게 열을 살짝 지우고 색으로 적는다 */
+      var labs = [];
+      for (k = 0; k < series.length; k++){
+        var s2 = series[k], a2 = mfArr(d, s2);
+        if (!a2) continue;
+        var vv = a2[xi];
+        if (vv == null || isNaN(vv)) continue;
+        labs.push({y: yf(vv), txt: (s2.grp === "ema" ? "E" : "") + s2.key + " " + px(vv),
+                   color: s2.color});
+      }
+      labs.push({y: cy, txt: px(d.c[xi]), color: "#26364a", price: true});
+      labs.sort(function(a, b){ return a.y - b.y; });
+      g.fillStyle = "rgba(247,249,252,.92)";
+      g.fillRect(L + pw + 1, T - 2, R - 1, ph + 4);
+      var rows = [], prevY = -99;
+      g.font = "700 8px 'JetBrains Mono', ui-monospace, monospace";
+      for (k = 0; k < labs.length; k++){
+        rows.push({y: Math.max(T + 5, Math.min(T + ph - 4, labs[k].y)),
+                   txt: labs[k].txt, color: labs[k].color, price: !!labs[k].price});
+      }
+      var nlab = rows.length, avail = ph - 9;
+      var step = nlab > 1 ? Math.min(8.5, avail / (nlab - 1)) : 8.5;
+      var span0 = nlab ? (rows[nlab - 1].y - rows[0].y) : 0;
+      if (nlab > 1 && span0 < step * (nlab - 1)){
+        /* 값들이 한 줄에 몰려 있으면(횡보 구간) 열 안에서 위아래로 고르게 편다 */
+        var mid = (rows[0].y + rows[nlab - 1].y) / 2;
+        var top = Math.max(T + 5, Math.min(T + ph - 4 - step * (nlab - 1),
+                                          mid - step * (nlab - 1) / 2));
+        for (k = 0; k < nlab; k++) rows[k].y = top + k * step;
+      } else {
+        for (k = 0; k < nlab; k++){
+          if (rows[k].y - prevY < step) rows[k].y = prevY + step;
+          prevY = rows[k].y;
+        }
+        var over = rows[nlab - 1].y - (T + ph - 4);
+        if (over > 0) for (k = 0; k < nlab; k++) rows[k].y -= over;
+      }
+      g.textAlign = "right";
+      for (k = 0; k < rows.length; k++){
+        if (!rows[k].price){
+          g.fillStyle = rows[k].color;
+          g.fillText(rows[k].txt, W - 2, rows[k].y);
+          continue;
+        }
+        /* 십자선 가격은 검정 라벨로 — 이평 값과 같은 열에서 겹치지 않게 자리를 잡는다 */
+        g.font = "700 8.5px 'JetBrains Mono', ui-monospace, monospace";
+        var bw = g.measureText(rows[k].txt).width + 6;
+        g.fillStyle = "#26364a";
+        g.fillRect(W - 1 - bw, rows[k].y - 5.5, bw, 11);
+        g.fillStyle = "#fff";
+        g.fillText(rows[k].txt, W - 3, rows[k].y);
+        g.font = "700 8px 'JetBrains Mono', ui-monospace, monospace";
+      }
+      /* 아래 시각 라벨 */
+      var tt = String(d.t[xi]).slice(6);
+      g.font = "700 9px 'JetBrains Mono', ui-monospace, monospace";
+      var tw = g.measureText(tt).width + 6;
+      g.fillStyle = "#26364a";
+      g.fillRect(Math.max(L, Math.min(L + pw - tw, cx - tw / 2)), T + ph + 2, tw, 12);
+      g.fillStyle = "#fff";
+      g.textAlign = "left";
+      g.fillText(tt, Math.max(L + 3, Math.min(L + pw - tw + 3, cx - tw / 2 + 3)), T + ph + 8);
+    }
+  }
+
+  /* ---------------- 터치 · 마우스 ---------------- */
+  function mfIdxAt(pxX){
+    var geo = mfGeom(), d = MF.data;
+    if (!geo || !d) return null;
+    var win = mfView(d.c.length);
+    var idx = win.start + ((pxX - geo.L) / geo.pw) * win.count - 0.5;
+    return Math.max(0, Math.min(d.c.length - 1, idx));
+  }
+
+  function mfPanTo(start){
+    var d = MF.data;
+    if (!d) return;
+    var win = mfView(d.c.length);
+    MF.view.start = Math.max(0, Math.min(win.maxStart, start));
+    MF.view.count = win.count;
+    mfDraw();
+  }
+
+  function mfZoom(factor){
+    var d = MF.data;
+    if (!d) return;
+    var n = d.c.length;
+    var win = mfView(n);
+    var centre = win.start + win.count / 2;
+    var count = Math.round(Math.max(MF_ZMIN, Math.min(n, win.count * factor)));
+    var maxStart = Math.max(0, n - count);
+    MF.view.count = count;
+    MF.view.start = Math.max(0, Math.min(maxStart, centre - count / 2));
+    mfSyncUI();
+    mfDraw();
+  }
+
+  function mfReset(){
+    var d = MF.data;
+    if (!d) return;
+    MF.view = {count: mfDefaultCount(d.c.length), start: null};
+    mfSyncUI();
+    mfDraw();
+  }
+
+  function mfStat(idx){
+    var el = $("mfstat");
+    if (!el) return;
+    var d = MF.data;
+    if (!d || !d.c || !d.c.length){ el.innerHTML = ""; return; }
+    var n = d.c.length;
+    /* 손대지 않았으면 화면 오른쪽 끝 봉을 보여 준다(포착 시각으로 옮겨 놓았을 때 최근 봉과 섞이지 않게) */
+    var win0 = mfView(n);
+    var edge = Math.max(0, Math.min(n - 1, Math.ceil(win0.start + win0.count) - 1));
+    var i = (idx == null) ? edge : Math.max(0, Math.min(n - 1, Math.round(idx)));
+    var o = d.o[i], h = d.h[i], l = d.l[i], c = d.c[i], vol = d.v[i];
+    var prev = i > 0 ? d.c[i - 1] : (d.prev_close || null);
+    var pct = (prev && prev > 0) ? ((c / prev - 1) * 100) : null;
+    var cls = (pct == null) ? "" : (pct > 0 ? "up" : (pct < 0 ? "dn" : ""));
+    var lack = [];
+    MF_LONG.forEach(function(p){
+      var a = (d.ma || {})[String(p)];
+      if (!a || a[i] == null) lack.push(p);
+    });
+    el.innerHTML =
+      '<span><b>' + esc(d.t[i]) + '</b></span>' +
+      '<span>시 <b>' + num(o) + '</b> 고 <b>' + num(h) + '</b> 저 <b>' + num(l) +
+        '</b> 종 <b>' + num(c) + '</b></span>' +
+      (pct == null ? "" : '<span class="' + cls + '">' + (pct > 0 ? "▲" : pct < 0 ? "▼" : "") +
+        Math.abs(pct).toFixed(2) + '%</span>') +
+      '<span>거래량 <b>' + num(vol) + '</b>주</span>' +
+      '<span>' + esc(d.tf) + '분봉 · ' + num(n) + '봉' +
+        (lack.length ? ' · ' + lack.join("·") + '선은 봉 부족' : '') + '</span>' +
+      (i === n - 1 ? '<span style="color:var(--dim)">최근 봉</span>' :
+        '<span style="color:var(--dim)">최근 봉 ' + esc(String(d.t[n - 1]).slice(6)) + '</span>');
+  }
+
+  function mfIndexFromEvent(e){
+    var cv = $("mfcv");
+    if (!cv) return null;
+    var r = cv.getBoundingClientRect();
+    var t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+    if (t == null || t.clientX == null) return null;
+    return mfIdxAt(t.clientX - r.left);
+  }
+
+  function mfTouchStart(e){
+    var cv = $("mfcv");
+    if (!cv || !MF.data) return;
+    if (e.touches && e.touches.length >= 2){
+      var a = e.touches[0], b = e.touches[1];
+      var dist = Math.abs(a.clientX - b.clientX) || 1;
+      MF.pinch = {dist0: dist, count0: mfView(MF.data.c.length).count,
+                  centre: mfView(MF.data.c.length).start + mfView(MF.data.c.length).count / 2};
+      MF.drag = null;
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    var t0 = (e.touches && e.touches[0]) || e;
+    var idx = mfIndexFromEvent(e);
+    MF.x = idx;
+    MF.drag = {x0: t0.clientX, y0: t0.clientY, axis: null, moved: 0,
+               start0: mfView(MF.data.c.length).start};
+    var geo = mfGeom();
+    if (geo) MF.drag.perBar = geo.pw / mfView(MF.data.c.length).count;
+    mfStat(idx);
+    mfDraw();
+    /* 세로로 끌면 화면 스크롤에 양보해야 하므로 touchstart 에서는 막지 않는다 */
+  }
+
+  function mfTouchMove(e){
+    if (!MF.data) return;
+    if (e.touches && e.touches.length >= 2 && MF.pinch){
+      var a = e.touches[0], b = e.touches[1];
+      var dist = Math.abs(a.clientX - b.clientX) || 1;
+      var d = MF.data;
+      var n = d.c.length;
+      var count = Math.round(Math.max(MF_ZMIN, Math.min(n, MF.pinch.count0 * (MF.pinch.dist0 / dist))));
+      var maxStart = Math.max(0, n - count);
+      MF.view.count = count;
+      MF.view.start = Math.max(0, Math.min(maxStart, MF.pinch.centre - count / 2));
+      mfDraw();
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (!MF.drag) return;
+    var t = (e.touches && e.touches[0]) || e;
+    var dx = t.clientX - MF.drag.x0, dy = t.clientY - MF.drag.y0;
+    if (MF.drag.axis == null){
+      if (Math.abs(dx) + Math.abs(dy) < 6) return;
+      MF.drag.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    }
+    if (MF.drag.axis === "y"){ MF.drag = null; return; }   /* 세로 드래그는 화면 스크롤 */
+    if (Math.abs(dx) > 3) MF.drag.moved = 1;
+    var d2 = MF.data, win = mfView(d2.c.length);
+    var start = MF.drag.start0 - dx / (MF.drag.perBar || 4);
+    MF.view.start = Math.max(0, Math.min(win.maxStart, start));
+    MF.view.count = win.count;
+    MF.x = mfIndexFromEvent(e);
+    mfStat(MF.x);
+    mfDraw();
+    if (e.cancelable) e.preventDefault();
+  }
+
+  function mfTouchEnd(e){
+    if (MF.pinch && (!e.touches || !e.touches.length)) MF.pinch = null;
+    if (!MF.drag) return;
+    MF.drag = null;
+    mfSyncUI();
+  }
+
+  function mfMouseDown(e){
+    if (e.button != null && e.button !== 0) return;
+    mfTouchStart(e);
+  }
+
+  function mfMouseMove(e){
+    if (!MF.data) return;
+    if (e.buttons === 1 || MF.drag){ mfTouchMove(e); return; }
+    var idx = mfIndexFromEvent(e);
+    if (idx == null) return;
+    if (MF.x == null || Math.abs((MF.x || 0) - idx) > 0.4){
+      MF.x = idx;
+      mfStat(idx);
+      mfDraw();
+    }
+  }
+
+  function mfMouseUp(){ MF.drag = null; mfSyncUI(); }
+
+  function mfWheel(e){
+    if (!MF.data) return;
+    e.preventDefault();
+    mfZoom(e.deltaY > 0 ? 1.18 : 0.85);
+  }
+
+  /* ---------------- 상세 시트 연결 ---------------- */
+  function mfBind(){
+    var tfBox = $("mftf");
+    if (tfBox && !tfBox.getAttribute("data-bound")){
+      tfBox.setAttribute("data-bound", "1");
+      tfBox.addEventListener("click", function(e){
+        var b = e.target.closest ? e.target.closest("button[data-mftf]") : null;
+        if (!b) return;
+        var tf = Number(b.getAttribute("data-mftf"));
+        if (tf === Number(MF.tf) && MF.data) return;
+        mfLoad(tf);
+      });
+    }
+    var togBox = $("mftogs");
+    if (togBox && !togBox.getAttribute("data-bound")){
+      togBox.setAttribute("data-bound", "1");
+      togBox.addEventListener("click", function(e){
+        var b = e.target.closest ? e.target.closest("button") : null;
+        if (!b) return;
+        var grp = b.getAttribute("data-mfg");
+        if (grp){
+          MF.show[grp] = !MF.show[grp];
+          mfSyncUI();
+          mfDraw();
+          return;
+        }
+        var z = b.getAttribute("data-mfz");
+        if (z === "in") mfZoom(0.66);
+        else if (z === "out") mfZoom(1.5);
+        else if (z === "all") mfReset();
+      });
+    }
+    var note = $("mfnote");
+    if (note && !note.getAttribute("data-bound")){
+      note.setAttribute("data-bound", "1");
+      note.addEventListener("click", function(e){
+        var b = e.target.closest ? e.target.closest("button[data-mfjump]") : null;
+        if (!b) return;
+        mfLoad(Number(b.getAttribute("data-mfjump")));
+      });
+    }
+    var cv = $("mfcv");
+    if (cv && !cv.getAttribute("data-bound")){
+      cv.setAttribute("data-bound", "1");
+      cv.addEventListener("touchstart", mfTouchStart, {passive: false});
+      cv.addEventListener("touchmove", mfTouchMove, {passive: false});
+      cv.addEventListener("touchend", mfTouchEnd, {passive: true});
+      cv.addEventListener("touchcancel", mfTouchEnd, {passive: true});
+      cv.addEventListener("mousedown", mfMouseDown);
+      cv.addEventListener("mousemove", mfMouseMove);
+      cv.addEventListener("mouseup", mfMouseUp);
+      cv.addEventListener("mouseleave", mfMouseUp);
+      cv.addEventListener("wheel", mfWheel, {passive: false});
+    }
+    if (!mfBind.resize){
+      mfBind.resize = 1;
+      window.addEventListener("resize", function(){
+        if (!$("mfcv") || !MF.data) return;
+        mfDraw();
+      });
+    }
+  }
+
+  /* renderDetail 이 상세 HTML 을 갈아끼운 뒤 부른다 — 포착 종목이면 그 트리거 분봉으로 바로 연다 */
+  function mfMount(s){
+    if (!s || !s.code) return;
+    var same = (MF.code === s.code);
+    MF.code = s.code;
+    MF.name = s.name || "";
+    MF.market = s.market || "";
+    MF.plan = mfPlan(s);
+    if (!same) MF.cache = {};
+    mfBind();
+    var tf;
+    if (MF.plan && MF.plan.hi) tf = Number(MF.plan.hi);
+    else tf = MF_TFS.indexOf(Number(MF.tf)) >= 0 ? Number(MF.tf) : 5;
+    /* 같은 종목에서 다시 그려졌을 뿐이면 받아 둔 값을 그대로 다시 그린다 */
+    var hit = same ? mfCacheGet(tf) : null;
+    if (hit){ MF.tf = tf; mfApply(hit); return; }
+    mfLoad(tf, true);
   }
 
   function sectionHTML(d, tfKey, open){
@@ -3670,7 +4517,8 @@
         else if (p.peak_pct >= 1)
           roll = '<small class="roll dim">📈 고점 ' + sign(p.peak_pct) + '% (롤링 +' +
                  p.rolling_trigger_pct + '%부터)</small>';
-        return '<div class="posrow"><div class="nm">' + esc(p.name) +
+        return '<div class="posrow" data-code="' + esc(p.code) + '" data-market="' +
+          esc(p.market || "") + '" title="눌러서 분봉 차트 보기"><div class="nm">' + esc(p.name) +
           '<small>' + esc(p.code) + ' · ' + num(p.qty) + '주 · 평단 ' + num(p.entry_price) + '원' +
           (p.domino ? ' · 🔗' + p.domino + '/4' : '') +
           (p.daily_ok === true ? ' · 🛡️ 바닥지지' : (p.daily_ok === false ? ' · ⚠️ 전저점이탈' : '')) +
@@ -4488,6 +5336,12 @@
     if (!q) { showErr("종목명이나 코드를 입력해 주세요."); return; }
     showErr("");
     openDetail(q, "");
+  });
+  // 📈 자동매매 보유 종목 — 누르면 상세 + 분봉 차트
+  if ($("tpos")) $("tpos").addEventListener("click", function(e){
+    var row = e.target.closest ? e.target.closest(".posrow[data-code]") : null;
+    if (!row) return;
+    openDetail(row.getAttribute("data-code"), row.getAttribute("data-market") || "");
   });
   $("q").addEventListener("keydown", function(e){
     if (e.key === "Enter"){ e.preventDefault(); $("onebtn").click(); }
