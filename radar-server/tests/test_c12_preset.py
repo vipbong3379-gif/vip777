@@ -246,6 +246,31 @@ def test_skip_midday_off_by_default():
     print("  ✓ skip_midday OFF(현행) 는 12:00 에도 매수")
 
 
+def test_c12_trail_six_percent_drives_exits():
+    """C12 의 롤링(+6%→-2%p)이 실제 청산 판정에 그대로 쓰이는지 — +5%에서는 아직 안 켜진다."""
+    fresh()
+    trader.apply_preset("c12")
+    hooks(res_for("5_3", price=10000))
+    trader.set_enabled(True)
+    trader._buy_pass(at(9, 30))
+    assert trader.snapshot()["count"] == 1
+
+    trader._price_fn = lambda c, m=None: 10550          # +5.5% — 예전(+5%)이면 켜졌을 구간
+    trader._sell_pass(at(10, 0))
+    pos = trader.snapshot()["positions"][0]
+    assert pos["rolling_active"] is False, "C12 는 +6% 부터 롤링 — +5.5%는 아직"
+
+    trader._price_fn = lambda c, m=None: 10610          # +6.1%
+    trader._sell_pass(at(10, 10))
+    pos = trader.snapshot()["positions"][0]
+    assert pos["rolling_active"] is True and pos["rolling_trigger_pct"] == 6.0
+
+    trader._price_fn = lambda c, m=None: 10390          # 고점 대비 -2.2%p
+    acts = trader._sell_pass(at(10, 20))
+    assert len(acts) == 1 and "롤링" in acts[0]["why"], acts
+    print("  ✓ C12 롤링 +6%→-2%p 가 청산 판정에 그대로 적용")
+
+
 # ------------------------------------------------------------------ 4) 프리셋 저장
 def test_c12_and_default_presets():
     fresh()
@@ -255,6 +280,7 @@ def test_c12_and_default_presets():
     assert s["trail_start_pct"] == 6.0 and s["rolling_trigger_pct"] == 6.0
     assert s["trail_drop_pct"] == 2.0
     assert s["skip_midday"] is True
+    assert s["session_mode"] == "all", "C12 는 프리장(08:05) 포함 통합장 기준"
     assert trader.preset_name(s) == "c12"
     assert trader.snapshot()["preset"] == "c12"
     assert s["stop_pct"] == -6.0 and s["max_positions"] == 3, "건드리지 않는 값은 그대로"
@@ -264,6 +290,7 @@ def test_c12_and_default_presets():
     assert d["order_krw_5_3"] == 0 and d["order_krw_10_5"] == 0
     assert d["trail_start_pct"] == 5.0 and d["trail_drop_pct"] == 2.0
     assert d["skip_midday"] is False
+    assert d["session_mode"] == "all", "현행 복원은 시간대를 건드리지 않는다(C12 가 켜 둔 08:00 그대로)"
     assert trader.preset_name(d) == "default"
 
     try:
@@ -355,6 +382,7 @@ if __name__ == "__main__":
                test_pair_budget_selection, test_buy_quantity_uses_pair_budget,
                test_buy_falls_back_to_base_budget, test_skip_midday_blocks_new_buys_only,
                test_skip_midday_keeps_stop_loss_and_exits, test_skip_midday_off_by_default,
+               test_c12_trail_six_percent_drives_exits,
                test_c12_and_default_presets, test_apply_preset_keeps_running_and_uses_new_values,
                test_old_config_file_loads_without_breaking, test_config_api_get_and_post):
         print(fn.__name__)

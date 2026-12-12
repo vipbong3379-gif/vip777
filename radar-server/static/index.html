@@ -1258,11 +1258,11 @@
           <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
         <button type="button" class="pbtn" id="tpresetC12" data-preset="c12" aria-pressed="false">
           <b>🚀 C12 세팅 적용 (일평균 1.37%)</b>
-          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 롤링 <b>+6%→-2%p</b> · <b>11:30~15:41</b> 신규 진입 차단</small>
+          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 롤링 <b>+6%→-2%p</b> · <b>11:30~15:41</b> 신규 진입 차단 · 프리 08:05 포함</small>
         </button>
         <button type="button" class="pbtn" id="tpresetDef" data-preset="default" aria-pressed="false">
           <b>🛡️ 현행 기본 복원</b>
-          <small>1종목 <b>15만</b> · 짝별 금액 없음 · 롤링 <b>+5%→-2%p</b> · 하루 종일 진입</small>
+          <small>1종목 <b>15만</b> · 짝 금액 없음 · 롤링 <b>+5%→-2%p</b> · 종일 진입</small>
         </button>
         <div class="thint" id="tpresethint">누르면 서버에 바로 저장되고, 자동매매가 꺼져 있으면 <b>그 세팅으로 바로 켜요</b> — 💰 실전은 🔐 PIN 확인을 거칩니다.</div>
         <div class="pinerr" id="tpreseterr" hidden></div>
@@ -5257,7 +5257,7 @@
 
   /* ⚡ 구성 프리셋 적용 — 저장하고, 꺼져 있으면 그 세팅으로 바로 켠다(💰 실전은 PIN 확인) */
   var PRESET_DESC = {
-    c12: "5↔3 25만 · 10↔5 15만 · 롤링 +6%→-2%p · 11:30~15:41 진입 차단",
+    c12: "5↔3 25만 · 10↔5 15만 · 롤링 +6%→-2%p · 11:30~15:41 진입 차단 · 08:05 포함",
     "default": "1종목 15만 · 롤링 +5%→-2%p · 하루 종일 진입"
   };
   function tApplyPreset(name){

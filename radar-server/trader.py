@@ -153,8 +153,10 @@ MIDDAY_NEXT = dt.time(15, 42)        # 게이트가 풀려 다시 사는 시각(
 # ⚡ 원터치 구성 프리셋 — 화면의 버튼 한 번으로 저장되는 조합(서버가 단일 출처)
 PRESETS = {
     # 2026-12-13 20거래일 시뮬(C12) — 5↔3 25만·10↔5 15만 + 롤링 +6%→-2%p + 오전·애프터만
+    #   시뮬이 프리장(08:05)까지 포함한 08:00~20:00 통합장 기준이라 session_mode 도 함께 맞춘다.
     "c12": {"budget_per_stock": 250000, "order_krw_5_3": 250000, "order_krw_10_5": 150000,
-            "rolling_trigger_pct": 6.0, "rolling_drop_pct": 2.0, "skip_midday": True},
+            "rolling_trigger_pct": 6.0, "rolling_drop_pct": 2.0, "skip_midday": True,
+            "session_mode": "all"},
     # 현행 기본 — 15만원 균등 · 짝별 금액 없음 · 롤링 +5%→-2%p · 하루 종일 진입
     "default": {"budget_per_stock": 150000, "order_krw_5_3": 0, "order_krw_10_5": 0,
                 "rolling_trigger_pct": 5.0, "rolling_drop_pct": 2.0, "skip_midday": False},
@@ -2328,6 +2330,8 @@ def preset_name(s=None):
     s = s or settings()
 
     def _same(a, b):
+        if isinstance(b, str) or isinstance(a, str):
+            return str(a or "") == str(b or "")
         try:
             return abs(float(a) - float(b)) < 1e-9
         except (TypeError, ValueError):
