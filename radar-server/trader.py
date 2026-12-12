@@ -1407,6 +1407,10 @@ def _candidates():
         #    (유니버스에서 이미 걸러지지만, 다른 후보 출처가 붙어도 여기서 다시 막는다)
         if kiwoom.is_non_stock_name(c.get("name")):
             continue
+        # 🛡️ 관리종목·투자주의환기·거래정지·정리매매도 같은 이유로 다시 막는다
+        #    (유니버스가 flags 를 붙여 주고, 상태 칸이 있는 후보는 그것으로도 본다)
+        if str(c.get("flags") or "") or kiwoom.is_blocked_stock(c):
+            continue
         seen.add(code)
         out.append(c)
     return out

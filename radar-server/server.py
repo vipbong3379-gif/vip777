@@ -74,6 +74,8 @@ UNIVERSE_TTL_S = 600
 UNIVERSE_N = 200                                 # 거래대금 상위 몇 종목 (top200 모드)
 VALUE_LIMIT = 400                                # ka10032 에서 거래대금을 받아 둘 종목 수
 STOCKMAP_TTL_S = 12 * 3600                       # 종목정보(시장 구분) 캐시
+STOCKMAP_VER = 2                                 # ② 감리구분(auditInfo) 추가 — 옛 캐시는 다시 받는다
+UNIV_VER = 2                                     # ② 관리·환기·정지 제외 — 옛 캐시는 다시 받는다
 SCAN_WORKERS = 3
 SCAN_CHUNK = 6
 
@@ -398,16 +400,19 @@ def stock_map_full():
 
 
 def stock_map(force=False):
-    """키움 종목정보(ka10099) KOSPI+KOSDAQ — {code: {name, market}}. 12시간 캐시.
+    """키움 종목정보(ka10099) KOSPI+KOSDAQ — {code: {name, market, state, audit, order_warning}}. 12시간 캐시.
 
     순위 API(ka10027·ka10032)에는 시장이 없어서 이 목록으로 코스피/코스닥을 붙인다.
     전체 목록을 받았을 때는 여기에 없는 종목(ETF·ETN·코넥스 등)을 스캔 대상에서 뺀다 —
     예전 네이버 랭킹이 시장 구분으로 ETF 를 걸러 내던 것과 같은 기준이다.
+    🛡️ 감리구분(auditInfo)도 함께 담아 관리·환기·거래정지를 판별한다 — 그래서 이 목록은
+    `STOCKMAP_VER` 로 버전을 매기고, 버전이 낮은(감리구분 없는) 캐시는 버리고 새로 받는다.
     """
     now = time.time()
     if not force:
         d = _read_json(STOCKMAP_PATH)
-        if d.get("stocks") and now - float(d.get("ts") or 0) < STOCKMAP_TTL_S:
+        if (d.get("stocks") and now - float(d.get("ts") or 0) < STOCKMAP_TTL_S
+                and int(d.get("v") or 0) >= STOCKMAP_VER):
             _stockmap_state["full"] = bool(d.get("complete", True))
             return d["stocks"]
     meta = {}
@@ -419,7 +424,8 @@ def stock_map(force=False):
         app.logger.warning("키움 종목정보 실패: %s", str(e)[:160])
     if stocks:
         full = bool(meta.get("complete"))
-        _write_json(STOCKMAP_PATH, {"ts": now, "stocks": stocks, "complete": full})
+        _write_json(STOCKMAP_PATH, {"ts": now, "stocks": stocks, "complete": full,
+                                    "v": STOCKMAP_VER})
         _remember_names(stocks)
         _stockmap_state["full"] = full
         return stocks
@@ -464,8 +470,9 @@ def non_stock_rows(rows):
 def get_universe(force=False):
     """📡 거래대금 200 — 키움 거래대금상위(ka10032, KRX+NXT) 상위 **순수 일반주 200개**.
 
-    ETF·ETN·선물·인버스·레버리지·스팩은 걸러 낸다. 200개 중 40개가 ETF 였을 때
-    160개로 줄지 않도록, 넉넉히(VALUE_LIMIT) 받아 걸러 낸 뒤 200개를 꾹 채운다.
+    ETF·ETN·선물·인버스·레버리지·스팩은 걸러 내고, 🛡️ 관리종목·투자주의환기·거래정지·정리매매는
+    아예 받지 않는다(ka10032 `mang_stk_incls=0` 은 관리종목만 빼 주고 환기·정지·정리매매는 그대로 온다).
+    200개 중 40개가 ETF 였을 때 160개로 줄지 않도록, 넉넉히(VALUE_LIMIT) 받아 걸러 낸 뒤 200개를 꾹 채운다.
     """
     now = time.time()
     if not force and os.path.exists(UNIV_PATH):
@@ -473,6 +480,7 @@ def get_universe(force=False):
             with open(UNIV_PATH, encoding="utf-8") as f:
                 cached = json.load(f)
             if (now - cached.get("ts", 0) < UNIVERSE_TTL_S and cached.get("stocks")
+                    and int(cached.get("v") or 0) >= UNIV_VER       # 옛 캐시(관리·환기 섞임)는 다시 받는다
                     and not non_stock_rows(cached.get("stocks"))):
                 cached["cached"] = True
                 return cached
@@ -484,6 +492,7 @@ def get_universe(force=False):
         full = stock_map_full()
 
         def make(v, info):
+            st = kiwoom.stock_status(info) if info else {}
             return {
                 "code": str(v.get("code") or ""),
                 "name": (info or {}).get("name") or v.get("name") or str(v.get("code") or ""),
@@ -493,16 +502,19 @@ def get_universe(force=False):
                 "price": float(v.get("price") or 0),
                 "chg": v.get("chg"),
                 "tradable": "",          # ka10032 는 관리종목을 빼고 준다
+                "flags": st.get("label") or "",     # 🛡️ 관리·환기·정지·정리매매 표시(있으면 제외 대상)
                 # NXT(넥스트레이드) 상장 여부 — 프리·애프터장 주문 가능 종목인지 미리 안다
                 "nxt": (info or {}).get("nxt"),
             }
 
         def keep(v):
-            """순수 일반주인지 — ① 이름이 비주식 상품이면 × ② 종목정보(ka10099)에 없으면 ×."""
+            """순수 일반주인지 — ① 비주식 이름 × ② ka10099 에 없으면 × ③ 관리·환기·정지·정리매매 ×."""
             code = str(v.get("code") or "")
             info = smap.get(code) or {}
             name = info.get("name") or v.get("name")
             if kiwoom.is_non_stock_name(name):
+                return False
+            if info and kiwoom.is_blocked_stock(info):
                 return False
             return bool(info) if full else True
 
@@ -515,12 +527,13 @@ def get_universe(force=False):
                 break
             limit = min(limit * 2, VALUE_LIMIT * 4)
         if vals and not kept:
-            # 종목정보(ka10099)가 어긋나 전부 걸러졌다면 이름만 보고 거른다
-            #   → 비주식 상품은 이래도 절대 넣지 않는다(옛 코드는 전부 그대로 썼다)
-            kept = [make(v, smap.get(str(v.get("code") or ""))) for v in vals
-                    if not kiwoom.is_non_stock_name(
-                        (smap.get(str(v.get("code") or "")) or {}).get("name")
-                        or v.get("name"))]
+            # 종목정보(ka10099)가 어긋나 전부 걸러졌다면 이름·상태만 보고 거른다
+            #   → 비주식 상품·관리·환기·정지·정리매매는 이래도 절대 넣지 않는다(옛 코드는 전부 그대로 썼다)
+            def fallback_ok(v):
+                info = dict(smap.get(str(v.get("code") or "")) or {})
+                info["name"] = info.get("name") or v.get("name") or ""
+                return not kiwoom.is_excluded_stock(info)
+            kept = [make(v, smap.get(str(v.get("code") or ""))) for v in vals if fallback_ok(v)]
             dropped = len(vals) - len(kept)
         stocks = kept[:UNIVERSE_N]
     except Exception as e:  # noqa: BLE001
@@ -533,7 +546,7 @@ def get_universe(force=False):
             return cached
         raise RuntimeError("키움 거래대금 목록 응답이 없어요")
     payload = {"ts": now, "stocks": stocks, "cached": False, "source": "kiwoom",
-               "dropped": int(dropped)}
+               "dropped": int(dropped), "v": UNIV_VER}
     _write_json(UNIV_PATH, payload)
     try:
         nm = _read_json(NAME_PATH)
@@ -671,6 +684,7 @@ def _kiwoom_up3_stocks(rows):
     vmap = {str(s.get("code")): s.get("tv") or 0 for s in kiwoom_value_map()}
 
     def make(r, info):
+        st = kiwoom.stock_status(info) if info else {}
         return {
             "code": r["code"],
             "name": (info or {}).get("name") or r["name"],
@@ -678,21 +692,26 @@ def _kiwoom_up3_stocks(rows):
             "chg": r["chg"],
             "price": r.get("price") or 0,
             "tv": int(vmap.get(r["code"]) or r.get("tv_est") or 0),
+            "flags": st.get("label") or "",      # 🛡️ 관리·환기·정지·정리매매 표시
         }
 
     def keep(r):
-        """순수 일반주만 — ① ETF·ETN·선물·스팩 이름 × ② ka10099 에 없는(코넥스 등) 종목 ×."""
+        """순수 일반주만 — ① ETF·ETN·선물·스팩 이름 × ② ka10099 에 없는(코넥스 등) × ③ 관리·환기·정지·정리매매 ×."""
         info = smap.get(r["code"]) or {}
         if kiwoom.is_non_stock_name(info.get("name") or r.get("name")):
+            return False
+        if info and kiwoom.is_blocked_stock(info):
             return False
         return bool(info) if full else True
 
     out = [make(r, smap.get(r["code"])) for r in rows if keep(r)]
     if rows and not out:
-        # 전부 걸러졌다면 종목정보(ka10099)가 어긋난 것 — 이름으로만 거른다
-        out = [make(r, smap.get(r["code"])) for r in rows
-               if not kiwoom.is_non_stock_name((smap.get(r["code"]) or {}).get("name")
-                                               or r.get("name"))]
+        # 전부 걸러졌다면 종목정보(ka10099)가 어긋난 것 — 이름·상태로만 거른다
+        def fallback_ok(r):
+            info = dict(smap.get(r["code"]) or {})
+            info["name"] = info.get("name") or r.get("name") or ""
+            return not kiwoom.is_excluded_stock(info)
+        out = [make(r, smap.get(r["code"])) for r in rows if fallback_ok(r)]
     out.sort(key=lambda s: -s["chg"])
     return out
 
@@ -1731,6 +1750,15 @@ def api_scan_one():
     _remember_name(stock["name"], stock["code"], stock["market"])
     live = _detail_payload(res, stock["code"], stock["name"], stock["market"])
     live["live"] = True
+    # 🛡️ 관리·환기·정지·정리매매 — 수동 검사는 막지 않고 화면에 경고로만 보여 준다
+    #    (스캔·자동매매 진입에서는 get_universe / trader 가 이미 원천 제외한다)
+    try:
+        st = kiwoom.stock_status((stock_map() or {}).get(stock["code"]))
+    except Exception:  # noqa: BLE001
+        st = {}
+    if st.get("blocked"):
+        live["flags"] = st.get("label")
+        live["blocked"] = True
     return jsonify(ok=True, stock=live)
 
 

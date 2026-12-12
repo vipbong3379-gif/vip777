@@ -147,7 +147,10 @@ def parse_trading_value(rows, limit=None):
 
 
 def parse_stock_list(rows):
-    """ka10099 `list` → {code: {name,state,order_warning,nxt}}."""
+    """ka10099 `list` → {code: {name,state,audit,order_warning,nxt}}.
+
+    `audit`(감리구분)는 관리종목·투자주의환기·거래정지를 판별하는 **주 칸**이라 반드시 남긴다.
+    """
     out = {}
     for x in rows or []:
         if not isinstance(x, dict):
@@ -158,6 +161,7 @@ def parse_stock_list(rows):
         out[code] = {
             "name": (str(x.get("name") or "").strip() or code),
             "state": str(x.get("state") or "").strip(),
+            "audit": str(x.get("auditInfo") or "").strip(),
             "order_warning": str(x.get("orderWarning") or "").strip(),
             "nxt": str(x.get("nxtEnable") or "").strip().upper() == "Y",
         }
@@ -207,6 +211,101 @@ def is_non_stock_name(name):
     # 리츠(REITs)는 이름에 `액티브`가 붙어도 **상장 주식**이다(예: 신한글로벌액티브리츠)
     probe = s.replace("액티브", "") if s.endswith("리츠") else s
     return bool(_NON_STOCK_WORD_RE.search(probe))
+
+
+# --------------------------------- 🛡️ 관리종목·투자주의환기·거래정지·정리매매 걸러내기
+# ka10099(종목정보 리스트)는 종목 상태를 **세 칸**에 나눠 담는다.
+#   auditInfo(감리구분) — 정상·투자주의·투자경고·투자위험·단기과열·관리종목·투자주의환기종목·거래정지 …
+#   state(종목상태)     — `증거금40%|담보대출|신용가능` 처럼 매매 조건이 대부분이고,
+#                        관리종목이면 `관리종목` 이 여기에도 남는다. 감리구분은 **한 칸만** 담아서
+#                        거래정지이면서 관리종목인 종목은 관리종목 표시가 여기에만 있다(둘을 합쳐 읽는다).
+#                        정상 종목은 `관리종목아님` 처럼 `아님`이 붙어 오기도 한다.
+#   orderWarning(투자유의종목여부) — 0 없음 · 1 ETF투자주의 · 2 정리매매 · 3 단기과열 · 4 투자위험 · 5 투자주의환기
+# 2026-12-12 실데이터(76종목) auditInfo: 정상 41 · 관리종목 8 · 투자경고 6 · 투자주의 5 ·
+#   투자주의환기종목 5 · 단기과열 2 · 거래정지 1 / state: 증거금… 67 · 관리종목 9
+AUDIT_BLOCK_WORDS = ("관리종목", "투자주의환기", "거래정지", "정리매매", "상장폐지")
+AUDIT_CAUTION_WORDS = ("투자경고", "투자위험", "투자주의", "단기과열")
+ORDER_WARNING_BLOCK = {"2": "정리매매", "5": "투자주의환기"}      # 감리구분이 비어도 여기서 잡힌다
+ORDER_WARNING_CAUTION = {"1": "ETF투자주의", "3": "단기과열", "4": "투자위험"}
+
+
+def _designation_hit(text, words):
+    """문자열에서 지정 표기를 찾는다 — `관리종목아님`·`관리종목해제` 같은 **부정 표기는 통과**."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    for w in words:
+        start = 0
+        while True:
+            i = s.find(w, start)
+            if i < 0:
+                break
+            tail = s[i + len(w):]
+            if not (tail.startswith("아님") or tail.startswith("해제")):
+                return w
+            start = i + len(w)
+    return ""
+
+
+def _order_warning_code(raw):
+    """`orderWarning` 문자열 → 정규화한 코드(`02`·`2` → `2`). 모르는 값은 그대로."""
+    s = str(raw if raw is not None else "").strip()
+    if s.isdigit():
+        return str(int(s))
+    return s
+
+
+def stock_status(info):
+    """ka10099 종목정보(한 종목) → 매매 제외/주의 상태 요약.
+
+    돌려주는 값: `{"blocked": bool, "reasons": [...], "label": "관리종목 · 거래정지",
+                  "caution": [...], "audit":…, "state":…, "order_warning":…}`
+
+    · **blocked** — 관리종목·투자주의환기·거래정지·정리매매(상장폐지 포함): 스캔·자동매매에서 원천 제외
+    · **caution** — 투자경고·투자위험·투자주의·단기과열: 거래는 되므로 빼지 않고 표시만
+    · 정보가 없으면(사전 폴백·옛 캐시) 아무것도 막지 않는다 — 모르는 것을 이유로 종목을 지우지 않는다
+    """
+    info = info if isinstance(info, dict) else {}
+    audit = str(info.get("audit") or info.get("auditInfo") or "").strip()
+    state = str(info.get("state") or "").strip()
+    warn_raw = info.get("order_warning")
+    if warn_raw in (None, ""):
+        warn_raw = info.get("orderWarning")
+    warn = _order_warning_code(warn_raw)
+    reasons = []
+    for hit in (_designation_hit(audit, AUDIT_BLOCK_WORDS),
+                _designation_hit(state, AUDIT_BLOCK_WORDS),
+                ORDER_WARNING_BLOCK.get(warn, "")):
+        if hit and hit not in reasons:
+            reasons.append(hit)
+    caution = []
+    for hit in (_designation_hit(audit, AUDIT_CAUTION_WORDS),
+                _designation_hit(state, AUDIT_CAUTION_WORDS),
+                ORDER_WARNING_CAUTION.get(warn, "")):
+        if hit and hit not in caution:
+            caution.append(hit)
+    return {"blocked": bool(reasons), "reasons": reasons, "label": " · ".join(reasons),
+            "caution": caution, "audit": audit, "state": state, "order_warning": warn}
+
+
+def is_blocked_stock(info):
+    """관리종목·투자주의환기·거래정지·정리매매 종목인지 — 유니버스·자동매매 진입 차단용."""
+    return bool(stock_status(info).get("blocked"))
+
+
+def is_excluded_stock(target):
+    """매수·구독 풀에서 **원천 제외**해야 하는 종목인지.
+
+    `target` 은 종목 이름(문자열) 또는 종목정보 dict(`name`·`audit`·`state`·`order_warning`).
+    · 비주식 상품(ETF·ETN·선물·인버스·레버리지·스팩) → 제외
+    · 관리종목·투자주의환기·거래정지·정리매매 → 제외
+    """
+    if isinstance(target, str):
+        return is_non_stock_name(target)
+    info = target if isinstance(target, dict) else {}
+    if is_non_stock_name(info.get("name")):
+        return True
+    return is_blocked_stock(info)
 
 
 def _gap():
@@ -494,7 +593,7 @@ class Client:
 
     # ---------------------------------------------------------------- 종목정보
     def stock_list(self, markets=(("0", "KOSPI"), ("10", "KOSDAQ")), max_pages=40, meta=None):
-        """ka10099 종목정보 리스트 — {code: {name, market, state, order_warning, nxt}}.
+        """ka10099 종목정보 리스트 — {code: {name, market, state, audit, order_warning, nxt}}.
 
         순위 응답에는 시장(코스피/코스닥)이 없어서, 이 목록으로 시장을 붙이고
         ETF·ETN·코넥스처럼 여기 없는 종목은 스캔 대상에서 뺀다.
