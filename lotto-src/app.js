@@ -4303,25 +4303,7 @@
     });
     $("#btnRefreshDraws").addEventListener("click", function () {
       toast("최신 회차를 확인하는 중…");
-      fetch("https://smok95.github.io/lotto/results/latest.json", { cache: "no-store" })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          var no = d.draw_no || d.round;
-          var nums = d.numbers;
-          var cur = C.defaultStats();
-          if (!no) throw new Error("회차 정보 없음");
-          if (no <= cur.latestNo) { toast("이미 최신입니다 — " + cur.latestNo + "회까지 있음"); return; }
-          var r2 = C.addDraw(no, (nums || []).join(" "), d.bonus_no || d.bonus || 0);
-          if (r2.ok) {
-            toast("✅ " + no + "회 추가 — 데이터 " + r2.stats.N + "회");
-            refreshTopBadges();
-            renderData();
-            drawIdle();
-          } else toast(r2.message);
-        })
-        .catch(function () {
-          toast("온라인 확인 실패 — 직접 회차를 추가해 주세요");
-        });
+      syncDrawsFromOnline({ manual: true });
     });
   }
 
@@ -4439,6 +4421,118 @@
     $("#aiBadge").textContent = cst.keys > 0 ? "위원회 " + cst.count + "인" : (ready ? "AI 연결됨" : "체험 모드");
     $("#aiBadge").classList.toggle("on", ready);
     $("#aiProviderLabel").textContent = S.mode === "committee" ? "위원회" : providerLabel();
+  }
+
+  /* ── 온라인 최신 당첨번호 동기화 (수동 버튼 · 앱 시작 자동) ──
+     latest.json 으로 최신 회차를 보고, 한 회차만 밀렸으면 그 회차만,
+     두 회차 이상 밀렸으면 all.json 에서 cur.latestNo+1 ~ 최신까지 모두 채운다.
+     all.json 이 막히면 latest.json 한 회차라도 반영한다(폴백).
+     새 회차가 실제로 들어왔을 때만 화면·토스트를 건드리고, 실패는 조용히 넘긴다. */
+  var DRAW_SYNC_URL_LATEST = "https://smok95.github.io/lotto/results/latest.json";
+  var DRAW_SYNC_URL_ALL = "https://smok95.github.io/lotto/results/all.json";
+  var DRAW_SYNC_KEY = "lotto_autosync_v1";
+  var DRAW_SYNC_GAP_MS = 5 * 60 * 1000; /* 자동 확인은 5분에 한 번까지만 */
+  var drawSyncBusy = false;
+  var drawSyncTried = false;    /* 이번 실행에서 자동 확인을 한 번 했는지 */
+
+  function drawSyncJson(url) {
+    return fetch(url, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function drawSyncIsoDate(v) {
+    var s = String(v || "");
+    return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : "";
+  }
+
+  function drawSyncRowNo(row) {
+    return Number(row && (row.draw_no || row.round)) || 0;
+  }
+
+  function syncDrawsFromOnline(opts) {
+    opts = opts || {};
+    var manual = !!opts.manual;
+    if (drawSyncBusy) {
+      if (manual) toast("최신 회차를 확인하는 중…");
+      return;
+    }
+    var from = C.defaultStats().latestNo;
+    drawSyncBusy = true;
+    fetch(DRAW_SYNC_URL_LATEST, { cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        var no = drawSyncRowNo(d);
+        if (!no) throw new Error("회차 정보 없음");
+        if (no <= from) return { added: 0, latest: no, first: 0 };
+        var nums = (d.numbers || []).join(" ");
+        var bonus = d.bonus_no || d.bonus || 0;
+        var date = drawSyncIsoDate(d.date);
+
+        /* 한 회차만 밀렸으면 latest.json 만으로 충분 */
+        if (no - from < 2) {
+          var r1 = C.addDraw(no, nums, bonus, date);
+          if (!r1.ok) throw new Error(r1.message);
+          return { added: 1, latest: no, first: no };
+        }
+
+        /* 여러 회차가 밀렸다 — 누락분을 한 번에 */
+        return drawSyncJson(DRAW_SYNC_URL_ALL).then(function (rows) {
+          if (Object.prototype.toString.call(rows) !== "[object Array]") throw new Error("목록 형식 오류");
+          var added = 0, first = 0;
+          rows.slice().sort(function (a, b) { return drawSyncRowNo(a) - drawSyncRowNo(b); })
+            .forEach(function (row) {
+              var n = drawSyncRowNo(row);
+              if (n <= from || n > no) return;
+              var rr = C.addDraw(n, (row.numbers || []).join(" "), row.bonus_no || row.bonus || 0, drawSyncIsoDate(row.date));
+              if (rr.ok) { added++; if (!first) first = n; }
+            });
+          if (!added || C.defaultStats().latestNo < no) {
+            var rl = C.addDraw(no, nums, bonus, date);
+            if (rl.ok) { added++; if (!first) first = no; }
+          }
+          return { added: added, latest: no, first: first };
+        }).catch(function () {
+          /* all.json 실패 → latest.json 한 회차라도 */
+          var r2 = C.addDraw(no, nums, bonus, date);
+          return { added: r2.ok ? 1 : 0, latest: no, first: r2.ok ? no : 0 };
+        });
+      })
+      .then(function (res) {
+        drawSyncBusy = false;
+        var stats = C.defaultStats();
+        C.storeSet(DRAW_SYNC_KEY, { at: Date.now(), latest: stats.latestNo });
+        if (!res || !res.added) {
+          if (manual) toast("이미 최신입니다 — " + stats.latestNo + "회까지 있음");
+          return;
+        }
+        /* 통계 · 상단 뱃지 · 관심표 최근 회차 카드 · 열린 시트까지 갱신 */
+        refreshTopBadges();
+        if (sheetKind === "data") renderData();
+        else if (sheetKind === "history") renderHistory();
+        try { renderFavorites(); } catch (e) {}
+        drawIdle();
+        var span = res.added > 1 ? (res.first + "~" + res.latest + "회 ") : (res.latest + "회 ");
+        toast("✅ " + span + "최신 당첨번호 반영 — 데이터 " + stats.N.toLocaleString() + "회");
+      })
+      .catch(function () {
+        drawSyncBusy = false;
+        if (manual) toast("온라인 확인 실패 — 직접 회차를 추가해 주세요");
+      });
+  }
+
+  /* 앱을 켤 때마다 조용히 한 번 — 부팅을 막지 않고, 최근에 확인했으면 건너뛴다 */
+  function autoSyncDraws() {
+    if (drawSyncTried) return;
+    drawSyncTried = true;
+    var last = null;
+    try { last = C.storeGet(DRAW_SYNC_KEY, null); } catch (e) { last = null; }
+    if (last && last.at && (Date.now() - Number(last.at)) < DRAW_SYNC_GAP_MS) return;
+    syncDrawsFromOnline({ manual: false });
   }
 
   /* ── 이벤트 연결 ── */
@@ -4590,6 +4684,8 @@
     renderSolfeggio();
     switchMode(S.mode);
     registerServiceWorker();
+    /* 최신 당첨번호 자동 확인 — 첫 화면이 뜬 뒤 백그라운드로 조용히 1회 */
+    setTimeout(function () { try { autoSyncDraws(); } catch (e) {} }, 1200);
     /* 모바일 주소창 높이 변화 대응 */
     setTimeout(function () {
       if (S.mode === "committee") {
@@ -4621,6 +4717,8 @@
     setSelection: function (fixed, excluded) { S.fixed = fixed || []; S.excluded = excluded || []; renderPad(); },
     askAI: askAI,
     drawIdle: drawIdle,
+    syncDrawsFromOnline: syncDrawsFromOnline,
+    autoSyncDraws: autoSyncDraws,
     drawCommitteeIdle: drawCommitteeIdle,
     issueCommittee: issueCommittee,
     renderSettings: renderSettings,
