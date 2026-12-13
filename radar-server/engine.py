@@ -955,6 +955,16 @@ def _roll_max_prev(arr, w):
     return out
 
 
+# ---------------------------------------------------- 🤑 거래대금 스파이크 컷(상대 3배)
+# 🚀 8가중 가중치의 스파이크(거래량 2배) 판정에 쓰는 거래대금 컷을 **50억 고정**에서
+#   **직전 20봉 평균 거래대금 × 3**(현재 봉 제외)으로 바꾼다. 수식은 vip 검수·사용자 승인을
+#   받은 `work/po_sim/vipw_ind.py` 의 `tv3` 와 100% 동일하다:
+#     스파이크 = v > SMA(V,20)×2  **그리고**  c·v > mean(c·v, 직전 20봉)×3   (i ≥ 20)
+#   스위치는 두지 않는다 — 스캔·차트·백테스트·실시간이 모두 같은 이평선을 본다.
+TV_SPIKE_MULT = 3.0                 # 직전 20봉 평균 거래대금의 몇 배를 스파이크로 볼지
+TV_SPIKE_BARS = 20                  # 평균 구간(현재 봉 제외)
+
+
 # ---------------------------------------------------------------- 8가중 이평선
 class WeightedMA:
     """봉 시리즈 하나에 대한 M/W 누적합 + 구간 MA 조회."""
@@ -980,6 +990,16 @@ class WeightedMA:
         cci = _cci(h, l, c, 14)
         sma_v = _sma_vol(v, 20)
 
+        # 직전 20봉 평균 거래대금(현재 봉 제외) — 20봉이 차기 전에는 None(스파이크 없음)
+        sma_tv = [None] * ln
+        acc_tv = 0.0
+        for i in range(ln):
+            if i >= TV_SPIKE_BARS:
+                sma_tv[i] = acc_tv / float(TV_SPIKE_BARS)
+            acc_tv += c[i] * v[i]
+            if i >= TV_SPIKE_BARS:
+                acc_tv -= c[i - TV_SPIKE_BARS] * v[i - TV_SPIKE_BARS]
+
         use_pc = bool(PC1_ENABLED if pc1 is None else pc1)
         pc_bit = [0] * ln
         if use_pc:
@@ -992,10 +1012,12 @@ class WeightedMA:
         w = [0.0] * ln
         scores = []
         for i in range(ln):
-            vv = v[i]
+            vv = float(v[i])
             base_w = vv
             sv = sma_v[i]
-            if sv is not None and vv > sv * 2 and c[i] * vv > 5_000_000_000:
+            stv = sma_tv[i]
+            if (sv is not None and vv > sv * 2 and stv is not None
+                    and c[i] * vv > stv * TV_SPIKE_MULT):
                 base_w = vv * 2
             s_m = (1 if (rsi[i] is not None and rsi[i] > 50) else 0) + \
                   (1 if (mfi[i] is not None and mfi[i] > 50) else 0)

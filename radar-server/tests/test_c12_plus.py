@@ -65,6 +65,16 @@ def bars_from(closes, tic=300, v=10000.0, spike_idx=None):
     return out
 
 
+def spike_now(b, i):
+    """그 봉이 스파이크(base_w = v×2)인가 — 상대 거래대금 `engine.TV_SPIKE_MULT`배(직전 20봉, 현재 봉 제외)."""
+    n = engine.TV_SPIKE_BARS
+    if i < n:
+        return False
+    sv = sum(x["v"] for x in b[i - n + 1:i + 1]) / float(n)        # 현재 봉 포함 SMA(V,20)
+    stv = sum(x["c"] * x["v"] for x in b[i - n:i]) / float(n)      # 현재 봉 제외 평균 거래대금
+    return bool(b[i]["v"] > sv * 2 and b[i]["c"] * b[i]["v"] > stv * engine.TV_SPIKE_MULT)
+
+
 def res_for(lab="5_3", price=10000, team=(True, True, True)):
     """engine.scan_stock 모양 — 팀 역배열(`team_rev`)까지 실제처럼 싣는다."""
     res = {"price": price, "prev_close": int(price * 0.99), "daily_align": "rev",
@@ -103,7 +113,7 @@ def test_pc1_adds_exactly_one_point():
     closes[25] = 1200          # 직전 20봉 최고(≈1018)를 크게 넘는 봉
     closes[60] = max(closes[40:60]) + 50
     closes[75] = max(closes[55:75]) + 40      # 마지막 11봉 안에도 하나
-    spike = {10, 45}           # 거래량 4배 + 거래대금 조건 → base_w = v*2
+    spike = {10, 45}           # 거래량 4배 → 상대 거래대금 3배 기준을 넘으면 base_w = v*2
     b = bars_from(closes, spike_idx=spike)
 
     engine.set_pc1(False)
@@ -120,7 +130,7 @@ def test_pc1_adds_exactly_one_point():
         d = wm.w[i] - base.w[i]
         if abs(d) > 1e-9:
             changed.append(i)
-            base_w = b[i]["v"] * (2 if (i in spike and b[i]["c"] * b[i]["v"] > 5e9) else 1)
+            base_w = b[i]["v"] * (2 if spike_now(b, i) else 1)
             assert abs(d - base_w) < 1e-9, (i, d, base_w)
     expect = [i for i in range(20, len(b)) if b[i]["c"] > max(h[i - 20:i])]
     assert changed == expect, (changed, expect)
