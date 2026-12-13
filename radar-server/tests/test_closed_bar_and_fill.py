@@ -417,6 +417,29 @@ def test_live_buy_fill_query_error_falls_back_safely():
     print("  ✓ 체결 조회 실패 — 판정가 폴백 + 주문번호 보존 + 경고 로그")
 
 
+def test_live_fill_finishing_after_off_warns():
+    """체결 확인 중 OFF 가 들어오면 — 보유에는 등록하되 경고 로그(감시 멈춤)를 남긴다."""
+    fresh(budget_per_stock=50000, max_positions=1)
+    trader._client_factory = lambda: FakeLive()
+    clock()
+
+    def hook(code, ord_no, side):
+        trader.set_enabled(False)          # 체결을 기다리는 사이 사용자가 OFF
+        return {"found": True, "ord_qty": 5, "filled": 5, "remain": 0,
+                "fill_px": 10000.0, "state": "filled"}
+    trader._fill_fn = hook
+    trader._cancel_fn = lambda *a: True
+    pin = live_on()
+    hooks(res=ultra_res(price=10000))
+    trader.set_enabled(True, pin=pin)
+    acts = trader._buy_pass(at(9, 30))
+    assert len(acts) == 1 and trader.snapshot()["count"] == 1, acts
+    assert trader._state()["enabled"] is False
+    assert any(e["side"] == "warn" and "OFF" in e.get("why", "")
+               for e in trader.snapshot()["log"]), trader.snapshot()["log"]
+    print("  ✓ 체결 확인 중 OFF — 보유 등록 + 경고(감시 멈춤 확인)")
+
+
 def test_paper_buy_never_calls_fill_api():
     fresh(budget_per_stock=50000, max_positions=1)
 

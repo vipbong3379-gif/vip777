@@ -2031,6 +2031,11 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
              after=bool(pos.get("after")), chg=_num(cand.get("chg")),
              why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})")
         _save()
+        if not st.get("enabled"):
+            # 체결 확인(최대 몇 초) 중에 OFF·긴급 청산이 들어온 경우 — 보유에는 실되 감시는 멈춤
+            _log("warn", code=code, name=pos["name"], ord_no=ord_no, qty=int(pos["qty"]),
+                 price=pos["entry_price"], mode=pos["mode"],
+                 why="체결 확인 중 자동매매가 OFF 됨 — 보유에 등록했지만 손절 감시는 멈춘 상태(확인 필요)")
     return {"code": code, "name": pos["name"], "qty": int(pos["qty"]),
             "price": pos["entry_price"], "why": "⚡ 초단타 안전픽",
             "mode": pos["mode"], "ord_no": ord_no,
