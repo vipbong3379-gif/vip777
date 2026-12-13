@@ -91,6 +91,10 @@ DEFAULTS = {
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
     "require_daily_support": True,  # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 안전픽 필수 조건(기본 ON)
     "lower_long5_filter": True,     # 🧱 직하위 장기 5선(111~555) 역배열 — 안전픽 필수 조건(기본 ON)
+    # 🚀 C12 업그레이드(2+3+4) — 기본 OFF(현행 8가중 원형 그대로). 🚀 C12 프리셋이 셋 다 켠다.
+    "use_pc1": False,               # 2번 — PC 상한선(직전 20봉 최고가) 돌파 봉에 가중치 +1점
+    "use_team_rev": False,          # 3번 — 1번팀(10·5)·0번팀(5·3) **둘 다** 8가중 3선 역배열
+    "use_team_h_rev": False,        # 4번 — 하팀(10·5·3) 8가중 3선 역배열
     "daily_loss_limit": -30000,     # 일일 실현손익 한도(원) — 0 이면 끔
     "paper_cash": 500000,           # 🧪 가상 계좌 시작 예수금
     "sell_every_s": 30,             # 매도(손절) 감시 주기
@@ -148,7 +152,10 @@ LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건�
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
-             "require_daily_support", "lower_long5_filter", "skip_midday")
+             "require_daily_support", "lower_long5_filter", "skip_midday",
+             "use_pc1", "use_team_rev", "use_team_h_rev")
+# 🚀 C12 업그레이드(2+3+4) 스위치 — 값이 바뀌면 엔진의 PC 가중치도 같이 바뀌어야 한다
+C12_PLUS_KEYS = ("use_pc1", "use_team_rev", "use_team_h_rev")
 # `trail_*` ↔ `rolling_*` 별칭 — 저장·조회 어느 이름으로 와도 같은 값을 본다
 TRAIL_ALIASES = (("rolling_trigger_pct", "trail_start_pct"),
                  ("rolling_drop_pct", "trail_drop_pct"))
@@ -165,10 +172,13 @@ PRESETS = {
     #   시뮬이 프리장(08:05)까지 포함한 08:00~20:00 통합장 기준이라 session_mode 도 함께 맞춘다.
     "c12": {"budget_per_stock": 250000, "order_krw_5_3": 250000, "order_krw_10_5": 150000,
             "rolling_trigger_pct": 6.0, "rolling_drop_pct": 2.0, "skip_midday": True,
-            "session_mode": "all"},
-    # 현행 기본 — 15만원 균등 · 짝별 금액 없음 · 롤링 +5%→-2%p · 하루 종일 진입
+            "session_mode": "all",
+            # 🚀 C12 업그레이드(2+3+4) — 8가중 원형 + PC 1점 + 1·0번팀·하팀 역배열을 기본 ON
+            "use_pc1": True, "use_team_rev": True, "use_team_h_rev": True},
+    # 현행 기본 — 15만원 균등 · 짝별 금액 없음 · 롤링 +5%→-2%p · 하루 종일 진입 · 2+3+4 OFF(8가중 원형)
     "default": {"budget_per_stock": 150000, "order_krw_5_3": 0, "order_krw_10_5": 0,
-                "rolling_trigger_pct": 5.0, "rolling_drop_pct": 2.0, "skip_midday": False},
+                "rolling_trigger_pct": 5.0, "rolling_drop_pct": 2.0, "skip_midday": False,
+                "use_pc1": False, "use_team_rev": False, "use_team_h_rev": False},
 }
 STOP_MIN, STOP_MAX = -15.0, -1.0     # 손절선 범위 — 화면(-15% ~ -1%)과 같다
 SETTINGS_VERSION = 2                # 2 = 최종 전략(-6% 손절 · 통합장 · 오버나잇 규칙)
@@ -356,6 +366,9 @@ def normalize_settings(raw):
     # 🧱 직하위 장기 5선(111~555) 역배열 스위치 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
     out["lower_long5_filter"] = _bool(raw.get("lower_long5_filter",
                                               DEFAULTS["lower_long5_filter"]))
+    # 🚀 C12 업그레이드(2+3+4) — 2번 PC 1점 · 3번 1·0번팀 역배열 · 4번 하팀 역배열 (기본 OFF)
+    for k in C12_PLUS_KEYS:
+        out[k] = _bool(raw.get(k, DEFAULTS[k]))
     # 매매 시간대 — 세션 모드가 매수 창·장마감 시각을 정한다(파일의 옛 값은 모드에 맞춰 다시 계산)
     sm = str(raw.get("session_mode") or DEFAULTS["session_mode"]).strip().lower()
     sm = SESSION_ALIASES.get(sm, sm)          # 옛 "reg" → "reg_after"(09:00~20:00)
@@ -511,7 +524,17 @@ def _ensure():
             except (TypeError, ValueError):
                 sec["pin_lock_until"] = 0.0
         _store = {"settings": settings, "state": st, "security": sec}
+        _sync_engine(settings)          # 🚀 use_pc1 → 엔진 PC 가중치(전역) — 켜 둔 설정이면 바로 반영
         return _store
+
+
+def _sync_engine(s=None):
+    """설정의 2번(PC 1점) 스위치를 엔진에 전달 — 이평선 계산 자체가 바뀌는 유일한 설정이다."""
+    try:
+        engine.set_pc1(bool((s or {}).get("use_pc1", DEFAULTS["use_pc1"])))
+    except Exception:              # noqa: BLE001
+        pass
+    return engine.pc1_enabled()
 
 
 def reload():
@@ -746,6 +769,13 @@ def _skip_reason(res, j):
         if l5_bad:
             why.append("/".join(l5_bad) + " (직하위 장기5 미역배열)")
         return " · ".join(why) or "직하위 배열 판정 불가"
+    # 🚀 C12+(2+3+4) 3·4번 — 팀 3선(11·22·55) 역배열
+    tr = j.get("team") or {}
+    if bool(settings().get("use_team_rev", False)) and not (tr.get("T1") and tr.get("T0")):
+        bad = [engine.TEAM_TXT[k] for k in ("T1", "T0") if not tr.get(k)]
+        return " · ".join(bad) + " 3선 역배열 아님 (C12 3번)"
+    if bool(settings().get("use_team_h_rev", False)) and not tr.get("H"):
+        return engine.TEAM_TXT["H"] + " 3선 역배열 아님 (C12 4번)"
     miss = []
     for key, lab, _h, _l in engine.TF_SPECS:
         if lab in engine.ULTRA_HTF_TFS and (res.get(key) or {}).get("htf_align") != engine.ALIGN_REV:
@@ -1631,15 +1661,21 @@ def judge(res):
     gap = res.get("daily_gap_pct")
     s = settings()
     long5_on = bool(s.get("lower_long5_filter", True))
+    team = res.get("team_rev") or {}
+    use_team = bool(s.get("use_team_rev", False))
+    use_team_h = bool(s.get("use_team_h_rev", False))
     strict, raw = engine.ultra_flags(tfs, htf, chg, res.get("daily_align"),
                                     res.get("today_tv_eok"), daily_gap=gap,
-                                    lower_long5_filter=long5_on)
+                                    lower_long5_filter=long5_on,
+                                    use_team_rev=use_team, use_team_h_rev=use_team_h,
+                                    team_rev=team)
     need = bool(s.get("require_daily_support", True))
     l5 = engine.ultra_long5_state(tfs, htf)
     return {"ultra": bool(strict if need else raw), "ultra_raw": bool(raw),
             "daily_ok": (None if gap is None else engine.daily_gap_ok(gap)),
             "daily_gap": gap, "tfs": tfs, "tfs_str": ",".join(tfs),
             "long5": l5, "long5_ok": (l5 == engine.ALIGN_REV) if l5 else None,
+            "team": team, "team_ok": bool(team.get("T1") and team.get("T0") and team.get("H")),
             "domino": dom, "domino_tfs": dom_tfs, "chg": chg, "htf": htf}
 
 
@@ -2639,6 +2675,7 @@ def update_settings(patch, pin=None):
         if _state().get("paper_cash") is None:
             _state()["paper_cash"] = float(new["paper_cash"])
         _save()
+    _sync_engine(new)              # 🚀 2번 PC 1점 스위치 → 엔진 이평선 가중치
     return new
 
 

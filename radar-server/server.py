@@ -933,6 +933,18 @@ def _long5_switch():
         return True
 
 
+def _c12_plus_switches():
+    """🚀 C12 업그레이드(2+3+4) 3·4번 스위치 — 자동매매 설정과 같은 값을 레이더·상세 배지에도 쓴다.
+
+    (`2번 PC 1점` 은 이평선 계산 자체라 `engine.set_pc1` 이 전역으로 처리하므로 배지에는 안 쓴다)
+    """
+    try:
+        s = trader.settings()
+        return bool(s.get("use_team_rev", False)), bool(s.get("use_team_h_rev", False))
+    except Exception:              # noqa: BLE001
+        return False, False
+
+
 def htf_map(res):
     """{TF 라벨: 상위봉 8가중 배열, 'm1'·'m3'·'m5'…: 직하위 프레임 배열,
         'e1'·'e3'·'e5'…: 그 프레임 EMA(5·20·60) 배열,
@@ -944,7 +956,8 @@ def htf_map(res):
     return engine.htf_map(res)
 
 
-def chain_flags(res, tfs_list, chg, daily, lower_long5_filter=True):
+def chain_flags(res, tfs_list, chg, daily, lower_long5_filter=True,
+                use_team_rev=None, use_team_h_rev=None):
     """🔗 도미노 연쇄·⚡ 초단타 안전픽 — 실시간 스캔·상세 공통 계산.
 
     ⚡ 안전픽은 두 값을 함께 준다:
@@ -952,17 +965,25 @@ def chain_flags(res, tfs_list, chg, daily, lower_long5_filter=True):
       `ultra_raw` = 바닥지지 조건 없이 (스위치 OFF — 68건 모드, 배지로 구분)
     🧱 `lower_long5_filter`(직하위 장기 5선 역배열, 기본 ON)는 두 모드 모두에 적용되고,
     `long5` 로 종목별 상태(rev/fwd/mix/None)를 함께 내려준다.
+    🚀 `use_team_rev`·`use_team_h_rev`(C12 2+3+4 의 3·4번)도 같이다 — `None` 이면 설정값을 따른다.
     """
+    if use_team_rev is None or use_team_h_rev is None:
+        a, b = _c12_plus_switches()
+        use_team_rev = a if use_team_rev is None else use_team_rev
+        use_team_h_rev = b if use_team_h_rev is None else use_team_h_rev
     htf = htf_map(res)
     dom, dom_tfs = engine.domino_count(tfs_list)
     gap = res.get("daily_gap_pct")
     ultra, ultra_raw = engine.ultra_flags(tfs_list, htf, chg, daily,
                                          res.get("today_tv_eok"), daily_gap=gap,
-                                         lower_long5_filter=lower_long5_filter)
+                                         lower_long5_filter=lower_long5_filter,
+                                         use_team_rev=bool(use_team_rev),
+                                         use_team_h_rev=bool(use_team_h_rev),
+                                         team_rev=res.get("team_rev"))
     l5 = engine.ultra_long5_state(tfs_list, htf)
     return {"htf": htf, "domino": dom, "domino_tfs": dom_tfs,
             "ultra": 1 if ultra else 0, "ultra_raw": 1 if ultra_raw else 0,
-            "daily_gap_pct": gap, "long5": l5,
+            "daily_gap_pct": gap, "long5": l5, "team_rev": res.get("team_rev"),
             "daily_support": (None if gap is None
                               else (1 if engine.daily_gap_ok(gap) else 0))}
 
@@ -1258,11 +1279,13 @@ def _bt_report(**kw):
 
 
 def _bt_worker(date_iso, mode, limit):
+    tr_on, th_on = _c12_plus_switches()
     try:
         res = backtest.run(date_iso, mode=mode, limit=limit,
                            report=_bt_report,
                            should_stop=lambda: _bt.get("stop", False),
-                           lower_long5_filter=_long5_switch())
+                           lower_long5_filter=_long5_switch(),
+                           use_team_rev=tr_on, use_team_h_rev=th_on)
         with _bt_lock:
             _bt["elapsed_s"] = int(time.time() - _bt["started"])
         if not res.get("ok"):
@@ -2110,11 +2133,13 @@ def _ubt_report(**kw):
 
 
 def _ubt_worker(dates, days, limit, pages):
+    tr_on, th_on = _c12_plus_switches()
     try:
         res = ultra_bt.run(dates=dates or None, days=days, limit=limit, pages=pages,
                            report=_ubt_report,
                            should_stop=lambda: _ubt.get("stop", False),
-                           lower_long5_filter=_long5_switch())
+                           lower_long5_filter=_long5_switch(),
+                           use_team_rev=tr_on, use_team_h_rev=th_on)
         with _ubt_lock:
             _ubt["elapsed_s"] = int(time.time() - _ubt["started"])
             if res.get("date_range_1m"):

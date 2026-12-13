@@ -751,15 +751,35 @@ def sub_align_ok(series, lo_k, ts_, lower_long5_filter=True):
     return al, ea, ok
 
 
+def team_rev_at(series, ts_):
+    """🚀 C12+(2+3+4) 3·4번 — `ts_` 시점에 끝난 10·5·3분 봉으로 팀 3선 역배열을 본다.
+
+    반환: {T1, T0, H: bool} — 프레임이 없으면 False(차단).
+    """
+    wm, idx = {}, {}
+    for fk in ("10m", "5m", "3m"):
+        ser = (series or {}).get(fk)
+        if ser is None or not ser.n:
+            continue
+        k = ser.idx_done(ts_)
+        if k is None or ser.wm is None:
+            continue
+        wm[fk] = ser.wm
+        idx[fk] = k
+    return engine.team_rev_from_wm(wm, idx)
+
+
 def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, daily=None,
                  fee_pct=FEE_PCT, extra_dates=None, debug=False,
-                 require_daily_support=True, lower_long5_filter=True):
+                 require_daily_support=True, lower_long5_filter=True,
+                 use_team_rev=False, use_team_h_rev=False):
     """한 종목 → 이벤트 목록 + 진단.
 
     dates     : 이 종목이 대상 풀에 든 날짜(진입 후보일)
     extra_dates: 풀에는 없지만 같은 봉으로 같이 볼 날짜(없음)
     require_daily_support : 🛡️ 일봉 60봉 바닥지지(-1.5%)를 안전픽 필수 조건으로 둘지 (기본 ON)
     lower_long5_filter    : 🧱 직하위 장기 5선(111~555) 역배열을 필수 조건으로 둘지 (기본 ON)
+    use_team_rev·use_team_h_rev : 🚀 C12 업그레이드(2+3+4) 의 3·4번 — 1·0번팀·하팀 역배열
     반환: {"code","name","market","events":[…],"range":[min,max],"checked":n,"error"}
     """
     out = {"code": code, "name": name, "market": market, "events": [],
@@ -814,8 +834,8 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             day_chg = round(_pct(dbar["c"], prev_close), 2)
         tv_day = (float(dbar["c"]) * float(dbar.get("v") or 0) / engine.E8) if dbar else None
         picked = {"ultra": False, "loose": False}
-        miss = {"sub": 0, "sub_ema": 0, "long5": 0, "htf": 0, "chg": 0, "daily": 0,
-                "support": 0, "tv": 0}
+        miss = {"sub": 0, "sub_ema": 0, "long5": 0, "team": 0, "team_h": 0, "htf": 0,
+                "chg": 0, "daily": 0, "support": 0, "tv": 0}
         for ev in triggers:
             if picked["ultra"] and picked["loose"]:
                 break
@@ -850,6 +870,9 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
             sub_align, sub_ema, f_sub = sub_align_ok(series, lo_k, s1.ts[i0],
                                                      lower_long5_filter=lower_long5_filter)
             sub_long5 = series[lo_k].long5(s1.ts[i0]) if series.get(lo_k) else None
+            team = team_rev_at(series, s1.ts[i0])
+            f_team = (not use_team_rev) or (team.get("T1") and team.get("T0"))
+            f_team_h = (not use_team_h_rev) or team.get("H")
             f_htf = all(htf.get(k) == engine.ALIGN_REV for k in ("15m", "30m", "60m"))
             f_chg = chg_entry is not None and chg_entry < engine.ULTRA_MAX_CHG
             f_daily = day_align in (engine.ALIGN_REV, engine.ALIGN_MIX)
@@ -862,6 +885,10 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 miss["sub_ema"] += 1
             elif lower_long5_filter and sub_long5 != engine.ALIGN_REV:
                 miss["long5"] += 1
+            elif not f_team:
+                miss["team"] += 1
+            elif not f_team_h:
+                miss["team_h"] += 1
             elif not f_htf:
                 miss["htf"] += 1
             elif not f_chg:
@@ -872,8 +899,8 @@ def process_code(code, name, market, dates, pages=20, gap_days=0, series=None, d
                 miss["support"] += 1
             elif not f_tv:
                 miss["tv"] += 1
-            kind = "ultra" if (f_sub and f_htf and f_chg and f_daily and f_sup and f_tv) else \
-                   ("loose" if (f_sub and f_htf and f_chg and f_daily and f_sup) else "")
+            kind = "ultra" if (f_sub and f_team and f_team_h and f_htf and f_chg and f_daily and f_sup and f_tv) else \
+                   ("loose" if (f_sub and f_team and f_team_h and f_htf and f_chg and f_daily and f_sup) else "")
             if debug:
                 out["triggers"].append({"date": d, "session": ses, "entry": hhmm(s1.ts[i0]),
                                         "tf": ev.get("tf"), "pair": ev["pair"],
@@ -1106,7 +1133,7 @@ def resolve_dates(dates=None, days=5):
 
 def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None,
         codes_only=None, save=True, fee_pct=FEE_PCT, require_daily_support=True,
-        lower_long5_filter=True):
+        lower_long5_filter=True, use_team_rev=False, use_team_h_rev=False):
     """세션별 초단타 시뮬 1회. report(phase=…, done=…, total=…, …) 로 진행률을 알린다."""
     t0 = time.time()
 
@@ -1144,7 +1171,8 @@ def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None
             r = process_code(code, name, market, cdates, pages=pages,
                              gap_days=gap_days, fee_pct=fee_pct,
                              require_daily_support=require_daily_support,
-                             lower_long5_filter=lower_long5_filter)
+                             lower_long5_filter=lower_long5_filter,
+                             use_team_rev=use_team_rev, use_team_h_rev=use_team_h_rev)
         except Exception as e:  # noqa: BLE001
             r = {"code": code, "name": name, "error": f"{type(e).__name__}: {str(e)[:60]}",
                  "events": [], "range": None}
@@ -1164,6 +1192,8 @@ def run(dates=None, days=5, limit=100, pages=None, report=None, should_stop=None
         "error_count": len(acc.errors),
         "require_daily_support": bool(require_daily_support),
         "lower_long5_filter": bool(lower_long5_filter),   # 🧱 직하위 장기 5선 역배열 조건
+        "use_team_rev": bool(use_team_rev),              # 🚀 C12 3번 — 1·0번팀 역배열
+        "use_team_h_rev": bool(use_team_h_rev),          # 🚀 C12 4번 — 하팀(10·5·3) 역배열
     }
     res = build_result(ds, acc.events, meta)
     if save:

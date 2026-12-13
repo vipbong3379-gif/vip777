@@ -1268,11 +1268,11 @@
           <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
         <button type="button" class="pbtn" id="tpresetC12" data-preset="c12" aria-pressed="false">
           <b>🚀 C12 세팅 적용 (일평균 1.37%)</b>
-          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 롤링 <b>+6%→-2%p</b> · <b>11:30~15:41</b> 신규 진입 차단 · 프리 08:05 포함</small>
+          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 롤링 <b>+6%→-2%p</b> · <b>11:30~15:41</b> 신규 진입 차단 · 프리 08:05 포함 · 🚀 <b>2+3+4 ON</b></small>
         </button>
         <button type="button" class="pbtn" id="tpresetDef" data-preset="default" aria-pressed="false">
           <b>🛡️ 현행 기본 복원</b>
-          <small>1종목 <b>15만</b> · 짝 금액 없음 · 롤링 <b>+5%→-2%p</b> · 종일 진입</small>
+          <small>1종목 <b>15만</b> · 짝 금액 없음 · 롤링 <b>+5%→-2%p</b> · 종일 진입 · 🚀 <b>2+3+4 OFF</b></small>
         </button>
         <div class="thint" id="tpresethint">누르면 서버에 바로 저장되고, 자동매매가 꺼져 있으면 <b>그 세팅으로 바로 켜요</b> — 💰 실전은 🔐 PIN 확인을 거칩니다.</div>
         <div class="pinerr" id="tpreseterr" hidden></div>
@@ -1317,6 +1317,21 @@
         <span>🕚 <b>11:30~15:41 신규 진입 차단</b> — 오전·애프터장에만 새로 사고, 점심 시간대에는 보유 종목
           <b>손절·📈 롤링 익절·장마감 청산</b>만 계속 감시해요.
           <span class="domhint">(C12 권장 · 보유 감시는 끄지 않아요)</span></span></label>
+      <div class="tfield">
+        <div class="flab">🚀 C12 업그레이드 <b>2+3+4</b>
+          <span class="dim">— 20거래일 검증 · 기본 OFF(현행 8가중 원형)</span></div>
+        <label class="tgrow" id="tPc1label"><input type="checkbox" id="tPc1">
+          <span><b>2번 · PC 상한선 +1점</b> — 직전 <b>20봉 최고가</b>를 넘은 봉에 8가중 가중치 <b>+1점</b>
+            <span class="domhint">(모든 프레임 이평선에 반영 · 기본 계좌 +16,389원 · C12 +3,724원)</span></span></label>
+        <label class="tgrow" id="tTeamRevlabel"><input type="checkbox" id="tTeamRev">
+          <span><b>3번 · 1·0번팀 역배열</b> — <b>10·5</b>팀과 <b>5·3</b>팀의 3선(<b>11&lt;22&lt;55</b>)이 <b>둘 다 역배열</b>인 종목만
+            <span class="domhint">(팀선 = 두 봉 8가중 이평의 평균)</span></span></label>
+        <label class="tgrow" id="tTeamHRevlabel"><input type="checkbox" id="tTeamHRev">
+          <span><b>4번 · 하팀 역배열</b> — <b>10·5·3</b>팀 3선(<b>11&lt;22&lt;55</b>) 역배열인 종목만
+            <span class="domhint">(세 봉 8가중 이평 평균)</span></span></label>
+        <div class="thint" id="tc12phint">🚀 C12 세팅 적용을 누르면 셋 다 자동 ON, 🛡️ 현행 기본 복원이면 OFF.
+          20거래일: 기본 <b>+269,433원</b>(승률 78.1%) · C12 <b>+415,918원</b> — 지금 C12(+412,194)를 깎지 않는 유일한 조합.</div>
+      </div>
       <div class="tfield">
         <div class="flab">매매 시간대 <b id="tsesstext">08:00~20:00</b>
           <span class="dim" id="tsessdim">— 프리 08:05 포함 · 시간대별 KRX/NXT 자동 라우팅</span></div>
@@ -4861,11 +4876,18 @@
     var midday = s.skip_midday
       ? ", <b>11:30~15:41</b>에는 새로 사지 않고 보유만 감시"
       : "";
+    var c12p = [];
+    if (s.use_pc1) c12p.push("PC상한선 +1점");
+    if (s.use_team_rev) c12p.push("1·0번팀 역배열");
+    if (s.use_team_h_rev) c12p.push("하팀 역배열");
+    var c12s = c12p.length
+      ? ", 🚀 <b>C12 업그레이드</b>(" + c12p.join(" · ") + ")"
+      : ", 🚀 C12 업그레이드 <b>OFF</b>(8가중 원형)";
     el.innerHTML =
       "⚡ <b>초단타 안전픽</b>(10↔5·5↔3 첫 돌파 + 직하위 5·3분 8가중·EMA(5·20·60) 역배열 + 15·30·60 역배열 + 등락 +3% 미만 + 거래대금 3.6억↑) + " +
       dsup + " + " + l5s + " 조건이면 " +
       "1종목 <b>" + esc(bTxt) + "</b>" + pairTxt + "까지 사고, <b>" + esc(stopTxt) + "</b>면 자동 손절" + rolling +
-      ", 매매 시간대 " + sess + midday + " — " + ovn + "합니다.<br>" +
+      ", 매매 시간대 " + sess + midday + c12s + " — " + ovn + "합니다.<br>" +
       "장중에는 키움 <b>실시간 체결(WebSocket)</b>로 3분 대기 없이 수 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.";
   }
   /* 손절선 추천 칩 — 지금 입력값과 같으면 눌린 모양 */
@@ -5124,6 +5146,9 @@
       $("tDsup").checked = s.require_daily_support !== false;
       $("tL5").checked = s.lower_long5_filter !== false;
       $("tSkipMid").checked = !!s.skip_midday;
+      $("tPc1").checked = !!s.use_pc1;
+      $("tTeamRev").checked = !!s.use_team_rev;
+      $("tTeamHRev").checked = !!s.use_team_h_rev;
     }
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
@@ -5240,7 +5265,10 @@
       hold_domino_overnight: !!$("tHdomino").checked,
       require_daily_support: !!$("tDsup").checked,  /* 🛡️ 일봉 60봉 바닥지지(-1.5%) */
       lower_long5_filter: !!$("tL5").checked,        /* 🧱 직하위 장기 5선(111~555) 역배열 */
-      skip_midday: !!$("tSkipMid").checked            /* 🕚 11:30~15:41 신규 진입 차단 */
+      skip_midday: !!$("tSkipMid").checked,           /* 🕚 11:30~15:41 신규 진입 차단 */
+      use_pc1: !!$("tPc1").checked,                    /* 🚀 2번 · PC 상한선 +1점 */
+      use_team_rev: !!$("tTeamRev").checked,           /* 🚀 3번 · 1·0번팀 역배열 */
+      use_team_h_rev: !!$("tTeamHRev").checked         /* 🚀 4번 · 하팀(10·5·3) 역배열 */
     }};
     var live = d.mode === "live" && d.pin_configured;
     if (live) body.pin = ($("tsavepin").value || "").trim();   /* 실전은 설정 변경에도 PIN */
@@ -5279,8 +5307,8 @@
 
   /* ⚡ 구성 프리셋 적용 — 저장하고, 꺼져 있으면 그 세팅으로 바로 켠다(💰 실전은 PIN 확인) */
   var PRESET_DESC = {
-    c12: "5↔3 25만 · 10↔5 15만 · 롤링 +6%→-2%p · 11:30~15:41 진입 차단 · 08:05 포함",
-    "default": "1종목 15만 · 롤링 +5%→-2%p · 하루 종일 진입"
+    c12: "5↔3 25만 · 10↔5 15만 · 롤링 +6%→-2%p · 11:30~15:41 진입 차단 · 08:05 포함 · 🚀 2+3+4 ON",
+    "default": "1종목 15만 · 롤링 +5%→-2%p · 하루 종일 진입 · 🚀 2+3+4 OFF"
   };
   function tApplyPreset(name){
     var d = T.data || {};

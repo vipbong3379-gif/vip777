@@ -609,6 +609,9 @@ class Feed:
                "today_tv_eok": tv_eok, "chg": chg, "errors": [],
                "last_time": time.strftime("%H:%M:%S", time.localtime(tick_at or now_ts)),
                "bars": {str(tf): len(v) for tf, v in data.items()}}
+        # 🚀 C12+(2+3+4) 3·4번 — 이미 만들어 둔 10·5·3분 8가중 이평으로 팀 3선 역배열을 본다
+        res["team_rev"] = engine.team_rev_from_wm(
+            {"%dm" % tf: wm[tf] for tf in (10, 5, 3) if tf in wm})
         plan = (("tf_60_30", 60, 30), ("tf_30_15", 30, 15), ("tf_15_10", 15, 10),
                 ("tf_10_5", 10, 5), ("tf_5_3", 5, 3), ("tf_3_1", 3, 1))
         for key, hi, lo in plan:

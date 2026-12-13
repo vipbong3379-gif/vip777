@@ -22,6 +22,7 @@ import math
 import os
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
@@ -915,11 +916,51 @@ def _cci(h, l, c, n=14):
     return out
 
 
+# ---------------------------------------------------------------- 2번 PC 상한선
+# 🚀 C12+(2+3+4) 2번 — **PC 상한선 돌파 +1점**을 8가중 가중치에 더한다.
+#   PC상한선 = 직전 20봉 최고가(당일 봉 제외): c > max(h[i-20:i]) 이면 그 봉 점수 +1
+#   (검증 `work/po_sim/combo_ind.py` 의 `pc1` 과 같은 정의·같은 '봉 마감 시점' 규칙, 미래 값 안 씀)
+#   스위치는 **전역**이다 — 시뮬레이션이 `engine.WeightedMA` 자체를 바꿔 끼운 것과 같게,
+#   스캔·차트·백테스트·실시간이 모두 같은 이평선을 보게 한다(자동매매 설정 `use_pc1`).
+PC1_ENABLED = False
+PC1_BARS = 20
+
+
+def set_pc1(on=None):
+    """2번 PC 상한선 1점 스위치 — `None` 이면 현재 값만 돌려준다."""
+    global PC1_ENABLED
+    if on is not None:
+        PC1_ENABLED = bool(on)
+    return PC1_ENABLED
+
+
+def pc1_enabled():
+    return bool(PC1_ENABLED)
+
+
+def _roll_max_prev(arr, w):
+    """arr[i-w:i] 의 최대 (현재 봉 제외 · 앞은 None) — `pcm_ind._roll_max_prev` 와 동일."""
+    n = len(arr)
+    out = [None] * n
+    dq = deque()
+    for i in range(n):
+        lo = i - w
+        while dq and dq[0] < lo:
+            dq.popleft()
+        if i >= w:
+            out[i] = arr[dq[0]]
+        while dq and arr[dq[-1]] <= arr[i]:
+            dq.pop()
+        dq.append(i)
+    return out
+
+
 # ---------------------------------------------------------------- 8가중 이평선
 class WeightedMA:
     """봉 시리즈 하나에 대한 M/W 누적합 + 구간 MA 조회."""
 
-    def __init__(self, bars):
+    def __init__(self, bars, pc1=None):
+        """pc1 : 2번 PC 상한선 1점을 켤지 — `None` 이면 전역 스위치(`PC1_ENABLED`)를 따른다."""
         self.bars = bars
         h = [b["h"] for b in bars]
         l = [b["l"] for b in bars]
@@ -939,6 +980,15 @@ class WeightedMA:
         cci = _cci(h, l, c, 14)
         sma_v = _sma_vol(v, 20)
 
+        use_pc = bool(PC1_ENABLED if pc1 is None else pc1)
+        pc_bit = [0] * ln
+        if use_pc:
+            up = _roll_max_prev(h, PC1_BARS)
+            for i in range(ln):
+                if up[i] is not None and c[i] > up[i]:
+                    pc_bit[i] = 1
+        self.pc1 = use_pc
+
         w = [0.0] * ln
         scores = []
         for i in range(ln):
@@ -955,7 +1005,7 @@ class WeightedMA:
             s_b = 0
             if i > 0 and atr[i] is not None and atr[i] > 0 and abs(c[i] - c[i - 1]) > atr[i]:
                 s_b = 2
-            w[i] = base_w * (1 + s_m + s_t + s_v + s_b)
+            w[i] = base_w * (1 + s_m + s_t + s_v + s_b + pc_bit[i])
             scores.append((s_m, s_t, s_v, s_b))
 
         self.w = w
@@ -1550,6 +1600,81 @@ def htf_map(res, hi_key="htf_align", lo_key="htf_align_low",
     return out
 
 
+# ------------------------------------- 🚀 C12+(2+3+4) 3·4번 — 팀 3선 역배열
+#  팀선(기간 p) = 그 팀 프레임들의 8가중 이평(p×배수) **평균**,
+#  역배열 = 팀선11 < 팀선22 < 팀선55  (`team2_extract.team_rev` · `team3_extract.team_rev` 중간값 정의와 동일)
+#    1번팀(10·5)   : 10분 p×1.0 · 5분 p×2.0          → 3번 왼쪽
+#    0번팀(5·3)    :  5분 p×1.0 · 3분 p×5/3          → 3번 오른쪽 (3번 = 둘 다 역배열)
+#    하팀(10·5·3)  : 10분 p×1.0 · 5분 p×2.0 · 3분 p×10/3 → 4번
+TEAM_FRAME_MIN = {"10m": 10, "5m": 5, "3m": 3}
+TEAM_DEFS = (
+    ("T1", "1번팀", "10·5", (("10m", 1.0), ("5m", 2.0))),
+    ("T0", "0번팀", "5·3", (("5m", 1.0), ("3m", 5.0 / 3.0))),
+    ("H", "하팀", "10·5·3", (("10m", 1.0), ("5m", 2.0), ("3m", 10.0 / 3.0))),
+)
+TEAM_KEYS = tuple(t[0] for t in TEAM_DEFS)
+TEAM_TXT = {t[0]: f"{t[1]}({t[2]})" for t in TEAM_DEFS}
+
+
+def pn(n, mult):
+    """팀선 기간 — 상위 n → 하위 기간(`_ratio_pairs` 와 같은 소수 2자리 규칙)."""
+    v = round(n * mult, 10)
+    return int(v) if abs(v - round(v)) < 1e-9 else round(v, 2)
+
+
+def team_rev_from_wm(wm_by_tf, idx_by_tf=None):
+    """{프레임키: WeightedMA} → {팀키: 3선 역배열 여부}.
+
+    기본은 각 프레임의 **마지막 마감 봉** 기준으로 팀선(11·22·55)을 만들고 `11<22<55` 인지 본다.
+    `idx_by_tf` 를 주면 그 프레임의 지정 인덱스(백테스트·시뮬의 과거 시점)로 판정한다.
+    프레임·봉이 모자라 판정할 수 없으면 False(차단) — 안전한 쪽.
+    """
+    out = {k: False for k in TEAM_KEYS}
+    idxs = idx_by_tf or {}
+    for key, _name, _txt, frames in TEAM_DEFS:
+        vals = []
+        ok = True
+        for p in HTF_MA:
+            got = []
+            for fk, mult in frames:
+                wm = wm_by_tf.get(fk)
+                if wm is None or not getattr(wm, "n", 0):
+                    ok = False
+                    break
+                k = idxs.get(fk)
+                v = wm.ma(pn(p, mult), k) if k is not None else wm.ma(pn(p, mult))
+                if v is None:
+                    ok = False
+                    break
+                got.append(v)
+            if not ok:
+                break
+            vals.append(sum(got) / float(len(got)))
+        out[key] = bool(ok and vals[0] < vals[1] < vals[2])
+    return out
+
+
+def team_frame_bars(bars, mode="kiwoom"):
+    """팀선에 필요한 10·5·3분봉을 스캔 모드별로 고른다(engine._run_plan 과 같은 집계 규칙)."""
+    if mode == "kiwoom":
+        return {"10m": bars.get("10m"), "5m": bars.get("5m"), "3m": bars.get("3m")}
+    b5 = bars.get("5m")
+    b3 = bars.get("3m") or (aggregate3(bars.get("1m")) if bars.get("1m") else None)
+    return {"10m": aggregate10(b5) if b5 else None, "5m": b5, "3m": b3}
+
+
+def team_rev_flags(frames, completed_only=False, now_ts=None):
+    """프레임 봉 목록 → 팀 역배열 {T1·T0·H} (자동매매 판정은 `completed_only=True`)."""
+    wm = {}
+    for fk, rows in (frames or {}).items():
+        if not rows:
+            continue
+        r = completed_bars(rows, TEAM_FRAME_MIN.get(fk, 0), now_ts) if completed_only else list(rows)
+        if r:
+            wm[fk] = WeightedMA(r)
+    return team_rev_from_wm(wm)
+
+
 def ultra_trigger_parts(tfs, htf):
     """당일 첫 돌파한 트리거 짝마다 직하위 프레임의 세 배열을 모은다.
 
@@ -1614,7 +1739,8 @@ def ultra_long5_state(tfs, htf):
 
 
 def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True,
-                  daily_gap=None, require_daily_support=True, lower_long5_filter=True):
+                  daily_gap=None, require_daily_support=True, lower_long5_filter=True,
+                  use_team_rev=False, use_team_h_rev=False, team_rev=None):
     """⚡ 초단타 안전픽 판정 (실시간 스캔·백테스트 공통).
 
     tfs          : 포착된 타임프레임 라벨 목록 (당일 첫 돌파만 hits 에 들어온다)
@@ -1631,17 +1757,26 @@ def ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok=None, today_break=True,
     lower_long5_filter : 🧱 직하위 장기 5선(111~555) 역배열 스위치 (**기본 ON**)
                    ON  이면 직하위 5분·3분의 `111<222<333<444<555` 여야 통과
                        (혼조·정배열·봉 부족 555봉 미만은 차단)
+    use_team_rev   : 🚀 C12+(2+3+4) 3번 — **1번팀(10·5)·0번팀(5·3) 둘 다 3선 역배열**이어야 통과
+    use_team_h_rev : 🚀 C12+(2+3+4) 4번 — **하팀(10·5·3) 3선 역배열**이어야 통과
+    team_rev       : `team_rev_flags()` 결과 `{T1·T0·H: bool}` — 스위치 ON 인데 없으면 차단(안전한 쪽)
 
     조건: ① 10↔5·5↔3 중 하나라도 당일 첫 돌파 + **그 직하위 8가중 3선 역배열
             + 그 직하위 일반 EMA(5·20·60) 역배열 + 그 직하위 장기 5선 역배열(스위치 ON)**
           ② 15·30·60분 모두 8가중 역배열 ③ 당일 등락 < +3.0%
           ④ 일봉 정배열 제외(역배열·혼조) ⑤ 당일 거래대금 3.6억↑
           ⑥ 🛡️ 일봉 60봉 바닥지지 -1.5% (스위치 ON 일 때)
+          ⑦ 🚀 C12 업그레이드(2+3+4) — `use_team_rev` 면 1·0번팀, `use_team_h_rev` 면 하팀 3선 역배열
     """
     if not today_break:
         return False
     if not ultra_trigger_ok(tfs, htf, require_long5=bool(lower_long5_filter)):
         return False
+    tr = team_rev or {}
+    if use_team_rev and not (tr.get("T1") and tr.get("T0")):
+        return False                    # 3번 — 1·0번팀 둘 다 역배열이어야 한다
+    if use_team_h_rev and not tr.get("H"):
+        return False                    # 4번 — 하팀(10·5·3) 역배열
     for t in ULTRA_HTF_TFS:
         if (htf or {}).get(t) != ALIGN_REV:
             return False
@@ -1778,16 +1913,20 @@ def daily_gap_ok(gap):
 
 
 def ultra_flags(tfs, htf, chg, daily, today_tv_eok=None, today_break=True, daily_gap=None,
-                lower_long5_filter=True):
+                lower_long5_filter=True, use_team_rev=False, use_team_h_rev=False,
+                team_rev=None):
     """안전픽 두 모드 — (스위치 ON 결과, 스위치 OFF 결과)를 한 번에.
 
     화면은 ON 결과로 거르고, OFF 로 돌리면 배지(🛡️/⚠️)로 구분해 보여 준다.
     🧱 `lower_long5_filter`(직하위 장기 5선 역배열, 기본 ON)는 **두 모드에 똑같이** 적용된다
     — 배지의 'OFF'는 일봉 바닥지지 한 가지 기준만 바꾸는 예전 의미를 그대로 둔다.
+    🚀 `use_team_rev`·`use_team_h_rev`(2+3+4 의 3·4번)도 두 모드에 똑같이 적용한다.
     """
     base = ultra_safe_ok(tfs, htf, chg, daily, today_tv_eok, today_break,
                          daily_gap=daily_gap, require_daily_support=False,
-                         lower_long5_filter=lower_long5_filter)
+                         lower_long5_filter=lower_long5_filter,
+                         use_team_rev=use_team_rev, use_team_h_rev=use_team_h_rev,
+                         team_rev=team_rev)
     strict = bool(base) and daily_gap_ok(daily_gap)
     return bool(strict), bool(base)
 
@@ -1946,6 +2085,11 @@ def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo",
         res["lo_min"] = lo_min
         res["last_time"] = hhmm(hi[-1]["t"])
         out[key] = res
+    # 🚀 C12+(2+3+4) 3·4번 — 1번팀(10·5)·0번팀(5·3)·하팀(10·5·3) 3선 역배열 (스위치 OFF 면 쓰지 않는다)
+    try:
+        out["team_rev"] = team_rev_flags(team_frame_bars(bars, mode), completed_only, now_ts)
+    except Exception:            # noqa: BLE001 — 팀 판정 실패가 스캔 전체를 막지 않는다(차단으로 본다)
+        out["team_rev"] = {k: False for k in TEAM_KEYS}
     return out
 
 

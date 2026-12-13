@@ -408,7 +408,8 @@ def _limit_why(key, sliced):
     return "봉 부족 (상장·거래일 부족)"
 
 
-def judge_stock(st, date_iso, day_gap, daily, lower_long5_filter=True):
+def judge_stock(st, date_iso, day_gap, daily, lower_long5_filter=True,
+                use_team_rev=False, use_team_h_rev=False):
     """한 종목: D일 15:30 까지로 잘라 9개 TF 판정 + 그 뒤 수익률."""
     code, market = st["code"], st["market"]
     tics = tuple((t, pages_for(t, day_gap)) for t in ("60", "30", "15", "10", "5", "3", "1"))
@@ -481,7 +482,9 @@ def judge_stock(st, date_iso, day_gap, daily, lower_long5_filter=True):
     sup = engine.daily_support(sliced["1d"], today=cut_date)
     ultra, ultra_raw = engine.ultra_flags(hit_tfs, htf_all, st.get("chg"), al["daily_align"],
                                           tv_eok, daily_gap=sup["daily_gap_pct"],
-                                          lower_long5_filter=lower_long5_filter)
+                                          lower_long5_filter=lower_long5_filter,
+                                          use_team_rev=use_team_rev, use_team_h_rev=use_team_h_rev,
+                                          team_rev=res.get("team_rev"))
     return {"code": code, "name": st["name"], "market": market,
             "entry": round(float(entry), 2) if entry else None,
             "chg": st.get("chg"), "tv": st.get("tv"), "tv_eok": tv_eok,
@@ -539,10 +542,11 @@ def summarize(rows):
 
 
 def run(date_iso, mode="up3", limit=0, report=None, should_stop=None,
-        lower_long5_filter=True):
+        lower_long5_filter=True, use_team_rev=False, use_team_h_rev=False):
     """백테스트 1회. report(phase=…, done=…, total=…, …) 로 진행률을 알린다.
 
     `lower_long5_filter` : 🧱 직하위 장기 5선(111~555) 역배열 스위치(안전픽·기본 ON).
+    `use_team_rev`·`use_team_h_rev` : 🚀 C12 업그레이드 3·4번(1·0번팀·하팀 역배열) 스위치.
     """
     t0 = time.time()
     date_iso = str(date_iso)[:10]
@@ -567,7 +571,7 @@ def run(date_iso, mode="up3", limit=0, report=None, should_stop=None,
     rep(phase="judge", done=0, total=total)
     with ThreadPoolExecutor(max_workers=4) as ex:
         futs = {ex.submit(judge_stock, s, date_iso, day_gap, daily.get(s["code"]),
-                          lower_long5_filter): s
+                          lower_long5_filter, use_team_rev, use_team_h_rev): s
                 for s in sel}
         for fu in as_completed(futs):
             try:

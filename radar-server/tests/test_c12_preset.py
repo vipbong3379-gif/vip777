@@ -61,11 +61,16 @@ def at(hh, mm, day=None):
     return dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=KST)
 
 
-def res_for(lab="5_3", price=10000, prev=9900):
-    """engine.scan_stock 결과 모양 — 고른 짝 하나만 당일 첫 돌파한 ⚡ 안전픽."""
+def res_for(lab="5_3", price=10000, prev=9900, team=(True, True, True)):
+    """engine.scan_stock 결과 모양 — 고른 짝 하나만 당일 첫 돌파한 ⚡ 안전픽.
+
+    `team` 은 🚀 C12 업그레이드(2+3+4) 의 팀 역배열 `(1번팀,0번팀,하팀)` — 실제 스캔은
+    `res["team_rev"]` 를 늘 싣고 온다(없으면 C12 처럼 스위치 ON 일 때 차단된다).
+    """
     res = {"price": price, "prev_close": prev, "daily_align": "rev",
            "daily_gap_pct": 2.0, "today_tv_eok": 12.0, "last_time": "09:30",
-           "source": "test"}
+           "source": "test",
+           "team_rev": {"T1": bool(team[0]), "T0": bool(team[1]), "H": bool(team[2])}}
     for key, _lab, _h, _l in engine.TF_SPECS:
         res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
                     "ema_align_low": None, "long5_align_low": None}
