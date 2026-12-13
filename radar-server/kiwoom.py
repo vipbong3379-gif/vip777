@@ -611,11 +611,12 @@ class Client:
         return self.sell_order(code, qty, dmst_stex_tp)
 
     # --------------------------------------------------- 주문 후 실제 체결 확인
-    def order_detail(self, code="", qry_tp="1", sell_tp="0", dmst_stex_tp="%",
+    def order_detail(self, code="", qry_tp="2", sell_tp="0", dmst_stex_tp="%",
                      ord_dt="", pages=2):
         """kt00007 계좌별주문체결내역상세 — 당일 주문의 체결/미체결 rows.
 
-        qry_tp: 1 주문순 · 2 역순 · 3 미체결 · 4 체결내역만 / sell_tp: 0 전체 · 1 매도 · 2 매수
+        qry_tp: 1 주문순 · **2 역순(기본 — 방금 낸 주문이 1페이지에)** · 3 미체결 · 4 체결내역만
+        sell_tp: 0 전체 · 1 매도 · 2 매수
         `stk_cd` 를 주면 그 종목만, `ord_dt` 를 비우면 당일을 본다.
         """
         body = {"ord_dt": str(ord_dt or ""), "qry_tp": str(qry_tp),
@@ -630,7 +631,7 @@ class Client:
 
         조회 오류는 `KiwoomError` 로 올라간다 — 부르는 쪽(trader)이 기존 안전 폴백으로 받는다.
         """
-        rows = self.order_detail(code=code, qry_tp="1", sell_tp=sell_tp)
+        rows = self.order_detail(code=code, qry_tp="2", sell_tp=sell_tp)
         return parse_order_detail(rows, ord_no=ord_no, code=code)
 
     def cancel_order(self, orig_ord_no, code, qty, dmst_stex_tp="KRX"):
