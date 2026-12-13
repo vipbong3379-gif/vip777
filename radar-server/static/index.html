@@ -1224,7 +1224,7 @@
       </div>
       <div class="pausewrap" id="tpausewrap" hidden>
         <button type="button" class="pausebtn" id="tpause" aria-pressed="false">⏸️ 신규 매수만 정지 (보유 감시 중)</button>
-        <div class="thint" id="tpausehint">켜면 새 종목은 안 사고, 보유 종목 <b>손절·📈 롤링 익절·장마감 청산</b>만 계속 감시해요.</div>
+        <div class="thint" id="tpausehint">켜면 새 종목은 안 사고, 보유 종목 <b>손절·🎯 익절·장마감 청산</b>만 계속 감시해요.</div>
         <div class="pinrow" id="tresumepinrow" hidden>
           <label for="tresumepin">🔐 PIN (매수 재개)</label>
           <input id="tresumepin" type="password" inputmode="text" maxlength="12"
@@ -1268,11 +1268,11 @@
           <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
         <button type="button" class="pbtn" id="tpresetC12" data-preset="c12" aria-pressed="false">
           <b>🚀 C12 세팅 적용 (일평균 1.37%)</b>
-          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 롤링 <b>+6%→-2%p</b> · <b>11:30~15:41</b> 신규 진입 차단 · 프리 08:05 포함 · 🚀 <b>2+3+4 ON</b></small>
+          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 🎯 <b>+7% 고정 전량 익절</b> · <b>11:30~15:41</b> 신규 진입 차단 · 프리 08:05 포함 · 🚀 <b>2+3+4 ON</b></small>
         </button>
         <button type="button" class="pbtn" id="tpresetDef" data-preset="default" aria-pressed="false">
           <b>🛡️ 현행 기본 복원</b>
-          <small>1종목 <b>15만</b> · 짝 금액 없음 · 롤링 <b>+5%→-2%p</b> · 종일 진입 · 🚀 <b>2+3+4 OFF</b></small>
+          <small>1종목 <b>15만</b> · 짝 금액 없음 · 🎯 <b>+7% 고정 전량 익절</b> · 종일 진입 · 🚀 <b>2+3+4 OFF</b></small>
         </button>
         <div class="thint" id="tpresethint">누르면 서버에 바로 저장되고, 자동매매가 꺼져 있으면 <b>그 세팅으로 바로 켜요</b> — 💰 실전은 🔐 PIN 확인을 거칩니다.</div>
         <div class="pinerr" id="tpreseterr" hidden></div>
@@ -1293,11 +1293,24 @@
         <button type="button" data-stop="-10">-10%<span>느슨</span></button>
       </div>
       <div class="thint" id="tstophint">추천 <b>-6%</b> — 다음날 아침 흔들림에 먼저 잘리지 않으면서 폭락만 끊어 줍니다(<b>-3%</b>는 승률이 크게 떨어졌어요).</div>
+      <div class="tfield" id="texitfield">
+        <div class="flab">🎯 익절 방식 <b id="texittext">+7% 고정 전량</b>
+          <span class="dim" id="texitdim">— 도달 즉시 전량 매도 · 손절 -6% 유지</span></div>
+        <div class="tchips" id="texitchips">
+          <button type="button" data-exit="fixed">🎯 +7% 고정<span>도달 즉시 전량 익절</span></button>
+          <button type="button" data-exit="rolling">📈 롤링<span>고점 대비 하락에 익절</span></button>
+        </div>
+        <div class="frow" id="tfixedrow"><label for="tfixedtp">🎯 고정 익절선</label>
+          <input id="tfixedtp" type="number" inputmode="decimal" min="1" max="30" step="0.5"><span class="unit">%</span></div>
+        <div class="thint" id="texithint">보유 수익률이 <b>+7%</b> 에 닿는 즉시 <b>전량</b> 시장가 매도해요 — 손절 <b>-6%</b> 는 그대로. 되돌릴 땐 <b>📈 롤링</b> 칩을 누르면 돼요.</div>
+      </div>
+      <div id="trollrows">
       <div class="frow"><label for="trolltrig">📈 롤링 익절 시작</label>
         <input id="trolltrig" type="number" inputmode="decimal" min="0" max="30" step="0.5"><span class="unit">%</span></div>
       <div class="frow"><label for="trolldrop">📈 고점 대비 하락</label>
         <input id="trolldrop" type="number" inputmode="decimal" min="0.5" max="15" step="0.5"><span class="unit">%p</span></div>
       <div class="thint" id="trollhint">예: 시작 <b>+5%</b> · 하락 <b>-2%p</b> → <b>+8.5%</b>까지 올랐다가 <b>+6.5%</b> 이하로 내려오면 시장가 익절. 시작 0 = 롤링 끔.</div>
+      </div>
       <div class="frow"><label for="tlimit">일일 손실한도</label>
         <input id="tlimit" type="number" inputmode="numeric" min="-1000000" step="10000"><span class="unit">원</span></div>
       <label class="tgrow"><input type="checkbox" id="tOvernight">
@@ -1315,7 +1328,7 @@
           <span class="domhint">(혼조·정배열·555봉 부족은 제외 · 20거래일 시뮬 77건 승률 72.7%·MDD −63% · 실전에서 바꿀 땐 PIN)</span></span></label>
       <label class="tgrow" id="tSkipMidlabel"><input type="checkbox" id="tSkipMid">
         <span>🕚 <b>11:30~15:41 신규 진입 차단</b> — 오전·애프터장에만 새로 사고, 점심 시간대에는 보유 종목
-          <b>손절·📈 롤링 익절·장마감 청산</b>만 계속 감시해요.
+          <b>손절·🎯 익절·장마감 청산</b>만 계속 감시해요.
           <span class="domhint">(C12 권장 · 보유 감시는 끄지 않아요)</span></span></label>
       <div class="tfield">
         <div class="flab">🚀 C12 업그레이드 <b>2+3+4</b>
@@ -1429,7 +1442,7 @@
       <label class="tgrow" id="tkeeprow"><input type="checkbox" id="tkeepdom">
         <span>☑ <b>도미노 2개 이상은 남기고</b> 나머지만 청산 — 긴급 청산 옵션</span></label>
       <label class="tgrow" id="tkeepmonrow" hidden><input type="checkbox" id="tkeepmon" checked>
-        <span>남은 도미노 종목 <b>감시 유지</b> — 신규 매수만 정지하고 손절·롤링 익절은 계속 (해제하면 완전 OFF)</span></label>
+        <span>남은 도미노 종목 <b>감시 유지</b> — 신규 매수만 정지하고 손절·익절은 계속 (해제하면 완전 OFF)</span></label>
       <button class="panic" id="tpanic" type="button">🚨 긴급 전체 청산 &amp; OFF</button>
     </div>
     <button class="rbtn ghost" id="treset" type="button">🧪 가상 계좌 초기화</button>
@@ -4834,7 +4847,33 @@
         "<b>19:50</b>에 장마감 정리해요. <b>16:00</b>부터는 KRX도 함께 열려 NXT 미상장 종목도 <b>KRX 최유리지정가</b>로 사고팔고, " +
         "그 전(15:42~15:59)은 NXT 상장 종목만 사요.";
   }
-  /* 🤖 자동매매 제목 아래 설명 — 저장된 설정값을 그대로 반영(금액·손절·롤링·시간대·오버나잇) */
+  /* 🎯 익절 방식 — 🎯 고정 +N% 전량(기본) ↔ 📈 롤링(고점 대비 -2%p) */
+  function tExit(){
+    if (T.exmode != null) return T.exmode;
+    return (T.data && T.data.settings && T.data.settings.exit_mode) || "fixed";
+  }
+  function tExitTp(){
+    var v = Number(($("tfixedtp") && $("tfixedtp").value) || 0);
+    if (!(v > 0)) v = Number((T.data && T.data.settings && T.data.settings.fixed_tp_pct) || 7);
+    return Math.round(v * 10) / 10;
+  }
+  function tExitChips(){
+    var cur = tExit(), fixed = cur !== "rolling";
+    var bs = $("texitchips").querySelectorAll("button[data-exit]");
+    for (var i = 0; i < bs.length; i++)
+      bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-exit") === cur ? "true" : "false");
+    $("tfixedrow").hidden = !fixed;
+    $("trollrows").hidden = fixed;
+    var tp = tExitTp();
+    $("texittext").textContent = fixed ? "🎯 +" + tp + "% 고정 전량" : "📈 롤링";
+    $("texitdim").textContent = fixed ? "— 도달 즉시 전량 매도 · 손절 -6% 유지"
+                                      : "— 고점 대비 -2%p 내려오면 익절";
+    $("texithint").innerHTML = fixed
+      ? "보유 수익률이 <b>+" + tp + "%</b> 에 닿는 즉시 <b>전량</b> 시장가 매도해요 — 손절 <b>-6%</b> 는 그대로. " +
+        "상승장이 오면 <b>📈 롤링</b> 칩으로 되돌릴 수 있어요."
+      : "예: 시작 <b>+5%</b> · 하락 <b>-2%p</b> → <b>+8.5%</b>까지 올랐다가 <b>+6.5%</b> 이하로 내려오면 시장가 익절. 시작 0 = 롤링 끔.";
+  }
+  /* 🤖 자동매매 제목 아래 설명 — 저장된 설정값을 그대로 반영(금액·손절·익절·시간대·오버나잇) */
   function tHeadHint(s){
     var el = $("thint"); if (!el || !s) return;
     var won = function(v){
@@ -4857,10 +4896,14 @@
     var stopTxt = (stop > 0 ? "+" : "") + (Math.round(stop * 10) / 10) + "%";
     var trig = Number(s.rolling_trigger_pct) || 0;
     var drop = Number(s.rolling_drop_pct) || 0;
-    var rolling = trig > 0
-      ? ", 📈 고점 <b>+" + (Math.round(trig * 10) / 10) + "%</b> 뒤 <b>-" +
-        (Math.round(drop * 10) / 10) + "%p</b>면 롤링 익절"
-      : ", 📈 롤링 익절 끔";
+    var fixedEx = (s.exit_mode || "fixed") !== "rolling";
+    var tpPct = Math.round((Number(s.fixed_tp_pct) || 7) * 10) / 10;
+    var rolling = fixedEx
+      ? ", 🎯 <b>+" + tpPct + "%</b> 닿으면 <b>전량 익절</b>"
+      : (trig > 0
+        ? ", 📈 고점 <b>+" + (Math.round(trig * 10) / 10) + "%</b> 뒤 <b>-" +
+          (Math.round(drop * 10) / 10) + "%p</b>면 롤링 익절"
+        : ", 📈 롤링 익절 끔");
     var sess = tSess() === "reg_after" ? "<b>09:00~20:00</b>(프리 제외)"
                                        : "<b>08:00~20:00</b>(프리 08:05 포함)";
     var eod = esc(s.eod_exit || "19:50");
@@ -5072,7 +5115,7 @@
     sw.setAttribute("aria-label", d.enabled ? "자동매매 끄기" : "자동매매 켜기");
     var sub;
     if (d.enabled && paused){
-      sub = "⏸️ 신규 매수만 정지 — 보유 " + num(d.count) + "종목 손절·📈 롤링 익절·" +
+      sub = "⏸️ 신규 매수만 정지 — 보유 " + num(d.count) + "종목 손절·🎯 익절·" +
             s.eod_exit + " 청산은 계속 감시 중";
       sub += (live ? " · 💰 실전" : " · 🧪 가상");
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
@@ -5083,8 +5126,12 @@
       if (s.overnight_rule) sub += " · 🌙 D+1 마감";
       if (s.require_daily_support === false) sub += " · 🛡️ 바닥지지 OFF";
       if (s.lower_long5_filter === false) sub += " · 🧱 장기5 OFF";
-      if (Number(s.rolling_trigger_pct) > 0)
-        sub += " · 📈 롤링 +" + s.rolling_trigger_pct + "%→-" + s.rolling_drop_pct + "%p";
+      if ((s.exit_mode || "fixed") === "rolling"){
+        if (Number(s.rolling_trigger_pct) > 0)
+          sub += " · 📈 롤링 +" + s.rolling_trigger_pct + "%→-" + s.rolling_drop_pct + "%p";
+      } else {
+        sub += " · 🎯 +" + (Math.round((Number(s.fixed_tp_pct) || 7) * 10) / 10) + "% 전량 익절";
+      }
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
       if (d.engine && d.engine.buy_busy) sub += " · 후보 판정 중…";
     } else if (d.off_reason){
@@ -5106,8 +5153,8 @@
                             : "⏸️ 신규 매수만 정지 (보유 감시 중)";
     $("tresumepinrow").hidden = !(paused && live);
     $("tpausehint").textContent = paused
-      ? "지금은 새 종목을 사지 않고, 남은 종목의 손절·📈 롤링 익절·" + s.eod_exit + " 청산만 감시 중이에요."
-      : "켜면 새 종목은 안 사고, 보유 종목 손절·📈 롤링 익절·" + s.eod_exit + " 청산만 계속 감시해요.";
+      ? "지금은 새 종목을 사지 않고, 남은 종목의 손절·🎯 익절·" + s.eod_exit + " 청산만 감시 중이에요."
+      : "켜면 새 종목은 안 사고, 보유 종목 손절·🎯 익절·" + s.eod_exit + " 청산만 계속 감시해요.";
     if (!paused){ $("tresumepin").value = ""; tPauseErr(""); }
 
     var mb = $("tmodes").querySelectorAll("button[data-mode]");
@@ -5146,13 +5193,15 @@
       $("tDsup").checked = s.require_daily_support !== false;
       $("tL5").checked = s.lower_long5_filter !== false;
       $("tSkipMid").checked = !!s.skip_midday;
+      T.exmode = s.exit_mode || "fixed";
+      tSet("tfixedtp", (Number(s.fixed_tp_pct) || 7));
       $("tPc1").checked = !!s.use_pc1;
       $("tTeamRev").checked = !!s.use_team_rev;
       $("tTeamHRev").checked = !!s.use_team_h_rev;
     }
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
-    tSessChips(); tStopChips(); tPresetChips();
+    tSessChips(); tStopChips(); tExitChips(); tPresetChips();
     tRenderPos(); tRenderLog();
   }
 
@@ -5165,12 +5214,17 @@
       box.innerHTML = ps.map(function(p){
         var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
         var roll = "";
-        if (p.rolling_active)
-          roll = '<small class="roll">📈 롤링 활성(고점 ' + sign(p.peak_pct) + '% → 청산선 ' +
-                 sign(p.rolling_line) + '%)</small>';
-        else if (p.peak_pct >= 1)
-          roll = '<small class="roll dim">📈 고점 ' + sign(p.peak_pct) + '% (롤링 +' +
-                 p.rolling_trigger_pct + '%부터)</small>';
+        if ((p.exit_mode || "fixed") === "rolling"){
+          if (p.rolling_active)
+            roll = '<small class="roll">📈 롤링 활성(고점 ' + sign(p.peak_pct) + '% → 청산선 ' +
+                   sign(p.rolling_line) + '%)</small>';
+          else if (p.peak_pct >= 1)
+            roll = '<small class="roll dim">📈 고점 ' + sign(p.peak_pct) + '% (롤링 +' +
+                   p.rolling_trigger_pct + '%부터)</small>';
+        } else {
+          roll = '<small class="roll dim">🎯 +' + (Math.round((Number(p.fixed_tp_pct) || 7) * 10) / 10) +
+                 '% 닿으면 전량 익절' + (p.peak_pct >= 1 ? ' (고점 ' + sign(p.peak_pct) + '%)' : '') + '</small>';
+        }
         return '<div class="posrow" data-code="' + esc(p.code) + '" data-market="' +
           esc(p.market || "") + '" data-tfs="' + esc(p.tfs || "") + '" title="눌러서 분봉 차트 보기"><div class="nm">' +
           esc(p.name) + '<span class="cdgo">차트 ›</span>' +
@@ -5259,6 +5313,8 @@
       stop_pct: Number($("tstop").value || 0),
       rolling_trigger_pct: Number($("trolltrig").value || 0),
       rolling_drop_pct: Number($("trolldrop").value || 0),
+      exit_mode: tExit(),                               /* 🎯 fixed(+7% 전량) | rolling */
+      fixed_tp_pct: Number($("tfixedtp").value || 0),   /* 🎯 고정 익절선 % */
       daily_loss_limit: Number($("tlimit").value || 0),
       session_mode: tSess(),
       overnight_rule: !!$("tOvernight").checked,
@@ -5307,8 +5363,8 @@
 
   /* ⚡ 구성 프리셋 적용 — 저장하고, 꺼져 있으면 그 세팅으로 바로 켠다(💰 실전은 PIN 확인) */
   var PRESET_DESC = {
-    c12: "5↔3 25만 · 10↔5 15만 · 롤링 +6%→-2%p · 11:30~15:41 진입 차단 · 08:05 포함 · 🚀 2+3+4 ON",
-    "default": "1종목 15만 · 롤링 +5%→-2%p · 하루 종일 진입 · 🚀 2+3+4 OFF"
+    c12: "5↔3 25만 · 10↔5 15만 · 🎯 +7% 전량 익절 · 11:30~15:41 진입 차단 · 08:05 포함 · 🚀 2+3+4 ON",
+    "default": "1종목 15만 · 🎯 +7% 전량 익절 · 하루 종일 진입 · 🚀 2+3+4 OFF"
   };
   function tApplyPreset(name){
     var d = T.data || {};
@@ -5990,6 +6046,16 @@
     tErr("");
     tStopChips();
   });
+  /* 🎯 익절 방식 칩 — 고정(+7% 전량) ↔ 롤링 */
+  $("texitchips").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-exit]");
+    if (!b || !T.data) return;
+    T.exmode = b.getAttribute("data-exit");
+    T.dirty = true;
+    tErr("");
+    tExitChips();
+  });
+  $("tfixedtp").addEventListener("input", function(){ T.dirty = true; tExitChips(); });
   $("tOvernight").addEventListener("change", function(){ T.dirty = true; tRender(); });
   $("tpinsetbtn").addEventListener("click", tSetPin);
   $("tsound").addEventListener("click", function(){

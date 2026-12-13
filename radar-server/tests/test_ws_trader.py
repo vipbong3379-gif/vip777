@@ -138,7 +138,7 @@ def test_tick_stop_loss_without_waiting():
 
 
 def test_tick_rolling_exit():
-    with_feed(fake_5_3=True)
+    with_feed(fake_5_3=True, exit_mode="rolling")     # 📈 롤링 모드(기본은 +7% 고정 익절)
     trader._price_fn = lambda code, market=None: 10000
     assert trader._ws_try_buy(CODE) is not None
     trader._ws_sync_held()

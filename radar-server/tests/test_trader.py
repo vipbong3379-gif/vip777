@@ -138,6 +138,8 @@ def live_on(pin=PIN):
 # --------------------------------------------------------------------- 1) 기본값
 def test_defaults_are_safe():
     fresh()
+    s0 = trader.settings()
+    assert s0["exit_mode"] == "fixed" and s0["fixed_tp_pct"] == 7.0, s0   # 🎯 기본 = +7% 고정 전량 익절
     s = trader.snapshot()
     assert s["enabled"] is False, "서버 시작 상태는 반드시 OFF"
     assert s["mode"] == "paper", "서버 시작 상태는 반드시 🧪 가상"
@@ -487,7 +489,8 @@ def test_d_plus_1_eod_forced_exit():
     trader.set_enabled(True)
     trader._buy_pass(at(9, 30, day=PREV))                        # 어제(D+0) 진입
     assert trader.snapshot()["positions"][0]["entry_day"] == PREV.isoformat()
-    trader._price_fn = lambda code, market=None: 10800           # +8% — 그래도 정리
+    # 🎯 +3% — 고정 익절(+7%)에 먼저 닿지 않는 플러스 구간에서도 D+1 19:50 이면 정리
+    trader._price_fn = lambda code, market=None: 10300
     acts = trader._sell_pass(at(19, 51, day=TODAY))
     assert len(acts) == 1, acts
     assert "D+1 장마감 정리" in acts[0]["why"], acts[0]
@@ -1257,11 +1260,11 @@ def test_legacy_reg_session_reads_as_reg_after():
     print("  ✓ 옛 reg(정규장만) → reg_after(09:00~20:00) 마이그레이션")
 
 
-# --------------------------------------------------------------------- 8) 📈 롤링
+# ----------------------------------------------- 8) 📈 롤링(exit_mode="rolling" · 상승장용)
 
 def test_rolling_breakeven_sequence():
-    """+4.9% 미활성 → +6.0% 활성 → +4.5% 유지 → +4.0% 익절 매도."""
-    fresh()
+    """+4.9% 미활성 → +6.0% 활성 → +4.5% 유지 → +4.0% 익절 매도. (롤링 모드를 직접 고른 상태)"""
+    fresh(exit_mode="rolling")
     _buy_one(price=10000)                                     # 10주 = 10만원
 
     def px(p):
@@ -1295,7 +1298,7 @@ def test_rolling_breakeven_sequence():
 
 def test_rolling_peak_keeps_rising():
     """고점이 더 올라가면 청산선도 같이 올라간다(고점 +8.5% → +6.5%)."""
-    fresh()
+    fresh(exit_mode="rolling")
     _buy_one(price=10000)
     trader._price_fn = lambda code, market=None: 10600
     trader._sell_pass(at(10, 0))
@@ -1312,7 +1315,7 @@ def test_rolling_peak_keeps_rising():
 
 
 def test_rolling_disabled_when_trigger_zero():
-    fresh(rolling_trigger_pct=0)
+    fresh(exit_mode="rolling", rolling_trigger_pct=0)
     _buy_one(price=10000)
     for p in (10800, 10400, 10200):
         trader._price_fn = lambda code, market=None, _p=p: _p
@@ -1349,7 +1352,7 @@ def test_pause_new_buys_skips_buy_but_keeps_stop_loss():
 
 
 def test_pause_keeps_rolling_exit():
-    fresh()
+    fresh(exit_mode="rolling")
     _buy_one(price=10000)
     trader.set_pause(True)
     trader._price_fn = lambda code, market=None: 10600
@@ -1468,7 +1471,7 @@ def test_rolling_settings_live_need_pin():
 
 
 def test_rolling_state_survives_reload():
-    fresh()
+    fresh(exit_mode="rolling")
     _buy_one(price=10000)
     trader._price_fn = lambda code, market=None: 10600
     trader._sell_pass(at(10, 0))

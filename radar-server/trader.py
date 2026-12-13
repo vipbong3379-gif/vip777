@@ -25,9 +25,13 @@
   · 1종목 매수 금액 상한 **50만원** · 최대 보유 **10종목** — 설정에서도 이 위로 못 올린다.
   · 이미 보유 중이거나 **오늘 이미 진입한 종목**은 다시 사지 않는다(중복 매수 금지).
   · 손절 기본 **-6%** · 일일 실현손익 한도 기본 **-3만원** → 닿으면 **자동 OFF**.
-  · 📈 롤링(트레일링) 익절 기본: **+5%** 닿으면 감시 시작 → **보유 중 최고 수익률(peak) 대비 -2%p**
+  · 🎯 **익절 기본 = `+7%` 고정 전량 익절** (`exit_mode="fixed"` · 2026-12-14 확정) —
+    보유 수익률이 **+7.0% 에 닿는 즉시 전량 시장가 청산**, 손절 `-6%` 는 그대로.
+    `vip_exitlib.py` 의 `T70_전량` 규칙과 같다.
+  · 📈 롤링(트레일링) 익절은 **코드에 그대로 살아 있다**(`exit_mode="rolling"`) — 상승장이 오면
+    화면 토글로 되돌린다. **+5%** 닿으면 감시 시작 → **보유 중 최고 수익률(peak) 대비 -2%p**
     내려오면 시장가 익절(예: 고점 +8.5% → +6.5% 이하에서 청산). 시작값 0 이면 끔.
-  · ⏸️ 신규 매수만 정지(`pause_new_buys`) = 매수 탐색만 멈추고 **보유 손절·롤링·장마감 청산은 계속**.
+  · ⏸️ 신규 매수만 정지(`pause_new_buys`) = 매수 탐색만 멈추고 **보유 손절·익절·장마감 청산은 계속**.
   · 💰 실전(실계좌) 주문이 한 번이라도 실패하면 **즉시 자동 OFF** + 로그.
   · 🕯️ 매수 판정은 **완성봉 확정 후에만** — 진행 중인 반쪽 분봉(`bar_start + tf*60 > now`)은 뺀다.
     (2026-12-13 사용자 승인 · 백테스트(완성봉)와 실전이 같은 시점에 사도록)
@@ -79,6 +83,10 @@ DEFAULTS = {
     "entry_end": "19:50",           # (session_mode 로 자동 결정) 매수 탐색 종료
     "eod_exit": "19:50",            # (session_mode 로 자동 결정) 장마감 정리 시각
     "hold_domino_overnight": False,  # 🔗 도미노 2개 이상이면 다음 날까지 보유 (오버나잇 규칙 끔일 때만 쓰임)
+    # 🎯 익절 방식 — "fixed" = 보유 수익률 +7% 도달 시 **즉시 전량** 익절(기본 · 2026-12-14 확정)
+    #                "rolling" = 고점 추적 롤링(상승장용 · 나중에 화면 토글로 되돌린다)
+    "exit_mode": "fixed",
+    "fixed_tp_pct": 7.0,            # 🎯 고정 익절선 % — 이 값 이상이면 전량 매도(손절 -6% 는 그대로)
     "rolling_trigger_pct": 5.0,     # 📈 +5% 닿으면 롤링(트레일링) 익절 감시 시작 — 0 이면 끔
     "rolling_drop_pct": 2.0,        # 📈 고점(peak) 대비 -2.0%p 내려오면 시장가 익절
     # ⚡ C12 프리셋이 쓰는 이름 — `trail_*` 는 `rolling_*` 의 별칭(둘은 항상 같은 값으로 저장된다)
@@ -87,7 +95,7 @@ DEFAULTS = {
     # ⚡ 짝별 1종목 금액 — 0 이면 `budget_per_stock` 을 쓴다(둘 다 잡히면 더 큰 금액)
     "order_krw_5_3": 0,             # 5↔3 트리거 매수 금액(원)
     "order_krw_10_5": 0,            # 10↔5 트리거 매수 금액(원)
-    "skip_midday": False,           # 🕚 11:30~15:41 신규 매수 진입 차단 — 청산·손절·롤링 감시는 계속
+    "skip_midday": False,           # 🕚 11:30~15:41 신규 매수 진입 차단 — 청산·손절·익절 감시는 계속
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
     "require_daily_support": True,  # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 안전픽 필수 조건(기본 ON)
     "lower_long5_filter": True,     # 🧱 직하위 장기 5선(111~555) 역배열 — 안전픽 필수 조건(기본 ON)
@@ -106,6 +114,12 @@ DEFAULTS = {
     "cycle_budget_s": 150,          # 매수 탐색 1회 시간 예산
     "settings_version": 2,          # 설정 마이그레이션 표식 — 2 = -6%·통합장·오버나잇 규칙
 }
+
+# 🎯 익절 방식 — `fixed`(고정 +7% 전량) · `rolling`(고점 대비 트레일링)
+EXIT_MODES = ("fixed", "rolling")
+# 옛·다른 표기를 흡수한다 — `fixed_7`·`tp`·`target` 은 고정, `trail`·`trailing` 은 롤링
+EXIT_ALIASES = {"fixed_7": "fixed", "fixed7": "fixed", "tp": "fixed", "target": "fixed",
+                "trail": "rolling", "trailing": "rolling", "roll": "rolling"}
 
 # 매매 시간대 — 모드별로 매수 창/장마감 시각이 함께 바뀐다
 SESSION_MODES = ("all", "reg_after")
@@ -161,22 +175,25 @@ TRAIL_ALIASES = (("rolling_trigger_pct", "trail_start_pct"),
                  ("rolling_drop_pct", "trail_drop_pct"))
 # ⚡ 짝별 매수 금액 설정 키 — 트리거 짝 키(engine.ULTRA_TRIGGER_TFS: "5_3"·"10_5")와 짝지어 둔다
 PAIR_ORDER_KEYS = {"5_3": "order_krw_5_3", "10_5": "order_krw_10_5"}
-# 🕚 점심 게이트 — 이 시간대에는 **신규 매수만** 막는다(청산·손절·롤링은 계속)
+# 🕚 점심 게이트 — 이 시간대에는 **신규 매수만** 막는다(청산·손절·익절은 계속)
 MIDDAY_FROM = dt.time(11, 30)
 MIDDAY_TO = dt.time(15, 41)
 MIDDAY_NEXT = dt.time(15, 42)        # 게이트가 풀려 다시 사는 시각(애프터마켓 시작)
 
 # ⚡ 원터치 구성 프리셋 — 화면의 버튼 한 번으로 저장되는 조합(서버가 단일 출처)
 PRESETS = {
-    # 2026-12-13 20거래일 시뮬(C12) — 5↔3 25만·10↔5 15만 + 롤링 +6%→-2%p + 오전·애프터만
+    # 2026-12-13 20거래일 시뮬(C12) — 5↔3 25만·10↔5 15만 + 오전·애프터만
     #   시뮬이 프리장(08:05)까지 포함한 08:00~20:00 통합장 기준이라 session_mode 도 함께 맞춘다.
+    #   🎯 2026-12-14 사용자 확정 — 익절은 **+7% 고정 전량**(롤링 값 +6%→-2%p 는 되돌리기용으로 보존).
     "c12": {"budget_per_stock": 250000, "order_krw_5_3": 250000, "order_krw_10_5": 150000,
+            "exit_mode": "fixed", "fixed_tp_pct": 7.0,
             "rolling_trigger_pct": 6.0, "rolling_drop_pct": 2.0, "skip_midday": True,
             "session_mode": "all",
             # 🚀 C12 업그레이드(2+3+4) — 8가중 원형 + PC 1점 + 1·0번팀·하팀 역배열을 기본 ON
             "use_pc1": True, "use_team_rev": True, "use_team_h_rev": True},
-    # 현행 기본 — 15만원 균등 · 짝별 금액 없음 · 롤링 +5%→-2%p · 하루 종일 진입 · 2+3+4 OFF(8가중 원형)
+    # 현행 기본 — 15만원 균등 · 짝별 금액 없음 · 🎯 +7% 고정 전량 익절 · 하루 종일 진입 · 2+3+4 OFF(8가중 원형)
     "default": {"budget_per_stock": 150000, "order_krw_5_3": 0, "order_krw_10_5": 0,
+                "exit_mode": "fixed", "fixed_tp_pct": 7.0,
                 "rolling_trigger_pct": 5.0, "rolling_drop_pct": 2.0, "skip_midday": False,
                 "use_pc1": False, "use_team_rev": False, "use_team_h_rev": False},
 }
@@ -376,6 +393,15 @@ def normalize_settings(raw):
     win = MODE_WINDOWS[out["session_mode"]]
     for k in TIME_KEYS:
         out[k] = win[k]
+    # 🎯 익절 방식 — "fixed"(고정 +7% 전량) 가 기본, "rolling" 은 상승장용으로 살려 둔다
+    em = str(raw.get("exit_mode") or DEFAULTS["exit_mode"]).strip().lower()
+    em = EXIT_ALIASES.get(em, em)             # fixed_7·tp → fixed, trail → rolling
+    out["exit_mode"] = em if em in EXIT_MODES else DEFAULTS["exit_mode"]
+    # 🎯 고정 익절선 — 1.0~30.0% · 0·빈값은 기본 +7%(끔으로 두지 않는다)
+    tp_raw = _num(raw.get("fixed_tp_pct", DEFAULTS["fixed_tp_pct"]))
+    if tp_raw is None or tp_raw <= 0:
+        tp_raw = DEFAULTS["fixed_tp_pct"]
+    out["fixed_tp_pct"] = round(max(1.0, min(30.0, float(tp_raw))), 2)
     out["rolling_trigger_pct"] = round(_clampf(
         _alias_src(raw, "rolling_trigger_pct", "trail_start_pct"),
         0.0, 30.0, DEFAULTS["rolling_trigger_pct"]), 2)
@@ -1019,7 +1045,11 @@ def _pos_view(p, fresh=False):
         peak = 0.0
     trig = float(s.get("rolling_trigger_pct") or 0)
     drop = float(s.get("rolling_drop_pct") or 0)
-    rolling = bool(p.get("rolling_active")) and trig > 0
+    # 🎯 익절 방식 — `fixed` 면 롤링 표시는 끄고 고정 익절선을 내려 준다
+    exit_mode = str(s.get("exit_mode") or DEFAULTS["exit_mode"])
+    fixed = exit_mode != "rolling"
+    tp = float(s.get("fixed_tp_pct") or 0)
+    rolling = bool(p.get("rolling_active")) and trig > 0 and not fixed
     return {
         "code": p.get("code"), "name": p.get("name"), "market": p.get("market"),
         "qty": qty, "entry_price": round(entry, 2),
@@ -1049,6 +1079,10 @@ def _pos_view(p, fresh=False):
         "rolling_trigger_pct": trig,
         "rolling_drop_pct": drop,
         "rolling_line": round(peak - drop, 2) if rolling else None,
+        # 🎯 고정 익절 — 보유 수익률이 `fixed_tp_pct` 에 닿으면 전량 청산
+        "exit_mode": exit_mode,
+        "fixed_tp_pct": tp,
+        "tp_line": round(tp, 2) if (fixed and tp > 0) else None,
         "budget": int(p.get("budget") or 0),      # ⚡ 그 매수에 적용된 1종목 금액(짝별)
     }
 
@@ -1222,7 +1256,7 @@ def set_enabled(on, mode=None, reason="", pin=None):
 
 
 def set_pause(pause, pin=None, reason=""):
-    """⏸️ 신규 매수만 정지 / 재개 — 끌 때까지 보유 감시(손절·롤링·장마감 청산)는 계속 돈다.
+    """⏸️ 신규 매수만 정지 / 재개 — 끌 때까지 보유 감시(손절·익절·장마감 청산)는 계속 돈다.
 
     정지(True)는 위험을 줄이는 쪽이라 PIN 없이 바로 된다(필요하면 감시 엔진도 켜 준다).
     💰 실전에서 **매수 재개(False)** 는 새 주문이 나갈 수 있는 쪽이라 🔐 PIN 이 필요하다.
@@ -1242,7 +1276,7 @@ def set_pause(pause, pin=None, reason=""):
                 _last_buy_at = 0.0
             s["pause_new_buys"] = True
             st["note"] = ("⏸️ 신규 매수만 정지 — 보유 " + str(len(st["positions"])) +
-                          "종목 손절·롤링 익절은 계속 감시해요")
+                          "종목 손절·익절은 계속 감시해요")
             _log("pause", why=reason or "신규 매수만 정지 (보유 감시 중)",
                  holding=len(st["positions"]))
         else:
@@ -1362,7 +1396,7 @@ def _should_eod_exit(now, pos, s, ret=None):
 
 
 def _sell_pass(now=None, force=False):
-    """보유 종목 손절·📈 롤링(트레일링) 익절·장마감 청산. (테스트는 now 를 직접 준다)"""
+    """보유 종목 손절·🎯 익절(고정 +7% 전량 / 롤링)·장마감 청산. (테스트는 now 를 직접 준다)"""
     now = now or _now()
     s = settings()
     st = _state()
@@ -1385,7 +1419,7 @@ def _sell_pass(now=None, force=False):
 
 
 def _exit_check(pos, price, now, s):
-    """보유 종목 하나의 손절·📈 롤링 익절·장마감 청산 판정 — 30초 폴링과 실시간 틱이 함께 쓴다.
+    """보유 종목 하나의 손절·🎯 익절·장마감 청산 판정 — 30초 폴링과 실시간 틱이 함께 쓴다.
 
     현재가·고점(peak)·롤링 청산선을 갱신하고, 조건을 넘으면 `_exit` 로 청산한다.
     """
@@ -1395,7 +1429,10 @@ def _exit_check(pos, price, now, s):
     pos["ret_pct"] = ret_r
     trig = float(s["rolling_trigger_pct"])
     drop = float(s["rolling_drop_pct"])
-    # 📈 보유 중 최고 수익률(peak) 추적 — 롤링 익절의 기준선
+    # 🎯 익절 방식 — 기본은 **고정 +7% 전량 익절**, `rolling` 이면 고점 추적 트레일링
+    fixed = str(s.get("exit_mode") or DEFAULTS["exit_mode"]) != "rolling"
+    tp = float(s.get("fixed_tp_pct") or 0)
+    # 📈 보유 중 최고 수익률(peak) 추적 — 롤링 익절의 기준선(+ 고정 모드에서도 화면 표시용)
     try:
         peak = float(pos.get("peak_pct") or 0.0)
     except (TypeError, ValueError):
@@ -1403,7 +1440,7 @@ def _exit_check(pos, price, now, s):
     peak = round(max(peak, ret_r, 0.0), 2)
     pos["peak_pct"] = peak
     line = round(peak - drop, 2)
-    if trig > 0 and peak >= trig and not pos.get("rolling_active"):
+    if (not fixed) and trig > 0 and peak >= trig and not pos.get("rolling_active"):
         pos["rolling_active"] = True
         _log("rolling", code=pos.get("code"), name=pos.get("name"), mode=pos.get("mode"),
              peak=peak, line=line,
@@ -1413,7 +1450,10 @@ def _exit_check(pos, price, now, s):
         why = f"손절 {s['stop_pct']:+.1f}%"
         if ret_r < float(s["stop_pct"]):
             why = f"손절 (수익률 {ret_r:+.2f}%)"
-    elif pos.get("rolling_active") and trig > 0 and ret_r <= line:
+    elif fixed and tp > 0 and ret_r >= tp:
+        # 🎯 +7% 도달 → **즉시 전량** 청산(부분 익절 없음 · 아래 `_exit` 가 보유 전량을 판다)
+        why = f"🎯 +{tp:.1f}% 고정 전량 익절 (수익률 {ret_r:+.2f}%)"
+    elif (not fixed) and pos.get("rolling_active") and trig > 0 and ret_r <= line:
         why = f"📈 롤링 익절 (고점 {peak:+.2f}% → {ret_r:+.2f}%)"
     else:
         why = _eod_reason(now, pos, s, ret_r)
@@ -1957,7 +1997,7 @@ def _confirm_fill_inner(code, ord_no, qty, side="buy"):
 
 
 def _fill_wait_yield():
-    """체결 확인 대기 중 한 번 양보 — 실시간 워커 스레드라면 그 사이 **손절·롤링 판정**을 돌린다.
+    """체결 확인 대기 중 한 번 양보 — 실시간 워커 스레드라면 그 사이 **손절·익절 판정**을 돌린다.
 
     매수 폴링(최대 8초)이 보유 손절을 늦추지 않게. 틱 가격만 쓰므로 가볍다.
     """
@@ -2206,7 +2246,7 @@ _ws_state = {"loaded": 0, "pool": 0, "last_pool_at": "", "error": "", "loading":
 _ws_meta = {}               # code -> {name, market, chg}
 _ws_prices = {}             # code -> (epoch, price)
 _ws_held = set()            # 지금 보유 중인 코드 (틱마다 손절 감시)
-_ws_exit = set()            # 가격이 움직인 보유 종목 — 바로 손절·롤링 체크
+_ws_exit = set()            # 가격이 움직인 보유 종목 — 바로 손절·익절 체크
 _ws_hot = {}                # code -> epoch (1분봉 마감·5분 고가 돌파)
 _ws_cool = {}               # code -> epoch (그 밖의 틱 — 천천히 돌아가며 판정)
 _ws_judged = {}             # code -> epoch (마지막 판정 시각)
@@ -2497,7 +2537,7 @@ def _ws_sync_held():
 
 
 def _ws_worker_loop():
-    """틱이 들어온 보유 종목은 즉시 손절·롤링, 후보는 돌아가며 매수 판정."""
+    """틱이 들어온 보유 종목은 즉시 손절·익절(+7% 고정/롤링), 후보는 돌아가며 매수 판정."""
     while True:
         _ws_evt.wait(1.0)
         _ws_evt.clear()
@@ -2512,7 +2552,7 @@ def _ws_worker_loop():
 
 
 def _ws_exit_pass(now=None):
-    """보유 종목 중 가격이 움직인 것만 즉시 손절·롤링 익절 판정 (수 초 내)."""
+    """보유 종목 중 가격이 움직인 것만 즉시 손절·익절 판정 (수 초 내 · 고정 +7% 도 실시간)."""
     st = _state()
     if not st["enabled"]:
         return []
@@ -2727,7 +2767,7 @@ def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False, keep_monitor
     `keep_domino2=True` 면 🔗 도미노 2개 이상 종목은 **남기고** 나머지만 청산한다
     (급히 정리하되 연쇄가 강한 종목은 들고 가고 싶을 때).
     `keep_monitor=True` 면 남긴 종목의 감시를 끄지 않는다 — `enabled=True` +
-    `pause_new_buys=True` 로 두어 **손절·롤링 익절·장마감 청산만 계속** 돌고 신규 매수는 안 한다.
+    `pause_new_buys=True` 로 두어 **손절·익절·장마감 청산만 계속** 돌고 신규 매수는 안 한다.
     옵션을 주지 않으면 예전처럼 즉시 완전 OFF.
     """
     st = _state()
@@ -2765,7 +2805,7 @@ def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False, keep_monitor
         _ensure()["settings"]["pause_new_buys"] = True
         st["off_reason"] = ""
         st["note"] = ("⏸️ 신규 매수만 정지 — " + (" · ".join(parts) if parts else "보유 없음") +
-                      " · 남은 종목 손절·롤링 익절은 계속 감시해요")
+                      " · 남은 종목 손절·익절은 계속 감시해요")
         _log("pause", why="긴급 청산 뒤 감시 유지 (신규 매수만 정지)", kept=len(kept))
     else:
         st["enabled"] = False

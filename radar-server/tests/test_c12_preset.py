@@ -252,9 +252,14 @@ def test_skip_midday_off_by_default():
 
 
 def test_c12_trail_six_percent_drives_exits():
-    """C12 의 롤링(+6%→-2%p)이 실제 청산 판정에 그대로 쓰이는지 — +5%에서는 아직 안 켜진다."""
+    """C12 를 **롤링으로 되돌렸을 때** 저장된 +6%→-2%p 가 실제 청산 판정에 쓰이는지.
+
+    🎯 2026-12-14 부터 C12 기본은 +7% 고정 전량 익절이라, 롤링 규칙은 `exit_mode="rolling"`
+    으로 되돌린 상태에서 검증한다(값 자체는 C12 프리셋에 그대로 보존된다).
+    """
     fresh()
     trader.apply_preset("c12")
+    trader.update_settings({"exit_mode": "rolling"})
     hooks(res_for("5_3", price=10000))
     trader.set_enabled(True)
     trader._buy_pass(at(9, 30))
