@@ -96,6 +96,7 @@ TF_LABELS = {k: lab for k, lab, _h, _l in TF_SPECS}
 
 SESSION_OPEN_MIN = 9 * 60      # 09:00
 SESSION_LAST_10M = 380         # 15:20 — 정규장 마지막 10분봉(15:20~15:30 단일가). 이후는 15:30·15:40 …
+DAY_MIN = 24 * 60              # 일봉 길이(분) — 이 이상은 '분봉'이 아니다(주봉 포함)
 
 UA = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -165,6 +166,36 @@ def fetch_bars(symbol: str, interval: str, rng: str, timeout: float = 4.5,
             last_err = f"{type(e).__name__}"
             attempt += 1
     raise RuntimeError(f"yahoo fetch failed: {symbol} {interval} ({last_err})")
+
+
+def bar_completed(t, tf_min, now_ts=None):
+    """봉 시작 시각 `t` 의 봉이 **완전히 마감됐는가** — `t + tf*60 <= now`.
+
+    자동매매의 매수 판정은 이 함수로 **직전까지 완전히 마감된 봉**만 본다.
+    (진행 중인 반쪽 봉의 종가=현재가로 돌파를 인정하면 시뮬레이션(완성봉)과 달라져
+      장중 가짜 돌파·휩소를 실전만 사게 된다 — 2026-12-13 사용자 승인 패치)
+    """
+    now_ts = int(now_ts if now_ts is not None else time.time())
+    try:
+        return int(t) + int(tf_min) * 60 <= now_ts
+    except (TypeError, ValueError):
+        return False
+
+
+def completed_bars(bars, tf_min, now_ts=None):
+    """진행 중인 마지막 봉을 뺀 목록 — 분봉(tf<1일)만 자른다.
+
+    일봉·주봉은 그대로 둔다(오늘 일봉을 빼는 것은 전략 규칙이 아니라 별도 문제이고,
+    `daily_align`·`daily_support` 는 지금까지처럼 오늘 봉을 포함해 판정한다).
+    """
+    rows = list(bars or [])
+    try:
+        tf = int(tf_min)
+    except (TypeError, ValueError):
+        return rows
+    if tf <= 0 or tf >= DAY_MIN:
+        return rows
+    return [b for b in rows if bar_completed((b or {}).get("t"), tf, now_ts)]
 
 
 def _day(ts: int) -> _dt.date:
@@ -1009,7 +1040,7 @@ BREAK_NONE = "none"         # 당일 아직 돌파 없음 / 현재 이평선 아
 
 
 def day_break_check(wm_h, wm_l, n, n2, first_today, over, low_by_t=None,
-                    hi_min=60, lo_min=30, low_ts=None, fmt=None):
+                    hi_min=60, lo_min=30, low_ts=None, fmt=None, out=None):
     """오늘(최신 거래일) 상위 봉에서 **당일 처음** 기준선을 아래→위로 넘었고,
     그 봉과 같은 시간대(구간이 겹치는) 하위 봉들이 모두 짝선 MA(n2) 아래인지.
 
@@ -1020,7 +1051,10 @@ def day_break_check(wm_h, wm_l, n, n2, first_today, over, low_by_t=None,
 
     반환: (today_break, break_time, mark_times, state)
     mark_times: 확인한 하위 봉 시각 문자열 목록(차트 주황 띠용)
+    out: 넘기면 `out["break_ts"]` 에 **돌파 봉의 시작 epoch** 를 적는다(로그·사후 대조용).
     """
+    if out is not None:
+        out["break_ts"] = None
     if first_today <= 0 or first_today >= wm_h.n:
         return False, None, [], BREAK_NONE
     ch = wm_h.closes
@@ -1052,6 +1086,8 @@ def day_break_check(wm_h, wm_l, n, n2, first_today, over, low_by_t=None,
         return False, None, [], BREAK_NONE
     bt = wm_h.bars[break_idx]["t"]
     break_time = hhmm(bt)
+    if out is not None:
+        out["break_ts"] = int(bt)
     if low_ts is None:
         if low_by_t:
             low_ts = sorted(low_by_t)
@@ -1131,10 +1167,11 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
         new_break = bool(prev_h is not None and prev_ma_h is not None
                          and prev_h < prev_ma_h and over)
         # 당일 시작 전 아래 → 당일 처음 아래→위 돌파 + 같은 시간대 하위 봉 미돌파
+        brk = {}
         today_break, break_time, mark_low, break_state = day_break_check(
             wm_h, wm_l, n, n2, first_today, over, low_by_t,
             hi_min=hi_min, lo_min=lo_min, low_ts=low_ts,
-            fmt=(hhmm if kind_low == "intraday" else daystr))
+            fmt=(hhmm if kind_low == "intraday" else daystr), out=brk)
         if break_state == BREAK_FIRST and not under:
             break_state = BREAK_NONE            # 상위는 당일 첫 돌파지만 하위가 이미 돌파
         row.update({
@@ -1151,6 +1188,7 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
             "today_break": bool(today_break and under),
             "break_state": break_state,
             "break_time": break_time,
+            "break_ts": brk.get("break_ts"),     # 돌파 봉 시작 epoch — 매수 로그 bar_start
             "mark_low": mark_low,
             "prev_over": bool(prev_h is not None and prev_ma_h is not None and prev_h >= prev_ma_h),
         })
@@ -1846,8 +1884,13 @@ def trade_value(bars_day, intraday=None):
     }
 
 
-def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
-    """9개 타임프레임 판정. mode=kiwoom 이면 10분봉을 직접 쓰고 쌍 제한이 없다."""
+def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo",
+              completed_only=False, now_ts=None):
+    """9개 타임프레임 판정. mode=kiwoom 이면 10분봉을 직접 쓰고 쌍 제한이 없다.
+
+    `completed_only=True` 면 **분봉(1·3·5·10·15·30·60·120분)은 마감된 봉만** 쓴다.
+    자동매매(trader)의 매수 판정 경로만 켠다 — 화면의 수동 검사는 실시간 그대로.
+    """
     bars5 = bars.get("5m")
     bars15 = bars.get("15m")
     bars30 = bars.get("30m")
@@ -1888,6 +1931,10 @@ def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
         ("tf_3_1", bars3, bars1, 3, 1, PAIRS_3_1, note_3_1, None, "intraday", "intraday"),
     )
     for key, hi, lo, hi_min, lo_min, pairs, note, limit, k_hi, k_lo in plan:
+        if completed_only:
+            # 🕯️ 완성봉 확정 — 진행 중인 반쪽 봉(예: 10:03 의 10:00~10:09 봉)은 뺀다
+            hi = completed_bars(hi, hi_min, now_ts)
+            lo = completed_bars(lo, lo_min, now_ts)
         if not hi or not lo or len(hi) <= 20 or len(lo) <= 20:
             continue
         res = analyze(hi, lo, pairs=pairs, max_pair_bars=len(lo),
@@ -1903,7 +1950,7 @@ def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo"):
 
 
 def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
-                chart_if_hits=False, code=None):
+                chart_if_hits=False, code=None, completed_only=False, now_ts=None):
     """야후 분봉으로 한 종목의 9개 타임프레임 + 일봉 거래대금."""
     out = {"symbol": symbol, "market": market, "errors": []}
     t0 = time.time()
@@ -1936,11 +1983,12 @@ def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
     out.update(daily_align(bars["1d"]))
     out.update(daily_support(bars["1d"]))      # 🛡️ 일봉 60봉 바닥지지(-1.5%)
     _prices(out, bars)
-    return _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo")
+    return _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo",
+                     completed_only=completed_only, now_ts=now_ts)
 
 
 def scan_kiwoom(code, market, timeout=4.5, chart_points=0, deadline=None,
-                chart_if_hits=False):
+                chart_if_hits=False, completed_only=False, now_ts=None):
     """키움 통합차트(_AL) 분봉으로 스캔. 일봉(15년)·주봉은 야후 유지."""
     out = {"symbol": f"{code}", "market": market, "errors": []}
     t0 = time.time()
@@ -1969,7 +2017,8 @@ def scan_kiwoom(code, market, timeout=4.5, chart_points=0, deadline=None,
     out.update(daily_align(bars["1d"]))
     out.update(daily_support(bars["1d"]))      # 🛡️ 일봉 60봉 바닥지지(-1.5%)
     _prices(out, bars)
-    return _run_plan(out, bars, chart_points, chart_if_hits, mode="kiwoom")
+    return _run_plan(out, bars, chart_points, chart_if_hits, mode="kiwoom",
+                     completed_only=completed_only, now_ts=now_ts)
 
 
 # ------------------------------------------------- 거래일·관심종목·등락률 목록
@@ -2420,12 +2469,19 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
 
 
 def scan_stock(code, market, timeout=4.5, chart_points=0, deadline=None,
-               chart_if_hits=False, prefer_kiwoom=True):
-    """키움 통합차트 우선, 안 되면 야후 분봉으로 자동 fallback."""
+               chart_if_hits=False, prefer_kiwoom=True, completed_only=False,
+               now_ts=None):
+    """키움 통합차트 우선, 안 되면 야후 분봉으로 자동 fallback.
+
+    `completed_only=True` — **자동매매 매수 판정용**. 진행 중인 반쪽 분봉을 빼고
+    직전까지 마감된 봉만으로 판정한다(`trader._default_scan`).
+    화면의 수동 검사·스캔은 기본(False) 그대로 실시간 봉을 본다.
+    """
     if prefer_kiwoom and relay_ready():
         try:
             return scan_kiwoom(code, market, timeout=timeout, chart_points=chart_points,
-                               deadline=deadline, chart_if_hits=chart_if_hits)
+                               deadline=deadline, chart_if_hits=chart_if_hits,
+                               completed_only=completed_only, now_ts=now_ts)
         except TimeoutError:
             raise
         except Exception as e:  # noqa: BLE001
@@ -2433,13 +2489,15 @@ def scan_stock(code, market, timeout=4.5, chart_points=0, deadline=None,
             fb_deadline = None if deadline is None else time.time() + 2.5
             res = scan_symbol(yahoo_symbol(code, market), market, timeout=timeout,
                               chart_points=chart_points, deadline=fb_deadline,
-                              chart_if_hits=chart_if_hits)
+                              chart_if_hits=chart_if_hits, completed_only=completed_only,
+                              now_ts=now_ts)
             res["source"] = "yahoo"
             res["errors"].append(f"kiwoom:{str(e)[:60]}")
             return res
     return scan_symbol(yahoo_symbol(code, market), market, timeout=timeout,
                        chart_points=chart_points, deadline=deadline,
-                       chart_if_hits=chart_if_hits)
+                       chart_if_hits=chart_if_hits, completed_only=completed_only,
+                       now_ts=now_ts)
 
 
 if __name__ == "__main__":

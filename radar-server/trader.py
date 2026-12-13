@@ -29,6 +29,11 @@
     내려오면 시장가 익절(예: 고점 +8.5% → +6.5% 이하에서 청산). 시작값 0 이면 끔.
   · ⏸️ 신규 매수만 정지(`pause_new_buys`) = 매수 탐색만 멈추고 **보유 손절·롤링·장마감 청산은 계속**.
   · 💰 실전(실계좌) 주문이 한 번이라도 실패하면 **즉시 자동 OFF** + 로그.
+  · 🕯️ 매수 판정은 **완성봉 확정 후에만** — 진행 중인 반쪽 분봉(`bar_start + tf*60 > now`)은 뺀다.
+    (2026-12-13 사용자 승인 · 백테스트(완성봉)와 실전이 같은 시점에 사도록)
+  · 🧾 실전은 주문 뒤 `kt00007` 로 **실제 체결을 확인**해 체결가·체결수량으로 장부에 넣는다.
+    부분 체결 → 잔량 취소 · 전량 미체결 → 취소 + 장부 미등록 · 조회 실패 → 기존 폴백(경고).
+    매도도 같다 — 미체결이면 장부를 지우지 않고 다음 감시에서 다시 판다.
   · 🚨 긴급 전체 청산 = 보유 전량 시장가 매도 후 **즉시 OFF**(도미노 2+ 남기기·감시 유지 옵션).
 
 🔐 실전 잠금 PIN
@@ -39,8 +44,9 @@
   · 5회 연속 틀리면 60초 잠금.
 
 이 모듈은 화면(server.py)과 분리돼 있고, 바깥 세계와 닿는 부분은 전부 훅으로 주입받는다.
-    setup(client_factory=, candidates_fn=, price_fn=, scan_fn=, busy_fn=)
-테스트는 훅만 가짜로 바꿔 네트워크 없이 그대로 돌린다(tests/test_trader.py).
+    setup(client_factory=, candidates_fn=, price_fn=, scan_fn=, busy_fn=,
+          fill_fn=, cancel_fn=, sleep_fn=, clock_fn=)
+테스트는 훅만 가짜로 바꿔 네트워크 없이 그대로 돌린다(tests/test_trader.py · test_closed_bar_and_fill.py).
 """
 
 from __future__ import annotations
@@ -89,6 +95,9 @@ DEFAULTS = {
     "paper_cash": 500000,           # 🧪 가상 계좌 시작 예수금
     "sell_every_s": 30,             # 매도(손절) 감시 주기
     "buy_every_s": 180,             # 매수 탐색 주기
+    # 🧾 주문 후 실제 체결 확인 — 짧게 폴링해 체결가·수량을 장부에 쓴다(0 = 끔 → 옛 방식)
+    "fill_wait_s": 8,               # 최대 몇 초까지 체결을 기다릴까 (0~30)
+    "fill_poll_s": 1.2,             # 폴링 간격(초) — 0.5~5
     "scan_per_cycle": 12,           # 매수 탐색 1회에 판정할 후보 수
     "cycle_budget_s": 150,          # 매수 탐색 1회 시간 예산
     "settings_version": 2,          # 설정 마이그레이션 표식 — 2 = -6%·통합장·오버나잇 규칙
@@ -186,6 +195,11 @@ _candidates_fn = None       # () -> [{code,name,market,chg,tv}]
 _price_fn = None            # (code, market) -> 현재가
 _scan_fn = None             # (code, market) -> engine.scan_stock 결과
 _busy_fn = None             # () -> True 이면 스캔·백테스트가 도는 중 (양보)
+# 🧾 체결 확인·미체결 취소 훅 — 테스트는 가짜를 꽂고, 기본은 키움 REST(kt00007·kt10003)
+_fill_fn = None             # (code, ord_no, side) -> parse_order_detail 모양
+_cancel_fn = None           # (code, ord_no, qty, exchange) -> True/False
+_sleep_fn = time.sleep      # 폴링 대기 — 테스트는 가짜 시계를 앞으로 돌린다
+_clock_fn = time.time       # 폴링 시간 계산 — 테스트는 결정적인 가짜 시계를 꽂는다
 
 AUTOLOOP = True             # 테스트는 False 로 두고 _sell_pass/_buy_pass 를 직접 부른다
 
@@ -202,9 +216,11 @@ WS_PRELOAD_TICS = (("1", 1), ("3", 1), ("5", 1), ("15", 1), ("60", 1))   # 10·3
 #  1분봉(900봉 ≈ 2.4일)에서 집계하면 3분봉이 300봉뿐이라 장기 5선을 못 만든다(ws_feed 는 600봉까지만 보관).
 
 
-def setup(client_factory=None, candidates_fn=None, price_fn=None, scan_fn=None, busy_fn=None):
+def setup(client_factory=None, candidates_fn=None, price_fn=None, scan_fn=None, busy_fn=None,
+          fill_fn=None, cancel_fn=None, sleep_fn=None, clock_fn=None):
     """바깥 세계와의 연결점을 꽂는다(server.py 가 시작할 때 한 번)."""
     global _client_factory, _candidates_fn, _price_fn, _scan_fn, _busy_fn
+    global _fill_fn, _cancel_fn, _sleep_fn, _clock_fn
     if client_factory is not None:
         _client_factory = client_factory
     if candidates_fn is not None:
@@ -215,6 +231,14 @@ def setup(client_factory=None, candidates_fn=None, price_fn=None, scan_fn=None, 
         _scan_fn = scan_fn
     if busy_fn is not None:
         _busy_fn = busy_fn
+    if fill_fn is not None:
+        _fill_fn = fill_fn
+    if cancel_fn is not None:
+        _cancel_fn = cancel_fn
+    if sleep_fn is not None:
+        _sleep_fn = sleep_fn
+    if clock_fn is not None:
+        _clock_fn = clock_fn
 
 
 # ================================================================= 작은 도우미
@@ -361,6 +385,11 @@ def normalize_settings(raw):
                                     1, 40, DEFAULTS["scan_per_cycle"])
     out["cycle_budget_s"] = _clampi(raw.get("cycle_budget_s", DEFAULTS["cycle_budget_s"]),
                                     20, 600, DEFAULTS["cycle_budget_s"])
+    # 🧾 체결 확인 — 0 이면 끔(옛 방식: 주문 후 바로 장부), 최대 30초·폴링 0.5~5초
+    out["fill_wait_s"] = _clampi(raw.get("fill_wait_s", DEFAULTS["fill_wait_s"]),
+                                 0, 30, DEFAULTS["fill_wait_s"])
+    out["fill_poll_s"] = round(_clampf(raw.get("fill_poll_s", DEFAULTS["fill_poll_s"]),
+                                       0.5, 5.0, DEFAULTS["fill_poll_s"]), 2)
     out["settings_version"] = SETTINGS_VERSION
     return out
 
@@ -373,6 +402,7 @@ _quote_cache = {}
 _last_sell_at = 0.0
 _last_buy_at = 0.0
 _buy_busy = threading.Event()
+_pending = {}               # code -> {at, qty, px} — 주문은 나갔고 체결 확인 중(중복 매수 방지)
 _thread = None
 _stop_evt = threading.Event()
 
@@ -491,6 +521,7 @@ def reload():
     with _lock:
         _store = None
         _quote_cache.clear()
+        _pending.clear()
         _last_sell_at = 0.0
         _last_buy_at = 0.0
         # 📡 실시간 탐색 현황도 새로 (메모리에만 산다)
@@ -977,6 +1008,12 @@ def _pos_view(p, fresh=False):
         "mode": p.get("mode") or "paper",
         "entry_at": p.get("entry_at"), "entry_day": p.get("entry_day"),
         "ord_no": p.get("ord_no") or "",
+        # 🧾 체결·신호 근거 — 앱·감시 API·월요일 사후 대조용
+        "order_px": p.get("order_px"), "fill_px": p.get("fill_px"),
+        "slip_pct": p.get("slip_pct"), "fill_state": p.get("fill_state") or "",
+        "qty_ord": p.get("qty_ord"), "pair": p.get("pair") or "",
+        "n": p.get("n"), "ma_h": p.get("ma_h"), "bar_start": p.get("bar_start"),
+        "signal_at": p.get("signal_at") or "",
         "peak_pct": peak,
         "rolling_active": rolling,
         "rolling_trigger_pct": trig,
@@ -1357,16 +1394,23 @@ def _exit_check(pos, price, now, s):
 
 
 def _exit(pos, price, why, exchange=None):
-    """포지션 하나를 청산한다(가상=장부 기록, 실전=주문).
+    """포지션 하나를 청산한다(가상=장부 기록, 실전=주문 + 실제 체결 확인).
 
     실전은 지금 주문이 나갈 수 있는 거래소로 보낸다 — 정규장은 KRX 시장가,
     프리·애프터장은 최유리지정가(NXT 는 시장가가 없다). **애프터마켓 16:00~19:50 에는
     NXT 미상장 보유분도 KRX 최유리지정가로 청산**한다. 주문 가능 시간이 아니면
     (예: 08:50~09:00 · 15:20~15:40) 포지션을 남겨 두고 다음 감시 때 다시 본다.
+
+    🧾 매도도 주문 뒤 `kt00007` 로 체결을 확인한다.
+      · 전량 체결 → 실제 체결가로 손익 확정 · 장부에서 제거
+      · **미체결 → 잔량 취소 후 장부 유지**(없는 체결로 지우지 않는다) → 다음 폴링에 재시도
+      · 부분 체결 → 체결된 수량만 덜어 내고 나머지는 들고 다음에 다시 판다
+      · 조회 실패 → 기존 방식(판정가로 정리) + 경고 로그
     """
     qty = int(pos.get("qty") or 0)
     entry = float(pos.get("entry_price") or 0)
     mode = pos.get("mode") or "paper"
+    code = pos.get("code")
     ord_no = ""
     with _exec_lock:
         st = _state()
@@ -1379,6 +1423,7 @@ def _exit(pos, price, why, exchange=None):
             st["positions"] = [p for p in st["positions"] if p is not pos]
             _save()
         return None
+    fill_state, filled, fill_px = "paper", qty, float(price)
     if mode == "live":
         ex, after = exchange if exchange else _order_route(_now(), pos)
         if not ex:
@@ -1386,30 +1431,66 @@ def _exit(pos, price, why, exchange=None):
             _note(f"{pos.get('name')} 청산 대기 — 지금은 주문 가능 시간이 아니에요 (다음 창에 다시)")
             return None
         try:
-            ord_no = client().sell_order(pos["code"], qty, dmst_stex_tp=ex,
+            ord_no = client().sell_order(code, qty, dmst_stex_tp=ex,
                                          **({"after": True} if after else {}))
         except Exception as e:  # noqa: BLE001
             pos.pop("_selling", None)
-            _log("error", code=pos.get("code"), name=pos.get("name"), qty=qty,
+            _log("error", code=code, name=pos.get("name"), qty=qty,
                  price=round(price, 2), why=f"매도 주문 실패({ex}): {str(e)[:80]}", mode=mode)
             _off(f"실전 매도 주문 오류 — {str(e)[:60]}")
             return None
-    pnl = int(round((float(price) - entry) * qty))
+        # -------------------------------------------- 실제 체결 확인 (kt00007)
+        fill = _confirm_fill(code, ord_no, qty, "sell")
+        fill_state = str(fill.get("state") or "unknown")
+        filled = int(fill.get("filled") or 0)
+        fill_px = float(fill.get("fill_px") or 0) or float(price)
+        remain = int(fill.get("remain") if fill.get("remain") is not None else max(0, qty - filled))
+        if fill_state in ("partial", "unfilled", "cancelled") and remain > 0:
+            if not _cancel_rest(code, ord_no, remain, ex):
+                _log("warn", code=code, name=pos.get("name"), ord_no=ord_no, qty=remain,
+                     why="매도 미체결 잔량 취소 실패 — 계좌 확인(kt00004) 필요", mode=mode)
+        if filled <= 0 and fill_state != "unknown":
+            # 전량 미체결 — 팔린 것이 없으니 장부를 지우지 않는다(다음 감시에 다시 시도)
+            pos.pop("_selling", None)
+            _log("unfilled", code=code, name=pos.get("name"), ord_no=ord_no, qty=qty,
+                 price=round(float(price), 2), mode=mode,
+                 why=f"매도 미체결 취소 — {fill_state} (잔량 {remain}주) · 보유 유지",
+                 waited_s=fill.get("waited_s"))
+            return None
+        if fill_state == "unknown" or filled <= 0:
+            # 조회 실패 — 기존 안전 폴백(판정가로 정리). fill_wait_s=0 이면 경고 없이 옛 방식
+            filled, fill_px = qty, float(price)
+            if not fill.get("disabled"):
+                _log("warn", code=code, name=pos.get("name"), ord_no=ord_no, qty=qty,
+                     price=round(float(price), 2), why="매도 체결 조회 실패 — 판정가로 정리(주문번호 보존)",
+                     mode=mode, fill_error=str(fill.get("error") or "")[:80])
+        filled = min(int(filled), qty)
+    sold = int(filled)
+    pnl = int(round((float(fill_px) - entry) * sold))
+    slip = round((float(fill_px) / float(price) - 1.0) * 100.0, 3) if float(price) > 0 else 0.0
     with _exec_lock:
         st = _state()
         if mode == "paper":
-            st["paper_cash"] = float(st.get("paper_cash") or 0) + float(price) * qty
+            st["paper_cash"] = float(st.get("paper_cash") or 0) + float(fill_px) * sold
         st["realized"] = float(st.get("realized") or 0) + pnl
-        st["positions"] = [p for p in st["positions"] if p is not pos]
+        if sold >= qty:
+            st["positions"] = [p for p in st["positions"] if p is not pos]
+        else:
+            # 부분 체결 — 남은 수량은 보유로 두고 다음 감시에서 다시 판다
+            pos["qty"] = qty - sold
+            pos.pop("_selling", None)
         st["last_trade_at"] = _now().isoformat(timespec="seconds")
-        _log("sell", code=pos.get("code"), name=pos.get("name"), qty=qty,
-             price=round(float(price), 2), entry=round(entry, 2), pnl=pnl,
-             ret=round(_ret(pos, price), 2), why=why, mode=mode, ord_no=ord_no)
+        _log("sell", code=code, name=pos.get("name"), qty=sold,
+             price=round(float(fill_px), 2), entry=round(entry, 2), pnl=pnl,
+             ret=round(_ret(pos, fill_px), 2), why=why, mode=mode, ord_no=ord_no,
+             order_px=round(float(price), 2), fill_px=round(float(fill_px), 2),
+             slip_pct=slip, qty_ord=int(qty), fill_state=fill_state)
         _save()
     _check_daily_limit()
-    return {"code": pos.get("code"), "name": pos.get("name"), "qty": qty,
-            "price": round(float(price), 2), "pnl": pnl, "why": why, "mode": mode,
-            "ord_no": ord_no}
+    return {"code": code, "name": pos.get("name"), "qty": sold,
+            "price": round(float(fill_px), 2), "pnl": pnl, "why": why, "mode": mode,
+            "ord_no": ord_no, "fill_px": round(float(fill_px), 2),
+            "fill_state": fill_state}
 
 
 def _check_daily_limit():
@@ -1718,13 +1799,14 @@ def _buy_pass(now=None):
                 _log("skip", code=code, name=name, price=round(price, 2),
                      why=f"1주 값({int(price):,}원)이 1종목 금액({int(pair_budget(s, j)):,}원)보다 커요")
                 continue
-            act = _enter(now, c, price, qty, j, budget=pair_budget(s, j))
+            act = _enter(now, c, price, qty, j, budget=pair_budget(s, j),
+                         sig=_signal_info(res, j))
             if act:
                 _scan_feed_add(code, name, "pass",
                                f"⚡ 안전픽{_daily_suffix(j)} · {int(act['qty'])}주 매수")
                 acts.append(act)
             else:
-                _scan_feed_add(code, name, "skip", "안전픽 · 매수는 건너뜀 (예수금·중복)")
+                _scan_feed_add(code, name, "skip", "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
             if not _state()["enabled"]:
                 break
         # 커서를 이번에 살펴본 만큼 앞으로
@@ -1745,15 +1827,230 @@ def _buy_pass(now=None):
 
 
 def _default_scan(code, market):
+    # 🕯️ 자동매매 진입 판정은 **완성봉 확정 후**에만 — 진행 중인 반쪽 분봉은 뺀다
     return engine.scan_stock(code, market, timeout=18.0, chart_points=0,
-                             chart_if_hits=False)
+                             chart_if_hits=False, completed_only=True)
 
 
-def _enter(now, cand, price, qty, j, budget=None):
-    """한 종목 매수(가상=장부, 실전=현재 시간대·종목에 맞는 거래소로 주문). 중복 매수는 잠금 안에서 다시 확인한다.
+# ------------------------------------------------- 🧾 주문 후 실제 체결 확인
+def _fill_snapshot(code, ord_no, side="buy"):
+    """주문 하나의 체결 상태 — 훅(테스트) 또는 키움 kt00007.
+
+    반환은 `kiwoom.parse_order_detail()` 모양:
+      {found, ord_qty, filled, remain, fill_px, cancelled, state}
+    """
+    fn = _fill_fn
+    if fn is not None:
+        return fn(code, ord_no, side) or {}
+    sell_tp = "2" if side == "buy" else "1"     # 2=매수, 1=매도
+    return client().check_fill(ord_no, code, sell_tp=sell_tp)
+
+
+def _confirm_fill(code, ord_no, qty, side="buy"):
+    """체결 확인의 **안전 껍데기** — 무슨 일이 있어도 예외를 밖으로 던지지 않는다.
+
+    (조회가 터져도 매매 루프가 멈추면 안 된다 → unknown 으로 기존 폴백)
+    """
+    try:
+        return _confirm_fill_inner(code, ord_no, qty, side)
+    except Exception as e:  # noqa: BLE001
+        return {"state": "unknown", "filled": 0, "fill_px": None,
+                "remain": int(qty or 0), "error": f"{type(e).__name__}: {str(e)[:60]}",
+                "polls": 0, "waited_s": 0.0, "ord_qty": int(qty or 0)}
+
+
+def _confirm_fill_inner(code, ord_no, qty, side="buy"):
+    """주문 후 **짧게 폴링**해서 실제 체결을 확인한다.
+
+    반환: {state, filled, fill_px, remain, error, polls, waited_s, ord_qty}
+      state  "filled" 전량 · "partial" 일부 · "unfilled" 0 · "unknown" 조회 실패/못 찾음
+
+    · 시장가(KRX 정규장)는 첫 조회에 바로 전량이 잡힌다.
+    · 최유리지정가(프리·애프터)는 안 체결되거나 일부만 체결될 수 있어 끝까지 본다.
+    · `fill_wait_s` 가 0 이면 예전처럼 바로 돌려준다(state="unknown" → 판정가로 장부).
+    · 조회가 계속 실패해도 **먹통이 되지 않는다** — unknown 으로 돌려주고 부르는 쪽이
+      기존 안전 폴백(주문번호 보존 + 경고 로그)으로 처리한다.
+    """
+    s = settings()
+    wait_s = float(s.get("fill_wait_s") or 0)
+    poll_s = max(0.3, float(s.get("fill_poll_s") or 1.2))
+    out = {"state": "unknown", "filled": 0, "fill_px": None, "remain": int(qty),
+           "error": "", "polls": 0, "waited_s": 0.0, "ord_qty": int(qty),
+           "disabled": False}
+    if not ord_no or wait_s <= 0:
+        out["disabled"] = wait_s <= 0      # 설정으로 끈 것 — 경고가 아니라 옛 방식
+        return out
+    t0 = _clock_fn()
+    snap = {}
+    while True:
+        out["polls"] += 1
+        try:
+            snap = _fill_snapshot(code, ord_no, side) or {}
+            out["error"] = ""
+        except Exception as e:  # noqa: BLE001
+            snap = {}
+            out["error"] = f"{type(e).__name__}: {str(e)[:60]}"
+        st = str(snap.get("state") or "")
+        if st and st != "not_found":
+            out["state"] = st
+            out["filled"] = int(snap.get("filled") or 0)
+            out["fill_px"] = snap.get("fill_px")
+            out["remain"] = int(snap.get("remain") if snap.get("remain") is not None
+                               else max(0, int(qty) - out["filled"]))
+            out["ord_qty"] = int(snap.get("ord_qty") or int(qty))
+            if st == "filled":
+                out["state"] = "filled"
+                out["filled"] = max(int(out["filled"]), int(qty))
+                out["remain"] = 0
+                break
+            if out["filled"] >= int(qty):
+                out["state"] = "filled"
+                out["remain"] = 0
+                break
+        out["waited_s"] = round(_clock_fn() - t0, 2)
+        if _clock_fn() + poll_s > t0 + wait_s:
+            break
+        _fill_wait_yield()
+        _sleep_fn(poll_s)
+    out["waited_s"] = round(_clock_fn() - t0, 2)
+    if out["state"] in ("unfilled", "cancelled"):
+        out["filled"] = int(out.get("filled") or 0)
+    if out["state"] != "unknown" and 0 < out["filled"] < int(qty):
+        out["state"] = "partial"
+    return out
+
+
+def _fill_wait_yield():
+    """체결 확인 대기 중 한 번 양보 — 실시간 워커 스레드라면 그 사이 **손절·롤링 판정**을 돌린다.
+
+    매수 폴링(최대 8초)이 보유 손절을 늦추지 않게. 틱 가격만 쓰므로 가볍다.
+    """
+    if threading.current_thread().name != "trader-ws":
+        return
+    try:
+        _ws_exit_pass()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _cancel_rest(code, ord_no, qty, exchange, note=""):
+    """미체결 잔량 취소 — 성공하면 True. 실패해도 예외를 밖으로 던지지 않는다.
+
+    ⚠️ `qty` 는 반드시 1주 이상(0 은 '전량 취소'라 사고 방지로 막혀 있다).
+    """
+    q = int(qty or 0)
+    if q <= 0 or not ord_no:
+        return False
+    try:
+        if _cancel_fn is not None:
+            return bool(_cancel_fn(code, ord_no, q, exchange))
+        client().cancel_order(ord_no, code, q, dmst_stex_tp=exchange)
+        return True
+    except Exception as e:  # noqa: BLE001
+        _note(f"미체결 취소 실패 {code}: {str(e)[:60]}{(' · ' + note) if note else ''}")
+        return False
+
+
+def _signal_info(res, j):
+    """매수 로그용 신호 근거 — 실제 트리거된 짝의 `pair`·`n`·`ma_h`·`bar_start`.
+
+    포착이 10↔5·5↔3 둘 다면 **당일 첫 돌파(today_break) 봉**이 있는 짝을 고른다.
+    (월요일 사후 대조: 그 봉이 마감될 때 신호가 유지됐는지 = 휩소 비율)
+    """
+    tfs = [t for t in engine.ULTRA_TRIGGER_TFS if t in (j.get("tfs") or [])]
+    picks = []
+    for rank, t in enumerate(tfs):
+        d = (res or {}).get("tf_" + t) or {}
+        for h in (d.get("hits") or []):
+            if isinstance(h, dict):
+                picks.append((0 if h.get("today_break") else 1, rank, t, h))
+    if picks:
+        picks.sort(key=lambda x: (x[0], x[1]))    # 당일 첫 돌파 봉 우선, 그다음 트리거 순서
+        _tb, _rk, t, pick = picks[0]
+        bar_start = pick.get("break_ts")
+        return {"pair": t, "n": pick.get("n"), "n2": pick.get("n2"),
+                "ma_h": pick.get("ma_h"), "ma_l": pick.get("ma_l"),
+                "bar_start": int(bar_start) if bar_start else None,
+                "bar_time": (dt.datetime.fromtimestamp(int(bar_start), KST).strftime("%H:%M:%S")
+                             if bar_start else ""),
+                "signal_at": _now().isoformat(timespec="seconds")}
+    return {"pair": (tfs[0] if tfs else ""), "n": None, "n2": None, "ma_h": None,
+            "ma_l": None, "bar_start": None, "bar_time": "",
+            "signal_at": _now().isoformat(timespec="seconds")}
+
+
+def _new_pos(now, cand, code, qty, order_px, fill_px, sess, exch, after, mode, j, cap,
+             ord_no, fill_state, sig, qty_ord=None):
+    """보유 장부 한 건 — 체결가(`fill_px`)를 진입가로 쓴다(가상은 판정가)."""
+    order_px = round(float(order_px), 2)
+    fill_px = round(float(fill_px), 2)
+    slip = round((fill_px / order_px - 1.0) * 100.0, 3) if order_px > 0 else 0.0
+    return {
+        "code": code, "name": str(cand.get("name") or code),
+        "market": str(cand.get("market") or "KOSPI"),
+        "qty": int(qty), "entry_price": fill_px,
+        "entry_at": now.isoformat(timespec="seconds"),
+        "entry_day": now.strftime("%Y-%m-%d"),
+        "sess": sess, "exchange": (exch or "KRX") if mode == "live" else "paper",
+        "after": bool(after), "nxt": cand.get("nxt"),
+        "mode": mode, "domino": int(j.get("domino") or 0),
+        "daily_gap": j.get("daily_gap"), "daily_ok": j.get("daily_ok"),
+        "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
+        "price": fill_px, "ret_pct": 0.0,
+        "peak_pct": 0.0, "rolling_active": False, "budget": int(cap),
+        # 🧾 월요일 사후 대조용 — 판정가·체결가·슬리피지·체결상태
+        "order_px": order_px, "fill_px": fill_px, "slip_pct": slip,
+        "qty_ord": int(qty_ord if qty_ord is not None else qty),
+        "fill_state": fill_state,
+        "pair": sig.get("pair") or "", "n": sig.get("n"), "ma_h": sig.get("ma_h"),
+        "bar_start": sig.get("bar_start"), "signal_at": sig.get("signal_at") or "",
+    }
+
+
+def _register_buy(now, cand, pos, j, cap, sig, ord_no):
+    """장부에 넣고 매수 로그를 남긴다(잠금 안). 이미 같은 종목이 있으면 None."""
+    with _exec_lock:
+        st = _state()
+        code = pos["code"]
+        if any(p.get("code") == code for p in st["positions"]):
+            return None
+        st["positions"].append(pos)
+        entered = list(st.get("entered") or [])
+        if code not in entered:
+            entered.append(code)
+        st["entered"] = entered[-100:]
+        st["last_trade_at"] = now.isoformat(timespec="seconds")
+        _log("buy", code=code, name=pos["name"], qty=int(pos["qty"]),
+             price=pos["entry_price"], mode=pos["mode"], ord_no=ord_no,
+             tfs=pos["tfs"], pair=pos.get("pair") or "", n=pos.get("n"),
+             ma_h=pos.get("ma_h"), bar_start=pos.get("bar_start"),
+             bar_time=sig.get("bar_time") or "", signal_at=pos.get("signal_at") or "",
+             order_px=pos.get("order_px"), fill_px=pos.get("fill_px"),
+             slip_pct=pos.get("slip_pct"), qty_ord=pos.get("qty_ord"),
+             fill_state=pos.get("fill_state"), exchange=pos.get("exchange") or "",
+             after=bool(pos.get("after")), chg=_num(cand.get("chg")),
+             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})")
+        _save()
+    return {"code": code, "name": pos["name"], "qty": int(pos["qty"]),
+            "price": pos["entry_price"], "why": "⚡ 초단타 안전픽",
+            "mode": pos["mode"], "ord_no": ord_no,
+            "fill_px": pos.get("fill_px"), "order_px": pos.get("order_px"),
+            "slip_pct": pos.get("slip_pct"), "fill_state": pos.get("fill_state")}
+
+
+def _enter(now, cand, price, qty, j, budget=None, sig=None):
+    """한 종목 매수(가상=장부, 실전=현재 시간대·종목에 맞는 거래소로 주문).
+
+    중복 매수는 잠금 안에서 다시 확인하고, **실전은 주문 뒤 실제 체결을 확인**한다.
+      · 전량 체결 → 실제 체결가(`fill_px`)·체결수량으로 장부 등록 + 슬리피지 기록
+      · 부분 체결 → 체결된 수량만 등록 + 미체결 잔량 취소 요청
+      · 전량 미체결 → 잔량 취소 요청 + **장부에 넣지 않음**(가짜 보유·없는 손절 방지)
+      · 체결 조회가 실패하면 기존 안전 폴백 — 판정가로 등록하고 주문번호·경고를 남긴다
+    🧪 가상은 예전처럼 즉시 체결로 장부에 넣는다(키움 API 호출 없음).
 
     `budget` 은 이 매수에 적용할 1종목 금액 — 짝별 금액(`order_krw_5_3`·`order_krw_10_5`)이 있으면
     호출하는 쪽이 넘겨 준다. 안 주면 `budget_per_stock`(현행).
+    `sig` 는 신호 근거(`_signal_info`) — 로그의 pair·n·ma_h·bar_start·signal_at.
 
     · 정규장(09:00~15:18)          → KRX 시장가
     · 프리(08:05~08:48)·애프터 초반(15:42~15:59) → NXT 최유리지정가 · NXT 미상장 종목은 제외
@@ -1764,11 +2061,14 @@ def _enter(now, cand, price, qty, j, budget=None):
     cap = float(budget if budget else s["budget_per_stock"])
     sess, _default_ex = _entry_session(now, s)
     exch, after = _route(sess, cand.get("nxt"), now)
+    sig = dict(sig or {})
+    order_px = round(float(price), 2)
     with _exec_lock:
         st = _state()
         if any(p.get("code") == code for p in st["positions"]):
             return None
-        if code in set(st.get("entered") or []):
+        # 체결 확인 중인 종목도 다시 사지 않는다(장부 등록 전 중복 주문 방지)
+        if code in set(st.get("entered") or []) or code in _pending:
             return None
         if len(st["positions"]) >= int(s["max_positions"]):
             return None
@@ -1779,59 +2079,81 @@ def _enter(now, cand, price, qty, j, budget=None):
         if sess and exch is None:
             # NXT 단독 시간대(프리·애프터 초반)에는 NXT 미상장 종목을 사지 않는다 — 🧪 가상도 같은 규칙
             when = "프리마켓" if sess == "pre" else "애프터마켓 초반(NXT 단독)"
-            _log("skip", code=code, name=cand.get("name"), price=round(float(price), 2),
+            _log("skip", code=code, name=cand.get("name"), price=order_px,
                  why=f"NXT 미상장 종목 — {when} 매수 제외", mode=mode)
             return None
         if mode == "live" and qty > 1 and (exch == "NXT" or after):
             # 최유리호가로 체결돼 판정가보다 조금 높을 수 있어 2% 여유(NXT · KRX 애프터마켓)
             qty = max(1, int(cap // (float(price) * 1.02)))
             cost = float(price) * qty
-        ord_no = ""
         if mode == "paper":
             cash = float(st.get("paper_cash") or 0)
             if cash < cost:
-                _log("skip", code=code, name=cand.get("name"), price=round(float(price), 2),
+                _log("skip", code=code, name=cand.get("name"), price=order_px,
                      why=f"가상 예수금 부족 ({int(cash):,}원 < {int(cost):,}원)")
                 return None
             st["paper_cash"] = cash - cost
+            pos = _new_pos(now, cand, code, qty, order_px, order_px, sess, exch, after,
+                           mode, j, cap, "", "paper", sig)
+            return _register_buy(now, cand, pos, j, cap, sig, "")
+        _pending[code] = {"at": now.isoformat(timespec="seconds"),
+                          "qty": int(qty), "px": order_px, "sess": sess}
+        ex = exch or "KRX"          # 세션 밖 직접 호출(테스트 등)은 예전처럼 KRX
+
+    # ------------------------------------------------ 실전: 주문 (잠금 밖 — 청산 스레드를 막지 않는다)
+    try:
+        ord_no = client().buy_order(code, qty, dmst_stex_tp=ex,
+                                    **({"after": True} if after else {}))
+    except Exception as e:  # noqa: BLE001
+        _pending.pop(code, None)
+        _log("error", code=code, name=cand.get("name"), qty=int(qty), price=order_px,
+             why=f"매수 주문 실패({ex}): {str(e)[:80]}", mode=mode)
+        _off(f"실전 매수 주문 오류 — {str(e)[:60]}")
+        return None
+
+    # ------------------------------------------------ 실전: 실제 체결 확인 (kt00007 짧은 폴링)
+    fill = _confirm_fill(code, ord_no, int(qty), "buy")
+    state = str(fill.get("state") or "unknown")
+    filled = int(fill.get("filled") or 0)
+    fill_px = fill.get("fill_px")
+    remain = int(fill.get("remain") if fill.get("remain") is not None else max(0, int(qty) - filled))
+    if not fill_px:
+        fill_px = order_px
+    if state in ("partial", "unfilled", "cancelled") and remain > 0:
+        # 미체결 잔량은 바로 취소 — 나중에 체결돼 장부 밖 보유가 생기는 것을 막는다
+        if not _cancel_rest(code, ord_no, remain, ex):
+            _log("warn", code=code, name=cand.get("name"), ord_no=ord_no, qty=remain,
+                 why="미체결 잔량 취소 실패 — 계좌 확인(kt00004) 필요", mode=mode)
+    if filled <= 0:
+        _pending.pop(code, None)
+        if state == "unknown":
+            # 조회 실패 → 예전 안전 폴백: 판정가·전량으로 등록하되 주문번호를 보존한다
+            #  (fill_wait_s=0 으로 끈 경우에는 경고 없이 옛 방식 그대로)
+            if not fill.get("disabled"):
+                _log("warn", code=code, name=cand.get("name"), ord_no=ord_no, qty=int(qty),
+                     price=order_px, why="체결 조회 실패 — 판정가로 장부 등록(주문번호 보존)",
+                     mode=mode, fill_error=str(fill.get("error") or "")[:80])
+            filled = int(qty)
+            fill_px = order_px
         else:
-            ex = exch or "KRX"          # 세션 밖 직접 호출(테스트 등)은 예전처럼 KRX
-            try:
-                ord_no = client().buy_order(code, qty, dmst_stex_tp=ex,
-                                            **({"after": True} if after else {}))
-            except Exception as e:  # noqa: BLE001
-                _log("error", code=code, name=cand.get("name"), qty=qty,
-                     price=round(float(price), 2),
-                     why=f"매수 주문 실패({ex}): {str(e)[:80]}", mode=mode)
-                _off(f"실전 매수 주문 오류 — {str(e)[:60]}")
-                return None
-        pos = {
-            "code": code, "name": str(cand.get("name") or code),
-            "market": str(cand.get("market") or "KOSPI"),
-            "qty": int(qty), "entry_price": round(float(price), 2),
-            "entry_at": now.isoformat(timespec="seconds"),
-            "entry_day": now.strftime("%Y-%m-%d"),
-            "sess": sess, "exchange": (exch or "KRX") if mode == "live" else "paper",
-            "after": bool(after), "nxt": cand.get("nxt"),
-            "mode": mode, "domino": int(j.get("domino") or 0),
-            "daily_gap": j.get("daily_gap"), "daily_ok": j.get("daily_ok"),
-            "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
-            "price": round(float(price), 2), "ret_pct": 0.0,
-            "peak_pct": 0.0, "rolling_active": False, "budget": int(cap),
-        }
-        st["positions"].append(pos)
-        entered = list(st.get("entered") or [])
-        if code not in entered:
-            entered.append(code)
-        st["entered"] = entered[-100:]
-        st["last_trade_at"] = now.isoformat(timespec="seconds")
-        _log("buy", code=code, name=pos["name"], qty=int(qty), price=pos["entry_price"],
-             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})", mode=mode,
-             ord_no=ord_no, tfs=pos["tfs"])
-        _save()
-    return {"code": code, "name": pos["name"], "qty": int(qty),
-            "price": pos["entry_price"], "why": "⚡ 초단타 안전픽", "mode": mode,
-            "ord_no": ord_no}
+            # 전량 미체결 — 장부에 넣지 않는다(오늘 재진입 금지도 하지 않는다)
+            _log("unfilled", code=code, name=cand.get("name"), ord_no=ord_no,
+                 qty=int(qty), price=order_px, mode=mode,
+                 why=f"미체결 취소 — {state} (체결 {filled}주 · 잔량 {remain}주)",
+                 waited_s=fill.get("waited_s"))
+            return None
+
+    pos = _new_pos(now, cand, code, filled, order_px, fill_px, sess, exch, after,
+                   mode, j, cap, ord_no, (state if state != "unknown" else "unknown"),
+                   sig, qty_ord=int(qty))
+    act = _register_buy(now, cand, pos, j, cap, sig, ord_no)
+    _pending.pop(code, None)
+    if act is None:
+        # 같은 종목이 그 사이 장부에 들어옴 — 주문은 나갔으니 계좌 확인이 필요하다
+        _log("warn", code=code, name=cand.get("name"), ord_no=ord_no, qty=filled,
+             price=round(float(fill_px), 2), mode=mode,
+             why="매수 체결됐지만 장부 중복 — 계좌 확인(kt00004) 필요")
+    return act
 
 
 # ===================================================== ⚡ 실시간 WebSocket(0B)
@@ -1900,13 +2222,13 @@ def ws_status():
     """
     st = _state()
     out = {"available": ws_feed.Feed.available(), "state": "off", "connected": False,
-           "subscribed": 0, "ticks": 0, "last_tick_at": "", "error": "",
-           "loaded": 0, "pool": 0}
+           "subscribed": 0, "ticks": 0, "last_tick_at": "", "last_tick_ts": 0.0,
+           "error": "", "loaded": 0, "pool": 0}
     f = _ws_feed_obj
     fs = f.status() if f is not None else {}
     if fs:
         for k in ("available", "connected", "subscribed", "ticks", "last_tick_at",
-                  "error", "want", "books"):
+                  "last_tick_ts", "error", "want", "books"):
             if k in fs:
                 out[k] = fs[k]
     with _ws_lock:
@@ -2249,11 +2571,12 @@ def _ws_try_buy(code, now=None):
         return None
     cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI",
             "nxt": meta.get("nxt")}
-    act = _enter(now or _now(), cand, price, qty, j, budget=pair_budget(s, j))
+    act = _enter(now or _now(), cand, price, qty, j, budget=pair_budget(s, j),
+                 sig=_signal_info(res, j))
     if act:
         _scan_feed_add(code, name, "pass", f"⚡ 실시간 안전픽 · {int(act['qty'])}주 매수")
     else:
-        _scan_feed_add(code, name, "skip", "안전픽 · 매수는 건너뜀 (예수금·중복)")
+        _scan_feed_add(code, name, "skip", "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
     return act
 
 

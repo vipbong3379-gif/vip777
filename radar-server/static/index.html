@@ -1377,6 +1377,17 @@
       <div class="errbox" id="secerr" role="alert" aria-live="polite"></div>
     </div>
 
+    <div class="tcard" id="moncard">
+      <div class="ct">🔎 감시 API <span class="dim">(읽기 전용 · 오류·체결 확인용)</span></div>
+      <div class="thint" style="margin-top:0">서버 밖에서 <b>오류·미체결·체결가</b>만 읽는 전용 열쇠예요. 이 토큰으로는 <b>매수·매도·설정 변경·계좌 조회를 할 수 없습니다</b>.</div>
+      <button class="sbtn ghost" id="secmon" type="button">🔎 감시 토큰 보기</button>
+      <div class="pinrow" id="secmonrow" hidden>
+        <label for="secmontok">감시 API 토큰 (X-Monitor-Key)</label>
+        <input id="secmontok" readonly autocomplete="off" spellcheck="false">
+      </div>
+      <div class="thint" id="secmonhint" hidden></div>
+    </div>
+
     <div class="tcard">
       <div class="ct">📡 계좌 확인 <span class="dim">(주문 없이 조회만)</span></div>
       <button class="sbtn" id="tacct" type="button">📡 키움 계좌 연결 테스트</button>
@@ -5483,6 +5494,22 @@
       .then(function(){ SEC.busy = false; b.disabled = false; b.textContent = "🔑 비밀번호 변경"; });
   }
 
+  /* 🔎 감시 API 토큰 보기 — 세션 안에서만. 읽기 전용 열쇠라 매매·설정은 못 건드린다 */
+  function secMonToken(){
+    var b = $("secmon"); if (!b || b.disabled) return;
+    b.disabled = true; b.textContent = "🔎 불러오는 중…"; secErr("");
+    api("GET", "trader/monitor_token").then(function(d){
+      if (!d || !d.ok) throw new Error((d && d.error) || "토큰을 불러오지 못했어요");
+      $("secmonrow").hidden = false;
+      var inp = $("secmontok"); inp.value = d.token || "";
+      try { inp.focus(); inp.select(); } catch(e){}
+      var hint = $("secmonhint");
+      hint.hidden = false;
+      hint.innerHTML = "복사해서 서버 밖에서 쓰세요 — 주소는 <b>" + location.origin + "/api/monitor</b>,\n        헤더는 <b>X-Monitor-Key: &lt;토큰&gt;</b>. 서버에서 <b>sudo cat " + (d.path || "/opt/radar/data/monitor_token.txt") + "</b> 로도 볼 수 있어요.";
+    }).catch(function(e){ secErr("감시 토큰 오류: " + (e && e.message ? e.message : e)); })
+      .then(function(){ b.disabled = false; b.textContent = "🔎 감시 토큰 보기"; });
+  }
+
   function secLock(){
     if (!confirm("지금 잠글까요? 다시 들어올 때 비밀번호나 지문이 필요해요.")) return;
     api("POST", "auth/logout", {}).then(function(){ location.replace("/"); })
@@ -5912,6 +5939,7 @@
   if ($("secreg")) $("secreg").addEventListener("click", secRegister);
   if ($("secpwbtn")) $("secpwbtn").addEventListener("click", secPwChange);
   if ($("seclock")) $("seclock").addEventListener("click", secLock);
+  if ($("secmon")) $("secmon").addEventListener("click", secMonToken);
   if ($("lockbtn")) $("lockbtn").addEventListener("click", secLock);
   if ($("seclist")) $("seclist").addEventListener("click", function(e){
     var t = e.target;

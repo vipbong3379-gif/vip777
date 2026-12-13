@@ -48,6 +48,10 @@ ACNT_API_ID = "kt00004"
 ORDR_PATH = "/api/dostk/ordr"
 BUY_API_ID = "kt10000"
 SELL_API_ID = "kt10001"
+# 🧾 주문 후 실제 체결 확인 — 계좌별주문체결내역상세(kt00007) · 주식취소주문(kt10003)
+ORDER_DETAIL_API_ID = "kt00007"
+ORDER_DETAIL_LIST_KEY = "acnt_ord_cntr_prps_dtl"
+CANCEL_API_ID = "kt10003"
 
 
 # 🔁 게이트웨이 일시 오류 — 조회성 호출만 0.5초 → 1.0초 쉬고 최대 2회 다시 보낸다.
@@ -82,6 +86,85 @@ def num(raw, default=None):
         return float(s)
     except (TypeError, ValueError):
         return default
+
+
+def _code6(raw):
+    """키움 응답의 종목번호 → 6자리 코드. `A005930`(접두어)·`005930_AL` 도 받는다."""
+    s = str(raw or "").strip().split("_")[0].strip()
+    if len(s) >= 6 and s[-6:].isdigit():
+        return s[-6:]
+    return clean_code(s)
+
+
+def _ord_key(raw):
+    """주문번호 비교용 — 앞의 0 을 떼고 문자열로(0000123 = 123)."""
+    s = str(raw or "").strip()
+    s = s.lstrip("0")
+    return s or "0"
+
+
+def parse_order_detail(rows, ord_no=None, code=None):
+    """kt00007 `acnt_ord_cntr_prps_dtl` → **한 주문의 체결 요약**(순수 함수).
+
+    반환: {found, ord_no, code, ord_qty, filled, remain, fill_px, cancelled, state}
+      · filled  : 체결수량 합계(단위 1주)
+      · fill_px : 체결단가 **수량가중 평균**(체결이 없으면 None)
+      · remain  : 주문잔량(없으면 주문수량-체결수량)
+      · state   : "filled"(전량) · "partial"(일부) · "unfilled"(0) · "cancelled" · "not_found"
+    수량·단가는 `0000000010` 처럼 0 패딩된 문자열로 오고, 매도는 음수 부호가 붙기도 해서
+    수량은 절댓값으로 읽는다.
+    """
+    want = _ord_key(ord_no) if ord_no else ""
+    want_code = _code6(code) if code else ""
+    found = []
+    for x in rows or []:
+        if not isinstance(x, dict):
+            continue
+        if want and _ord_key(x.get("ord_no")) != want:
+            continue
+        if want_code and _code6(x.get("stk_cd")) != want_code:
+            continue
+        found.append(x)
+    if not found:
+        return {"found": False, "ord_no": str(ord_no or ""), "code": want_code,
+                "ord_qty": 0, "filled": 0, "remain": 0, "fill_px": None,
+                "cancelled": False, "state": "not_found"}
+    ord_qty = 0.0
+    filled = 0.0
+    remain = 0.0
+    amt = 0.0                     # 체결수량 x 체결단가 (가중평균용)
+    cancelled = False
+    # kt00007 은 주문 하나당 한 줄(누적 스냅샷)이 정상이다. 같은 주문번호가 여러 줄로 오면
+    #  누적값을 더하면 두 번 세게 되므로 **가장 많이 체결된 줄**을 그 주문의 현재 상태로 본다.
+    best = max(found, key=lambda x: (abs(num(x.get("cntr_qty"), 0.0) or 0.0),
+                                     -abs(num(x.get("ord_remnq"), 0.0) or 0.0)))
+    q = abs(num(best.get("ord_qty"), 0.0) or 0.0)
+    filled = abs(num(best.get("cntr_qty"), 0.0) or 0.0)
+    remain = abs(num(best.get("ord_remnq"), 0.0) or 0.0)
+    p = num(best.get("cntr_uv"), 0.0) or 0.0
+    ord_qty = q
+    if filled > 0 and p > 0:
+        amt = filled * p
+    for x in found:
+        txt = f"{x.get('mdfy_cncl') or ''} {x.get('acpt_tp') or ''}"
+        if "취소" in txt:
+            cancelled = True
+    filled = int(round(filled))
+    ord_qty = int(round(ord_qty))
+    remain = int(round(remain)) if remain else max(0, ord_qty - filled)
+    fill_px = round(amt / filled, 2) if filled > 0 and amt > 0 else None
+    if cancelled and filled <= 0:
+        state = "cancelled"
+    elif filled <= 0:
+        state = "unfilled"
+    elif remain <= 0:
+        state = "filled"
+    else:
+        state = "partial"
+    return {"found": True, "ord_no": str(found[0].get("ord_no") or ord_no or ""),
+            "code": _code6(found[0].get("stk_cd")) or want_code,
+            "ord_qty": ord_qty, "filled": filled, "remain": remain,
+            "fill_px": fill_px, "cancelled": cancelled, "state": state}
 
 
 def parse_change_rate(rows, min_rate=None):
@@ -526,6 +609,64 @@ class Client:
 
     def sell_market(self, code, qty, dmst_stex_tp="KRX"):
         return self.sell_order(code, qty, dmst_stex_tp)
+
+    # --------------------------------------------------- 주문 후 실제 체결 확인
+    def order_detail(self, code="", qry_tp="1", sell_tp="0", dmst_stex_tp="%",
+                     ord_dt="", pages=2):
+        """kt00007 계좌별주문체결내역상세 — 당일 주문의 체결/미체결 rows.
+
+        qry_tp: 1 주문순 · 2 역순 · 3 미체결 · 4 체결내역만 / sell_tp: 0 전체 · 1 매도 · 2 매수
+        `stk_cd` 를 주면 그 종목만, `ord_dt` 를 비우면 당일을 본다.
+        """
+        body = {"ord_dt": str(ord_dt or ""), "qry_tp": str(qry_tp),
+                "stk_bond_tp": "0", "sell_tp": str(sell_tp),
+                "stk_cd": str(code or ""), "fr_ord_no": "",
+                "dmst_stex_tp": str(dmst_stex_tp or "%")}
+        return self.list_pages(ACNT_PATH, ORDER_DETAIL_API_ID, body,
+                               ORDER_DETAIL_LIST_KEY, pages)
+
+    def check_fill(self, ord_no, code, sell_tp="0"):
+        """주문 하나의 **실제 체결** 상태 → `parse_order_detail()` 요약.
+
+        조회 오류는 `KiwoomError` 로 올라간다 — 부르는 쪽(trader)이 기존 안전 폴백으로 받는다.
+        """
+        rows = self.order_detail(code=code, qry_tp="1", sell_tp=sell_tp)
+        return parse_order_detail(rows, ord_no=ord_no, code=code)
+
+    def cancel_order(self, orig_ord_no, code, qty, dmst_stex_tp="KRX"):
+        """kt10003 주식취소주문 — `qty` 는 1주 이상만 받는다.
+
+        ⚠️ 키움에서 `cncl_qty='0'` 은 **잔량 전부 취소**다. 계산식 오류로 0 이 흘러들어
+        통째로 취소되는 사고를 막으려고 여기서 0 을 거부한다(전부 취소는 `cancel_remaining`).
+        취소도 주문이라 게이트웨이 재시도는 하지 않는다(이중 취소 방지).
+        """
+        q = int(qty or 0)
+        if q <= 0:
+            raise KiwoomError("취소수량이 0입니다 — 잔량 전부 취소는 cancel_remaining() 으로만")
+        return self._cancel(orig_ord_no, code, str(q), dmst_stex_tp)
+
+    def cancel_remaining(self, orig_ord_no, code, dmst_stex_tp="KRX"):
+        """kt10003 — **잔량 전부** 취소(`cncl_qty='0'`). '0' 의 뜻을 아는 곳은 여기 하나뿐."""
+        return self._cancel(orig_ord_no, code, "0", dmst_stex_tp)
+
+    def _cancel(self, orig_ord_no, code, qty_s, dmst_stex_tp="KRX"):
+        no = str(orig_ord_no or "").strip()
+        if not no or not no.isdigit():
+            raise KiwoomError(f"원주문번호가 이상합니다: {no[:12]}")
+        cd = str(code or "").strip()
+        if len(cd) != 6 or not cd.isdigit():
+            raise KiwoomError(f"종목코드가 이상합니다: {cd[:12]}")
+        ex = str(dmst_stex_tp or "KRX").strip().upper()
+        if ex not in self.EXCHANGES:
+            raise KiwoomError(f"거래소 구분이 이상합니다: {ex[:8]}")
+        body = {"dmst_stex_tp": ex, "orig_ord_no": no, "stk_cd": cd, "cncl_qty": str(qty_s)}
+        j, _hdr = self.call(ORDR_PATH, CANCEL_API_ID, body, retry_gateway=False)
+        rc = j.get("return_code")
+        if rc not in (None, 0, "0"):
+            raise KiwoomError(str(j.get("return_msg") or "취소 거부")[:200], code=rc)
+        return {"ord_no": str(j.get("ord_no") or "").strip(),
+                "base_orig_ord_no": str(j.get("base_orig_ord_no") or "").strip(),
+                "cncl_qty": str(j.get("cncl_qty") or "").strip()}
 
     # ------------------------------------------------------------- 목록·순위
     def list_pages(self, path, api_id, payload, list_key, pages=1, stop=None, meta=None):

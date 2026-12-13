@@ -17,6 +17,9 @@
 
 이 모듈은 네트워크·스레드만 맡고, 판정(짝선 돌파·⚡ 초단타 안전픽)은 `trader.py` 가
 `judge()` 결과를 `engine.ultra_safe_ok` 계열 규칙에 그대로 넣어 한다.
+`judge(completed_only=True)`(**기본**)는 **직전까지 마감된 봉만** 넘긴다 — `refresh()` 가 만드는
+오늘 봉에는 지금 진행 중인 1분봉(그 반쪽으로 집계된 3·5·10분봉)이 들어 있어, 그대로 쓰면
+봉이 마감되기 전에 돌파를 인정해 백테스트(완성봉)보다 먼저 사게 된다(2026-12-13 패치).
 `websockets` 가 없으면 `available()` 이 False 이고, 자동매매는 예전 REST 폴링으로 돈다.
 
 테스트(tests/test_ws_feed.py)는 네트워크 없이 틱 파싱·1분봉·집계·판정만 직접 부른다.
@@ -547,13 +550,18 @@ class Feed:
             return b.series[int(tf)].rows() if b else []
 
     # ------------------------------------------------------------------ 판정
-    def judge(self, code, quick=True):
+    def judge(self, code, quick=True, completed_only=True):
         """실시간 봉으로 engine 판정 결과(scan_stock 모양)를 만든다.
 
         REST 재조회 없이 메모리만 쓴다. 봉이 모자라거나, `quick` 이면
         10↔5·5↔3 돌파가 **가능하지 않은 모양**(상위봉 종가가 모든 짝선 아래)일 때 None.
         100종목을 1분마다 다시 판정해도 서버가 버티도록, 값싼 사전 검사로
         가능성이 없는 종목은 6쌍 전체 계산을 건너뛴다.
+
+        `completed_only`(기본 True) — **자동매매 판정은 마감된 봉만** 본다.
+        `refresh()` 가 만든 오늘 봉에는 지금 진행 중인 1분봉(그리고 그 반쪽 봉으로
+        집계된 3·5·10…분봉)이 들어 있어, 그대로 쓰면 봉이 마감되기 전에 돌파를
+        인정하게 된다(실전만 먼저 사는 휩소). `bar_start + tf*60 <= now` 인 봉만 남긴다.
         """
         code = kiwoom.clean_code(code)
         if not code:
@@ -575,6 +583,9 @@ class Feed:
             tick_at = b.tick_at
         if not price:
             return None
+        if completed_only:
+            for tf in list(data):
+                data[tf] = engine.completed_bars(data[tf], tf, now_ts)
         wm = {}
         for tf in (10, 5, 3):
             if len(data[tf]) > 20:
@@ -587,6 +598,9 @@ class Feed:
                 return None
             for tf in (15, 30, 60):
                 data[tf] = b.series[tf].rows()
+        if completed_only:
+            for tf in (15, 30, 60):
+                data[tf] = engine.completed_bars(data[tf], tf, now_ts)
         res = {"code": code, "source": "ws", "price": float(price),
                "prev_close": prev, "daily_align": daily_align,
                "daily_gap_pct": daily_gap,
@@ -655,6 +669,7 @@ class Feed:
                 "want": len(self._desired),
                 "ticks": int(self._ticks),
                 "last_tick_at": self._last_tick_at,
+                "last_tick_ts": float(self._last_tick_ts),   # 감시 API 의 틱 경과(초)용
                 "error": self._error,
                 "connects": self._connects,
                 "drops": self._drops,

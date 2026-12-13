@@ -34,11 +34,14 @@ import auth
 import backtest
 import engine
 import kiwoom
+import monitor
 import trader
 import ultra_bt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
+# 🔎 읽기 전용 감시 API — 세션 쿠키 대신 **전용 토큰**으로만 열린다(항상 토큰 필요)
+MONITOR_PATH = "/api/monitor"
 
 app = Flask(__name__, static_folder=None)
 
@@ -167,6 +170,22 @@ def _relay_chart(body):
 @app.get("/health")
 def health():
     return jsonify(ok=True)
+
+
+# ================================================================= 🔎 읽기 전용 감시 API
+#  GET /api/monitor 하나뿐 — 설정 변경·주문·계좌 조회 통로가 없다.
+#  토큰은 `_auth_gate` 가 먼저 본다(항상 필요 · 틀리면 401).
+#  토큰 확인: sudo cat /opt/radar/data/monitor_token.txt
+@app.get(MONITOR_PATH)
+def api_monitor():
+    try:
+        out = monitor.payload()
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("monitor 실패: %s", e)
+        return jsonify(ok=False, error=f"감시 정보를 만들지 못했어요: {str(e)[:120]}"), 500
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/chart")
@@ -2303,6 +2322,22 @@ def api_trader_test_account():
         return jsonify(ok=False, error=str(e)[:200])
 
 
+@app.get("/api/trader/monitor_token")
+def api_trader_monitor_token():
+    """🔎 감시 API 토큰 보기 — **잠금(세션) 안에서만** 보인다. 주문·설정 변경 없음.
+
+    앱 설정 화면의 「🔎 감시 API 토큰」 버튼이 이 값을 보여 준다.
+    토큰은 읽기 전용 열쇠라 이것으로는 매매·계좌·설정을 건드릴 수 없다.
+    """
+    tok = monitor.token()
+    if not tok:
+        return jsonify(ok=False,
+                       error="감시 토큰을 만들지 못했어요 — 데이터 폴더 쓰기 권한을 확인해 주세요"), 500
+    return jsonify(ok=True, token=tok, header="X-Monitor-Key",
+                   path=monitor.token_path(), endpoint="/api/monitor",
+                   example='curl -s -H "X-Monitor-Key: <토큰>" http://<서버IP>/api/monitor')
+
+
 @app.post("/api/trader/flatten")
 def api_trader_flatten():
     """🚨 긴급 전체 청산 + 즉시 OFF.
@@ -2409,9 +2444,16 @@ def _need_session():
 
 @app.before_request
 def _auth_gate():
+    p = request.path or "/"
+    # 🔎 감시 API 는 잠금 설정과 무관하게 **감시 토큰 하나로만** 통한다.
+    #    (세션 쿠키로는 못 들어온다 — 토큰이 비었거나 틀리면 무조건 401)
+    if p == MONITOR_PATH or p.startswith(MONITOR_PATH + "/"):
+        if monitor.authorized(request.headers):
+            return None
+        return jsonify(ok=False, code="unauthorized",
+                       error="감시 토큰이 필요해요 (X-Monitor-Key)"), 401
     if not auth.enabled():
         return None
-    p = request.path or "/"
     if p.startswith("/api/auth/") or p in AUTH_OPEN_PATHS:
         return None
     if _sess():

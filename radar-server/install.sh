@@ -21,7 +21,7 @@ DATA_DIR="$APP_DIR/data"
 CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
-FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py monitor.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
 
 say()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
@@ -138,6 +138,19 @@ done
 [ -f "$APP_DIR/server.py" ] || die "server.py 를 받지 못했습니다 (인터넷·주소 확인: $RAW)"
 chmod +x "$APP_DIR/server.py" 2>/dev/null || true
 ok "코드 준비 완료 ($APP_DIR)  [실패 $fail개]"
+
+# 🔎 감시 API 가 어느 코드인지 알 수 있게 build.json 에 커밋을 적어 둔다(실패해도 그냥 넘어간다)
+COMMIT=$(curl -fsSL --max-time 8 "https://api.github.com/repos/vipbong3379-gif/vip777/commits/main" 2>/dev/null \
+  | python3 -c "import sys,json;print(((json.load(sys.stdin) or {}).get('sha') or '')[:12])" 2>/dev/null || true)
+python3 - "$DATA_DIR/build.json" "$COMMIT" <<'PY' 2>/dev/null || true
+import json, sys, datetime
+path, commit = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
+out = {"commit": commit or "",
+       "installed_at": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(out, f, ensure_ascii=False)
+PY
+ok "설치 메타(build.json): ${COMMIT:-커밋 미확인}"
 
 say "4/6 파이썬 패키지 (flask · requests · websockets)"
 if python3 -c "import flask, requests, websockets" >/dev/null 2>&1; then
@@ -276,6 +289,25 @@ case "$TRADER" in
   *) warn "⚡ 실시간 상태(ws)가 응답에 없습니다 — ws_feed.py 배포를 확인하세요" ;;
 esac
 
+# 🔎 읽기 전용 감시 API — 토큰 없이 401, 토큰으로 200 이어야 한다
+MON_NO=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$RADAR_PORT/api/monitor" || true)
+MTOK=$(tr -d '\r\n' < "$DATA_DIR/monitor_token.txt" 2>/dev/null || true)
+if [ -z "$MTOK" ]; then
+  # 첫 요청이 토큰 파일을 만든다 — 아직 없으면 한 번 더 두드린다
+  curl -s --max-time 8 -o /dev/null "http://127.0.0.1:$RADAR_PORT/api/monitor" || true
+  MTOK=$(tr -d '\r\n' < "$DATA_DIR/monitor_token.txt" 2>/dev/null || true)
+fi
+if [ -n "$MTOK" ]; then
+  MON_OK=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' \
+    -H "X-Monitor-Key: $MTOK" "http://127.0.0.1:$RADAR_PORT/api/monitor" || true)
+else
+  MON_OK=""
+fi
+case "$MON_NO/$MON_OK" in
+  401/200) ok "🔎 감시 API 정상 — 토큰 없이 401 · 토큰으로 200 (읽기 전용)" ;;
+  *)       warn "🔎 감시 API 응답: 토큰없이 $MON_NO · 토큰으로 ${MON_OK:-?} (${DATA_DIR}/monitor_token.txt)" ;;
+esac
+
 IP=$(curl -s --max-time 5 https://api.ipify.org 2>/dev/null || true)
 cat <<DONE
 
@@ -293,6 +325,8 @@ cat <<DONE
    · 📈 +5% 닿으면 롤링 익절(고점 대비 -2%p) · ⏸️ 신규 매수만 정지해도 보유 감시는 계속
    · ⚡ 장중에는 키움 실시간 체결(WebSocket)로 수 초 안에 판정 — 연결이 안 되면 3분 순환(REST)으로 자동 대체
    · 💰 실전은 🔐 «실전 잠금 PIN» 을 먼저 정해야 켜집니다 (PIN 없이 OFF·🚨 긴급 청산은 즉시)
+   · 🕯️ 자동매매는 **완성봉이 마감된 뒤**에만 판정·매수 · 주문 뒤 **실제 체결(kt00007) 확인**
+   · 🔎 읽기 전용 감시 API :  sudo cat ${DATA_DIR}/monitor_token.txt  →  curl -H "X-Monitor-Key: <토큰>" http://<서버IP>/api/monitor
    · 예전 키움 중계(/health, /chart)도 이 서버가 그대로 받습니다
 
    다시 설치 :  curl -fsSL $RAW/install.sh | sudo bash

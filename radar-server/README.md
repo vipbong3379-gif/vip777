@@ -77,6 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `kiwoom.py` | 키움 REST 직접 호출(토큰 발급·`ka10080` 페이지 이어받기·초당 호출 간격) + 🤖 계좌(`kt00004`)·주문(`kt10000`/`kt10001`) · 🔁 조회성 502/503/504 자동 재시도(주문 제외) |
 | `trader.py` | 🤖 자동매매 엔진 — ON/OFF·가상/실전·**-6% 손절**·📈 롤링 익절·**통합장(08:00~20:00) KRX/NXT 라우팅**·**오버나잇/D+1 정리**·⏸️ 매수만 정지·일일 손실한도·긴급 청산 (아래 🤖 자동매매 항목) |
 | `ws_feed.py` | ⚡ 키움 WebSocket(`0B` 주식체결) 수신 + 실시간 1분봉 빌더 — 3분 대기 없이 틱으로 즉시 판정 (아래 ⚡ 실시간 WebSocket 항목) |
+| `monitor.py` | 🔎 **읽기 전용 감시 API** — `GET /api/monitor` 한 개(토큰 전용) · 오류·체결·실시간 상태만 노출 (아래 🔎 감시 API 항목) |
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
 | `static/` | `index.html`(단독 앱 화면) · `auth.html`(🔐 잠금 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
 | `install.sh` | AWS 원클릭 설치 |
@@ -98,6 +99,8 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_kiwoom_retry.py` | 키움 게이트웨이 502/503/504 재시도(조회성)·주문 미재시도 테스트 6개 |
 | `tests/test_non_stock_filter.py` | 🚫 ETF·ETN·선물·스팩 제외 — 이름 판정 · `top200` 200개 채우기 · 옛 캐시 재조회 · `up3` · 자동매매 풀 · 백테스트 타깃 테스트 7개 |
 | `tests/test_ws_feed.py` | ⚡ WebSocket `0B` 파싱·1분봉 빌더·분봉 집계·메모리 판정(`5↔3` 첫 돌파 → 안전픽) 테스트 12개 |
+| `tests/test_closed_bar_and_fill.py` | 🕯️🧾 **완성봉 확정 매수**(경계 `bar_start+tf*60<=now`·`_run_plan`/WS 필터·`day_break_check` 시뮬 일치) + **체결 확인**(전량·부분+잔량취소·미체결 취소·조회실패 폴백·매도 미체결 보유유지·재시도·`kt00007` 파싱·취소 0 가드) 테스트 17개 |
+| `tests/test_monitor_api.py` | 🔎 **감시 API** — 토큰 없이/틀린 토큰 401 · `X-Monitor-Key`/Bearer 200 · 토큰 파일(0600) 자동 생성·환경변수 우선 · 응답 모양 · AppKey/Secret/계좌/PIN 미포함 테스트 6개 |
 | `tests/test_ws_trader.py` | ⚡ 실시간 틱 손절·롤링 익절·즉시 매수·WS 현재가 우선·REST 폴백 테스트 10개 |
 | `tests/test_ws_live.py` | ⚡ 로컬 가짜 WS 서버로 LOGIN·PING echo·REG·REAL·재구독·재접속 대기 테스트 2개 |
 | `requirements.txt` | `flask` · `requests` · `websockets` (install.sh 가 apt→pip 순으로 같은 패키지를 설치) |
@@ -128,7 +131,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | GET | `/api/ultra_bt_status` | 진행률 — `running`·`phase`·`done/total`·`caught`·`loose`·`dates`·`date_range`·`eta_s`·`summary` |
 | POST | `/api/ultra_bt_stop` | 진행 중 초단타 시뮬 중지 |
 | GET | `/api/ultra_bt_result` | 저장된 최근 초단타 시뮬 전체 JSON (`summary` → `sessions` → `events`) |
-| GET | `/api/trader/status` | 🤖 자동매매 상태 — ON/OFF·`paused`(매수만 정지)·모드·설정·보유(현재가·수익률·도미노·`peak_pct`·`rolling_active`·`rolling_line`)·오늘 로그·`pin_configured`·**`scan_progress`(회차·현재 종목·`done/total`·`next_buy_in_s`·`state_kind`)·`scan_feed`(최근 20건)** (`?account=1` 이면 예수금·잔고까지) |
+| GET | `/api/trader/status` | 🤖 자동매매 상태 — ON/OFF·`paused`(매수만 정지)·모드·설정·보유(현재가·수익률·도미노·`peak_pct`·`rolling_active`·`rolling_line`·**`order_px`·`fill_px`·`slip_pct`·`fill_state`·`pair`·`n`·`bar_start`**)·오늘 로그·`pin_configured`·**`scan_progress`(회차·현재 종목·`done/total`·`next_buy_in_s`·`state_kind`)·`scan_feed`(최근 20건)** (`?account=1` 이면 예수금·잔고까지) |
 | POST | `/api/trader/toggle` | `{enabled?, mode?, settings?, pause_new_buys?, pin?}` — ON/OFF · 🧪/💰 모드 · 안전 설정 저장 · ⏸️ 신규 매수만 정지/재개 (**실전 전환·실전 ON·실전 설정 변경·실전 매수 재개는 `pin` 필수**) |
 | GET | `/api/trader/config` | ⚙️ 설정만 읽기 — `settings`(짝별 금액·`trail_*`·`skip_midday` 포함) · `preset`(`c12`/`default`/"") · `presets`·`limits` |
 | POST | `/api/trader/config` | ⚡ **구성 프리셋 저장** — `{preset:"c12"｜"default"}` 또는 `{settings:{…}}`, `{enabled:true}` 를 함께 주면 그 세팅으로 바로 매매 시작 (**💰 실전은 `pin` 필수**, `pin` 없이 `enabled` 만 보내면 거절) |
@@ -136,9 +139,27 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | POST | `/api/trader/test_account` | 📡 키움 `kt00004` 계좌 조회(주문 없음) — 예수금·보유종목 |
 | POST | `/api/trader/flatten` | 🚨 보유 전량 시장가 매도 + 즉시 OFF (`{keep_domino2:true}` 면 🔗 도미노 2+ 는 남기고 나머지만, `{keep_monitor:true}` 를 함께 주면 남긴 종목 손절·롤링 감시 유지·신규 매수만 정지) |
 | POST | `/api/trader/reset_paper` | 🧪 가상 계좌 초기화(가동 중이면 거부) |
+| GET | `/api/monitor` | 🔎 **읽기 전용 감시**(아래 항목) — 헤더 `X-Monitor-Key: <토큰>` 또는 `Authorization: Bearer <토큰>`. **토큰이 없거나 틀리면 항상 401**(세션 쿠키로는 못 들어옴). 설정 변경·주문·계좌 조회 통로 없음 |
 
 예전 방식(앱이 배치를 돌리는) `POST /api/scan_start`·`/api/scan_batch`·`/api/scan_finish` 도
 호환용으로 남아 있습니다.
+
+## 🔎 읽기 전용 감시 API — `GET /api/monitor` (2026-12-13 추가)
+
+서버가 🔐 잠금 뒤에 있어 밖에서는 오류·체결 상태를 볼 수 없습니다. 실시간으로 문제를 잡기 위해
+**읽기만 되는 전용 열쇠** 하나를 둡니다(`monitor.py`). 매수·매도·설정 변경·계좌 조회 통로는 없습니다.
+
+- **토큰** — `RADAR_MONITOR_TOKEN` 환경변수, 없으면 `$DATA_DIR/monitor_token.txt`(자동 생성 · 0600).
+  - 확인: `sudo cat /opt/radar/data/monitor_token.txt`
+  - 호출: `curl -s -H "X-Monitor-Key: <토큰>" http://<서버IP>/api/monitor` (또는 `Authorization: Bearer <토큰>`)
+  - 토큰이 비었거나 틀리면 **세션 쿠키와 무관하게 401**, 저장에 실패해 토큰이 없으면 **아무도 통과하지 못합니다**.
+- **응답** — AppKey·SecretKey·계좌번호·PIN·세션 토큰은 **넣지 않습니다**:
+  `ok` · `version` · `commit` · `uptime_s` · `now` · `ws_connected` · `ws_state` · `ws_subscribed` ·
+  `ws_last_tick_age_s` · `trader{enabled, live, preset, window, holding_count, today_trades_count,
+  today_pnl_pct, today_pnl_krw, paused, off_reason}` · `recent_errors`(최근 20건 — 미체결 취소·주문 실패·WS
+  재연결·예외) · `recent_trades`(최근 20건 — `code`·`name`·`side`·`pair`·`n`·`order_px`·`fill_px`·
+  `slip_pct`·`pnl_pct`·`status`·`at`)
+- `commit` 은 `install.sh` 가 `$DATA_DIR/build.json` 에 적어 둔 깃 커밋(없으면 빈값)입니다.
 
 ## 📈 분봉 차트 — 짝 2단 · 120분봉 · ▲ 매수/▼ 청산 마커 · 종목 검색 (2026-12-12 추가, 12-13 120분봉)
 
@@ -477,6 +498,8 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | ⚡ 10↔5 매수 금액 | 0 (= 1종목 금액) | 0 또는 1만 ~ 50만원 |
 | 🕚 점심 게이트(`skip_midday`) | **OFF** (현행) | ON 이면 **11:30~15:41 신규 진입만** 차단 |
 | 일일 손실한도 | -30,000원 | -1,000원 ~ -1,000,000원 (0 = 사용 안 함) |
+| 🧾 체결 확인 대기 | **8초** (`fill_wait_s`) | 0(끔) ~ 30초 |
+| 🧾 체결 확인 간격 | **1.2초** (`fill_poll_s`) | 0.5 ~ 5초 |
 | 매수 탐색 | 통합장: 프리 08:05~08:48 · 정규 09:00~15:18 · 애프터 15:42~19:50 / 정규장: 09:15~14:50 — 장중 **실시간 체결(WebSocket)**, 연결 전·끊김엔 3분 순환(REST) | — |
 | 장마감 정리 | 통합장 **19:50** · 정규장 **15:15** | — |
 | 🔗 도미노 2+ 다음날 보유 | 오버나잇 규칙이 켜져 있으면 자동 적용(토글 숨김) / 규칙을 끄면 이 토글로 | 켜면 장마감에 안 팔고 다음 날까지 |
@@ -536,12 +559,50 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
   그래서 16:00 이후에는 NXT 미상장 종목도 **제외하지 않고 KRX 최유리지정가로 정상 매수·청산**합니다
   (19:50 장마감 정리 포함 · ETF/ETN/선물/인버스/스팩 제외 필터는 그대로).
   NXT 는 시장가 주문이 없어(`407022` 거부) 상대 최우선호가로 즉시 체결되는 최유리지정가를 씁니다.
-  체결가는 주문 시점 호가에 따라 조금 달라질 수 있고, 화면의 수익률은 진입 당시 판정가 기준입니다.
+  체결가는 주문 시점 호가에 따라 조금 달라질 수 있습니다 — 이제는 **실제 체결가를 확인해 그 값으로**
+  장부·수익률을 잡습니다(아래 🧾). 화면 보유의 `entry_price` 가 곧 체결가이고, 판정가와의 차이는
+  `slip_pct` 로 로그에 남습니다.
 - 주문은 **프리 08:00~08:50 · 정규 09:00~15:20 · 애프터 15:40~19:58** 에만 나갑니다. 그 사이(08:50~09:00 · 15:20~15:40)에
   청산 조건이 걸리면 포지션을 남겨 두고 **다음 창에서** 다시 시도합니다. **NXT 미상장 종목(`nxtEnable=N`)** 은
   NXT 단독 시간(프리 · 15:42~15:59)에는 사지도 팔지도 않고, **16:00 부터 KRX 로** 사고팔며 정규장에도 삽니다.
 - ⚠️ 이 서버에는 로그인·인증이 없습니다(스캔 API 와 같은 수준). 그래서 **실전에 닿는 동작은
   🔐 실전 잠금 PIN 으로 따로 잠급니다**(아래). 포트 80 이 외부에 열려 있으니 보안그룹 IP 제한도 함께 두는 것을 권합니다.
+
+### 🕯️ 완성봉 확정 매수 · 🧾 실제 체결 확인 (2026-12-13 추가 — 실전 안전 패치)
+
+실전이 시뮬레이션보다 먼저 사던 두 구멍을 막았습니다(사용자 승인 · 읽기 전용 점검 보고서 근거).
+
+**① 반쪽 봉으로 사지 않는다 — `bar_start + tf*60 <= now` 인 봉만**
+
+- 이전에는 실시간 판정이 **지금 만들어지는 중인 1분봉**(그리고 그 반쪽으로 집계된 3·5·10분봉)의
+  종가=현재가로 돌파를 인정해, 봉이 마감되기 전에 샀습니다. 시뮬은 완성봉 종가가 선을 넘은
+  **다음 봉**에 삽니다.
+- 이제 `engine.completed_bars()` 가 **마감된 봉만** 남깁니다(1·3·5·10·15·30·60·120분 · 일봉·주봉은 그대로).
+  자동매매 쪽만 켭니다 — `trader._default_scan`(REST) 과 `ws_feed.Feed.judge()`(실시간).
+  **포착 레이더의 수동 `검사` 화면과 스캔은 예전처럼 실시간 봉 그대로**입니다.
+- 1분봉 마감 콜백으로 바로 판정하므로, 신호는 **봉 마감 직후**에 잡힙니다(시뮬의 '다음 봉 진입'과 같은 시점).
+
+**② 주문한 척하지 않는다 — `kt00007` 로 실제 체결 확인**
+
+- 매수/매도 주문 직후 `kt00007`(계좌별주문체결내역상세)을 **1.2초 간격·최대 8초**(`fill_wait_s`·`fill_poll_s`) 폴링: 
+  | 결과 | 처리 |
+  |---|---|
+  | 전량 체결 | **실제 체결가·체결수량**으로 장부 등록(`entry_price=fill_px`) · `slip_pct` 기록 |
+  | 부분 체결 | 체결된 수량만 등록 + **미체결 잔량 취소**(`kt10003`, 잔량 수량만) |
+  | 전량 미체결 | 잔량 취소 후 **장부에 넣지 않음** — 가짜 보유·없는 손절 주문을 막고, 오늘 재진입 금지도 남기지 않아 다음 신호에 다시 시도합니다 |
+  | 조회 실패 | 기존 안전 폴백(판정가로 등록 + 주문번호 보존 + 경고 로그) — 북통 없음(먹통 금지) |
+  매도도 같습니다 — **미체결이면 장부를 지우지 않고**(보유 유지 + 잔량 취소) 다음 30초 감시에서 다시 팝니다. 부분 체결은 체결분만 덜어 내고 나머지를 다시 팝니다.
+- ⚠️ 키움에서 `cncl_qty='0'` 은 **잔량 전부 취소**라, `cancel_order()` 는 0 을 거부하고 전부 취소는
+  `cancel_remaining()` 으로만 나갑니다(계산 오류로 통째로 취소되는 사고 방지).
+- 🧪 가상은 예전처럼 즉시 체결로 장부에 넣습니다(키움 호출 없음 · `fill_state="paper"`).
+- 설정 `fill_wait_s=0` 이면 예전 방식(주문 후 바로 장부 · 판정가)으로 돌아갑니다.
+
+**③ 월요일 사후 대조 로그 — 매수 `buy` 로그에 추가**
+
+`pair`(트리거 짝) · `n`(짝선) · `ma_h`(그 시점 상위 이평) · `bar_start`(돌파 봉 시작 epoch) ·
+`bar_time` · `signal_at`(판정 시각) · `order_px`(판정가) · `fill_px`(체결가) · `slip_pct` ·
+`qty_ord`(주문수량) · `fill_state` · `exchange` · `after` · `chg`.
+같은 값이 보유(`/api/trader/status` 의 `positions`)와 🔎 감시 API 에도 실립니다.
 
 ### ⚡ 실시간 WebSocket(0B) — 3분 대기 없이 수 초 안에 포착·손절
 
