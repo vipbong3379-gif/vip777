@@ -807,6 +807,16 @@
     border:1px solid var(--line2); border-radius:9px; padding:8px 9px; font-family:inherit;
     font-size:13px; font-weight:700; letter-spacing:.18em}
   .pinrow input::placeholder{letter-spacing:normal; font-weight:600; color:var(--dim)}
+  /* 🔎 감시 토큰 — 긴 글자라 칸을 넓히고 옆에 원터치 복사 버튼 */
+  .pinrow.tokrow{flex-wrap:wrap}
+  .pinrow.tokrow label{flex:1 1 100%; margin-bottom:2px}
+  .pinrow input.tok{flex:1 1 auto; width:auto; min-width:0; font-size:11.5px; font-weight:600; letter-spacing:.01em}
+  .copybtn{flex:0 0 auto; border:1px solid var(--line2); background:var(--panel2); color:var(--text);
+    font-family:inherit; font-size:12px; font-weight:900; line-height:1.2; border-radius:9px;
+    padding:9px 10px; cursor:pointer; white-space:nowrap}
+  .copybtn:active{transform:scale(.97)}
+  .copybtn[disabled]{opacity:.5}
+  .copybtn.ok{color:var(--ok); border-color:var(--ok); background:rgba(46,230,168,.10)}
   .livewarn .pinrow label{color:var(--up)}
   .livewarn .pinrow input{border-color:rgba(239,68,68,.45)}
   .pinhint{margin-top:8px; font-size:10.5px; color:var(--muted); line-height:1.5}
@@ -1381,9 +1391,10 @@
       <div class="ct">🔎 감시 API <span class="dim">(읽기 전용 · 오류·체결 확인용)</span></div>
       <div class="thint" style="margin-top:0">서버 밖에서 <b>오류·미체결·체결가</b>만 읽는 전용 열쇠예요. 이 토큰으로는 <b>매수·매도·설정 변경·계좌 조회를 할 수 없습니다</b>.</div>
       <button class="sbtn ghost" id="secmon" type="button">🔎 감시 토큰 보기</button>
-      <div class="pinrow" id="secmonrow" hidden>
+      <div class="pinrow tokrow" id="secmonrow" hidden>
         <label for="secmontok">감시 API 토큰 (X-Monitor-Key)</label>
-        <input id="secmontok" readonly autocomplete="off" spellcheck="false">
+        <input id="secmontok" class="tok" readonly autocomplete="off" spellcheck="false" autocapitalize="off">
+        <button class="copybtn" id="secmoncopy" type="button" aria-label="감시 API 토큰 복사">📋 복사</button>
       </div>
       <div class="thint" id="secmonhint" hidden></div>
     </div>
@@ -5503,11 +5514,51 @@
       $("secmonrow").hidden = false;
       var inp = $("secmontok"); inp.value = d.token || "";
       try { inp.focus(); inp.select(); } catch(e){}
+      secMonCopyIdle();
       var hint = $("secmonhint");
       hint.hidden = false;
-      hint.innerHTML = "복사해서 서버 밖에서 쓰세요 — 주소는 <b>" + location.origin + "/api/monitor</b>,\n        헤더는 <b>X-Monitor-Key: &lt;토큰&gt;</b>. 서버에서 <b>sudo cat " + (d.path || "/opt/radar/data/monitor_token.txt") + "</b> 로도 볼 수 있어요.";
+      hint.innerHTML = "<b>📋 복사</b> 버튼으로 토큰을 통째로 복사해서 서버 밖에서 쓰세요 — 주소는 <b>" + location.origin + "/api/monitor</b>,\n        헤더는 <b>X-Monitor-Key: &lt;토큰&gt;</b>. 서버에서 <b>sudo cat " + (d.path || "/opt/radar/data/monitor_token.txt") + "</b> 로도 볼 수 있어요.";
     }).catch(function(e){ secErr("감시 토큰 오류: " + (e && e.message ? e.message : e)); })
       .then(function(){ b.disabled = false; b.textContent = "🔎 감시 토큰 보기"; });
+  }
+
+  /* 📋 원터치 복사 — 폰에서 긴 토큰을 전체 선택하기 힘들다는 요청(2026-12-13).
+     clipboard API(HTTPS·최신 브라우저) → 막히면 input.select()+execCommand("copy") 폴백. */
+  var SECMON_COPY_T = null;
+  function secMonCopyIdle(){
+    if (SECMON_COPY_T) { clearTimeout(SECMON_COPY_T); SECMON_COPY_T = null; }
+    var b = $("secmoncopy"); if (!b) return;
+    b.classList.remove("ok"); b.textContent = "📋 복사"; b.disabled = false;
+  }
+  function secMonCopied(){
+    var b = $("secmoncopy"); if (!b) return;
+    b.classList.add("ok"); b.textContent = "✅ 복사됨!";
+    if (SECMON_COPY_T) clearTimeout(SECMON_COPY_T);
+    SECMON_COPY_T = setTimeout(secMonCopyIdle, 1800);
+  }
+  function secMonCopyLegacy(inp, val){
+    try {
+      inp.focus(); inp.select();
+      if (inp.setSelectionRange) inp.setSelectionRange(0, val.length);
+      if (document.execCommand && document.execCommand("copy")) return true;
+    } catch(e){}
+    return false;
+  }
+  function secMonCopy(){
+    var inp = $("secmontok"), b = $("secmoncopy");
+    if (!inp || !b) return;
+    var val = (inp.value || "").trim();
+    secErr("");
+    if (!val) { secErr("감시 토큰이 비어 있어요 — 먼저 「🔎 감시 토큰 보기」를 눌러 주세요."); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      navigator.clipboard.writeText(val).then(secMonCopied).catch(function(){
+        if (secMonCopyLegacy(inp, val)) secMonCopied();
+        else secErr("복사가 막혔어요 — 토큰 칸을 길게 눌러 직접 복사해 주세요. (HTTPS에서만 자동 복사가 돼요)");
+      });
+      return;
+    }
+    if (secMonCopyLegacy(inp, val)) secMonCopied();
+    else secErr("복사가 막혔어요 — 토큰 칸을 길게 눌러 직접 복사해 주세요. (HTTPS에서만 자동 복사가 돼요)");
   }
 
   function secLock(){
@@ -5940,6 +5991,7 @@
   if ($("secpwbtn")) $("secpwbtn").addEventListener("click", secPwChange);
   if ($("seclock")) $("seclock").addEventListener("click", secLock);
   if ($("secmon")) $("secmon").addEventListener("click", secMonToken);
+  if ($("secmoncopy")) $("secmoncopy").addEventListener("click", secMonCopy);
   if ($("lockbtn")) $("lockbtn").addEventListener("click", secLock);
   if ($("seclist")) $("seclist").addEventListener("click", function(e){
     var t = e.target;

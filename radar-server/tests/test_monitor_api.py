@@ -154,6 +154,46 @@ def test_app_can_show_the_token():
     print("  ✓ 앱 화면용 토큰 보기 — 같은 토큰·헤더 이름 안내")
 
 
+def test_app_has_one_touch_copy_button():
+    """앱 화면에 📋 원터치 복사 버튼 — clipboard API + select/execCommand 폴백, 성공 피드백.
+
+    김규봉님 요청(2026-12-13): 폰에서 토큰 칸 전체 선택이 안 돼서 앞부분만 복사됐다.
+    """
+    with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    # 1) 토큰 칸(secmontok) 바로 옆의 버튼
+    seg = html.split('id="secmonrow"', 1)[1][:400]
+    assert 'id="secmontok"' in seg and 'id="secmoncopy"' in seg, seg[:300]
+    assert "📋 복사" in seg, seg[:300]
+    assert 'type="button"' in seg, "폼 전송 방지용 type=button"
+    # 2) 클릭 핸들러 연결
+    assert 'addEventListener("click", secMonCopy)' in html
+    # 3) 최신 브라우저 방식 + 구형·비HTTPS 폴백 둘 다
+    fn = html.split("function secMonCopy()", 1)[1][:1200]
+    assert "navigator.clipboard.writeText" in fn, fn[:600]
+    assert "isSecureContext" in fn, fn[:600]
+    legacy = html.split("function secMonCopyLegacy", 1)[1][:800]
+    assert "document.execCommand(\"copy\")" in legacy, legacy[:600]
+    assert "setSelectionRange" in legacy, legacy[:600]
+    assert "inp.select()" in legacy, legacy[:600]
+    # 4) 성공 피드백(복사됨!) + 1.8초 뒤 원래 글자로
+    assert "✅ 복사됨!" in html and "setTimeout(secMonCopyIdle, 1800)" in html
+    # 5) 빈 토큰은 복사하지 않고 안내만
+    assert "감시 토큰이 비어 있어요" in fn, fn[:600]
+    print("  ✓ 📋 복사 버튼 — clipboard + execCommand 폴백 · '복사됨!' 피드백")
+
+
+def test_service_worker_cache_is_bumped():
+    """화면을 고쳤으면 sw.js 캐시도 올라가야 폰의 옛 화면이 안 남는다."""
+    with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
+        sw = f.read()
+    import re
+    m = re.search(r"radar-shell-v(\d+)", sw)
+    assert m, sw[:300]
+    assert int(m.group(1)) >= 8, sw[:300]
+    print("  ✓ 서비스워커 캐시 v8")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:
