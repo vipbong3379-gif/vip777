@@ -3042,7 +3042,7 @@
                   66: "#1b2430", 77: "#0aa3c2", 88: "#8b97a8", 99: "#ef6c1a",
                   111: "#e5343f", 222: "#2563eb", 333: "#128a4b", 444: "#d3a000", 555: "#8b3fd9"};
   var MF_ECOLOR = {5: "#d63384", 20: "#00897b", 60: "#5a6b80"};
-  var MF_LIMIT = 300, MF_H = 250, MF_H2 = 232, MF_ZMIN = 20;
+  var MF_LIMIT = 900, MF_H = 250, MF_H2 = 232, MF_ZMIN = 20;   /* 과거 900봉까지 — 왼쪽으로 끝까지 끌거나 '전체' */
   var MF_BAND = 12;                     /* 마커 라벨이 들어가는 위·아래 빈 띠 높이(px) */
   var MF_MK = {pick: "#ff7a1a", buy: "#e0344a", sell: "#2b6cd4"};
   var MF = {code: "", name: "", market: "", tf: 5, data: null, cache: {}, req: 0,
@@ -4055,7 +4055,8 @@
   function mfReset(){
     var d = MF.data;
     if (!d) return;
-    MF.view = {count: mfDefaultCount(d.c.length), start: null};
+    /* '전체' — 지금 받아 둔 과거를 끝까지(최대 900봉) 한 화면에 */
+    MF.view = {count: Math.max(MF_ZMIN, d.c.length), start: null};
     mfSyncUI();
     mfDraw();
     mfStat();

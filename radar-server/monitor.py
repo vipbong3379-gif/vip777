@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-14.11"         # 📅 대장주 캘린더 D+1~D+3 후속 등락률 추적
+APP_VERSION = "2026-12-14.12"         # 📈 분봉 차트 과거 300봉 → 900봉
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

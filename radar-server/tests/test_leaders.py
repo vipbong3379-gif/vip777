@@ -645,10 +645,10 @@ def test_ui_calendar_followup_badge_and_chips():
     assert ".lcal .fu.up" in html and ".lcal .fu.down" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert '"radar-shell-v19"' in sw, sw[:160]
+    assert '"radar-shell-v20"' in sw, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
-        assert 'APP_VERSION = "2026-12-14.11"' in f.read()
-    print("  ✓ 달력 '익일' 배지 · D+1·D+2·D+3 칩 · sw v19 · 2026-12-14.11")
+        assert 'APP_VERSION = "2026-12-14.12"' in f.read()
+    print("  ✓ 달력 '익일' 배지 · D+1·D+2·D+3 칩 · sw v20 · 2026-12-14.12")
 
 
 if __name__ == "__main__":

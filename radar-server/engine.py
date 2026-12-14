@@ -2487,22 +2487,42 @@ CHART_TFS = (1, 3, 5, 10, 15, 30, 60, 120)    # 지원 분봉
 CHART_BASE_TF = {120: 60}                      # 120분봉 = 60분봉 tic 을 받아 집계
 CHART_DEFAULT_TF = 5
 CHART_LIMIT_DEFAULT = 180                      # 한 번에 내려 주는 봉 수(화면 기본)
-CHART_LIMIT_MIN, CHART_LIMIT_MAX = 30, 300     # 너무 적으면 못 읽고, 많으면 응답·그리기 부담
+CHART_LIMIT_MIN, CHART_LIMIT_MAX = 30, 900     # 너무 적으면 못 읽고, 많으면 응답·그리기 부담
 CHART_NEED_BARS = 600                          # 8가중 555선 + 화면 여유
+CHART_WARM_BARS = 554                          # 워밍업 — 보여 줄 첫 봉 앞에 554봉이 더 있어야 555선이 채워진다
 CHART_MA_PERIODS = BASE_NS                     # 11·22·33·44·55·66·77·88·99 / 111·222·333·444·555
 CHART_EMA_PERIODS = EMA_PERIODS                # 5·20·60
-# ka10080 한 페이지 ≈ 900봉 — 1·3분봉만 2페이지(1,800봉)로 더 깊게 받는다
-# 120분봉은 60분봉으로 받으므로 2페이지(약 1,800봉 → 120분봉 1,000봉)로 555선까지 채운다
+# ka10080 한 페이지 ≈ 900봉 — 아래 값은 **최소 깊이**다(1·3분봉은 짧아서 조금 더 깊게 받는다).
+# 요청한 limit 이 크면 chart_pages_for() 가 워밍업(CHART_WARM_BARS)까지 계산해 페이지를 늘린다
+# (limit=900 → 최소 1,454봉 필요 → 5~60분봉 2페이지 · 120분봉 4페이지).
 CHART_PAGES = {1: 2, 3: 2, 5: 1, 10: 1, 15: 1, 30: 1, 60: 1, 120: 2}
+CHART_CACHE_MAX = 64           # (종목, 분봉) 조합 상한
+CHART_CACHE_BARS = 45000       # 캐시에 남기는 봉 수 합 상한 — 봉 1개 ≈ 0.43KB → 약 19MB(512MB 서버)
 # 야후 fallback(키움 중계가 막혔을 때) — (interval, range, 집계 함수)
 CHART_YAHOO = {1: ("1m", "7d", None), 3: ("1m", "7d", "agg3"),
                5: ("5m", "60d", None), 10: ("5m", "60d", "agg10"),
                15: ("15m", "60d", None), 30: ("30m", "60d", None),
                60: ("60m", "250d", None), 120: ("60m", "250d", "agg120")}
 
-_chart_cache = {}          # (code, tf) -> (시각, bars, source, errors) — 같은 화면을 두 번 열 때 재사용
+_chart_cache = {}          # (code, tf) -> (시각, bars, source, errors, 받은 깊이) — 같은 화면을 두 번 열 때 재사용
 _chart_lock = threading.Lock()
 CHART_CACHE_TTL = 20.0     # 초 — 마지막 봉이 20초까지만 묵는다
+
+
+def _chart_cache_bars():
+    return sum(len(v[1]) for v in _chart_cache.values())
+
+
+def _chart_cache_trim():
+    """메모리 보호 — 오래된 순으로 지워 조합 수·봉 수 상한을 지킨다(락은 부르는 쪽이 잡는다).
+
+    limit=900 봉을 보려면 1,800봉까지 받아 두므로, 조합 수만 세면 봉이 큰 캐시가 쌓여
+    메모리를 크게 먹는다. 봉 수 합(CHART_CACHE_BARS)도 함께 본다.
+    """
+    while _chart_cache and (len(_chart_cache) > CHART_CACHE_MAX
+                            or _chart_cache_bars() > CHART_CACHE_BARS):
+        for k in sorted(_chart_cache, key=lambda x: _chart_cache[x][0])[:8]:
+            _chart_cache.pop(k, None)
 
 
 def chart_tf(raw):
@@ -2522,6 +2542,21 @@ def chart_limit(raw):
     return max(CHART_LIMIT_MIN, min(CHART_LIMIT_MAX, v))
 
 
+def chart_pages_for(tf, need_bars=0):
+    """ka10080 을 몇 페이지 받아야 `need_bars` 봉을 채울 수 있나(≈900봉/페이지).
+
+    `need_bars` 는 **보여 줄 봉 + 555선 워밍업**이다(tf=120 은 60분봉 2개를 묶으므로 2배).
+    0 이면 화면 기본(180봉 + 워밍업)만큼 — 예전 CHART_PAGES 와 같은 깊이다.
+    """
+    tf = chart_tf(tf)
+    base = CHART_BASE_TF.get(tf)
+    rows = int(need_bars) if need_bars else (CHART_LIMIT_DEFAULT + CHART_WARM_BARS)
+    if base:
+        rows *= max(1, tf // base)          # 120분봉 = 60분봉 2개를 묶는다
+    want = max(1, -(-rows // KC_ROWS_PER_PAGE))      # ceil
+    return max(CHART_PAGES.get(tf, 1), want)         # 최소 깊이는 지킨다
+
+
 def _yahoo_chart_bars(code, market, tf, timeout=4.5, deadline=None):
     """야후 분봉 fallback — 3·10·120분봉은 받은 봉에서 집계한다."""
     interval, rng, agg = CHART_YAHOO[tf]
@@ -2536,17 +2571,18 @@ def _yahoo_chart_bars(code, market, tf, timeout=4.5, deadline=None):
     return bars
 
 
-def fetch_chart_bars(code, market, tf, timeout=6.0, deadline=None):
+def fetch_chart_bars(code, market, tf, timeout=6.0, deadline=None, need_bars=0):
     """한 종목·한 분봉의 봉(오름차순). 키움 통합차트(_AL) → 실패하면 야후.
 
     반환: (bars, source, errors). 둘 다 실패하면 RuntimeError.
     (20초 재사용 캐시는 chart_payload 가 맡는다 — 화면을 두 번 열 때 키움 호출을 아낀다)
+    `need_bars` — 워밍업까지 쳐서 필요한 봉 수. 그만큼 페이지를 받는다(chart_pages_for).
     """
     tf = chart_tf(tf)
     base = CHART_BASE_TF.get(tf)          # 120분봉 → 60분봉 받아서 2시간 격자로 집계
     tic = str(base or tf)
     errors = []
-    pages = CHART_PAGES.get(tf, 1)
+    pages = chart_pages_for(tf, need_bars)
     bars, source = None, ""
     for cd, src in ((f"{code}_AL", "kiwoom_al"), (str(code), "kiwoom_krx")):
         try:
@@ -2590,6 +2626,7 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
     """
     tf = chart_tf(tf)
     limit = chart_limit(limit)
+    need = limit + CHART_WARM_BARS      # 보여 줄 limit봉 + 555선 워밍업
     key = (str(code), tf)
     hit = None
     if not fresh:
@@ -2597,16 +2634,16 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
             hit = _chart_cache.get(key)
         if hit and (time.time() - hit[0]) >= CHART_CACHE_TTL:
             hit = None
+        elif hit and hit[4] < need and len(hit[1]) >= hit[4]:
+            hit = None                  # 더 얕게 받아 둔 봉 — 과거를 더 볼 수 있게 다시 받는다
     if hit:
         bars, source, errors = hit[1], "cache:" + hit[2], list(hit[3])
     else:
         bars, source, errors = fetch_chart_bars(code, market, tf, timeout=timeout,
-                                               deadline=deadline)
+                                               deadline=deadline, need_bars=need)
         with _chart_lock:
-            _chart_cache[key] = (time.time(), bars, source, errors)
-            if len(_chart_cache) > 64:          # 오래된 것부터 정리(메모리 512MB 서버)
-                for k in sorted(_chart_cache, key=lambda x: _chart_cache[x][0])[:16]:
-                    _chart_cache.pop(k, None)
+            _chart_cache[key] = (time.time(), bars, source, errors, need)
+            _chart_cache_trim()
     wm = WeightedMA(bars)
     n = wm.n
     k = min(limit, n)

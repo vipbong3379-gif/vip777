@@ -97,11 +97,11 @@ def test_cache_and_version_bumped():
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
     m = re.search(r"radar-shell-v(\d+)", sw)
-    assert m and int(m.group(1)) >= 18, sw[:200]
+    assert m and int(m.group(1)) >= 20, sw[:200]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
     v = re.search(r'APP_VERSION = "([\d.\-]+)"', mon)
-    assert v and _ver_tuple(v.group(1)) >= (2026, 12, 14, 10), v and v.group(1)
+    assert v and _ver_tuple(v.group(1)) >= (2026, 12, 14, 12), v and v.group(1)
     print(f"  ✓ sw v{int(m.group(1))} · {v.group(1)}")
 
 

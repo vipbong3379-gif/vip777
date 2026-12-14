@@ -156,7 +156,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | GET | `/api/scan_status` | 진행률(`done/total/hits/eta_s`) |
 | POST | `/api/scan_stop` | 진행 중 스캔 중지(지금까지 결과는 보존) |
 | POST | `/api/scan_one` `{q}` | 종목 1건 정밀 검사 |
-| GET | `/api/chart?code=&tf=&limit=` | 📈 **분봉 차트** — 캔들 + **8가중 이평 14선(11·22·33·44·55·66·77·88·99 · 111·222·333·444·555)** + 일반 EMA(5·20·60) 시계열. `code`(6자리) 또는 `q`(종목명) · `tf`=1·3·5·10·15·30·60·120(기본 5) · `limit`=30~300봉(기본 180) · `fresh=1` 이면 20초 캐시 건너뜀. 555선까지 계산하도록 내부적으로 600봉 이상을 받는다. **`tf=120`** 은 키움 tic 60(60분봉)을 2~3페이지 받아 `engine.aggregate_grid` 로 **2시간 격자**로 묶어 만든다(스캔의 `120↔60` 짝과 같은 봉). **`trades`** — 이 종목의 자동매매 매수/청산 짝(▲ 매수·▼ 청산 마커용, `trader.trades_for`, 최근 7일·최대 8건) |
+| GET | `/api/chart?code=&tf=&limit=` | 📈 **분봉 차트** — 캔들 + **8가중 이평 14선(11·22·33·44·55·66·77·88·99 · 111·222·333·444·555)** + 일반 EMA(5·20·60) 시계열. `code`(6자리) 또는 `q`(종목명) · `tf`=1·3·5·10·15·30·60·120(기본 5) · `limit`=30~**900봉**(기본 180) · `fresh=1` 이면 20초 캐시 건너뜀. 555선 워밍업까지 쳐서 `limit`+554봉을 받는다(900봉이면 5~60분봉 2페이지·120분봉 4페이지). **`tf=120`** 은 키움 tic 60(60분봉)을 2~4페이지 받아 `engine.aggregate_grid` 로 **2시간 격자**로 묶어 만든다(스캔의 `120↔60` 짝과 같은 봉). **`trades`** — 이 종목의 자동매매 매수/청산 짝(▲ 매수·▼ 청산 마커용, `trader.trades_for`, 최근 7일·최대 8건) |
 | POST | `/api/watch_add` · `/api/watch_remove` · `/api/watch_refresh` | 관심종목 |
 | GET | `/api/days?n=14` | 백테스트용 최근 거래일 (키움 봉 날짜 기준 — 야후 지수 누락 보정) |
 | POST | `/api/backtest_bg` `{date, mode, limit?}` | **과거 날짜 백테스트 시작** (`mode`: `up3`·`up3_top100`·`top100`·`top200`) |

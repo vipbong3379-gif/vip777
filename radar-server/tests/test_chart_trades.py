@@ -142,7 +142,7 @@ def test_api_chart_carries_trades():
                      "c": px, "v": 5000})
 
     old = engine.fetch_chart_bars
-    engine.fetch_chart_bars = lambda code, market, tf, timeout=6.0, deadline=None, fresh=False: (
+    engine.fetch_chart_bars = lambda code, market, tf, timeout=6.0, deadline=None, fresh=False, need_bars=0: (
         bars, "stub", [])
     engine._chart_cache.clear()
     try:

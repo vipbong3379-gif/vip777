@@ -8,11 +8,13 @@
  1) ma/ema 시계열이 WeightedMA·ema_series 와 같은 값(표본 위치 대조)
  2) 가격이 일정하면 모든 이평이 그 가격 (공식이 맞다는 불변식)
  3) 봉이 555개 미만이면 555선은 None, 600봉 이상이면 값이 채워진다
- 4) /api/chart — tf·limit 검증(1·3·5·10·15·30·60·120, 30~300봉), 시각 문자열 형식
+ 4) /api/chart — tf·limit 검증(1·3·5·10·15·30·60·120, 30~900봉), 시각 문자열 형식
  5) 종목명(q) 검색, 조회 실패 시 ok=false, 20초 캐시와 fresh=1
  6) 🔐 잠금이 켜져 있으면 세션 없이는 401
  7) 🆕 tf=120 — 키움 60분봉(tic 60)을 받아 2시간 격자로 집계(aggregate_grid), 555선까지 계산
      (실제 fetch_chart_bars 경로 — engine._kc_chart 만 가짜 rows 로 바꿔 끼운다)
+ 8) 🆕 과거 900봉 — limit=900 클램프 · 900봉 요청 시 이평 워밍업까지 받는 페이지 수
+     (5~60분봉 2페이지 · 120분봉 4페이지) · 얕게 받아 둔 20초 캐시는 더 깊은 요청에 다시 받기
 
 실행:  python3 tests/test_chart.py      (또는 pytest tests -q)
 """
@@ -24,6 +26,7 @@ import functools
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -64,9 +67,11 @@ class FakeFetch:
         self.bars_by_tf = bars_by_tf or {}
         self.error = error
         self.calls = []
+        self.needs = []                     # 요청받은 깊이(봉 수) — 워밍업 포함
 
-    def __call__(self, code, market, tf, timeout=6.0, deadline=None, fresh=False):
+    def __call__(self, code, market, tf, timeout=6.0, deadline=None, fresh=False, need_bars=0):
         self.calls.append((str(code), int(tf), bool(fresh)))
+        self.needs.append(int(need_bars or 0))
         if self.error:
             raise RuntimeError(self.error)
         bars = self.bars_by_tf.get(int(tf)) or self.bars
@@ -182,6 +187,101 @@ def test_payload_limits_and_tf():
     assert engine.chart_tf("10분") == 10
     assert engine.chart_tf("120") == 120
     assert engine.chart_tf(None) == 5
+
+
+# ============================================================ 🆕 과거 900봉
+def test_limit_max_is_900():
+    """차트 조회 한도 300 → 900 — 그 위는 900봉으로 잘리고 아래는 30봉으로 올라간다."""
+    assert engine.CHART_LIMIT_MAX == 900 and engine.CHART_LIMIT_MIN == 30
+    assert engine.chart_limit(900) == 900
+    assert engine.chart_limit(5000) == 900
+    assert engine.chart_limit("900") == 900
+    assert engine.chart_limit(1) == 30
+    assert engine.chart_limit(None) == engine.CHART_LIMIT_DEFAULT
+
+
+def test_limit_900_has_full_ma_warmup():
+    """900봉을 보여 줄 때 555선까지 값이 차 있어야 한다(워밍업 1,454봉)."""
+    f = FakeFetch(make_bars(1800))
+    with f:
+        out = engine.chart_payload(CODE, "KOSDAQ", tf=5, limit=900)
+    assert out["total"] == 1800 and out["bars"] == 900
+    assert len(out["t"]) == 900 and len(out["c"]) == 900
+    for p in engine.CHART_MA_PERIODS:
+        assert len(out["ma"][str(p)]) == 900
+    assert out["ma"]["555"][0] is not None, "900봉 전체에 555선이 그려져야 한다"
+    assert out["ema"]["60"][0] is not None
+    # 워밍업까지 요청했는지 — 900 + 554
+    assert f.needs == [900 + engine.CHART_WARM_BARS], f.needs
+
+
+def test_pages_cover_900_with_warmup():
+    """페이지 수 — 기본(180봉)은 그대로, 900봉은 워밍업까지 받도록 깊어진다."""
+    warm = engine.CHART_WARM_BARS
+    assert engine.chart_pages_for(5, 180 + warm) == 1        # 예전과 같은 깊이(1페이지)
+    assert engine.chart_pages_for(5, 900 + warm) == 2        # 5분봉은 2페이지(1,800봉)
+    assert engine.chart_pages_for(60, 900 + warm) == 2
+    assert engine.chart_pages_for(120, 900 + warm) == 4      # 60분봉 2개를 묶으므로 2배
+    assert engine.chart_pages_for(1, 900 + warm) == 2        # 1·3분봉은 원래 2페이지
+    assert engine.chart_pages_for(120, 0) == engine.CHART_PAGES[120]
+    # 실제 fetch 경로가 그 페이지 수로 _kc_chart 를 부르는지
+    seen = []
+    rows = _kc_rows_60m(60)
+    old = engine._kc_chart
+    engine._kc_chart = lambda cd, tic, pages, timeout=6.0, attempts=3, deadline=None: (
+        seen.append((str(tic), int(pages))) or rows)
+    try:
+        engine.fetch_chart_bars(CODE, "KOSDAQ", 120, need_bars=900 + warm)
+        engine.fetch_chart_bars(CODE, "KOSDAQ", 5, need_bars=900 + warm)
+    finally:
+        engine._kc_chart = old
+    assert seen[0] == ("60", 4), seen
+    assert seen[1] == ("5", 2), seen
+
+
+def test_deeper_request_refetches_shallow_cache():
+    """180봉으로 받아 둔 20초 캐시 — 900봉 요청이 오면 더 깊게 다시 받는다."""
+    f = FakeFetch(make_bars(1800))
+    warm = engine.CHART_WARM_BARS
+    with f:
+        engine.chart_payload(CODE, "KOSDAQ", tf=5, limit=180)
+        assert len(f.calls) == 1
+        deep = engine.chart_payload(CODE, "KOSDAQ", tf=5, limit=900)
+        assert len(f.calls) == 2, "얕은 캐시로는 900봉을 못 채운다 — 다시 받아야 한다"
+        assert deep["bars"] == 900
+        engine.chart_payload(CODE, "KOSDAQ", tf=5, limit=900)
+        assert len(f.calls) == 2, "깊게 받아 둔 캐시는 그대로 쓴다"
+        shallow = engine.chart_payload(CODE, "KOSDAQ", tf=5, limit=180)
+        assert len(f.calls) == 2, "깊은 캐시는 얕은 요청도 덮는다"
+        assert shallow["bars"] == 180
+        assert f.needs[0] == 180 + warm and f.needs[1] == 900 + warm
+
+
+def test_chart_cache_memory_cap():
+    """1,800봉짜리 캐시가 조합 수만큼 쌓여도 메모리 상한(봉 수 합)을 넘지 않는다."""
+    big = make_bars(1800)
+    with engine._chart_lock:
+        engine._chart_cache.clear()
+        for i in range(engine.CHART_CACHE_MAX + 10):
+            engine._chart_cache[("code%d" % i, 5)] = (time.time() + i, big, "stub", [], 1454)
+        engine._chart_cache_trim()
+        left = len(engine._chart_cache)
+        total = engine._chart_cache_bars()
+        engine._chart_cache.clear()
+    assert left < engine.CHART_CACHE_MAX + 10, left
+    assert total <= engine.CHART_CACHE_BARS, total
+    assert left >= 1, "모두 지우면 다음 화면이 느려진다"
+
+
+def test_ui_chart_limit_900_and_all_button():
+    """화면 배선 — 차트 요청 한도 900 · '전체'는 받아 둔 과거를 끝까지(예전엔 60봉으로 돌아갔다)."""
+    html = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "static", "index.html"), encoding="utf-8").read()
+    assert "var MF_LIMIT = 900" in html, "차트 요청 한도가 900봉이어야 한다"
+    assert '"&limit=" + MF_LIMIT' in html
+    reset = html.split("function mfReset()", 1)[1][:300]
+    assert "count: Math.max(MF_ZMIN, d.c.length)" in reset, reset
+    assert "count: mfDefaultCount(d.c.length)" not in reset, "'전체'가 60봉으로 돌아가면 900봉을 못 본다"
 
 
 # ============================================================ 🆕 120분봉
@@ -306,11 +406,13 @@ def test_api_chart_payload():
 
 
 def test_api_chart_validates_tf_and_limit():
-    with FakeFetch(make_bars(700)):
+    with FakeFetch(make_bars(1800)):
         j = client().post("/api/chart", json={"code": CODE, "tf": "7", "limit": "5"}).get_json()
         assert j["ok"] and j["tf"] == 5 and j["bars"] == 30
         j2 = client().get(f"/api/chart?code={CODE}&tf=60&limit=9999").get_json()
-        assert j2["tf"] == 60 and j2["bars"] == 300
+        assert j2["tf"] == 60 and j2["bars"] == 900, "limit 상한은 900봉"
+        j3 = client().get(f"/api/chart?code={CODE}&tf=5&limit=900").get_json()
+        assert j3["ok"] is True and j3["bars"] == 900 and len(j3["t"]) == 900
 
 
 def test_api_chart_by_name():
