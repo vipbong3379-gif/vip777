@@ -1,0 +1,1172 @@
+"""👑 대장주 — 거래대금 상위에서 테마 대장·2·3등주를 가리고 월별 자금흐름을 남긴다.
+
+김규봉님 요청(2026-12-14): "우리 앱에 대장주라는 메뉴를 만들고 … 그날 섹터와 테마가
+있다면 구성하여 거기에 대장주 2등주 3등주까지". `vip` 피클(김규봉2 님의 개인 비서)과
+함께 정한 5단계 루틴을 그대로 옮겼다.
+
+  1) 거래대금 상위 30(ETF·ETN·스팩·우선주·관리·환기·정지·투자경고 제외)에서 출발
+  2) 같은 섹터·테마가 3개 이상 모인 것만 테마 그룹, 혼자 오른 종목은 '단독 급등'
+  3) 4가지 기준 점수(0~100)
+       거래대금 30% + 상승률·고점 30% + 고점 대비 눌림 방어력 25% + 선도 시각 15%
+     + 1등주 하한(고점 대비 -5%p 이상 이탈 또는 +3% 미만이면 강등·표시)
+  4) 전일 15:35 스냅샷과 비교해 이틀 연속·증가(1순위) / 신규(관심) / 감소(이탈) 판별
+  5) 코스피·코스닥 전체 강세 섹터(+3% 이상 풀 포함) 합산 거래대금 집계
+
+서버(512MB RAM) 원칙
+  · 분봉 원본은 파일에도 메모리에도 쌓지 않는다 — 종목별 '오늘 요약'(고가·눌림·선도시각)만
+    쓰고 버린다. 요약 캐시는 종목당 3분, 전체 스냅샷은 1분.
+  · 일별 기록은 월별 JSON 하나(`data/leaders/YYYY-MM.json`, 하루 3~8KB)에만 남기고,
+    달력 API 가 그때그때 읽는다.
+
+매수 규칙(자동매매 `trader.py`·짝선 판정 `engine.py`)은 **건드리지 않는다** — 이 모듈은
+관찰·기록·배지용이다.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import threading
+import time
+
+import kiwoom
+
+KST = dt.timezone(dt.timedelta(hours=9))
+
+# ---------------------------------------------------------------- 조정 값
+TOP_N = 30                       # 거래대금 상위 몇 종목에서 출발할까
+TV_FETCH = 60                    # 위험 종목을 걸러 내고도 30개가 남도록 넉넉히 받는다
+UP3_MIN_RATE = 3.0               # 강세 섹터 집계에 함께 쓰는 등락률 기준
+UP3_MAX_PAGES = 3                # +3% 풀이 커도 여기까지만(512MB·유량 보호)
+MIN_THEME_COUNT = 3              # 같은 테마가 이만큼 모여야 '테마'로 인정
+FLOOR_PRESS = -5.0               # 1등주 하한 — 고점 대비 이만큼 빠지면 대장 자격 없음
+FLOOR_CHG = 3.0                  # 1등주 하한 — 당일 등락률이 이보다 낮으면 대장 자격 없음
+DEF_SPAN = 5.0                   # 방어력 0점이 되는 눌림 폭(%p)
+LEADERS_KEPT = 4                 # 스냅샷·08:40 온도에 남길 1~4등주
+
+CACHE_TTL_S = 60                 # 오늘 화면 (장중 1분마다 새로)
+CACHE_TTL_AFTER_S = 300          # 장 마감 뒤엔 값이 안 변한다
+INTRADAY_TTL_S = 180             # 종목별 요약(분봉) 재사용
+INFO_TTL_S = 12 * 3600           # 종목정보(업종·시장·감리구분)
+MORNING_TTL_S = 300
+
+PALETTE = ["#f59e0b", "#38bdf8", "#a78bfa", "#34d399", "#f472b6", "#facc15",
+           "#fb7185", "#22d3ee", "#c084fc", "#4ade80", "#fbbf24", "#60a5fa"]
+
+# ============================================================ 테마 사전
+# 키움에는 테마 API 가 없어서 주요 코스피·코스닥 종목을 이름으로 매핑한다.
+# (같은 이름이 두 테마에 들어가면 앞의 것이 이긴다 — tests/test_leaders.py 가 검사한다)
+THEME_STOCKS = {
+    "반도체/HBM": [
+        "삼성전자", "SK하이닉스", "한미반도체", "이오테크닉스", "원익IPS", "주성엔지니어링",
+        "피에스케이", "티씨케이", "리노공업", "HPSP", "솔브레인", "동진쎄미켐", "SK스퀘어",
+        "DB하이텍", "네패스", "하나마이크론", "심텍", "대덕전자", "코미코", "월덱스",
+        "케이씨텍", "에프에스티", "유진테크", "비아트론", "제주반도체", "엑시콘", "테크윙",
+        "유니테스트", "해성디에스", "이수페타시스", "삼성전기", "티에스이", "고영",
+        "인텍플러스", "에이팩트", "오킨스전자", "피에스케이홀딩스", "케이씨", "원익QnC",
+        "후성", "에스에프에이", "로체시스템즈", "넥스틴", "브이엠", "와이씨", "파크시스템스",
+        "큐알티", "어보브반도체", "엘오티베큠", "유니셈", "에스티아이", "제우스",
+        "테라세미콘", "케이맥", "탑엔지니어링", "디엔에프", "SKC솔믹스", "레이크머티리얼즈",
+        "동운아나텍", "엘디티", "한양디지텍", "에이디테크놀로지", "에이직랜드",
+    ],
+    "AI/로봇": [
+        "두산로보틱스", "레인보우로보틱스", "유진로봇", "로보스타", "로보티즈", "휴림로봇",
+        "클로봇", "에스피지", "삼익THK", "하이젠알앤엠", "솔트룩스", "셀바스AI",
+        "코난테크놀로지", "이스트소프트", "폴라리스오피스", "네이버", "카카오",
+        "현대오토에버", "오픈엣지테크놀로지", "딥노이드",
+        "뷰노", "제이엘케이", "코어라인소프트", "알체라", "비트맥스", "에이아이비트",
+        "엔에스엔", "한국피아이엠", "마음에이아이",
+    ],
+    "전력/원전/변압기": [
+        "한국전력", "한국전력기술", "한전KPS", "한전산업", "산일전기", "LS ELECTRIC", "LS",
+        "LS에코에너지", "HD현대일렉트릭", "일진전기", "제룡전기", "제룡산업", "서전기전",
+        "광명전기", "대원전선", "가온전선", "대한전선", "세명전기", "두산에너빌리티",
+        "우리기술", "우진", "효성중공업", "일진파워", "보성파워텍", "피앤씨테크", "비에이치아이",
+        "에너토크", "파워넷", "윌링스", "신성이엔지", "SDN", "산돌",
+        "PN풍년", "오르비텍", "한국전자금화",
+    ],
+    "2차전지": [
+        "삼성SDI", "LG에너지솔루션", "SK이노베이션", "POSCO홀딩스", "포스코퓨처엠", "에코프로",
+        "에코프로비엠", "에코프로머티", "엘앤에프", "코스모신소재", "나노신소재", "천보",
+        "대주전자재료", "윤성에프앤씨", "피엔티", "하나기술", "원준", "씨아이에스", "에이프로",
+        "탑머티리얼", "디이엔티", "엠플러스", "필에너지", "금양", "강원에너지", "리튬포어스",
+        "새빗켐", "성일하이텍", "에코앤드림", "더블유씨피", "롯데에너지머티리얼즈",
+        "솔루스첨단소재", "SK아이이테크놀로지", "비츠로셀", "상신이디피", "신흥에스이씨",
+        "삼진엘앤디", "대명에너지", "한농화성", "아모센스",
+    ],
+    "바이오/제약": [
+        "삼성바이오로직스", "셀트리온", "셀트리온제약", "유한양행", "한미약품", "종근당",
+        "대웅제약", "녹십자", "HK이노엔", "JW중외제약", "보령", "동아에스티", "SK바이오팜",
+        "SK바이오사이언스", "알테오젠", "HLB", "HLB생명과학", "에이비엘바이오",
+        "리가켐바이오", "지아이이노베이션", "파마리서치", "휴젤", "메디톡스", "바이오니아",
+        "씨젠", "오스템임플란트", "덴티움", "클래시스", "원텍", "제이시스메디칼", "루트로닉",
+        "루닛", "지씨셀", "메디포스트", "강스템바이오텍", "테라젠이텍스", "마크로젠",
+        "유바이오로직스", "광동제약", "부광약품", "삼천당제약", "경동제약", "환인제약",
+        "한국유나이티드제약", "대화제약", "휴온스", "휴온스글로벌", "인바디", "이오플로우",
+        "한미사이언스", "동국제약", "일동제약", "일양약품", "신풍제약", "이연제약",
+    ],
+    "방산/우주": [
+        "한화에어로스페이스", "한국항공우주", "LIG넥스원", "현대로템", "한화시스템", "휴니드",
+        "빅텍", "제노코", "쎄트렉아이", "컨텍", "인텔리안테크", "아이쓰리시스템", "스페코",
+        "한화", "퍼스텍", "에이피위성", "이오시스템", "한빛레이저",
+    ],
+    "조선/해운": [
+        "HD한국조선해양", "HD현대중공업", "HD현대미포", "삼성중공업", "한화오션", "HJ중공업",
+        "세진중공업", "오리엔탈정공", "태광", "성광벤드", "하이록코리아", "HSD엔진", "HMM",
+        "팬오션", "대한해운", "흥아해운", "KSS해운", "대한조선", "케이조선", "삼강엠앤티",
+        "동방선기", "한국카본", "유수홀딩스", "STX그린로지스", "인터지스",
+    ],
+    "자동차/부품": [
+        "현대차", "기아", "현대모비스", "한국타이어앤테크놀로지", "금호타이어", "넥센타이어",
+        "한온시스템", "HL만도", "현대위아", "에스엘", "서연이화", "화신", "평화정공",
+        "삼보모터스", "유니크", "인지컨트롤스", "우리산업", "대원강업", "현대공업",
+        "KG모빌리티", "성우하이텍", "상신브레이크", "네오오토", "한국단자", "티에이치엔",
+    ],
+    "금융/증권": [
+        "KB금융", "신한지주", "하나금융지주", "우리금융지주", "기업은행", "카카오뱅크",
+        "카카오페이", "삼성증권", "미래에셋증권", "NH투자증권", "한국금융지주", "키움증권",
+        "대신증권", "메리츠금융지주", "삼성생명", "삼성화재", "DB손해보험", "현대해상",
+        "한화생명", "동양생명", "코리안리", "JB금융지주", "BNK금융지주", "DGB금융지주",
+        "아이엠금융지주", "한화손해보험", "롯데손해보험", "흥국화재", "유안타증권",
+        "교보증권", "한양증권", "부국증권", "SK증권", "상상인증권", "다올투자증권",
+    ],
+    "엔터/게임": [
+        "하이브", "SM", "에스엠", "JYP Ent.", "와이지엔터테인먼트", "크래프톤", "엔씨소프트",
+        "넷마블", "펄어비스", "카카오게임즈", "위메이드", "컴투스", "데브시스터즈", "시프트업",
+        "네오위즈", "웹젠", "조이시티", "NHN", "SOOP", "CJ ENM", "스튜디오드래곤",
+        "콘텐트리중앙", "쇼박스", "키이스트", "초록뱀미디어", "팬엔터테인먼트", "에이스토리",
+        "삼화네트웍스", "와이랩", "대원미디어", "넥슨게임즈", "엔씨", "KG스튜디오",
+        "스튜디오미르", "에이에스이", "골프존", "아이톡시",
+    ],
+    "화장품/미용": [
+        "아모레퍼시픽", "아모레G", "LG생활건강", "한국콜마", "코스맥스", "실리콘투", "브이티",
+        "클리오", "에이블씨엔씨", "토니모리", "잇츠한불", "코스메카코리아", "펌텍코리아",
+        "연우", "네오팜", "더마팩토리", "에스에프씨", "에이치와이씨", "코스온", "제닉",
+        "라파스", "한국화장품", "한국화장품제조", "미용기기", "비올", "레이저쎌", "하이로닉",
+    ],
+    "IT/소프트웨어/보안": [
+        "삼성에스디에스", "LG씨엔에스", "더존비즈온", "안랩", "이글루코퍼레이션", "지니언스",
+        "드림시큐리티", "라온시큐어", "파수", "마크애니", "한글과컴퓨터", "가비아",
+        "NHN KCP", "KG모빌리언스", "다날", "갤럭시아머니트리", "웹케시", "헥토파이낸셜",
+        "한국정보인증", "아이티센", "신세계아이앤씨", "롯데이노베이트", "포스코DX",
+        "현대엠엔소프트", "비트컴퓨터", "유라클", "엑셈", "모아데이타", "데이터스트림즈",
+    ],
+    "건설/기계": [
+        "현대건설", "삼성물산", "대우건설", "GS건설", "DL이앤씨", "계룡건설", "금호건설",
+        "태영건설", "아이에스동서", "두산밥캣", "HD현대건설기계", "HD현대사이트솔루션",
+        "현대엘리베이터", "SFA", "대동", "한국종합기술", "동성애드", "서희건설", "코오롱글로벌",
+        "HLB이엔지", "한샘", "동부건설", "신세계건설", "이화공영",
+    ],
+    "화학/에너지": [
+        "LG화학", "롯데케미칼", "한화솔루션", "SK", "S-Oil", "GS", "금호석유화학", "효성",
+        "코오롱인더", "태광산업", "대한유화", "이수화학", "국도화학", "SKC", "롯데정밀화학",
+        "한솔케미칼", "미원상사", "노루홀딩스", "SK가스", "E1", "한국가스공사", "한국석유",
+        "극동유화", "중앙에너비스", "흥구석유",
+    ],
+    "철강/원자재": [
+        "현대제철", "동국제강", "고려아연", "풍산", "영풍", "KG스틸", "세아베스틸",
+        "휴스틸", "포스코스틸리온", "동국산업", "한국주강", "태웅", "평산", "서원",
+        "삼현철강", "대창", "풍강", "NI스틸", "문배철강",
+    ],
+    "유통/식품/생활": [
+        "이마트", "롯데쇼핑", "신세계", "현대백화점", "GS리테일", "BGF리테일", "CJ제일제당",
+        "대상", "오리온", "농심", "삼양식품", "하이트진로", "롯데웰픽", "빙그레", "매일유업",
+        "SPC삼립", "애경산업", "크라운제과", "롯데칠성", "동서", "남양유업", "보락",
+        "조흥", "사조대림", "사조산업", "한성기업", "동원F&B", "동원수산", "CJ씨푸드",
+    ],
+}
+
+# 업종명(ka10099 `upName`) → 테마. 사전에 없는 종목의 마지막 그물.
+INDUSTRY_THEME = [
+    ("반도체", "반도체/HBM"),
+    ("디스플레이", "반도체/HBM"),
+    ("전자장비와부품", "반도체/HBM"),
+    ("전기제품", "전력/원전/변압기"),
+    ("전기장비", "전력/원전/변압기"),
+    ("에너지장비및서비스", "화학/에너지"),
+    ("제약", "바이오/제약"),
+    ("생물공학", "바이오/제약"),
+    ("의료기기", "바이오/제약"),
+    ("건강관리", "바이오/제약"),
+    ("화장품", "화장품/미용"),
+    ("개인용품", "화장품/미용"),
+    ("소프트웨어", "IT/소프트웨어/보안"),
+    ("IT서비스", "IT/소프트웨어/보안"),
+    ("통신장비", "IT/소프트웨어/보안"),
+    ("핸드셋", "IT/소프트웨어/보안"),
+    ("컴퓨터와주변기기", "IT/소프트웨어/보안"),
+    ("게임", "엔터/게임"),
+    ("방송과엔터테인먼트", "엔터/게임"),
+    ("광고", "엔터/게임"),
+    ("은행", "금융/증권"),
+    ("증권", "금융/증권"),
+    ("보험", "금융/증권"),
+    ("카드", "금융/증권"),
+    ("기타금융", "금융/증권"),
+    ("자동차", "자동차/부품"),
+    ("자동차부품", "자동차/부품"),
+    ("타이어", "자동차/부품"),
+    ("조선", "조선/해운"),
+    ("해운", "조선/해운"),
+    ("운송", "조선/해운"),
+    ("항공화물", "조선/해운"),
+    ("건설", "건설/기계"),
+    ("건축자재", "건설/기계"),
+    ("기계", "건설/기계"),
+    ("화학", "화학/에너지"),
+    ("석유와가스", "화학/에너지"),
+    ("포장재", "화학/에너지"),
+    ("철강", "철강/원자재"),
+    ("비철금속", "철강/원자재"),
+    ("식품", "유통/식품/생활"),
+    ("음료", "유통/식품/생활"),
+    ("유통", "유통/식품/생활"),
+    ("생활용품", "유통/식품/생활"),
+    ("우주항공", "방산/우주"),
+]
+
+OTHER = "기타"
+_EXTRA_THEMES = ("가전/전자", "통신/인터넷")
+ALL_THEMES = list(THEME_STOCKS) + list(_EXTRA_THEMES) + [OTHER]
+
+# 이름 → 테마 (앞의 테마가 이긴다)
+NAME_THEME = {}
+for _theme, _names in THEME_STOCKS.items():
+    for _nm in _names:
+        NAME_THEME.setdefault(_nm, _theme)
+
+# 테마 ≒ 종목명에 이 단어가 들어가면 그 테마 (사전에 없는 새 종목 구제)
+NAME_HINTS = (
+    ("반도체", "반도체/HBM"), ("로보", "AI/로봇"), ("전선", "전력/원전/변압기"),
+    ("전기", "전력/원전/변압기"), ("원자력", "전력/원전/변압기"), ("바이오", "바이오/제약"),
+    ("제약", "바이오/제약"), ("화장품", "화장품/미용"), ("게임", "엔터/게임"),
+    ("엔터", "엔터/게임"), ("증권", "금융/증권"), ("은행", "금융/증권"),
+    ("보험", "금융/증권"), ("건설", "건설/기계"), ("중공업", "건설/기계"),
+    ("조선", "조선/해운"), ("해운", "조선/해운"), ("화학", "화학/에너지"),
+    ("에너지", "화학/에너지"), ("철강", "철강/원자재"), ("식품", "유통/식품/생활"),
+    ("소프트", "IT/소프트웨어/보안"), ("시스템", "IT/소프트웨어/보안"),
+)
+
+# 우선주 — 이름이 `우`·`2우B`·`3우C` 로 끝난다(ETF·스팩은 kiwoom.is_non_stock_name 이 잡는다)
+_PREF_RE = re.compile(r"(?:\d)?우(?:B|C)?$")
+
+
+# ================================================================== 기본 도구
+_DATA_DIR = ""
+
+
+def set_data_dir(path):
+    """서버가 자기 DATA_DIR 을 넘긴다(환경변수·기본 경로보다 우선)."""
+    global _DATA_DIR
+    _DATA_DIR = str(path or "")
+
+
+def _data_dir():
+    if _DATA_DIR:
+        return _DATA_DIR
+    return os.environ.get("DATA_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "data")
+
+
+def leaders_dir():
+    p = os.path.join(_data_dir(), "leaders")
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _month_path(month):
+    return os.path.join(leaders_dir(), f"{month}.json")
+
+
+def _now():
+    return dt.datetime.now(KST)
+
+
+def _today_str(now=None):
+    return (now or _now()).strftime("%Y-%m-%d")
+
+
+def _month_str(day=None):
+    return (day or _now().strftime("%Y-%m-%d"))[:7]
+
+
+def _px(v):
+    """키움 가격 문자열 → 양수 float. `+12,300` · `-188800` 모두 절댓값."""
+    n = kiwoom.num(v)
+    return abs(n) if n is not None else None
+
+
+def _r(v, nd=2):
+    return None if v is None else round(float(v), nd)
+
+
+def theme_of(name, industry=""):
+    """종목명(없으면 업종명) → 테마. 사전 → 이름 힌트 → 업종 순서로 본다."""
+    nm = str(name or "").strip()
+    if nm in NAME_THEME:
+        return NAME_THEME[nm]
+    for key, theme in NAME_HINTS:
+        if key in nm:
+            return theme
+    ind = str(industry or "").strip()
+    if ind:
+        for key, theme in INDUSTRY_THEME:
+            if key in ind:
+                return theme
+    return OTHER
+
+
+def is_preferred(name):
+    """우선주인가 — `삼성전자우`·`현대차2우B`·`LG화학우C`."""
+    s = str(name or "").strip()
+    return bool(s) and bool(_PREF_RE.search(s))
+
+
+def _blocked2(info):
+    """관리·환기·정지·정리매매 + **투자경고·투자위험**까지 빼야 하는 종목인지.
+
+    `kiwoom.stock_status` 는 투자경고를 '주의'(거래는 가능)로만 표시하는데, 대장주
+    풀에서는 지정 종목이 대장으로 남는 착시를 막으려고 함께 뺀다.
+    """
+    if not isinstance(info, dict):
+        return ""
+    st = kiwoom.stock_status(info)
+    if st.get("blocked"):
+        return st.get("label") or "관리종목"
+    for w in ("투자경고", "투자위험"):
+        if w in (st.get("caution") or []):
+            return w
+    return ""
+
+
+# ================================================================== 시세 읽기
+_client_factory = None
+_client_lock = threading.Lock()
+
+
+def set_client_factory(fn):
+    """서버가 `kiwoom_client` 를 넘겨 준다(테스트는 가짜를 넣는다)."""
+    global _client_factory
+    _client_factory = fn
+
+
+def _client():
+    if _client_factory is not None:
+        return _client_factory()
+    with _client_lock:                      # 서버가 안 넘겼으면 서버 것을 빌린다
+        import server                        # noqa: PLC0415 — 순환 import 를 피한다
+        return server.kiwoom_client()
+
+
+_info_cache = {"ts": 0.0, "data": {}}
+
+
+def stock_infos(client, fresh=False):
+    """{code: {name, market, up(업종), state, audit, order_warning, nxt}} — 12시간 캐시."""
+    global _info_cache
+    now = time.time()
+    if not fresh and _info_cache["data"] and now - _info_cache["ts"] < INFO_TTL_S:
+        return _info_cache["data"]
+    data = client.stock_list()
+    if data:
+        _info_cache = {"ts": now, "data": data}
+    return data or _info_cache["data"]
+
+
+def parse_rank_rows(rows):
+    """ka10032 `trde_prica_upper` → [{code,name,price,chg,tv,prev_close,rank}].
+
+    `trde_prica` 단위는 백만원, `cur_prc`·`pred_pre` 는 부호가 붙어 온다.
+    """
+    out, seen = [], set()
+    for x in rows or []:
+        if not isinstance(x, dict):
+            continue
+        code = kiwoom.clean_code(x.get("stk_cd"))
+        if not code or code in seen:
+            continue
+        price = _px(x.get("cur_prc"))
+        pred = kiwoom.num(x.get("pred_pre"))
+        seen.add(code)
+        out.append({
+            "code": code,
+            "name": (str(x.get("stk_nm") or "").strip() or code),
+            "price": price or 0.0,
+            "chg": _r(kiwoom.num(x.get("flu_rt"))),
+            "tv": int(round((kiwoom.num(x.get("trde_prica"), 0.0) or 0.0) * 1_000_000)),
+            "prev_close": (abs(price - pred) if price is not None and pred is not None else None),
+            "rank": kiwoom.num(x.get("now_rank")),
+        })
+    out.sort(key=lambda s: -s["tv"])
+    return out
+
+
+def filter_pool(rows, infos):
+    """위험·비주식·우선주를 걷어 낸다. 돌려주는 종목에는 market·theme·info 가 붙는다."""
+    out = []
+    for s in rows or []:
+        info = (infos or {}).get(s["code"]) or {}
+        name = s.get("name") or info.get("name") or s["code"]
+        if kiwoom.is_non_stock_name(name):
+            continue
+        if is_preferred(name):
+            continue
+        if info and _blocked2(info):
+            continue
+        market = str(info.get("market") or "").upper()
+        out.append(dict(s, name=name, market=market,
+                        theme=theme_of(name, info.get("up") or info.get("industry") or ""),
+                        nxt=bool(info.get("nxt"))))
+    return out
+
+
+def group_themes(stocks, min_count=MIN_THEME_COUNT):
+    """테마별로 묶어 (테마 그룹, 단독 급등) 으로 나눈다.
+
+    같은 테마가 `min_count` 개 이상 모여야 그룹. `기타`는 테마가 아니므로 단독으로 보낸다.
+    """
+    buckets = {}
+    for s in stocks or []:
+        buckets.setdefault(s.get("theme") or OTHER, []).append(s)
+    groups, solo = {}, []
+    for theme, members in buckets.items():
+        if theme != OTHER and len(members) >= int(min_count):
+            members = sorted(members, key=lambda x: -x["tv"])
+            groups[theme] = members
+        else:
+            solo.extend(members)
+    solo.sort(key=lambda x: -(x.get("chg") or 0))
+    return groups, solo
+
+
+def _bars(client, code, day):
+    """오늘 5분봉(오름차순). 512MB 서버 — 요약만 만들고 원본은 버린다."""
+    rows = client.chart_pages({"stk_cd": f"{code}_AL", "tic_scope": "5",
+                               "upd_stkpc_tp": "1"}, 1)
+    bars = []
+    for x in rows or []:
+        tm = str(x.get("cntr_tm") or "")
+        if len(tm) < 12 or not tm.isdigit() or tm[:8] != day.replace("-", ""):
+            continue
+        o, h, lo, c = (_px(x.get("open_pric")), _px(x.get("high_pric")),
+                       _px(x.get("low_pric")), _px(x.get("cur_prc")))
+        if not o or not h or not lo or not c:
+            continue
+        bars.append({"ts": int(tm[8:12]), "o": o, "h": h, "l": lo, "c": c,
+                     "v": kiwoom.num(x.get("trde_qty"), 0.0) or 0.0})
+    bars.sort(key=lambda b: b["ts"])
+    return bars
+
+
+_intraday = {}
+
+
+def intraday_summary(client, code, day, prev_close, fresh=False):
+    """종목 하나의 '오늘 요약' — 고가·고점 등락·눌림·+3% 첫 돌파 시각.
+
+    반환: {ok, high, high_chg, press, lead(‘HH:MM’), lead_min, cur, bars}
+    실패해도 예외를 올리지 않는다(점수는 중립값으로 계산된다).
+    """
+    key = (code, day)
+    now = time.time()
+    hit = _intraday.get(key)
+    if hit and not fresh and now - hit[0] < INTRADAY_TTL_S:
+        return hit[1]
+    out = {"ok": False, "high": None, "high_chg": None, "press": None,
+           "lead": "", "lead_min": None, "cur": None, "bars": 0}
+    try:
+        bars = _bars(client, code, day)
+    except Exception:                      # noqa: BLE001 — 요약은 실패해도 화면은 뜬다
+        bars = []
+    if bars:
+        high = max(b["h"] for b in bars)
+        cur = bars[-1]["c"]
+        out.update(ok=True, high=round(high, 2), cur=round(cur, 2), bars=len(bars),
+                   press=_r((cur - high) / high * 100.0) if high else None)
+        if prev_close:
+            out["high_chg"] = _r((high - prev_close) / prev_close * 100.0)
+            want = prev_close * 1.03
+            hit_bar = next((b for b in bars if b["c"] >= want), None)
+            if hit_bar is None:
+                hit_bar = next((b for b in bars if b["h"] >= high * 0.999), None)
+            if hit_bar is not None:
+                out["lead"] = "%02d:%02d" % (hit_bar["ts"] // 100, hit_bar["ts"] % 100)
+                out["lead_min"] = (hit_bar["ts"] // 100) * 60 + hit_bar["ts"] % 100
+    if len(_intraday) > 400:               # 오래된 것부터 정리(메모리 보호)
+        for k in sorted(_intraday, key=lambda x: _intraday[x][0])[:120]:
+            _intraday.pop(k, None)
+    _intraday[key] = (now, out)
+    return out
+
+
+def enrich(client, members, day, fresh=False):
+    """테마 구성 종목에 오늘 요약을 붙인다(없으면 None 들)."""
+    for m in members:
+        s = intraday_summary(client, m["code"], day, m.get("prev_close"), fresh=fresh)
+        m["high"] = s["high"]
+        m["high_chg"] = s["high_chg"] if s["high_chg"] is not None else m.get("chg")
+        m["press"] = s["press"]
+        m["lead"] = s["lead"]
+        m["lead_min"] = s["lead_min"]
+        m["intraday"] = s["ok"]
+        if s["cur"]:
+            m["price"] = s["cur"]
+    return members
+
+
+# ================================================================== 점수
+def _clamp(v, lo=0.0, hi=1.0):
+    return max(lo, min(hi, float(v)))
+
+
+def score_members(members):
+    """4기준 가중 점수(0~100) → 점수 내림차순 정렬본.
+
+    · 거래대금 30% — 테마 안 최대 거래대금 대비
+    · 상승률·고점 30% — 당일 등락률 15% + 고점 등락률 15%
+    · 고점 대비 눌림 방어력 25% — 눌림 0%p=만점, -5%p=0점
+    · 선도 시각 15% — 테마에서 가장 먼저 +3%를 뚫은 종목이 만점(모르면 0.5 중립)
+    """
+    ms = list(members or [])
+    if not ms:
+        return []
+    tv_max = max((m.get("tv") or 0) for m in ms) or 1
+    chg_max = max(max(0.0, m.get("chg") or 0.0) for m in ms) or 1
+    high_max = max(max(0.0, m.get("high_chg") or 0.0) for m in ms) or 1
+    leads = [m.get("lead_min") for m in ms if m.get("lead_min") is not None]
+    lead_lo = min(leads) if leads else None
+    lead_hi = max(leads) if leads else None
+    for m in ms:
+        s_tv = _clamp((m.get("tv") or 0) / tv_max)
+        s_rate = 0.5 * _clamp(max(0.0, m.get("chg") or 0.0) / chg_max) \
+            + 0.5 * _clamp(max(0.0, m.get("high_chg") or 0.0) / high_max)
+        press = m.get("press")
+        s_def = 0.5 if press is None else _clamp(1.0 + float(press) / DEF_SPAN)
+        if m.get("lead_min") is None or lead_lo is None or lead_hi == lead_lo:
+            s_lead = 0.5
+        else:
+            s_lead = _clamp(1.0 - (m["lead_min"] - lead_lo) / float(lead_hi - lead_lo))
+        m["s_tv"] = round(s_tv * 100, 1)
+        m["s_rate"] = round(s_rate * 100, 1)
+        m["s_def"] = round(s_def * 100, 1)
+        m["s_lead"] = round(s_lead * 100, 1)
+        m["score"] = round(30 * s_tv + 30 * s_rate + 25 * s_def + 15 * s_lead, 1)
+        m["weak"] = not leader_ok(m)
+    # 1등주 하한을 통과한 종목을 먼저 — 힘 빠진 종목이 대장으로 남지 않게
+    return sorted(ms, key=lambda x: (bool(x.get("weak")), -(x.get("score") or 0)))
+
+
+def leader_ok(m):
+    """1등주 하한 — 고점 대비 큰 이탈(-5%p)이나 +3% 미만이면 대장 자격 없음."""
+    press, chg = m.get("press"), m.get("chg")
+    if press is not None and float(press) <= FLOOR_PRESS:
+        return False
+    if chg is not None and float(chg) < FLOOR_CHG:
+        return False
+    return True
+
+
+def _leader_row(m, rank):
+    return {
+        "rank": rank, "code": m["code"], "name": m.get("name") or m["code"],
+        "market": m.get("market") or "", "theme": m.get("theme") or "",
+        "chg": m.get("chg"), "price": m.get("price"), "tv": m.get("tv"),
+        "high": m.get("high"), "high_chg": m.get("high_chg"),
+        "press": m.get("press"), "lead": m.get("lead") or "",
+        "score": m.get("score"), "weak": bool(m.get("weak")),
+        "parts": {"tv": m.get("s_tv"), "rate": m.get("s_rate"),
+                  "def": m.get("s_def"), "lead": m.get("s_lead")},
+    }
+
+
+# ============================================================== 스냅샷·비교
+def _read_month(month):
+    p = _month_path(month)
+    try:
+        with open(p, encoding="utf-8") as f:
+            doc = json.load(f) or {}
+        if isinstance(doc, dict):
+            doc.setdefault("days", {})
+            doc.setdefault("materials", {})
+            doc.setdefault("month", month)
+            return doc
+    except Exception:                      # noqa: BLE001
+        pass
+    return {"month": month, "days": {}, "materials": {}, "version": 1}
+
+
+def _write_month(month, doc):
+    p = _month_path(month)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, p)
+    return p
+
+
+def prev_day(day):
+    """저장된 스냅샷 중 `day` 바로 앞 거래일(최근 3개월 안에서 찾는다)."""
+    d = dt.date.fromisoformat(day)
+    y, m = d.year, d.month
+    for _back in range(0, 4):
+        doc = _read_month("%04d-%02d" % (y, m))
+        for k in sorted(doc.get("days") or {}, reverse=True):
+            if k < day:
+                return k, doc["days"][k]
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    return "", {}
+
+
+def theme_status(theme, value, count, prev):
+    """전일 스냅샷과 비교 — up2(이틀 연속·증가) / new(신규) / down(감소) / flat."""
+    p = (prev or {}).get("themes") or []
+    hit = next((t for t in p if t.get("name") == theme), None)
+    if hit is None:
+        return "new"
+    try:
+        old_v = float(hit.get("value") or 0)
+    except (TypeError, ValueError):
+        old_v = 0.0
+    if old_v <= 0:
+        return "flat"
+    ratio = float(value or 0) / old_v
+    if ratio >= 1.03:
+        return "up2"
+    if ratio <= 0.97:
+        return "down"
+    return "flat"
+
+
+STATUS_LABEL = {"up2": "이틀 연속·증가", "new": "신규", "down": "감소", "flat": "유지"}
+
+
+def build_themes(groups, prev, materials=None):
+    """테마 그룹 → 화면·저장용 카드 목록(1순위 먼저)."""
+    mats = materials or {}
+    out = []
+    for theme, members in groups.items():
+        ranked = score_members(members)
+        rows = [_leader_row(m, i + 1) for i, m in enumerate(ranked[:LEADERS_KEPT])]
+        value = sum(int(m.get("tv") or 0) for m in members)
+        chgs = [m.get("chg") for m in members if m.get("chg") is not None]
+        kospi = sum(1 for m in members if m.get("market") == "KOSPI")
+        kosdaq = sum(1 for m in members if m.get("market") == "KOSDAQ")
+        status = theme_status(theme, value, len(members), prev)
+        out.append({
+            "name": theme,
+            "status": status,
+            "status_label": STATUS_LABEL.get(status, ""),
+            "value": value,
+            "count": len(members),
+            "kospi": kospi, "kosdaq": kosdaq,
+            "avg_chg": _r(sum(chgs) / len(chgs)) if chgs else None,
+            "material": mats.get(theme) or "",
+            "leaders": rows,
+            "score_avg": _r(sum((r.get("score") or 0) for r in rows) / len(rows)) if rows else None,
+        })
+    tier = {"up2": 0, "new": 1, "flat": 2, "down": 3}
+    out.sort(key=lambda t: (tier.get(t["status"], 9), -(t["value"] or 0)))
+    for i, t in enumerate(out):
+        t["rank"] = i + 1
+        t["tier"] = "1순위" if t["status"] == "up2" else \
+            ("관심" if t["status"] == "new" else ("이탈" if t["status"] == "down" else "유지"))
+    return out
+
+
+def sector_totals(pool):
+    """오늘 강세 종목 전체를 테마별로 합산 — 거래대금·종목 수·코스피/코스닥."""
+    agg = {}
+    for s in pool or []:
+        theme = s.get("theme") or OTHER
+        a = agg.setdefault(theme, {"name": theme, "value": 0, "count": 0,
+                                   "kospi": 0, "kosdaq": 0, "_chg": []})
+        a["value"] += int(s.get("tv") or 0)
+        a["count"] += 1
+        if s.get("market") == "KOSPI":
+            a["kospi"] += 1
+        elif s.get("market") == "KOSDAQ":
+            a["kosdaq"] += 1
+        if s.get("chg") is not None:
+            a["_chg"].append(s["chg"])
+    out = []
+    for a in agg.values():
+        chgs = a.pop("_chg")
+        a["avg_chg"] = _r(sum(chgs) / len(chgs)) if chgs else None
+        a["has_theme"] = a["name"] != OTHER and a["name"] in THEME_STOCKS
+        out.append(a)
+    out.sort(key=lambda x: -x["value"])
+    return out
+
+
+# ================================================================ 계산 본체
+def _fetch_tv(client):
+    rows = client.list_pages(kiwoom.RANK_PATH, kiwoom.TRADING_VALUE_API_ID,
+                             {"mrkt_tp": "000", "mang_stk_incls": "0", "stex_tp": "3"},
+                             kiwoom.TRADING_VALUE_LIST_KEY, 1,
+                             stop=lambda rs: len(rs) >= TV_FETCH)
+    return parse_rank_rows(rows)
+
+
+def _fetch_up3(client):
+    try:
+        return client.top_change_rate(min_rate=UP3_MIN_RATE, max_pages=UP3_MAX_PAGES)
+    except Exception:                      # noqa: BLE001 — 풀은 없어도 대장주는 뜬다
+        return []
+
+
+def compute(market="all", fresh=False, now=None):
+    """오늘의 대장주·테마·섹터 전체 계산(순수하지 않음 — API 를 읽는다)."""
+    now = now or _now()
+    day = now.strftime("%Y-%m-%d")
+    client = _client()
+    infos = stock_infos(client)
+    tv_rows = _fetch_tv(client)
+    up3 = _fetch_up3(client)
+
+    picked = filter_pool(tv_rows, infos)
+    top = picked[:TOP_N]
+    groups, solo = group_themes(top)
+    for members in groups.values():
+        enrich(client, members, day, fresh=fresh)
+
+    prev_key, prev = prev_day(day)
+    doc = _read_month(day[:7])
+    themes = build_themes(groups, prev, doc.get("materials") or {})
+    for t in themes:                       # 🎨 테마 고정 색(달력 배지와 같은 색)
+        t["color"] = theme_color(t["name"])
+
+    # 강세 섹터 집계 풀 = 거래대금 상위 30 + 등락률 +3% 이상(중복은 실거래대금 우선)
+    seen = {s["code"] for s in top}
+    pool = list(top)
+    for r in up3:
+        code = r.get("code")
+        if not code or code in seen:
+            continue
+        info = infos.get(code) or {}
+        name = r.get("name") or info.get("name") or code
+        if kiwoom.is_non_stock_name(name) or is_preferred(name) or code not in infos:
+            continue
+        if _blocked2(info):
+            continue
+        seen.add(code)
+        pool.append({"code": code, "name": name,
+                     "market": str(info.get("market") or "").upper(),
+                     "theme": theme_of(name, info.get("up") or ""),
+                     "chg": r.get("chg"), "tv": int(r.get("tv_est") or 0),
+                     "price": r.get("price"), "est": True})
+    sectors = sector_totals(pool)
+
+    themes_out = _market_view(themes, market)
+    dropped = [{"name": t.get("name"), "value": t.get("value"), "status": t.get("status")}
+               for t in (prev.get("themes") or [])
+               if t.get("name") not in {x["name"] for x in themes}]
+    summary = {
+        "valid_themes": len(themes),
+        "up2": sum(1 for t in themes if t["status"] == "up2"),
+        "new": sum(1 for t in themes if t["status"] == "new"),
+        "theme_value": sum(t["value"] for t in themes),
+        "strong_count": len(pool),
+        "strong_value": sum(s["value"] for s in sectors),
+        "top_theme": themes[0]["name"] if themes else "",
+        "prev_day": prev_key,
+        "market": market,
+    }
+    saved = (doc.get("days") or {}).get(day) or {}
+    return {
+        "ok": True, "date": day, "asof": now.strftime("%H:%M"),
+        "market": market,
+        "summary": summary,
+        "themes": themes_out,
+        "sectors": _sector_view(sectors, market, pool),
+        "solo": [dict(s, theme=s.get("theme") or OTHER) for s in solo],
+        "dropout": dropped,
+        "saved_at": saved.get("saved_at") or "",
+        "saved_by": saved.get("saved_by") or "",
+        "counts": {"top30": len(top), "felt": len(picked), "up3": len(up3), "pool": len(pool)},
+        "_pool": pool,
+    }
+
+
+def _market_view(themes, market):
+    market = (market or "all").upper()
+    if market not in ("KOSPI", "KOSDAQ"):
+        return themes
+    out = []
+    for t in themes:
+        keep = [r for r in t["leaders"] if (r.get("market") or "").upper() == market]
+        if not keep:
+            continue
+        n = t.get("kospi" if market == "KOSPI" else "kosdaq") or len(keep)
+        out.append(dict(t, leaders=keep, count=n))
+    return out
+
+
+def _sector_view(sectors, market, pool):
+    market = (market or "all").upper()
+    if market not in ("KOSPI", "KOSDAQ"):
+        return sectors
+    agg = {}
+    for s in pool:
+        if (s.get("market") or "").upper() != market:
+            continue
+        a = agg.setdefault(s["theme"], {"name": s["theme"], "value": 0, "count": 0,
+                                        "kospi": 0, "kosdaq": 0, "_chg": [],
+                                        "has_theme": s["theme"] in THEME_STOCKS})
+        a["value"] += int(s.get("tv") or 0)
+        a["count"] += 1
+        a["kospi" if market == "KOSPI" else "kosdaq"] += 1
+        if s.get("chg") is not None:
+            a["_chg"].append(s["chg"])
+    out = []
+    for a in agg.values():
+        chgs = a.pop("_chg")
+        a["avg_chg"] = _r(sum(chgs) / len(chgs)) if chgs else None
+        out.append(a)
+    out.sort(key=lambda x: -x["value"])
+    return out
+
+
+# ============================================================== 캐시·작업자
+_cache = {"ts": 0.0, "data": None}
+_worker = {"thread": None, "started": 0.0, "error": ""}
+_lock = threading.Lock()
+
+
+def _ttl(now=None):
+    now = now or _now()
+    return CACHE_TTL_S if 8 <= now.hour < 20 and now.weekday() < 5 else CACHE_TTL_AFTER_S
+
+
+def _worker_alive():
+    th = _worker.get("thread")
+    return bool(th and th.is_alive())
+
+
+def _start_worker(market="all", fresh=False):
+    with _lock:
+        if _worker_alive():
+            return
+        _worker.update(thread=None, error="")
+        th = threading.Thread(target=_worker_run, kwargs={"market": "all", "fresh": fresh},
+                              daemon=True, name="leaders-compute")
+        _worker["thread"] = th
+        _worker["started"] = time.time()
+        th.start()
+
+
+def _worker_run(market="all", fresh=False):
+    global _cache
+    try:
+        data = compute(market="all", fresh=fresh)
+        _cache = {"ts": time.time(), "data": data}
+        _worker["error"] = ""
+    except Exception as e:                  # noqa: BLE001
+        _worker["error"] = f"{type(e).__name__}: {str(e)[:160]}"
+
+
+def today(market="all", fresh=False, wait=False):
+    """오늘 대장주 화면 데이터 — 계산은 뒤에서, 응답은 바로.
+
+    `wait=True` 면 끝날 때까지 기다린다(테스트·15:35 저장용). 화면은 기다리지 않는다.
+    """
+    market = (market or "all").upper()
+    if market not in ("KOSPI", "KOSDAQ"):
+        market = "all"
+    start_scheduler()
+    cached = _cache["data"]
+    fresh_enough = cached and (time.time() - _cache["ts"] < _ttl())
+    if (not cached) or (not fresh_enough) or fresh:
+        _start_worker(fresh=fresh)
+    if wait:
+        deadline = time.time() + 90
+        while _worker_alive() and time.time() < deadline:
+            time.sleep(0.2)
+        cached = _cache["data"]
+    if cached:
+        out = dict(cached)
+        out["market"] = market
+        out["themes"] = _market_view(cached["themes"], market)
+        out["sectors"] = _sector_view(cached["sectors"], market, cached.get("_pool") or [])
+        out["updating"] = _worker_alive()
+        out["cached_age_s"] = int(time.time() - _cache["ts"])
+        out.pop("_pool", None)
+        return out
+    return {"ok": True, "pending": True, "market": market,
+            "error": _worker.get("error") or "",
+            "note": "처음 계산 중이에요 — 거래대금·분봉을 받아오는 데 몇 초 걸립니다"}
+
+
+# ================================================================ 월별 기록
+def _day_record(data, by="manual", morning=None):
+    return {
+        "saved_at": _now().strftime("%H:%M:%S"),
+        "saved_by": by,
+        "summary": data.get("summary") or {},
+        "themes": [{k: v for k, v in t.items() if k not in ("tier",)}
+                   for t in (data.get("themes") or [])],
+        "sectors": (data.get("sectors") or [])[:15],
+        "solo": (data.get("solo") or [])[:10],
+        "dropout": data.get("dropout") or [],
+        "materials": {t["name"]: t["material"] for t in (data.get("themes") or [])
+                      if t.get("material")},
+        "morning": morning,
+    }
+
+
+def save_snapshot(by="manual"):
+    """오늘 계산 결과를 월별 JSON 에 남긴다(15:35 자동·수동 버튼).
+
+    화면 계산이 도는 중이면 그것을 기다려 결과를 재사용한다 — 같은 순간에 분봉·순위를
+    두 번 받지 않도록(키움 유량·512MB 메모리 보호).
+    """
+    data = None
+    if _worker_alive():
+        deadline = time.time() + 60
+        while _worker_alive() and time.time() < deadline:
+            time.sleep(0.2)
+    if _cache["data"] and time.time() - _cache["ts"] < 30:
+        data = _cache["data"]
+    if data is None:
+        data = compute(market="all", fresh=True)
+    day = data["date"]
+    doc = _read_month(day[:7])
+    morning = doc.get("morning_checks", {}).get(day) or None
+    doc["days"][day] = _day_record(data, by=by, morning=morning)
+    _write_month(day[:7], doc)
+    _remember_colors([t["name"] for t in data.get("themes") or []])
+    return {"ok": True, "date": day, "saved_at": doc["days"][day]["saved_at"],
+            "themes": len(data.get("themes") or []), "by": by}
+
+
+def set_material(theme, action, day=None):
+    """테마 재료 유지(keep)/제외(skip)/해제(clear) — 월 파일에 남는다."""
+    theme = str(theme or "").strip()
+    action = str(action or "").strip().lower()
+    if not theme or action not in ("keep", "skip", "clear"):
+        return {"ok": False, "error": "theme·action(keep|skip|clear) 이 필요해요"}
+    day = day or _today_str()
+    doc = _read_month(day[:7])
+    mats = doc.setdefault("materials", {})
+    if action == "clear":
+        mats.pop(theme, None)
+    else:
+        mats[theme] = action
+    _write_month(day[:7], doc)
+    if _cache["data"]:
+        for t in _cache["data"].get("themes") or []:
+            if t["name"] == theme:
+                t["material"] = mats.get(theme) or ""
+    return {"ok": True, "theme": theme, "material": mats.get(theme) or ""}
+
+
+def _colors_path():
+    return os.path.join(leaders_dir(), "colors.json")
+
+
+def _colors():
+    try:
+        with open(_colors_path(), encoding="utf-8") as f:
+            c = json.load(f) or {}
+        return c if isinstance(c, dict) else {}
+    except Exception:                      # noqa: BLE001
+        return {}
+
+
+def _remember_colors(themes):
+    reg = _colors()
+    changed = False
+    for name in themes:
+        if name and name not in reg:
+            reg[name] = len(reg) % len(PALETTE)
+            changed = True
+    if changed:
+        try:
+            with open(_colors_path(), "w", encoding="utf-8") as f:
+                json.dump(reg, f, ensure_ascii=False)
+        except Exception:                  # noqa: BLE001
+            pass
+
+
+def theme_color(theme, reg=None):
+    """테마별 고정 색 — 저장된 번호가 없으면 이름 해시로 고정."""
+    reg = reg if isinstance(reg, dict) else _colors()
+    idx = reg.get(theme)
+    if idx is None:
+        idx = sum(ord(c) for c in str(theme or "")) % len(PALETTE)
+    return PALETTE[int(idx) % len(PALETTE)]
+
+
+def calendar(month=None, day=None):
+    """월간 자금흐름 — 달력 칸마다 그날 1·2위 테마와 합산 거래대금.
+
+    `day` 를 주면 그날 상세(섹터별 유입·대장~3등주)까지 같이 돌려준다.
+    """
+    month = str(month or _month_str())[:7]
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        return {"ok": False, "error": "month 는 YYYY-MM 형식이에요"}
+    doc = _read_month(month)
+    reg = _colors()
+    days, theme_set = {}, set()
+    for day, rec in (doc.get("days") or {}).items():
+        themes = rec.get("themes") or []
+        top2 = [{"name": t.get("name"),
+                 "value": t.get("value") or 0,
+                 "count": t.get("count") or 0,
+                 "color": theme_color(t.get("name"), reg)}
+                for t in themes[:2]]
+        for t in themes:
+            if t.get("name"):
+                theme_set.add(t["name"])
+        days[day] = {
+            "saved_at": rec.get("saved_at") or "",
+            "saved_by": rec.get("saved_by") or "",
+            "themes": top2,
+            "theme_count": len(themes),
+            "value": sum(int(t.get("value") or 0) for t in themes),
+            "strong_count": (rec.get("summary") or {}).get("strong_count"),
+            "top": [{"name": t.get("name"), "value": t.get("value") or 0,
+                     "status": t.get("status") or ""} for t in themes[:4]],
+            "has_morning": bool(rec.get("morning")),
+        }
+    y, m = int(month[:4]), int(month[5:7])
+    prev_m = "%04d-%02d" % ((y, m - 1) if m > 1 else (y - 1, 12))
+    next_m = "%04d-%02d" % ((y, m + 1) if m < 12 else (y + 1, 1))
+    legend = sorted(theme_set, key=lambda n: (reg.get(n, 99), n))[:12]
+    out = {"ok": True, "month": month, "days": days,
+           "prev": prev_m, "next": next_m, "today": _today_str(),
+           "legend": [{"name": n, "color": theme_color(n, reg)} for n in legend]}
+    if day:
+        out["day_detail"] = day_detail(day)
+    return out
+
+
+def day_detail(day):
+    """달력에서 하루를 눌렀을 때 — 그날 섹터별 자금 유입과 대장~3등주."""
+    day = str(day or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return {"ok": False, "error": "day 는 YYYY-MM-DD 형식이에요"}
+    doc = _read_month(day[:7])
+    rec = (doc.get("days") or {}).get(day)
+    if not rec:
+        return {"ok": False, "day": day, "error": "저장된 기록이 없어요"}
+    reg = _colors()
+    themes = rec.get("themes") or []
+    for t in themes:
+        t["color"] = theme_color(t.get("name"), reg)
+    return {"ok": True, "day": day, "saved_at": rec.get("saved_at") or "",
+            "saved_by": rec.get("saved_by") or "", "themes": themes,
+            "sectors": rec.get("sectors") or [], "solo": rec.get("solo") or [],
+            "dropout": rec.get("dropout") or [], "morning": rec.get("morning"),
+            "summary": rec.get("summary") or {}}
+
+
+# ============================================================ 08:40 온도 체크
+_morning = {"ts": 0.0, "data": None}
+
+
+def morning_check(fresh=False):
+    """전일 저장한 상위 테마 1~4등주의 장전 예상체결 온도.
+
+    `ka10001` 은 `exp_cntr_pric`(예상체결가)를 준다 — 8시 40분에는 이 값이 곧 그날의
+    첫 온도다. 종목 수는 상위 테마 3개 × 4등주 = 최대 12개로 묶어 유량을 아낀다.
+    """
+    now = _now()
+    if not fresh and _morning["data"] and time.time() - _morning["ts"] < MORNING_TTL_S:
+        return _morning["data"]
+    day = now.strftime("%Y-%m-%d")
+    prev_key, prev = prev_day(day)
+    if not prev_key:
+        return {"ok": False, "error": "전일 스냅샷이 없어요 — 먼저 15:35 저장이 필요합니다"}
+    themes = (prev.get("themes") or [])[:3]
+    client = _client()
+    out = []
+    for t in themes:
+        rows = []
+        for lead in (t.get("leaders") or [])[:LEADERS_KEPT]:
+            code = lead.get("code")
+            if not code:
+                continue
+            rows.append(_premarket(client, code, lead))
+        chgs = [r["chg"] for r in rows if r.get("chg") is not None]
+        pos = sum(1 for c in chgs if c > 0)
+        avg = round(sum(chgs) / len(chgs), 2) if chgs else None
+        if avg is None:
+            label = "확인 실패"
+        elif pos >= 3 and (avg or 0) >= 2:
+            label = "뜨거움"
+        elif pos >= 2 and (avg or 0) > 0:
+            label = "보통"
+        else:
+            label = "차가움"
+        out.append({"name": t.get("name"), "avg_chg": avg, "positive": pos,
+                    "total": len(chgs), "label": label, "leaders": rows})
+    data = {"ok": True, "base_day": prev_key, "checked_at": now.strftime("%m/%d %H:%M"),
+            "themes": out,
+            "note": "08:40 온도는 장전 예상체결가 기준이에요(ka10001 exp_cntr_pric)"}
+    _morning.update(ts=time.time(), data=data)
+    doc = _read_month(day[:7])
+    doc.setdefault("morning_checks", {})[day] = data
+    try:
+        _write_month(day[:7], doc)
+    except Exception:                      # noqa: BLE001
+        pass
+    return data
+
+
+def _premarket(client, code, lead):
+    """종목 하나의 장전 온도 — 예상체결가(exp_cntr_pric) 우선, 없으면 현재가."""
+    out = {"code": code, "name": lead.get("name") or code,
+           "prev_chg": lead.get("chg"), "chg": None, "price": None, "src": ""}
+    for cd in (f"{code}_AL", code):
+        try:
+            j, _hdr = client.call(kiwoom.STOCK_INFO_PATH, "ka10001", {"stk_cd": cd})
+        except Exception:                  # noqa: BLE001
+            continue
+        if not isinstance(j, dict):
+            continue
+        base = _px(j.get("base_pric"))
+        exp = _px(j.get("exp_cntr_pric"))
+        cur = _px(j.get("cur_prc"))
+        px = exp or cur
+        if not px:
+            continue
+        chg = ((px - base) / base * 100.0) if base else kiwoom.num(j.get("flu_rt"))
+        out.update(price=round(px, 2), chg=_r(chg), src="예상체결" if exp else "현재가")
+        return out
+    return out
+
+
+# ================================================================== 스케줄러
+_sched = {"thread": None, "auto_day": ""}
+
+
+def start_scheduler():
+    """평일 15:35 자동 저장 — 한 번만 뜨는 가벼운 감시 스레드."""
+    with _lock:
+        th = _sched.get("thread")
+        if th and th.is_alive():
+            return False
+        th = threading.Thread(target=_sched_loop, daemon=True, name="leaders-1535")
+        _sched["thread"] = th
+        th.start()
+        return True
+
+
+def _sched_loop():
+    while True:
+        try:
+            now = _now()
+            if now.weekday() < 5 and _sched.get("auto_day") != now.strftime("%Y-%m-%d"):
+                hm = now.hour * 60 + now.minute
+                if 15 * 60 + 35 <= hm <= 15 * 60 + 45:
+                    res = save_snapshot(by="auto")
+                    _sched["auto_day"] = now.strftime("%Y-%m-%d")
+                    print(f"[leaders] 15:35 자동 저장 {res.get('date')} "
+                          f"테마 {res.get('themes')}개", flush=True)
+        except Exception as e:             # noqa: BLE001
+            print(f"[leaders] 자동 저장 실패: {e}", flush=True)
+        time.sleep(20)

@@ -387,6 +387,26 @@ def test_config_api_get_and_post():
     print("  ✓ /api/trader/config GET·POST — 프리셋·설정·trail 별칭 저장")
 
 
+def test_midday_chips_in_ui():
+    """🕛 12:30 차단 ↔ ☀️ 종일 매수 칩 — 화면·저장 연결(2026-12-14 요청).
+
+    칩을 누르면 `#tSkipMid` 체크가 바뀌고 그 값이 `skip_midday` 로 저장되어야 한다.
+    (브라우저 없이 HTML·JS 배선만 검사한다 — 동작은 로컬 서버로 확인했다)
+    """
+    import os
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "static", "index.html")
+    html = open(p, encoding="utf-8").read()
+    assert 'id="tmidchips"' in html
+    assert 'data-mid="block"' in html and 'data-mid="all"' in html
+    assert "🕛 12:30 차단" in html and "☀️ 종일 매수" in html
+    assert "function tMidSet" in html and "function tMidChips" in html
+    assert 'skip_midday: !!$("tSkipMid").checked' in html
+    assert 'id="tSkipMid"' in html                    # 기존 토글은 그대로
+    assert "오후장 매수 원할 땐 ☀️ 종일 매수" in html   # C12 카드 안내
+    print("  ✓ 🕛 12:30 차단 / ☀️ 종일 매수 칩 — 토글·저장·C12 안내 연결")
+
+
 if __name__ == "__main__":
     for fn in (test_defaults_stay_compatible, test_trail_aliases_read_and_write,
                test_pair_budget_selection, test_buy_quantity_uses_pair_budget,
@@ -394,7 +414,8 @@ if __name__ == "__main__":
                test_skip_midday_keeps_stop_loss_and_exits, test_skip_midday_off_by_default,
                test_c12_trail_six_percent_drives_exits,
                test_c12_and_default_presets, test_apply_preset_keeps_running_and_uses_new_values,
-               test_old_config_file_loads_without_breaking, test_config_api_get_and_post):
+               test_old_config_file_loads_without_breaking, test_config_api_get_and_post,
+               test_midday_chips_in_ui):
         print(fn.__name__)
         fn()
     print("C12 프리셋 테스트 통과")

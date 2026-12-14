@@ -34,6 +34,7 @@ import auth
 import backtest
 import engine
 import kiwoom
+import leaders
 import monitor
 import trader
 import ultra_bt
@@ -53,6 +54,8 @@ TF_IDX = {lab: i for i, (_k, lab, _h, _l) in enumerate(engine.TF_SPECS)}
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(HERE, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 auth.set_data_dir(DATA_DIR)          # 🔐 입장 잠금 상태 파일(data/auth.json) 위치
+leaders.set_data_dir(DATA_DIR)       # 👑 대장주 월별 기록(data/leaders/YYYY-MM.json)
+leaders.set_client_factory(lambda: kiwoom_client())   # 호출 시점에 키움 클라이언트를 받는다
 DB_PATH = os.path.join(DATA_DIR, "scanner.db")
 UNIV_PATH = os.path.join(DATA_DIR, "universe.json")
 UP3_PATH = os.path.join(DATA_DIR, "up3.json")
@@ -2409,6 +2412,72 @@ def api_trader_reset_paper():
     return jsonify(snap)
 
 
+# ================================================================= 👑 대장주
+#  거래대금 상위에서 테마 대장·2·3등주를 가리고(관찰용), 매일 15:35 요약만 월별 JSON 에
+#  남긴다(data/leaders/YYYY-MM.json). 매수 규칙(trader·engine)은 건드리지 않는다.
+@app.get("/api/leaders/today")
+def api_leaders_today():
+    """오늘 대장주·테마·전체 섹터 현황.
+
+    계산은 뒤 스레드에서 하고 응답은 바로 (pending) — 화면이 몇 초 기다리지 않게.
+    market=all|KOSPI|KOSDAQ · fresh=1 이면 60초 캐시를 건너뛴다(수동 새로고침).
+    """
+    market = (request.args.get("market") or "all").strip().upper()
+    fresh = (request.args.get("fresh") or "").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        return jsonify(leaders.today(market=market, fresh=fresh))
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("leaders today 실패: %s", e)
+        return jsonify(ok=False, error=f"대장주 계산 실패: {str(e)[:160]}"), 200
+
+
+@app.get("/api/leaders/calendar")
+def api_leaders_calendar():
+    """월간 자금흐름 캘린더 — `month=YYYY-MM` (없으면 이번 달), `day=YYYY-MM-DD` 면 상세 포함."""
+    try:
+        out = leaders.calendar(request.args.get("month"), request.args.get("day"))
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("leaders calendar 실패: %s", e)
+        return jsonify(ok=False, error=f"달력을 읽지 못했어요: {str(e)[:160]}"), 200
+    return jsonify(out), (200 if out.get("ok") else 400)
+
+
+@app.post("/api/leaders/snapshot")
+def api_leaders_snapshot():
+    """💾 오늘 스냅샷을 지금 저장(자동은 평일 15:35).
+
+    저장만 하는 기록 작업이라 실전 PIN 은 묻지 않는다 — 앱 잠금(세션)은 기존 정책 그대로.
+    """
+    _need_session()
+    try:
+        out = leaders.save_snapshot(by="manual")
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("leaders snapshot 실패: %s", e)
+        return jsonify(ok=False, error=f"저장하지 못했어요: {str(e)[:160]}"), 200
+    return jsonify(out)
+
+
+@app.post("/api/leaders/material")
+def api_leaders_material():
+    """테마 재료 유지/제외 토글 — {theme, action: keep|skip|clear}."""
+    _need_session()
+    body = request.get_json(silent=True) or {}
+    out = leaders.set_material(body.get("theme"), body.get("action"), body.get("day"))
+    return jsonify(out), (200 if out.get("ok") else 400)
+
+
+@app.get("/api/leaders/morning-check")
+def api_leaders_morning():
+    """🌡️ 08:40 예상체결 온도 — 전일 저장한 상위 테마 1~4등주만 본다."""
+    fresh = (request.args.get("fresh") or "").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        out = leaders.morning_check(fresh=fresh)
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("leaders morning 실패: %s", e)
+        return jsonify(ok=False, error=f"온도를 읽지 못했어요: {str(e)[:160]}"), 200
+    return jsonify(out), 200
+
+
 # ================================================================= 🔐 입장 잠금 (비밀번호 + 지문)
 #  잠금이 켜져 있으면(기본값) 세션 쿠키가 없는 /api/* 는 모두 401 이다.
 #  잠금 화면에서는 앱 HTML·계좌 잔고·종목 목록이 응답에 전혀 담기지 않는다.
@@ -2735,4 +2804,5 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT") or 80)
     app.logger.info("짝선 레이더 서버 :%s (DATA_DIR=%s)", port, DATA_DIR)
     threading.Thread(target=_warm_cache, daemon=True, name="warm-cache").start()
+    leaders.start_scheduler()          # 👑 평일 15:35 자동 스냅샷
     app.run(host="0.0.0.0", port=port, threaded=True, debug=False, use_reloader=False)

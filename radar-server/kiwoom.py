@@ -247,6 +247,8 @@ def parse_stock_list(rows):
             "audit": str(x.get("auditInfo") or "").strip(),
             "order_warning": str(x.get("orderWarning") or "").strip(),
             "nxt": str(x.get("nxtEnable") or "").strip().upper() == "Y",
+            # 👑 대장주 — 업종명(사전에 없는 종목의 테마 fallback)
+            "up": str(x.get("upName") or "").strip(),
         }
     return out
 
