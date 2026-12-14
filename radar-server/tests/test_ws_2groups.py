@@ -384,9 +384,10 @@ def test_monitor_reports_200_and_groups():
     assert d["ws_groups"] == {"1": 100, "2": 100}, d["ws_groups"]
     assert d["ws_pool_market"] == {"KOSPI": 100, "KOSDAQ": 100}, d["ws_pool_market"]
     assert d["trader"]["pool_size"] == 200 and d["trader"]["pool_mode"] == "market"
-    assert d["version"] == monitor.APP_VERSION == "2026-12-14.9", d["version"]
+    assert d["version"] == monitor.APP_VERSION, d["version"]
+    assert tuple(int(x) for x in d["version"].replace("-", ".").split(".")) >= (2026, 12, 14, 10), d["version"]
     trader._ws_feed_obj = None
-    print("  ✓ /api/monitor — ws_subscribed·ws_pool·ws_groups 200 · version 2026-12-14.9")
+    print("  ✓ /api/monitor — ws_subscribed·ws_pool·ws_groups 200 · version %s" % d["version"])
 
 
 # --------------------------------------------------------------- 8) 화면

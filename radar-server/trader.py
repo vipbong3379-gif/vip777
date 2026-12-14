@@ -2840,17 +2840,121 @@ def _ws_preload(initial=False):
     return f.loaded()
 
 
+# ----------------------------- 정시 풀 새로고침 슬롯 (평일 08:01 · 09:01)
+WS_SLOTS = ("08:01", "09:01")      # 장 시작 전후 — 밤새 켜 두어도 새날 순위를 제때 받는다
+WS_POOL_INTERVAL_S = 600.0         # 기존 10분 간격
+WS_POOL_RETRY_S = 60.0             # 프리로드를 하나도 못 채웠을 때 재시도
+WS_SLOT_GRACE_S = 300.0            # 조금 늦게 깨어났어도 이 안이면 그 슬롯을 돌린다
+_ws_slots_done = set()             # 오늘 이미 돌린 슬롯("YYYY-MM-DD HH:MM") — 하루 한 번
+
+
+def ws_slot_time(now, hhmm):
+    """`now` 가 속한 날의 슬롯 시각 — 시간대(tz)는 `now` 그대로 쓴다."""
+    h, m = (int(x) for x in str(hhmm).split(":"))
+    return now.replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def ws_slot_key(now, hhmm):
+    """중복 실행 방지 키 — 날짜까지 붙여 하루가 지나면 그 슬롯은 다시 열린다."""
+    return "%s %s" % (now.strftime("%Y-%m-%d"), hhmm)
+
+
+def ws_prune_slots(last_slots, now=None):
+    """지난 날짜 키를 버린다 — 슬롯‘하루 한 번’을 날짜 단위로 본다."""
+    now = now or _now()
+    today = now.strftime("%Y-%m-%d")
+    for k in [k for k in last_slots if not str(k).startswith(today)]:
+        last_slots.discard(k)
+    return last_slots
+
+
+def ws_mark_passed(last_slots, now=None):
+    """방금 돈 풀 갱신이 슬롯 시각을 지나 끝났으면 그 슬롯은 채운 것으로 본다.
+
+    예) 07:59 부팅 → 10분 간격이 **정확히 08:01:00** 에 깨는 날에도 새로고침은 한 번만.
+    (부팅 직후 프리로드는 여기서 세지 않는다 — 그게 08:01 을 거쳐 끝나면 슬롯을 따로 챙긴다)
+    """
+    now = now or _now()
+    if now.weekday() >= 5:
+        return last_slots
+    for hhmm in WS_SLOTS:
+        if ws_slot_time(now, hhmm) <= now:
+            last_slots.add(ws_slot_key(now, hhmm))
+    return last_slots
+
+
+def ws_due_slot(now=None, last_slots=()):
+    """지금 돌려야 할 슬롯 이름 — 평일 · 슬롯 시각을 지남(유예 안) · 오늘 아직 안 돌았음.
+
+    주말(토·일)은 슬롯을 적용하지 않는다. 유예(`WS_SLOT_GRACE_S`)를 두는 이유는
+    200종목 프리로드가 슬롯 시각을 걸쳐 돌 때 조금 늦게 깨어나도 그 슬롯을 챙기기 위해서다.
+    """
+    now = now or _now()
+    if now.weekday() >= 5:                        # 토·일은 슬롯 없음
+        return None
+    done = set(last_slots or ())
+    for hhmm in WS_SLOTS:
+        t = ws_slot_time(now, hhmm)
+        if now < t:                               # 아직 오지 않은 슬롯
+            continue
+        if (now - t).total_seconds() > WS_SLOT_GRACE_S:
+            continue                              # 많이 지난 슬롯은 건너뛴다(따라잡기 없음)
+        if ws_slot_key(now, hhmm) in done:
+            continue                              # 오늘 이미 돌았다
+        return hhmm
+    return None
+
+
+def ws_seconds_to_next_slot(now=None):
+    """다음 슬롯까지 남은 초 — 오늘 남은 슬롯, 없으면 다음 평일(금요일 밤 → 월요일 08:01)."""
+    now = now or _now()
+    for i in range(8):                            # 오늘부터 일주일 안에 반드시 하나 있다
+        day = now + dt.timedelta(days=i)
+        if day.weekday() >= 5:                    # 토·일 skip
+            continue
+        for hhmm in WS_SLOTS:
+            t = ws_slot_time(day, hhmm)
+            if t > now:
+                return (t - now).total_seconds()
+    return None
+
+
+def ws_next_wait(now=None, loaded=True):
+    """다음 깨어날 때까지 — 10분 간격(못 채웠으면 1분)과 다음 정시 슬롯 중 **더 빠른** 쪽."""
+    now = now or _now()
+    base = WS_POOL_INTERVAL_S if loaded else WS_POOL_RETRY_S
+    left = ws_seconds_to_next_slot(now)
+    wait = base if left is None else min(base, left)
+    return max(0.05, float(wait))                 # 0 이면 쉬지 않고 도는 셈이라 바닥을 둔다
+
+
 def _ws_boot_loop():
-    """프리로드 → 10분마다 풀(거래대금 상위)만 갱신. 새 종목만 과거 봉을 받는다."""
+    """프리로드 → 10분마다, 그리고 평일 08:01·09:01 정시에 풀(거래대금 상위)만 갱신.
+
+    예전에는 무조건 10분을 기다려, 07:59 에 프리로드하면 08:09 에야 새날 순위를 받았다.
+    지금은 **다음 정시 슬롯까지 남은 시간이 10분보다 짧으면 그때 깨어나** 바로 반영하고,
+    각 슬롯은 날짜별로 한 번만 돈다(`_ws_slots_done`). 이미 받아 둔 종목은 `_ws_preload()` 가
+    건너뛰므로 감시가 끊기지 않고 새로 순위에 든 종목만 과거 봉을 받는다.
+    """
     try:
         loaded = _ws_preload(initial=True)
         while True:
+            now = _now()
+            ws_prune_slots(_ws_slots_done, now)
+            slot = ws_due_slot(now, _ws_slots_done)
+            if slot:
+                _ws_slots_done.add(ws_slot_key(now, slot))   # 다시 돌지 않게 먼저 찍는다
+                if _stop_evt.is_set() or not _state()["enabled"]:
+                    break
+                loaded = _ws_preload(initial=False)          # 새 순위만 받아 즉시 반영
+                continue
             # 하나도 못 채웠으면 1분 뒤 다시 (키움 일시 오류·장 시작 직후 대비)
-            if _stop_evt.wait(600.0 if loaded else 60.0):
+            if _stop_evt.wait(ws_next_wait(now, loaded)):
                 break
             if not _state()["enabled"]:
                 break
             loaded = _ws_preload(initial=False)
+            ws_mark_passed(_ws_slots_done, _now())   # 방금 갱신이 슬롯 시각을 지났으면 그 슬롯은 채운 것
     except Exception as e:  # noqa: BLE001
         with _ws_lock:
             _ws_state["error"] = "프리로드 오류: " + str(e)[:110]

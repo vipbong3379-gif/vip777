@@ -87,6 +87,11 @@ def test_header_logo_follows_switch():
     print("  ✓ 헤더 로고 — 감시 중 색·속도 연동")
 
 
+def _ver_tuple(v):
+    """'2026-12-14.10' → (2026, 12, 14, 10) — 문자열 비교로는 .10 이 .9 보다 작아진다."""
+    return tuple(int(x) for x in str(v).replace("-", ".").split("."))
+
+
 def test_cache_and_version_bumped():
     """화면을 고쳤으니 폰의 옛 화면이 남지 않게 캐시·버전을 올린다."""
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
@@ -96,8 +101,8 @@ def test_cache_and_version_bumped():
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
     v = re.search(r'APP_VERSION = "([\d.\-]+)"', mon)
-    assert v and v.group(1) >= "2026-12-14.9", v and v.group(1)
-    print("  ✓ sw v18 · 2026-12-14.9")
+    assert v and _ver_tuple(v.group(1)) >= (2026, 12, 14, 10), v and v.group(1)
+    print("  ✓ sw v18 · 2026-12-14.10")
 
 
 if __name__ == "__main__":
