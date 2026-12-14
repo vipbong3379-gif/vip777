@@ -2553,7 +2553,12 @@ def api_leaders_today():
 
 @app.get("/api/leaders/calendar")
 def api_leaders_calendar():
-    """월간 자금흐름 캘린더 — `month=YYYY-MM` (없으면 이번 달), `day=YYYY-MM-DD` 면 상세 포함."""
+    """월간 자금흐름 캘린더 — `month=YYYY-MM` (없으면 이번 달), `day=YYYY-MM-DD` 면 상세 포함.
+
+    날짜 칸에는 그날 대장 1~3등주의 익일 평균 `d1_avg`(있을 때만 · `d1_n`·`d1_top` 동반),
+    하루 상세에는 종목별 `followup {d1,d2,d3}`(선정일 종가 대비)과 테마 평균 `fu` 가 실린다.
+    미완성 과거 날짜는 응답을 기다리게 하지 않고 뒤 스레드에서 한 번 채운다(`fu_pending`).
+    """
     try:
         out = leaders.calendar(request.args.get("month"), request.args.get("day"))
     except Exception as e:                 # noqa: BLE001
