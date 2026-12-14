@@ -160,6 +160,16 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
   today_pnl_pct, today_pnl_krw, paused, off_reason}` · `recent_errors`(최근 20건 — 미체결 취소·주문 실패·WS
   재연결·예외) · `recent_trades`(최근 20건 — `code`·`name`·`side`·`pair`·`n`·`order_px`·`fill_px`·
   `slip_pct`·`pnl_pct`·`status`·`at`)
+- **`scan_diag`**(2026-12-14 추가·읽기 전용) — 왜 안 샀는지를 한눈에:
+  `today_scanned`(오늘 훑은 건수) · `suppressed`(같은 종목·사유라 로그에서 접은 건수) · `judged_n` ·
+  `passed` · `gates[{why, n}]`(짝선 돌파 없음 / 10↔5·5↔3 미돌파 / 직하위 역배열 / 1·0번팀·하팀 역배열 /
+  15·30·60분 역배열 / 일봉 정배열 / 일봉 바닥지지 / 등락 +3% / 거래대금 3.6억 / 판정 불가 / 기타) ·
+  `near[{code, name, tfs, why, at}]`(돌파 뒤 후속 조건에서 걸린 아까운 종목 최대 5) ·
+  `coverage{loaded, pool, subscribed, judged_5m, judged_10m, judged_total, last_judged_age_s,
+  last_hot_age_s, last_cool_age_s, hot_queue, cool_queue}`(100종목 중 실제로 얼마나 보고 있는지)
+- 같은 진단이 앱 상태(`/api/trader/status` 의 `scan_diag`)에도 실려, 최근 실시간 탐색 로그 위에
+  "최근 5분 N종목 판정 · 준비 N종목 · 주요 탈락 …" 한 줄로 보입니다. 화면 로그는 같은 (종목·결과·사유)를
+  120초에 한 번만 쌓고, `today_scanned`·게이트 통계는 그대로 셉니다(`pass` 는 접지 않음).
 - `commit` 은 `install.sh` 가 `$DATA_DIR/build.json` 에 적어 둔 깃 커밋(없으면 빈값)입니다.
 
 ## 📈 분봉 차트 — 짝 2단 · 120분봉 · ▲ 매수/▼ 청산 마커 · 종목 검색 (2026-12-12 추가, 12-13 120분봉)
