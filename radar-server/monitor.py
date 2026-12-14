@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-14.1"          # 🛠️ 탐색 로그 중복 제거 · 게이트별 탈락·커버리지 진단
+APP_VERSION = "2026-12-14.2"          # ⚡ 방안 C — 거래대금 200에서 '+3% 미만'을 먼저 채운 100슬롯 (+ 탐색 로그 중복 제거·커버리지 진단)
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

@@ -159,8 +159,8 @@ HARD_MAX_BUDGET = 500000
 HARD_MAX_POSITIONS = 10             # 최대 동시 보유 상한(2026-12-11 5 → 10)
 MIN_BUDGET = 10000
 MIN_LOSS_LIMIT = -1000000
-CANDIDATES_N = 100                  # 거래대금 상위 100종목에서 고른다
-CHG_MAX = 3.0                       # 당일 등락 +3% 이상은 이미 오른 종목이라 건너뛴다
+CANDIDATES_N = 100                  # 후보 풀 = 거래대금 200 중 '+3% 미만'을 먼저 채운 100종목(방안 C)
+CHG_MAX = engine.ULTRA_MAX_CHG      # 당일 등락 +3% 이상은 이미 오른 종목이라 건너뛴다(초단타 상한과 같은 값)
 QUOTE_TTL_S = 20                    # 시세 캐시(초)
 LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건수
 
@@ -616,7 +616,7 @@ def reload():
     with _ws_lock:
         _ws_judged.clear()
         _ws_meta.clear()
-        _ws_state.update({"loaded": 0, "pool": 0, "last_pool_at": "", "error": "",
+        _ws_state.update({"loaded": 0, "pool": 0, "pool_cool": 0, "last_pool_at": "", "error": "",
                           "loading": False})
     return _ensure()
 
@@ -1935,7 +1935,7 @@ def _chg_key(c):
 
 
 def _buy_pass(now=None):
-    """거래대금 상위 100 → 등락 +3% 미만 → engine 초단타 안전픽 → 매수."""
+    """거래대금 200 → '+3% 미만' 먼저 100슬롯 → 등락 +3% 미만 → engine 초단타 안전픽 → 매수."""
     now = now or _now()
     s = settings()
     st = _state()
@@ -2420,7 +2420,7 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None):
 #  매수 포착은 1분봉 마감·급등 순간마다 바로 판정한다.
 _ws_feed_obj = None
 _ws_lock = threading.RLock()
-_ws_state = {"loaded": 0, "pool": 0, "last_pool_at": "", "error": "", "loading": False}
+_ws_state = {"loaded": 0, "pool": 0, "pool_cool": 0, "last_pool_at": "", "error": "", "loading": False}
 _ws_meta = {}               # code -> {name, market, chg}
 _ws_prices = {}             # code -> (epoch, price)
 _ws_held = set()            # 지금 보유 중인 코드 (틱마다 손절 감시)
@@ -2482,7 +2482,7 @@ def ws_status():
     st = _state()
     out = {"available": ws_feed.Feed.available(), "state": "off", "connected": False,
            "subscribed": 0, "ticks": 0, "last_tick_at": "", "last_tick_ts": 0.0,
-           "error": "", "loaded": 0, "pool": 0}
+           "error": "", "loaded": 0, "pool": 0, "pool_cool": 0}
     f = _ws_feed_obj
     fs = f.status() if f is not None else {}
     if fs:
@@ -2493,6 +2493,7 @@ def ws_status():
     with _ws_lock:
         out["loaded"] = int(_ws_state.get("loaded") or 0)
         out["pool"] = int(_ws_state.get("pool") or out.get("subscribed") or 0)
+        out["pool_cool"] = int(_ws_state.get("pool_cool") or 0)     # 그중 '+3% 미만'이 몇이었나(방안 C)
         loading = bool(_ws_state.get("loading"))
         if _ws_state.get("error") and not out.get("error"):
             out["error"] = _ws_state["error"]
@@ -2562,6 +2563,27 @@ def _ws_halt():
 
 
 # ------------------------------------------------------------- 후보 풀·프리로드
+def is_cool(chg):
+    """초단타 대상인가 — 당일 등락 **+3% 미만**(`engine.ULTRA_MAX_CHG`).
+
+    등락률을 모르면(`None`) 대상으로 둔다 — 모르는 것을 이유로 종목을 빼지 않는다.
+    """
+    return chg is None or chg < CHG_MAX
+
+
+def cool_first(rows):
+    """'+3% 미만'을 거래대금 순으로 앞에, 나머지(+3% 이상)를 뒤에 — 방안 C 슬롯 배정 순서.
+
+    `server.trader_candidates()` 와 `_ws_pool()` 이 **같은 규칙**을 쓰도록 여기 한 곳에 둔다.
+    슬롯이 '+3% 미만'으로 다 차지 않으면(+3% 미만이 100개보다 적은 날) 남는 자리는
+    뒤에 붙은 +3% 이상 거래대금 상위 종목이 그대로 채운다.
+    """
+    def key(s):
+        chg = _num(s.get("chg"))
+        return (0 if is_cool(chg) else 1, -(_num(s.get("tv")) or 0.0))
+    return sorted(rows, key=key)
+
+
 def _ws_pool():
     """거래대금 상위 후보 — 등락 +3% 미만(초단타 대상)을 앞에, 나머지를 뒤에."""
     rows = []
@@ -2574,12 +2596,10 @@ def _ws_pool():
                      "market": str(c.get("market") or "KOSPI"), "chg": chg,
                      "nxt": c.get("nxt"),
                      "price": _num(c.get("price"))})
-    cool = [r for r in rows if r["chg"] is None or r["chg"] < CHG_MAX]
-    ids = {id(r) for r in cool}
-    hot = [r for r in rows if id(r) not in ids]
-    out = (cool + hot)[:CANDIDATES_N]
+    out = cool_first(rows)[:CANDIDATES_N]
     with _ws_lock:
         _ws_state["pool"] = len(out)
+        _ws_state["pool_cool"] = sum(1 for r in out if is_cool(r["chg"]))
         _ws_state["last_pool_at"] = _now().strftime("%H:%M:%S")
         for r in out:
             m = _ws_meta.setdefault(r["code"], {})

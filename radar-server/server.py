@@ -2221,12 +2221,21 @@ def api_ultra_bt_result():
 
 # ================================================================= 🤖 자동매매
 def trader_candidates():
-    """🤖 자동매매 매수 후보 — 거래대금(키움 ka10032) 상위 100종목."""
+    """🤖 자동매매 매수 후보 — 거래대금 200 중 '+3% 미만'을 먼저 채운 100종목(방안 C).
+
+    **자르기 전에** 당일 등락 `+3% 미만`(`engine.ULTRA_MAX_CHG`)을 거래대금 순으로 앞에 세우고
+    100슬롯을 채운다. 2026-12-14 이전에는 200 → 거래대금 상위 100으로 **먼저 잘라서**
+    100위 안에서 이미 +3% 넘게 올라 살 수 없는 종목이 10:00 평균 31.8 · 15:00 36.0개씩 슬롯을
+    차지해도 101~200위의 눌린 종목은 영원히 들어오지 못했다.
+
+    '+3% 미만'이 100개보다 적은 날은 남는 슬롯을 +3% 이상 거래대금 상위로 채운다(그 종목이
+    눌리면 다시 잡을 수 있으니 손해가 아니다). 보유 종목 우선은 `_ws_desired()` 가 따로 한다.
+    20거래일 시뮬(2026-12-14): 매수 41→49건 · 순손익 +365,225 → +441,938원(+21%).
+    """
     u = get_universe()
     rows = [dict(s) for s in (u.get("stocks") or [])
             if str(s.get("tradable") or "tradable") in ("", "tradable")]
-    rows.sort(key=lambda s: -(s.get("tv") or 0))
-    return rows[:trader.CANDIDATES_N]
+    return trader.cool_first(rows)[:trader.CANDIDATES_N]
 
 
 def _trader_busy():
