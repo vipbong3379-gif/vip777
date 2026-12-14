@@ -447,6 +447,7 @@ _stop_evt = threading.Event()
 
 # 📡 실시간 탐색 현황 — 매수/매도가 없어도 "지금 돌고 있다"가 보이도록
 SCAN_FEED_MAX = 20          # 화면에 내려 줄 최근 스캔 로그 최대 건수
+SCAN_DEDUP_S = 120.0        # 같은 (종목·결과·사유)가 이 안에 또 들어오면 로그에 겹쳐 쓰지 않는다
 _scan = {
     "cycle_no": 0,          # 오늘 몇 번째 탐색 회차인지
     "running": False,       # 지금 종목을 훑는 중인지
@@ -459,6 +460,37 @@ _scan = {
     "today_scanned": 0, "day": "",
 }
 _scan_feed = []             # 최신이 앞 — [{"t","code","name","result","reason"}]
+_scan_feed_seen = {}        # (code, result, reason) -> 화면에 마지막으로 올린 epoch — 중복 접기용
+
+# ================================================ 📊 실시간 판정 진단(읽기 전용)
+#  왜 안 샀는지를 게이트별로 세고, "돌파까지 나왔는데 후속 조건에서 걸린" 종목을 따로 모은다.
+#  매수·판정 주기(WS_HOT_GAP_S·WS_JUDGE_GAP_S·_ws_judged)에는 관여하지 않는다 — 세기만 한다.
+GATE_NO_PAIR = "짝선 돌파 없음"
+GATE_NO_TRIG = "10↔5·5↔3 미돌파"
+GATE_LOW = "직하위 역배열(3선·EMA·장기5)"
+GATE_TEAM = "1·0번팀·하팀 역배열"
+GATE_HTF = "15·30·60분 역배열"
+GATE_DAILY_ALIGN = "일봉 정배열"
+GATE_DAILY_SUP = "일봉 바닥지지"
+GATE_CHG = "등락 +3% 이상"
+GATE_TV = "거래대금 3.6억 미만"
+GATE_NONE = "판정 불가"
+GATE_ETC = "기타"
+GATE_ORDER = (GATE_NO_PAIR, GATE_NO_TRIG, GATE_LOW, GATE_TEAM, GATE_HTF,
+              GATE_DAILY_ALIGN, GATE_DAILY_SUP, GATE_CHG, GATE_TV, GATE_NONE, GATE_ETC)
+NEAR_GATES = frozenset({GATE_LOW, GATE_TEAM, GATE_HTF, GATE_DAILY_ALIGN, GATE_DAILY_SUP})
+NEAR_MAX = 5                # 근접 탈락(아까운 종목) 최대 5종목
+
+_diag = {
+    "day": "",             # 이 통계가 속한 날짜(날이 바뀌면 비운다)
+    "gates": {},            # 사유 -> 건수
+    "near": [],             # 근접 탈락 — 최신이 앞, 최대 NEAR_MAX
+    "judged": {},           # code -> 마지막 판정 epoch (최근 5·10분 커버리지)
+    "judged_n": 0,          # 오늘 판정 횟수(같은 종목 여러 번 포함)
+    "passed": 0,            # 안전픽 통과(매수 시도) 건수
+    "suppressed": 0,        # 중복이라 로그에서 접은 건수
+    "last_judged_ts": 0.0, "last_hot_ts": 0.0, "last_cool_ts": 0.0,
+}
 
 
 def _data_dir():
@@ -579,6 +611,8 @@ def reload():
                       "last_started_at": "", "last_finished_at": "", "last_summary": "",
                       "today_scanned": 0, "day": ""})
         del _scan_feed[:]
+        _scan_feed_seen.clear()
+        _diag_reset_locked("")
     with _ws_lock:
         _ws_judged.clear()
         _ws_meta.clear()
@@ -734,18 +768,152 @@ def _roll_day(now):
             _scan["day"] = day
             _scan["today_scanned"] = 0
             _scan["cycle_no"] = 0
+        _diag_roll_locked()
 
 
 # ================================================================= 📡 실시간 탐색 현황
+def _diag_reset_locked(day=""):
+    """진단 통계를 비운다 — 호출자가 `_lock` 을 쥔 상태에서 부른다."""
+    _diag["day"] = str(day or "")
+    _diag["gates"].clear()
+    _diag["near"].clear()
+    _diag["judged"].clear()
+    _diag["judged_n"] = 0
+    _diag["passed"] = 0
+    _diag["suppressed"] = 0
+
+
+def _diag_roll_locked():
+    """날이 바뀌었으면 어제의 게이트 분포·커버리지를 버린다(호출자가 `_lock` 을 쥔다)."""
+    day = str(_scan.get("day") or "")
+    if _diag.get("day") != day:
+        _diag_reset_locked(day)
+
+
 def _scan_feed_add(code, name, result, reason):
-    """종목 하나를 훑은 결과를 최근 로그에 남긴다(최신이 앞, 최대 SCAN_FEED_MAX건)."""
+    """종목 하나를 훑은 결과를 최근 로그에 남긴다(최신이 앞, 최대 SCAN_FEED_MAX건).
+
+    오늘 몇 번 훑었는지(`today_scanned`)와 화면 로그 삽입을 **분리**한다:
+      · 같은 (종목·결과·사유)가 SCAN_DEDUP_S 안에 또 들어오면 **화면 로그에만** 안 쌓는다
+        (5~12초마다 같은 종목을 다시 보면서 생기는 도배를 막는다).
+      · `today_scanned`·게이트 통계·커버리지는 부른 쪽에서 그대로 센다.
+      · `result == "pass"`(매수 성공)는 접지 않고 항상 남긴다.
+    화면 로그에 실제로 들어갔으면 True, 중복으로 접었으면 False.
+    """
+    res = "pass" if result == "pass" else "skip"
+    txt = str(reason or "")[:80]
+    key = (str(code), res, txt)
+    now_ts = time.time()
     with _lock:
+        _diag_roll_locked()
+        _scan["today_scanned"] = int(_scan.get("today_scanned") or 0) + 1
+        if res != "pass":
+            last = _scan_feed_seen.get(key)
+            if last is not None and (now_ts - float(last)) < SCAN_DEDUP_S:
+                _scan_feed_seen[key] = now_ts
+                _diag["suppressed"] = int(_diag.get("suppressed") or 0) + 1
+                return False
+        _scan_feed_seen[key] = now_ts
+        if len(_scan_feed_seen) > 400:          # 오래된 키는 버린다(메모리 상한)
+            cut = now_ts - SCAN_DEDUP_S * 10
+            for k, ts in list(_scan_feed_seen.items()):
+                if float(ts) < cut:
+                    _scan_feed_seen.pop(k, None)
         _scan_feed.insert(0, {"t": _now().strftime("%H:%M:%S"),
                               "code": str(code), "name": str(name or code),
-                              "result": "pass" if result == "pass" else "skip",
-                              "reason": str(reason or "")[:80]})
+                              "result": res,
+                              "reason": txt})
         del _scan_feed[SCAN_FEED_MAX:]
-        _scan["today_scanned"] = int(_scan.get("today_scanned") or 0) + 1
+        return True
+
+
+def _ws_diag_judged(code, src=None):
+    """실시간 판정 커버리지 — 종목별 마지막 판정 시각. 판정 주기에는 관여하지 않는다."""
+    ts = time.time()
+    with _lock:
+        _diag_roll_locked()
+        _diag["judged"][str(code)] = ts
+        _diag["judged_n"] = int(_diag.get("judged_n") or 0) + 1
+        _diag["last_judged_ts"] = ts
+        if src == "hot":
+            _diag["last_hot_ts"] = ts
+        elif src == "cool":
+            _diag["last_cool_ts"] = ts
+
+
+def _ws_diag_skip(code, name, gate, why, j=None):
+    """게이트 하나에서 탈락한 1건을 세고, 돌파 뒤 후속 조건에서 걸렸으면 근접 탈락에 남긴다."""
+    g = str(gate or GATE_ETC)
+    txt = str(why or "")[:120]
+    with _lock:
+        _diag_roll_locked()
+        _diag["gates"][g] = int(_diag["gates"].get(g) or 0) + 1
+        if g in NEAR_GATES and j is not None:
+            tfs = [str(t) for t in (j.get("tfs") or [])]
+            if any(t in engine.ULTRA_TRIGGER_TFS for t in tfs):
+                near = [e for e in _diag["near"] if str(e.get("code")) != str(code)]
+                near.insert(0, {"code": str(code), "name": str(name or code),
+                                "tfs": tfs, "why": txt,
+                                "at": _now().strftime("%H:%M:%S")})
+                del near[NEAR_MAX:]
+                _diag["near"][:] = near
+
+
+def _ws_diag_pass():
+    with _lock:
+        _diag_roll_locked()
+        _diag["passed"] = int(_diag.get("passed") or 0) + 1
+
+
+def scan_diag_view():
+    """📊 진단 요약(읽기 전용 · 민감정보 없음) — 게이트별 탈락·근접 탈락·커버리지."""
+    now_ts = time.time()
+    with _lock:
+        _diag_roll_locked()
+        gates = {str(k): int(v or 0) for k, v in _diag["gates"].items()}
+        near = [dict(e) for e in _diag["near"]]
+        judged = {str(k): float(v) for k, v in _diag["judged"].items()}
+        judged_n = int(_diag.get("judged_n") or 0)
+        passed = int(_diag.get("passed") or 0)
+        suppressed = int(_diag.get("suppressed") or 0)
+        today_scanned = int(_scan.get("today_scanned") or 0)
+        last_judged = float(_diag.get("last_judged_ts") or 0.0)
+        last_hot = float(_diag.get("last_hot_ts") or 0.0)
+        last_cool = float(_diag.get("last_cool_ts") or 0.0)
+        day = str(_diag.get("day") or "")
+    try:
+        ws = ws_status()
+    except Exception:  # noqa: BLE001
+        ws = {}
+    with _ws_lock:
+        hot_q, cool_q = len(_ws_hot), len(_ws_cool)
+
+    def _age(ts):
+        return round(now_ts - ts, 1) if ts > 0 else None
+
+    return {
+        "day": day,
+        "dedup_s": SCAN_DEDUP_S,
+        "today_scanned": today_scanned,
+        "suppressed": suppressed,
+        "judged_n": judged_n,
+        "passed": passed,
+        "gates": [{"why": g, "n": gates.get(g, 0)} for g in GATE_ORDER],
+        "near": near,
+        "coverage": {
+            "loaded": int((ws or {}).get("loaded") or 0),
+            "pool": int((ws or {}).get("pool") or 0),
+            "subscribed": int((ws or {}).get("subscribed") or 0),
+            "judged_5m": len([c for c, ts in judged.items() if now_ts - ts <= 300]),
+            "judged_10m": len([c for c, ts in judged.items() if now_ts - ts <= 600]),
+            "judged_total": len(judged),
+            "last_judged_age_s": _age(last_judged),
+            "last_hot_age_s": _age(last_hot),
+            "last_cool_age_s": _age(last_cool),
+            "hot_queue": hot_q,
+            "cool_queue": cool_q,
+        },
+    }
 
 
 def _daily_suffix(j):
@@ -762,14 +930,17 @@ def _daily_suffix(j):
     return f" · ⚠️ 전저점이탈 {g:+.1f}%"
 
 
-def _skip_reason(res, j):
-    """⚡ 안전픽이 아닌 이유를 화면에 바로 읽히게 짧게 만든다."""
+def _skip_verdict(res, j):
+    """⚡ 안전픽이 아닌 이유를 (게이트, 화면 문구)로 돌려준다.
+
+    게이트는 `monitor`·`status` 진단의 분포 키다 — 문구는 사람이 읽는 설명.
+    """
     tfs = set(j.get("tfs") or [])
     if not tfs:
-        return "짝선 돌파 없음"
+        return GATE_NO_PAIR, "짝선 돌파 없음"
     trig = [t for t in engine.ULTRA_TRIGGER_TFS if t in tfs]
     if not trig:
-        return "10↔5·5↔3 미돌파"
+        return GATE_NO_TRIG, "10↔5·5↔3 미돌파"
     htf = j.get("htf") or engine.htf_map(res)
     long5_on = bool(settings().get("lower_long5_filter", True))
     if not engine.ultra_trigger_ok(tfs, htf, require_long5=long5_on):
@@ -794,41 +965,47 @@ def _skip_reason(res, j):
             why.append("/".join(ema_bad))
         if l5_bad:
             why.append("/".join(l5_bad) + " (직하위 장기5 미역배열)")
-        return " · ".join(why) or "직하위 배열 판정 불가"
+        return GATE_LOW, (" · ".join(why) or "직하위 배열 판정 불가")
     # 🚀 C12+(2+3+4) 3·4번 — 팀 3선(11·22·55) 역배열
     tr = j.get("team") or {}
     if bool(settings().get("use_team_rev", False)) and not (tr.get("T1") and tr.get("T0")):
         bad = [engine.TEAM_TXT[k] for k in ("T1", "T0") if not tr.get(k)]
-        return " · ".join(bad) + " 3선 역배열 아님 (C12 3번)"
+        return GATE_TEAM, " · ".join(bad) + " 3선 역배열 아님 (C12 3번)"
     if bool(settings().get("use_team_h_rev", False)) and not tr.get("H"):
-        return engine.TEAM_TXT["H"] + " 3선 역배열 아님 (C12 4번)"
+        return GATE_TEAM, engine.TEAM_TXT["H"] + " 3선 역배열 아님 (C12 4번)"
     miss = []
     for key, lab, _h, _l in engine.TF_SPECS:
         if lab in engine.ULTRA_HTF_TFS and (res.get(key) or {}).get("htf_align") != engine.ALIGN_REV:
             miss.append({"15_10": "15", "30_15": "30", "60_30": "60"}.get(lab, lab))
     if miss:
-        return "·".join(miss) + "분 역배열 아님"
+        return GATE_HTF, "·".join(miss) + "분 역배열 아님"
     daily = res.get("daily_align")
     if daily not in (engine.ALIGN_REV, engine.ALIGN_MIX):
-        return "일봉 정배열" if daily == engine.ALIGN_FWD else "일봉 배열 판정 불가"
+        return GATE_DAILY_ALIGN, ("일봉 정배열" if daily == engine.ALIGN_FWD
+                                  else "일봉 배열 판정 불가")
     if bool(settings().get("require_daily_support", True)):
         gap = j.get("daily_gap") if j else res.get("daily_gap_pct")
         if gap is None:
-            return "🛡️ 일봉 60봉 부족(바닥지지 판정 불가)"
+            return GATE_DAILY_SUP, "🛡️ 일봉 60봉 부족(바닥지지 판정 불가)"
         if not engine.daily_gap_ok(gap):
-            return f"⚡ 안전픽 제외 · ⚠️ 전저점이탈 {float(gap):+.1f}% (한도 -1.5%)"
+            return GATE_DAILY_SUP, f"⚡ 안전픽 제외 · ⚠️ 전저점이탈 {float(gap):+.1f}% (한도 -1.5%)"
     try:
         c = float(j.get("chg"))
     except (TypeError, ValueError):
-        return "등락률 판정 불가"
+        return GATE_ETC, "등락률 판정 불가"
     if c >= engine.ULTRA_MAX_CHG:
-        return f"등락 {c:+.1f}% (+3% 이상)"
+        return GATE_CHG, f"등락 {c:+.1f}% (+3% 이상)"
     tv = _num(res.get("today_tv_eok"))
     if tv is None:
-        return "거래대금 부족"
+        return GATE_TV, "거래대금 부족"
     if tv < engine.ULTRA_MIN_TV_EOK:
-        return f"거래대금 {tv:.1f}억 (3.6억 미만)"
-    return "안전픽 조건 미충족"
+        return GATE_TV, f"거래대금 {tv:.1f}억 (3.6억 미만)"
+    return GATE_ETC, "안전픽 조건 미충족"
+
+
+def _skip_reason(res, j):
+    """⚡ 안전픽이 아닌 이유 — 화면 문구만(기존 호출·테스트 호환)."""
+    return _skip_verdict(res, j)[1]
 
 
 def _scan_feed_view():
@@ -1185,6 +1362,7 @@ def snapshot(include_account=False, fresh_quotes=False):
         "note": st.get("note") or "",
         "scan_progress": _scan_view(s, st),
         "scan_feed": _scan_feed_view(),
+        "scan_diag": scan_diag_view(),
         "engine": {
             "running": bool(st["enabled"]) and bool(_thread and _thread.is_alive()),
             "buy_busy": _buy_busy.is_set(),
@@ -2599,6 +2777,7 @@ def _ws_buy_scan(now=None):
         hot.sort(key=lambda c: _ws_judged.get(c, 0.0))
         cool.sort(key=lambda c: _ws_judged.get(c, 0.0))
         batch = hot[:WS_HOT_PER_PASS] + cool[:WS_COOL_PER_PASS]
+        hot_set = set(hot[:WS_HOT_PER_PASS])
         # 🎯 동시 포착 — 등락률 낮은(더 눌린) 종목부터 매수 판정
         batch.sort(key=lambda c: _chg_key(_ws_meta.get(c) or {}))
         for c in hot[:WS_HOT_PER_PASS]:
@@ -2611,15 +2790,18 @@ def _ws_buy_scan(now=None):
             break
         if len(_state()["positions"]) >= int(s["max_positions"]):
             break
-        act = _ws_try_buy(code, now)
+        act = _ws_try_buy(code, now, "hot" if code in hot_set else "cool")
         if act:
             acts.append(act)
     _ws_note(batch)
     return acts
 
 
-def _ws_try_buy(code, now=None):
-    """한 종목을 메모리 봉만으로 판정해, ⚡ 안전픽이면 바로 산다."""
+def _ws_try_buy(code, now=None, src=None):
+    """한 종목을 메모리 봉만으로 판정해, ⚡ 안전픽이면 바로 산다.
+
+    `src` — "hot"(1분봉 마감·급등) / "cool"(그 밖의 틱). 진단의 마지막 판정 시각만 남긴다.
+    """
     s = settings()
     st = _state()
     if code in {p.get("code") for p in st["positions"]}:
@@ -2633,19 +2815,26 @@ def _ws_try_buy(code, now=None):
     name = str(meta.get("name") or code)
     res = f.judge(code)
     _ws_judged[code] = time.time()
+    _ws_diag_judged(code, src)          # 커버리지 — 매수·판정 주기에는 관여하지 않는다
     if not res:
+        # 봉·시세가 모자라거나 10↔5·5↔3 돌파가 불가능한 모양 — 그래도 "봤다"는 세어 둔다
+        _ws_diag_skip(code, name, GATE_NONE, "판정 불가 · 봉·시세가 모자람")
         return None
     j = judge(res)
     if not j["ultra"]:
+        gate, why = _skip_verdict(res, j)
+        _ws_diag_skip(code, name, gate, why, j)
         if j["tfs"]:
-            _scan_feed_add(code, name, "skip", _skip_reason(res, j))
+            _scan_feed_add(code, name, "skip", why)
         return None
     price = float(res.get("price") or 0)
     if price <= 0:
+        _ws_diag_skip(code, name, GATE_ETC, "현재가를 못 받음")
         _scan_feed_add(code, name, "skip", "현재가를 못 받음")
         return None
     qty = int(int(pair_budget(s, j)) // price)
     if qty < 1:
+        _ws_diag_skip(code, name, GATE_ETC, "안전픽 · 1주 값이 1종목 금액보다 커요")
         _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
         _log("skip", code=code, name=name, price=round(price, 2),
              why=f"1주 값({int(price):,}원)이 1종목 금액({int(pair_budget(s, j)):,}원)보다 커요")
@@ -2655,8 +2844,10 @@ def _ws_try_buy(code, now=None):
     act = _enter(now or _now(), cand, price, qty, j, budget=pair_budget(s, j),
                  sig=_signal_info(res, j))
     if act:
+        _ws_diag_pass()
         _scan_feed_add(code, name, "pass", f"⚡ 실시간 안전픽 · {int(act['qty'])}주 매수")
     else:
+        _ws_diag_skip(code, name, GATE_ETC, "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
         _scan_feed_add(code, name, "skip", "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
     return act
 

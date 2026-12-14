@@ -785,6 +785,10 @@
   .tradar .rdbar i{display:block; height:100%; width:0; background:var(--rdc);
     border-radius:99px; transition:width .35s ease}
   .tfeed{max-height:170px; overflow-y:auto; -webkit-overflow-scrolling:touch}
+  .tfcov{font-size:10px; color:var(--dim); margin:2px 0 6px; line-height:1.45;
+    font-family:"JetBrains Mono",ui-monospace,monospace;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .tfcov b{color:var(--muted); font-weight:800}
   .feedrow{display:flex; align-items:baseline; gap:6px; padding:4.5px 0;
     border-top:1px solid var(--line); font-size:11px; color:var(--muted)}
   .feedrow:first-child{border-top:0}
@@ -1257,8 +1261,9 @@
 
     <div class="tcard">
       <div class="ct">📡 최근 실시간 탐색 로그 <span class="dim" id="tfeedn">0</span></div>
+      <div class="tfcov" id="tfeeddiag"></div>
       <div class="tfeed" id="tfeed"></div>
-      <div class="thint" id="tfeedhint">종목을 판정할 때마다 왜 담았는지·왜 건너뛰었는지가 여기에 쌓여요 (실시간 · 최근 20건).</div>
+      <div class="thint" id="tfeedhint">종목을 판정할 때마다 왜 담았는지·왜 건너뛰었는지가 여기에 쌓여요 (실시간 · 최근 20건 · 같은 종목·사유는 2분에 한 번).</div>
     </div>
 
     <div class="tcard">
@@ -5076,9 +5081,25 @@
     el.textContent = tWaitText(left);
     if (left <= 0) T.nextAt = null;
   }
+  function tFeedDiag(){
+    var el = $("tfeeddiag"); if (!el) return;
+    var d = (T.data && T.data.scan_diag) || {}, cv = d.coverage || {};
+    var p = [], m5 = cv.judged_5m || 0, m10 = cv.judged_10m || 0;
+    if (m5 || m10) p.push("최근 5분 " + num(m5) + "종목 판정");
+    else if (d.judged_n) p.push("최근 5분 판정 없음 · 오늘 " + num(d.judged_n) + "회");
+    if (cv.loaded) p.push("준비 " + num(cv.loaded) + "종목");
+    var gates = (d.gates || []).filter(function(g){ return (g.n || 0) > 0; })
+                 .sort(function(a, b){ return b.n - a.n; }).slice(0, 2);
+    if (gates.length) p.push("주요 탈락 " + gates.map(function(g){
+      return g.why + " " + num(g.n); }).join(" · "));
+    el.textContent = p.join(" · ") || "실시간 판정을 기다리는 중이에요";
+    el.title = (d.near && d.near.length) ? ("아까운 종목: " + d.near.map(function(e){
+      return e.name + (e.why ? " — " + e.why : ""); }).join(" / ")) : "";
+  }
   function tFeed(){
     var ls = (T.data && T.data.scan_feed) || [], box = $("tfeed"), n = $("tfeedn");
     if (n) n.textContent = ls.length;
+    tFeedDiag();
     if (!box) return;
     var sig = ls.length ? (ls[0].t + "|" + ls[0].code + "|" + ls.length) : "";
     if (sig === T.feedSig) return;          /* 바뀐 게 없으면 다시 그리지 않음(스크롤 유지) */

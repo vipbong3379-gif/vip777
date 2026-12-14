@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-13.1"          # 🛡️ 완성봉 확정 매수 · 체결 확인 · 읽기 전용 감시
+APP_VERSION = "2026-12-14.1"          # 🛠️ 탐색 로그 중복 제거 · 게이트별 탈락·커버리지 진단
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
@@ -204,6 +204,10 @@ def payload():
     commit = ((os.environ.get("RADAR_COMMIT") or "").strip()
               or str(build.get("commit") or "")).strip()
     try:
+        scan_diag = trader.scan_diag_view()          # 게이트별 탈락·근접 탈락·커버리지(읽기 전용)
+    except Exception:  # noqa: BLE001
+        scan_diag = {}
+    try:
         window = f"{s.get('entry_start')}~{s.get('entry_end')}"
         preset = trader.preset_name(s)
     except Exception:  # noqa: BLE001
@@ -233,4 +237,5 @@ def payload():
         },
         "recent_errors": recent_errors[:RECENT_MAX],
         "recent_trades": [_trade_view(e) for e in reversed(trades[-RECENT_MAX:])],
+        "scan_diag": scan_diag,
     }
