@@ -38,7 +38,7 @@ MAX_SUBS = 20
 RECORD_SIZE = 4096
 TTL = 12 * 3600                  # 알림이 푸시 서비스에 머무는 시간(초)
 REQ_TIMEOUT = 10
-VAPID_SUB = "mailto:vipbong777@kakao.com"
+VAPID_SUB = "https://3-36-244-138.sslip.io/"   # 푸시 서비스에 보이는 연락처 — 개인 메일 대신 앱 주소
 
 # 알려진 푸시 서비스만 — 여기 없는 주소는 저장도 전송도 하지 않는다
 PUSH_HOSTS = (

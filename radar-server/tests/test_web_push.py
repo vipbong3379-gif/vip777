@@ -171,7 +171,7 @@ def test_vapid_jwt_es256_verifies():
     claims = json.loads(_dec(body))
     assert claims["aud"] == "https://fcm.googleapis.com"
     assert claims["exp"] - int(__import__("time").time()) > 3600
-    assert claims["sub"].startswith("mailto:")
+    assert claims["sub"].startswith(("mailto:", "https://"))   # 개인 메일 대신 앱 주소
     try:
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import ec
