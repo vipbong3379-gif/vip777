@@ -52,6 +52,18 @@
   .scope svg{display:block; width:52px; height:52px}
   .sweep{transform-origin:26px 26px; animation:sweep 3.6s linear infinite}
   @keyframes sweep{to{transform:rotate(360deg)}}
+  /* 📡 자동매매 스위치 ON(감시 중)일 때만 헤더 로고 레이더도 살아 움직인다 — 색·속도만 살짝 */
+  .rd-mon .scope .sweep{animation-duration:2.4s}
+  .rd-mon .scope .sweep path{fill:rgba(46,230,168,.22)}
+  .rd-mon .scope .sweep line{stroke:var(--ok)}
+  .rd-mon .scope{filter:drop-shadow(0 0 5px rgba(46,230,168,.35))}
+  .rd-mon.rd-mon-live .scope .sweep path{fill:rgba(239,68,68,.24)}
+  .rd-mon.rd-mon-live .scope .sweep line{stroke:var(--up)}
+  .rd-mon.rd-mon-live .scope{filter:drop-shadow(0 0 5px rgba(239,68,68,.4))}
+  @media (prefers-color-scheme: light){
+    .rd-mon .scope .sweep path{fill:rgba(10,168,119,.20)}
+    .rd-mon.rd-mon-live .scope .sweep path{fill:rgba(224,43,77,.20)}
+  }
   @media (prefers-reduced-motion: reduce){.sweep{animation:none}}
   .hd h1{
     margin:0; font-family:"Black Han Sans","Pretendard",sans-serif; font-weight:400;
@@ -844,14 +856,14 @@
   .tradar .rd-cross{stroke:var(--rdline); stroke-width:.8; opacity:.7}
   .tradar .rd-core{fill:var(--rdc); opacity:.9}
   .tradar .rd-sweep{transform-box:view-box; transform-origin:50% 50%;
-    animation:rdspin 3.4s linear infinite}
-  .tradar .rd-wedge{fill:var(--rdc); opacity:.34}
+    will-change:transform; animation:rdspin 2.8s linear infinite}
+  .tradar .rd-wedge{fill:var(--rdc); opacity:.36}
   .tradar .rd-edge{stroke:var(--rdc); stroke-width:1.8; opacity:.95; stroke-linecap:round}
-  .tradar.busy .rd-sweep{animation-duration:1.7s}
+  .tradar.busy .rd-sweep{animation-duration:1.4s}
   .tradar.busy .rd-wedge{opacity:.45}
-  .tradar.paused .rd-sweep, .tradar.off .rd-sweep,
-  .tradar.paused .rd-dot, .tradar.off .rd-dot{animation-play-state:paused}
-  .tradar.paused .rd-sweep{opacity:.5}
+  /* ⏹ OFF 일 때만 완전히 멈춘다 — ON 이면 신규 매수 정지(⏸️)여도 보유를 감시하니 천천히 돈다 */
+  .tradar.off .rd-sweep, .tradar.off .rd-dot{animation-play-state:paused}
+  .tradar.paused .rd-sweep{animation-duration:6s; opacity:.55}
   .tradar.off .rd-sweep{opacity:.16}
   .tradar .rd-dot{fill:var(--rdc); animation:rdblip 3.4s ease-in-out infinite}
   .tradar.busy .rd-dot{animation-duration:1.7s}
@@ -860,7 +872,11 @@
   .tradar.paused .rd-dot, .tradar.off .rd-dot{opacity:.32}
   @keyframes rdspin{from{transform:rotate(0deg)} to{transform:rotate(360deg)}}
   @keyframes rdblip{0%,100%{opacity:.1} 40%{opacity:1} 65%{opacity:.15}}
-  @media (prefers-reduced-motion: reduce){ .tradar .rd-sweep, .tradar .rd-dot{animation:none} }
+  /* 움직임 줄이기 환경에서도 '감시 중'은 알아보게 — 아주 느린 회전만 남기고 잔불빛은 끈다 */
+  @media (prefers-reduced-motion: reduce){
+    .tradar .rd-sweep{animation-duration:7s !important}
+    .tradar .rd-dot{animation:none}
+  }
   .tradar .rdinfo{flex:1 1 auto; min-width:0}
   .tradar .rdstate{font-size:14.5px; font-weight:900; letter-spacing:-.02em; line-height:1.3;
     color:var(--text); word-break:keep-all}
@@ -5205,6 +5221,62 @@
     el.textContent = txt;
     el.title = ws.last_tick_at ? "마지막 체결 " + ws.last_tick_at : "";
   }
+  /* 📡 레이더 회전 — 스위치 ON(감시 중)일 때만 살아 움직이게 하는 두 갈래 길
+     ① CSS 키프레임이 도는 환경 → 그대로 둔다(가장 가볍다)
+     ② CSS 애니메이션이 아예 없는 환경(움직임 줄이기·구형 웹뷰) → SVG transform 으로 직접 돌린다
+        그래서 어떤 폰에서도 감시 중이면 빙글빙글, OFF 면 멈춘다. */
+  var RDSPIN = {raf: 0, g: null, t0: 0, dur: 2800, watch: 0};
+  function rdSpinStop(){
+    if (RDSPIN.watch){ clearTimeout(RDSPIN.watch); RDSPIN.watch = 0; }
+    if (RDSPIN.raf){ cancelAnimationFrame(RDSPIN.raf); RDSPIN.raf = 0; }
+    if (RDSPIN.g){
+      RDSPIN.g.removeAttribute("transform");
+      RDSPIN.g.style.animation = "";          /* 다음에 켜질 땐 CSS 회전으로 돌아간다 */
+      RDSPIN.g = null;
+    }
+  }
+  function rdSpinStart(g, dur){
+    if (RDSPIN.raf){ cancelAnimationFrame(RDSPIN.raf); RDSPIN.raf = 0; }
+    RDSPIN.g = g; RDSPIN.dur = dur || 2800;
+    g.style.animation = "none";             /* CSS 와 겹쳐 두 번 돌지 않게 */
+    RDSPIN.t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+    var step = function(t){
+      var deg = ((t - RDSPIN.t0) % RDSPIN.dur) / RDSPIN.dur * 360;
+      g.setAttribute("transform", "rotate(" + deg.toFixed(2) + " 50 50)");
+      RDSPIN.raf = requestAnimationFrame(step);
+    };
+    RDSPIN.raf = requestAnimationFrame(step);
+  }
+  /* 감시 중이면 무조건 돈다 — CSS 를 믿지 않고 0.5초 뒤 실제 각도가 변했는지 확인해서
+     안 움직이면 JS 로 직접 돌린다(움직임 줄이기·구형 웹뷰·CSS가 막힌 환경까지 덮는다) */
+  function rdSpin(on, dur){
+    var g = document.querySelector("#tradar .rd-sweep");
+    if (!g){ rdSpinStop(); return; }
+    dur = dur || 2800;
+    if (!on){ rdSpinStop(); return; }                 /* ⏹ OFF = 완전 정지 */
+    if (RDSPIN.raf && RDSPIN.g === g){ RDSPIN.dur = dur; return; }
+    var n = 1;
+    try { n = g.getAnimations ? g.getAnimations().length : 1; } catch(e){ n = 1; }
+    if (!n){ rdSpinStart(g, dur); return; }            /* CSS 애니메이션이 아예 없다 */
+    if (RDSPIN.watch) clearTimeout(RDSPIN.watch);
+    RDSPIN.watch = setTimeout(function(){
+      RDSPIN.watch = 0;
+      if (!g.isConnected || !g.parentNode) return;
+      var a = getComputedStyle(g).transform;
+      setTimeout(function(){
+        if (!g.isConnected) return;
+        if (getComputedStyle(g).transform === a) rdSpinStart(g, dur);   /* 안 움직인다 → JS 로 */
+      }, 320);
+    }, 480);
+  }
+  /* 헤더 왼쪽 로고 레이더 — 같은 스위치에 맞춰 색·속도만 살짝 따라간다 */
+  function rdHeadState(enabled, live){
+    var r = document.documentElement;
+    var mon = !!enabled, liv = !!enabled && !!live;
+    if (r.classList.contains("rd-mon") === mon && r.classList.contains("rd-mon-live") === liv) return;
+    r.classList.toggle("rd-mon", mon);
+    r.classList.toggle("rd-mon-live", liv);
+  }
   function tRadar(d){
     var box = $("tradar"); if (!box) return;
     var p = d.scan_progress || {};
@@ -5277,6 +5349,7 @@
     } else {
       bar.hidden = true;
     }
+    rdSpin(!!d.enabled, paused ? 6000 : (busy ? 1400 : 2800));
   }
   function tRadarTick(){
     if (!T.nextAt) return;
@@ -5331,6 +5404,7 @@
     var paused = !!d.paused && !!d.enabled;
     var st = $("tstate"), lbl = $("tstatelabel"), sw = $("tswitch");
     st.className = "tstate " + (d.enabled ? (live ? "on-live" : "on-paper") : "off");
+    rdHeadState(!!d.enabled, live);
     lbl.textContent = d.enabled
       ? (paused ? (live ? "⏸️ 실전 · 신규 매수 정지" : "⏸️ 신규 매수만 정지 (보유 감시 중)")
                 : (live ? "🔴 실전 가동 중 (실계좌)" : "🟢 가동 중 (가상)"))
@@ -7668,6 +7742,13 @@
     if (S.view === "bt") resumeBt();
     if (S.view === "trader") tLoad(true);
   });
+
+  // 헤더 로고 레이더 — 자동매매 탭을 열지 않아도 지금 감시 중인지 색·속도로 보이게(한 번만, 조용히)
+  setTimeout(function(){
+    api("GET", "trader/status").then(function(d){
+      if (d && d.ok) rdHeadState(!!d.enabled, d.mode === "live");
+    }).catch(function(){});
+  }, 1500);
 
   // PWA: 홈 화면에 추가한 뒤에는 서비스 워커가 화면과 아이콘을 캐시한다
   if ("serviceWorker" in navigator){

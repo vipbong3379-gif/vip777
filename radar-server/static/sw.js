@@ -1,6 +1,6 @@
 /* 짝선 레이더 서비스 워커 — 화면·아이콘만 캐시하고 API/중계는 절대 캐시하지 않는다.
    🔐 잠금 화면(X-Radar-Gate)은 캐시하지 않고, 캐시돼 있던 앱 화면도 지운다. */
-const CACHE = "radar-shell-v14";        // 2026-12-14 👑 대장주 📡 오늘 화면 3분 자동 갱신
+const CACHE = "radar-shell-v15";        // 2026-12-14 📡 감시 중 레이더 회전 — 스위치 ON 일 때만
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {

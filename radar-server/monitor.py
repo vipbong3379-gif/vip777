@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-14.5"          # 👑 대장주 📡 오늘 화면 3분 자동 갱신(화면 보고 있을 때·장중만)
+APP_VERSION = "2026-12-14.6"          # 📡 감시 중 레이더 회전 — 스위치 ON 일 때만(모션 줄이기 대응)
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
