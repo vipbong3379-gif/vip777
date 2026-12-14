@@ -661,7 +661,8 @@ class Feed:
             bh, bl = data[hi], data[lo]
             if len(bh) <= 20 or len(bl) <= 20:
                 res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
-                            "ema_align_low": None, "long5_align_low": None}
+                            "ema_align_low": None, "long5_align_low": None,
+                            "ma555_low": None, "dist555": None}
                 continue
             for tf, rows in ((hi, bh), (lo, bl)):
                 if tf not in wm and len(rows) > 20:
@@ -674,12 +675,15 @@ class Feed:
             except Exception as e:      # noqa: BLE001
                 res["errors"].append(f"{key}:{str(e)[:40]}")
                 res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
-                            "ema_align_low": None, "long5_align_low": None}
+                            "ema_align_low": None, "long5_align_low": None,
+                            "ma555_low": None, "dist555": None}
                 continue
             res[key] = {"hits": r["hits"], "htf_align": r["htf_align"],
                         "htf_align_low": r.get("htf_align_low"),
                         "ema_align_low": r.get("ema_align_low"),
                         "long5_align_low": r.get("long5_align_low"),
+                        # ⚖️ 직하위 555선 거리(%) — 매수 차등 사이징 기준
+                        "ma555_low": r.get("ma555_low"), "dist555": r.get("dist555"),
                         "best": r["best"], "bars_h": r["bars_h"], "bars_l": r["bars_l"],
                         "last_high": r["last_high"], "last_low": r["last_low"]}
         return res

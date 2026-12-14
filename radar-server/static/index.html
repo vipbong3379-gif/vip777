@@ -843,11 +843,22 @@
   .posrow .nm small.roll{display:block; margin-top:3px; color:var(--accent); font-size:9.5px;
     font-weight:800; font-family:"JetBrains Mono",ui-monospace,monospace; white-space:normal; line-height:1.4}
   .posrow .nm small.roll.dim{color:var(--dim); font-weight:600}
+  /* ⚖️ 555 깊이 차등 사이징 — 보유·체결 배지(1.5x · -8.4%) */
+  .posrow .nm small.s555{display:block; margin-top:3px; font-size:9.5px; font-weight:800;
+    font-family:"JetBrains Mono",ui-monospace,monospace; white-space:normal; line-height:1.35;
+    color:#ffd166}
+  .posrow .nm small.s555.shallow{color:#9fb3c8}
+  .posrow .nm small.s555.deep{color:#7ef0c0}
   .logrow{display:flex; gap:7px; align-items:baseline; font-size:11px; padding:5px 0;
     border-top:1px solid var(--line); color:var(--muted)}
   .logrow:first-child{border-top:0}
   .logrow .tm{flex:0 0 auto; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:10px; color:var(--dim)}
   .logrow .bd{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  /* ⚖️ 555 깊이 배율 — 매수 기록에 짧은 칩으로(문구가 잘려도 보이게) */
+  .logrow .s555c{flex:0 0 auto; font-size:9px; font-weight:800; white-space:nowrap;
+    color:#ffd166; border:1px solid rgba(255,209,102,.45); background:rgba(255,209,102,.12);
+    border-radius:5px; padding:1px 4px}
+  .logrow .s555c.shallow{color:#9fb3c8; border-color:rgba(159,179,200,.4); background:rgba(159,179,200,.10)}
   .logrow .bd b{color:var(--text)}
   .logrow .am{flex:0 0 auto; font-family:"JetBrains Mono",ui-monospace,monospace; font-weight:800}
   .tag{font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px; margin-right:4px}
@@ -1518,6 +1529,10 @@
       <label class="tgrow" id="tL5label"><input type="checkbox" id="tL5" checked>
         <span>🧱 <b>직하위 장기5 역배열</b> — 직하위 분봉의 장기선이 역배열인 종목만 삽니다.
           <span class="domhint">(혼조·정배열·봉 부족은 제외 · 실전에서 바꿀 땐 PIN)</span></span></label>
+      <label class="tgrow" id="tS555label"><input type="checkbox" id="tS555" checked>
+        <span>⚖️ <b>555 깊이 차등 사이징</b> — 직하위 분봉 555선보다 <b>7% 이상 깊으면 1.5배</b>,
+          <b>-4.7%보다 얕으면 0.7배</b>, 그 사이는 <b>1배</b>로 삽니다.
+          <span class="domhint">(≤-7% 1.5배 · &gt;-4.7% 0.7배 · 매수마다 <b>1.5x · -8.4%</b> 배지 · 실전에서 바꿀 땐 PIN)</span></span></label>
       <label class="tgrow" id="tSkipMidlabel"><input type="checkbox" id="tSkipMid">
         <span>🕚 <b>점심시간 신규 진입 차단</b> — 그 시간에는 새로 사지 않고, 보유 종목
           <b>손절·🎯 익절·장마감 청산</b>만 계속 감시해요.
@@ -1570,7 +1585,7 @@
       </div>
       <button class="sbtn" id="tsave" type="button">💾 설정 저장</button>
       <div class="errbox" id="tsaveerr" role="alert" aria-live="polite"></div>
-      <div class="thint">상한: 1종목 <b>50만원</b> · 최대 <b>10종목</b> — 서버가 강제합니다(넘기면 자동으로 깎여요). 일일 손실한도 0 = 사용 안 함.</div>
+      <div class="thint">상한: 1종목 기본 <b>50만원</b> · ⚖️ 1.5배 적용 시 <b>75만원</b>까지 · 최대 <b>10종목</b> — 서버가 강제합니다(넘기면 자동으로 깎여요). 일일 손실한도 0 = 사용 안 함.</div>
       </div>
     </div>
 
@@ -2184,6 +2199,22 @@
     return '<span class="cbt ' + cls + '" title="' + esc(tip) + '"' +
            (small ? ' style="font-size:9px"' : '') + '>' +
            (rev ? "🧱 장기5 역" : (st.long5 === "fwd" ? "🧱 장기5 정" : "🧱 장기5 혼")) + '</span>';
+  }
+  /* ⚖️ 555 깊이 차등 사이징 — 보유·체결에 적용된 배율과 직하위 555선 거리(%)
+     서버(trader._new_pos)가 dist555 · size_mult · size_label 을 남긴다. */
+  function s555Badge(p){
+    if (!p) return "";
+    var d = p.dist555;
+    var hasD = !(d === null || d === undefined || d === "" || isNaN(Number(d)));
+    var lab = String(p.size_label || "");
+    if (!hasD && !lab) return "";
+    var v = hasD ? Number(d) : null;
+    var cls = "s555" + (v === null ? "" : (v <= -7 ? " deep" : (v > -4.7 ? " shallow" : "")));
+    var tip = "⚖️ 555 깊이 차등 사이징 — 직하위 555선 " +
+              (v === null ? "거리 없음(봉 부족 → 1.0배)" : sign(v) + "") +
+              " · 적용 " + (lab || "1.0x");
+    return '<small class="' + cls + '" title="' + esc(tip) + '">⚖️ ' + esc(lab || "1.0x") +
+           (v === null ? " · 555선 봉부족" : " · 555 " + sign(v) + "%") + '</small>';
   }
   function ultraOfBt(x){ return ultraOfScan(x); }
   function ultraKnown(st){
@@ -5548,6 +5579,7 @@
       if (s.overnight_rule) sub += " · 🌙 D+1 마감";
       if (s.require_daily_support === false) sub += " · 🛡️ 바닥지지 OFF";
       if (s.lower_long5_filter === false) sub += " · 🧱 장기5 OFF";
+      if (s.size_555 === false) sub += " · ⚖️ 차등 OFF";
       if ((s.exit_mode || "fixed") === "rolling"){
         if (Number(s.rolling_trigger_pct) > 0)
           sub += " · 📈 롤링 +" + s.rolling_trigger_pct + "%→-" + s.rolling_drop_pct + "%p";
@@ -5616,6 +5648,7 @@
       $("tOvernight").checked = !!s.overnight_rule;
       $("tDsup").checked = s.require_daily_support !== false;
       $("tL5").checked = s.lower_long5_filter !== false;
+      $("tS555").checked = s.size_555 !== false;
       $("tSkipMid").checked = !!s.skip_midday;
       T.exmode = s.exit_mode || "fixed";
       tSet("tfixedtp", (Number(s.fixed_tp_pct) || 7));
@@ -5660,7 +5693,7 @@
           (p.domino ? ' · 🔗' + p.domino + '/4' : '') +
           (p.daily_ok === true ? ' · 🛡️ 바닥지지' : (p.daily_ok === false ? ' · ⚠️ 전저점이탈' : '')) +
           (p.mode === "live" ? ' · 💰실전' : '') +
-          (p.price_stale ? ' · 시세지연' : '') + '</small>' + roll + '</div>' +
+          (p.price_stale ? ' · 시세지연' : '') + '</small>' + s555Badge(p) + roll + '</div>' +
           '<div class="rt ' + cls + '">' + sign(p.ret_pct) + '%' +
           '<small>' + sign(p.pnl, 0) + '원 · ' + num(p.price) + '원</small></div></div>';
       }).join("");
@@ -5671,6 +5704,19 @@
       '<span>매수·매도 <b>' + num(tp.count) + '건</b></span>' +
       '<span>평가금액 <b>' + num(d.invested) + '원</b></span>' +
       (d.mode === "paper" ? '<span>가상 예수금 <b>' + num(d.paper && d.paper.cash) + '원</b></span>' : '');
+  }
+  /* ⚖️ 매수 기록의 555 깊이 칩 — 문구(why)가 좁은 화면에서 잘려도 배율은 보이게 */
+  function logS555(e){
+    if (!e || e.side !== "buy") return "";
+    var lab = String(e.size_label || "");
+    var d = e.dist555;
+    var hasD = !(d === null || d === undefined || d === "" || isNaN(Number(d)));
+    if (!lab && !hasD) return "";
+    var v = hasD ? Number(d) : null;
+    var tip = "⚖️ 555 깊이 차등 사이징 — 적용 " + (lab || "1.0x") +
+              (v === null ? " · 거리 없음(봉 부족)" : " · 555선 " + sign(v) + "%");
+    return '<span class="s555c' + (v !== null && v > -4.7 ? " shallow" : "") +
+           '" title="' + esc(tip) + '">⚖️' + esc(lab || "1.0x") + '</span>';
   }
 
   function tRenderLog(){
@@ -5695,7 +5741,7 @@
                 ' title="눌러서 분봉 차트 보기"' : '') + '>' +
         '<span class="tm">' + esc(e.t || "") + '</span>' +
         '<span class="bd">' + tag + bd + '</span>' +
-        (link ? '<span class="cdgo">차트 ›</span>' : '') + am + '</div>';
+        (link ? '<span class="cdgo">차트 ›</span>' : '') + logS555(e) + am + '</div>';
     }).join("");
   }
 
@@ -5748,6 +5794,7 @@
       hold_domino_overnight: !!$("tHdomino").checked,
       require_daily_support: !!$("tDsup").checked,  /* 🛡️ 일봉 60봉 바닥지지(-1.5%) */
       lower_long5_filter: !!$("tL5").checked,        /* 🧱 직하위 장기 5선(111~555) 역배열 */
+      size_555: !!$("tS555").checked,                /* ⚖️ 555 깊이 차등 사이징(1.5x/1.0x/0.7x) */
       skip_midday: !!$("tSkipMid").checked,           /* 🕚 12:30~15:41 신규 진입 차단 */
       pool_size: Number(tPool()),                     /* 📡 실시간 감시 종목 수 200/100 */
       pool_mode: tPoolMode(),                         /* 📊 market(코스피·코스닥) | 📈 top(통합) */

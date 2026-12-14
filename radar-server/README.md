@@ -95,8 +95,29 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 - 화면은 🤖 자동매매의 **🔒 내 전략 규칙** 카드 → `🔒 내 전략 규칙 보기` → 비밀번호 확인 → 모달.
   한 번 확인하면 그 화면을 닫을 때까지 다시 묻지 않는다.
 
-**버전**: `static/sw.js` `radar-shell-v16` · `monitor.py` `APP_VERSION 2026-12-14.7`
+**버전**: `static/sw.js` `radar-shell-v21` · `monitor.py` `APP_VERSION 2026-12-15.1`
 **테스트**: `tests/test_ui_clean_a.py`(화면 청소) · `tests/test_strategy_lock.py`(잠금 — open/PIN/비밀번호 3경로)
+
+## ⚖️ 직하위 555 깊이 차등 사이징 (2026-12-15 추가)
+
+250만 계좌 10거래일 시뮬(`work/po_sim/report_split_account_sim.md`)에서 **건수·0건 일수를 그대로 두고**
+수익이 **+27.3%** 늘어 채택했다(김규봉님 확정). 매수 금액만 자리 깊이에 따라 바꾼다.
+
+- **기준**: 매수 시점 **직하위 분봉**의 8가중 **555선 거리(%)**
+  `dist_555 = (마지막 완성봉 종가 − 555선) / 555선 × 100` — 5↔3 은 3분봉, 10↔5 는 5분봉.
+- **배율**: `dist_555 ≤ -7.0` → **1.5배**(40만→60만) · `-7.0 < d ≤ -4.7` → **1.0배** · `d > -4.7` → **0.7배**(28만).
+  555봉이 모자라거나(`None`) 스위치가 OFF면 **1.0배**(안전한 쪽).
+- **상한**: 기본 1종목 50만원 × 1.5 = **75만원**(`trader.HARD_MAX_ORDER`). 예수금·최대 보유·짝별 금액
+  체크는 그대로 — 배수는 `sized_budget(pair_budget, mult)` 한 곳에서만 곱한다.
+- **적용 경로**: REST 매수 순환(`_buy_pass`)과 ⚡ 실시간 WebSocket 매수(`_ws_try_buy`) **둘 다**.
+- **추적 기록**: 보유(`positions.dist555·size_mult·size_label`) · 매수 로그(`log`) · 체결(`trades_for`) ·
+  📲 푸시 문구(`⚖️1.5x · 555 -8.4%`) · 탐색 피드. 화면은 보유 행에 `⚖️ 1.5x · 555 -8.40%` 배지.
+- **스위치**: `🤖 자동매매 → 🛡️ 안전 설정` 의 **`⚖️ 555 깊이 차등 사이징`**(`size_555`, 기본 **ON**).
+  실전에서 바꿀 땐 PIN(기존 규칙 그대로).
+- **엔진**: `engine.analyze` 가 짝 블록마다 `ma555_low`·`dist555` 를 넣고(555봉 미만은 `None`),
+  `ws_feed.judge` 가 그대로 전달한다.
+- **테스트**: `tests/test_size555.py` — 3구간 경계 · None/OFF 폴백 · 상한 · 신호 짝 프레임 · 매수 흐름(장부·
+  로그·푸시) · 화면 배선.
 
 ## 파일
 
@@ -128,6 +149,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_ultra.py` | ⚡ 초단타 안전픽·🔗 도미노 연쇄·상위봉 8가중 배열·**직하위 8가중 3선 + EMA(5·20·60) 역배열**(10↔5→5분·5↔3→3분)·**`3↔1` 단독 돌파 차단** 테스트 12개 |
 | `tests/test_daily_support.py` | 🛡️ 일봉 60봉 바닥지지(-1.5%) — 갭 계산·-1.5 경계·오늘 봉 제외·스위치 ON/OFF·자동매매 게이트·WS·백테스트 테스트 9개 |
 | `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·**-6% 손절**·📈 롤링 익절(선택 모드)·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·**NXT 최유리지정가 규격**·🔐 실전 잠금 PIN·긴급 청산 옵션·**통합장 라우팅·오버나잇/D+1 정리·동시 포착 순서** 테스트 61개 |
+| `tests/test_size555.py` | ⚖️ **555 깊이 차등 사이징** — 3구간 경계(-7.0·-4.7) · None/OFF 폴백 · 1종목 상한(75만) · 신호 짝의 직하위 프레임 · 매수 흐름(금액·수량·장부·로그·푸시) · 화면 배선 테스트 8개 |
 | `tests/test_fixed_tp.py` | 🎯 **+7% 고정 전량 익절** — 기본·C12 프리셋 적용 · +7.0% 도달 즉시 전량(부분 익절 없음) · +6.9% 유지 · -6% 손절 유지 · `exit_mode="rolling"` 되돌리기 · 실시간 틱 즉시 청산 · 값 범위·별칭 · `/api/trader/config` 테스트 13개 |
 | `tests/test_c12_preset.py` | ⚡ **C12 구성 프리셋** — 짝별 금액(5↔3·10↔5·둘 다면 큰 금액)·`trail_*` 별칭·🕚 점심 게이트(신규 진입만 차단, 손절 감시 유지)·🕛 12:30 차단 / ☀️ 종일 매수 칩 배선·옛 `trader.json` 호환·`/api/trader/config` GET·POST 테스트 13개 |
 | `tests/test_kiwoom_retry.py` | 키움 게이트웨이 502/503/504 재시도(조회성)·주문 미재시도 테스트 6개 |

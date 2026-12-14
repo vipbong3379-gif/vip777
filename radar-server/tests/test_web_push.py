@@ -398,7 +398,7 @@ def test_sw_push_handler():
         assert key in sw, key
     assert 'addEventListener("notificationclick"' in sw
     assert "openWindow" in sw
-    assert "radar-shell-v20" in sw
+    assert "radar-shell-v21" in sw
     print("  ✓ sw.js — push → 확인 전까지 유지 알림 · 누르면 앱 열기")
 
 

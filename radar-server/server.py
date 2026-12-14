@@ -2347,6 +2347,7 @@ def api_trader_config_get():
                        presets=sorted(trader.PRESETS.keys()),
                        limits={"max_budget": trader.HARD_MAX_BUDGET,
                                "max_positions": trader.HARD_MAX_POSITIONS,
+                               "max_order": trader.HARD_MAX_ORDER,   # ⚖️ 1.5배 포함
                                "min_budget": trader.MIN_BUDGET})
     except Exception as e:  # noqa: BLE001
         app.logger.warning("trader config 읽기 실패: %s", e)

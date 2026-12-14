@@ -1292,6 +1292,11 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
     ema_low = ema_align(wm_l.closes)
     # 🧱 직하위 프레임 장기 5선(111~555) 배열 — 555봉 미만이면 None(판정 불가)
     long5_low = long5_align(wm_l)
+    # ⚖️ 직하위 프레임 **555선 거리(%)** — 2026-12-15 차등 사이징 기준.
+    #    마지막 (완성)봉 종가가 8가중 555선에서 몇 % 떨어져 있는지: (close - ma555) / ma555 × 100
+    #    깊을수록(음수 클수록) 더 눌린 자리 — 매수 금액 배율을 정하는 데 쓴다.
+    ma555_low = wm_l.ma(LONG5_MA[-1]) if wm_l.n >= LONG5_MIN_BARS else None
+    dist555_low = (round((last_l / ma555_low - 1.0) * 100.0, 2) if ma555_low else None)
 
     chart = None
     if chart_points and chart_points > 0 and (hits or not chart_if_hits):
@@ -1312,6 +1317,8 @@ def analyze(bars_high, bars_low, pairs=PAIRS, max_pair_bars=None, chart_points=4
         "htf_align_low": tf_align_low,
         "ema_align_low": ema_low,
         "long5_align_low": long5_low,
+        "ma555_low": round(ma555_low, 2) if ma555_low else None,
+        "dist555": dist555_low,
         "hits_today": len([h for h in hits if h.get("today_break")]),
         "has_today": any(h.get("today_break") for h in hits),
         "today_day": _day(bars_high[-1]["t"]).isoformat() if bars_high else None,

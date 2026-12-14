@@ -39,6 +39,9 @@
     부분 체결 → 잔량 취소 · 전량 미체결 → 취소 + 장부 미등록 · 조회 실패 → 기존 폴백(경고).
     매도도 같다 — 미체결이면 장부를 지우지 않고 다음 감시에서 다시 판다.
   · 🚨 긴급 전체 청산 = 보유 전량 시장가 매도 후 **즉시 OFF**(도미노 2+ 남기기·감시 유지 옵션).
+  · ⚖️ **매수 금액 = 짝별 금액 × 555 깊이 배율**(2026-12-15 · 기본 ON) — 직하위 분봉 555선 거리로
+    `≤-7% 1.5배` · `-7~-4.7% 1.0배` · `>-4.7% 0.7배`. 555선이 없거나 스위치 OFF면 **1.0배**,
+    1종목 주문 상한은 **75만원**(기본 50만×1.5). 보유·로그·체결·푸시에 `dist555`·배율을 남긴다.
 
 🔐 실전 잠금 PIN
   · PIN 을 정하기 전에는 💰 실전 전환도, 실전 가동(ON)도 서버가 403 으로 막는다.
@@ -99,6 +102,8 @@ DEFAULTS = {
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
     "require_daily_support": True,  # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 안전픽 필수 조건(기본 ON)
     "lower_long5_filter": True,     # 🧱 직하위 장기 5선(111~555) 역배열 — 안전픽 필수 조건(기본 ON)
+    # ⚖️ 555 깊이 차등 사이징 — 직하위 555선 거리로 1.5배/1.0배/0.7배 (기본 ON · 2026-12-15)
+    "size_555": True,
     # 🚀 C12 업그레이드(2+3+4) — 기본 OFF(현행 8가중 원형 그대로). 🚀 C12 프리셋이 셋 다 켠다.
     "use_pc1": False,               # 2번 — PC 상한선(직전 20봉 최고가) 돌파 봉에 가중치 +1점
     "use_team_rev": False,          # 3번 — 1번팀(10·5)·0번팀(5·3) **둘 다** 8가중 3선 역배열
@@ -176,7 +181,7 @@ LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건�
 
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
-             "require_daily_support", "lower_long5_filter", "skip_midday",
+             "require_daily_support", "lower_long5_filter", "size_555", "skip_midday",
              "use_pc1", "use_team_rev", "use_team_h_rev")
 # 🚀 C12 업그레이드(2+3+4) 스위치 — 값이 바뀌면 엔진의 PC 가중치도 같이 바뀌어야 한다
 C12_PLUS_KEYS = ("use_pc1", "use_team_rev", "use_team_h_rev")
@@ -185,6 +190,20 @@ TRAIL_ALIASES = (("rolling_trigger_pct", "trail_start_pct"),
                  ("rolling_drop_pct", "trail_drop_pct"))
 # ⚡ 짝별 매수 금액 설정 키 — 트리거 짝 키(engine.ULTRA_TRIGGER_TFS: "5_3"·"10_5")와 짝지어 둔다
 PAIR_ORDER_KEYS = {"5_3": "order_krw_5_3", "10_5": "order_krw_10_5"}
+# ⚖️ 555 깊이 차등 사이징 — 직하위 분봉 555선에서 얼마나 깊이 떨어졌는지로 1종목 금액을 조절한다
+#   2026-12-15 김규봉님 확정(250만 계좌 10일 시뮬: 건수·0건 일수 그대로, 수익 +27.3%)
+#     · dist555 ≤ -7.0%          → 1.5배 (깊은 자리 — 40만 → 60만)
+#     · -7.0% < dist555 ≤ -4.7%  → 1.0배 (기준)
+#     · dist555 > -4.7%         → 0.7배 (얕은 자리 — 버리지 않고 살살)
+#   555선이 없거나(봉 부족) 스위치가 OFF면 안전하게 1.0배.
+SIZE555_DEEP = -7.0                 # 이 값 이하 = 깊은 자리(1.5배)
+SIZE555_MID = -4.7                  # 이 값 이하 = 기준(1.0배), 그 위 = 얕은 자리(0.7배)
+SIZE555_DEEP_MULT = 1.5
+SIZE555_MID_MULT = 1.0
+SIZE555_SHALLOW_MULT = 0.7
+SIZE555_MAX = 1.5                   # 가장 큰 배수 — 1종목 주문 상한도 이만큼 넓힌다
+# 1종목 주문 상한: 기본 50만원(설정 상한) × 최대 1.5배 = 75만원. 배수는 이 안에서만 커진다.
+HARD_MAX_ORDER = int(HARD_MAX_BUDGET * SIZE555_MAX)
 # 🕚 점심 게이트 — 이 시간대에는 **신규 매수만** 막는다(청산·손절·익절은 계속)
 #   2026-12-14 김규봉님 요청 — 11:30~15:41 → **12:30~15:41** 로 늦춘다(오전장 마지막 한 시간을 더 쓴다)
 MIDDAY_FROM = dt.time(12, 30)
@@ -432,6 +451,8 @@ def normalize_settings(raw):
     # 🧱 직하위 장기 5선(111~555) 역배열 스위치 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
     out["lower_long5_filter"] = _bool(raw.get("lower_long5_filter",
                                               DEFAULTS["lower_long5_filter"]))
+    # ⚖️ 555 깊이 차등 사이징 스위치 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
+    out["size_555"] = _bool(raw.get("size_555", DEFAULTS["size_555"]))
     # 🚀 C12 업그레이드(2+3+4) — 2번 PC 1점 · 3번 1·0번팀 역배열 · 4번 하팀 역배열 (기본 OFF)
     for k in C12_PLUS_KEYS:
         out[k] = _bool(raw.get(k, DEFAULTS[k]))
@@ -994,6 +1015,18 @@ def _daily_suffix(j):
     return f" · ⚠️ 전저점이탈 {g:+.1f}%"
 
 
+def _size_suffix(size):
+    """⚖️ 555 깊이 배율을 짧게 — 탐색 현황·로그·푸시에 붙인다(`⚖️1.5x · 555 -8.4%`)."""
+    size = size or {}
+    lab = str(size.get("label") or "")
+    if not lab:
+        return ""
+    dist = _num(size.get("dist555"))
+    if dist is None:
+        return f" · ⚖️{lab} (555선 봉부족)"
+    return f" · ⚖️{lab} · 555 {dist:+.1f}%"
+
+
 def _skip_verdict(res, j):
     """⚡ 안전픽이 아닌 이유를 (게이트, 화면 문구)로 돌려준다.
 
@@ -1315,6 +1348,10 @@ def _pos_view(p, fresh=False):
         "qty_ord": p.get("qty_ord"), "pair": p.get("pair") or "",
         "n": p.get("n"), "ma_h": p.get("ma_h"), "bar_start": p.get("bar_start"),
         "signal_at": p.get("signal_at") or "",
+        # ⚖️ 555 깊이 차등 사이징 — 보유 화면 배지(`1.5x · -8.4%`)
+        "dist555": p.get("dist555"),
+        "size_mult": p.get("size_mult"),
+        "size_label": p.get("size_label") or "",
         "peak_pct": peak,
         "rolling_active": rolling,
         "rolling_trigger_pct": trig,
@@ -1362,7 +1399,10 @@ def trades_for(code, days=TRADE_DAYS):
             pending.append({"buy_ts": ts, "buy_price": _num(e.get("price")),
                             "sell_ts": None, "sell_price": None, "ret": None,
                             "qty": _int(e.get("qty")) or 0, "mode": e.get("mode") or "paper",
-                            "tfs": str(e.get("tfs") or "")})
+                            "tfs": str(e.get("tfs") or ""),
+                            # ⚖️ 차등 사이징 근거(배지·사후 추적)
+                            "dist555": _num(e.get("dist555")),
+                            "size_label": str(e.get("size_label") or "")})
         elif side == "sell":
             if pending:
                 tr = pending.pop(0)
@@ -1387,7 +1427,9 @@ def trades_for(code, days=TRADE_DAYS):
         out.append({"buy_ts": ts, "buy_price": _num(p.get("entry_price")),
                     "sell_ts": None, "sell_price": None, "ret": None,
                     "qty": _int(p.get("qty")) or 0, "mode": p.get("mode") or "paper",
-                    "tfs": str(p.get("tfs") or ""), "open": True})
+                    "tfs": str(p.get("tfs") or ""),
+                    "dist555": _num(p.get("dist555")),
+                    "size_label": str(p.get("size_label") or ""), "open": True})
     out.sort(key=lambda t: str(t.get("buy_ts") or ""))
     return out[-8:]
 
@@ -1408,6 +1450,8 @@ def snapshot(include_account=False, fresh_quotes=False):
         "settings": s,
         "preset": preset_name(s),               # ⚡ 지금 설정이 어느 구성 프리셋과 같은지(c12·default·"")
         "limits": {"max_budget": HARD_MAX_BUDGET, "max_positions": HARD_MAX_POSITIONS,
+                   "max_order": HARD_MAX_ORDER,      # ⚖️ 1.5배 포함 1종목 주문 상한(50만×1.5)
+                   "size555_max": SIZE555_MAX,
                    "min_budget": MIN_BUDGET},
         "positions": positions,
         "count": len(positions),
@@ -1948,6 +1992,84 @@ def pair_budget(s=None, j=None):
     return max(vals) if vals else base
 
 
+# ------------------------------------------- ⚖️ 555 깊이 차등 사이징
+def size555_on(s=None):
+    """⚖️ 555 깊이 차등 사이징 스위치(기본 ON)."""
+    try:
+        return bool((s or settings()).get("size_555", True))
+    except Exception:              # noqa: BLE001
+        return True
+
+
+def size555_mult(dist555, s=None):
+    """직하위 555선 거리(%) → 매수 금액 배율 (1.5 / 1.0 / 0.7).
+
+    `dist555` 는 `(마지막 완성봉 종가 - 8가중 555선) / 555선 × 100`.
+    · ≤ -7.0%   → 1.5배 (깊은 자리 — 더 눌린 종목에 크게)
+    · -7.0 < d ≤ -4.7% → 1.0배 (기준)
+    · d > -4.7% → 0.7배 (얕은 자리 — 버리지 않고 살짝)
+    555선이 없거나(None · 봉 부족) 스위치가 OFF면 **안전하게 1.0배**.
+    """
+    if not size555_on(s):
+        return SIZE555_MID_MULT
+    v = _num(dist555)
+    if v is None:
+        return SIZE555_MID_MULT
+    if v <= SIZE555_DEEP:
+        return SIZE555_DEEP_MULT
+    if v <= SIZE555_MID:
+        return SIZE555_MID_MULT
+    return SIZE555_SHALLOW_MULT
+
+
+def size555_label(mult):
+    """배율 표기 — 화면·로그·푸시 공통(`1.5x`·`1.0x`·`0.7x`)."""
+    m = _num(mult)
+    if m is None:
+        return "1.0x"
+    return "%.1fx" % float(m)
+
+
+def sized_budget(base, mult):
+    """1종목 금액 × 배율 — 안전 상한(`HARD_MAX_ORDER` = 50만×1.5) 안으로 접는다."""
+    b = _num(base) or 0
+    m = _num(mult)
+    if m is None or m <= 0:
+        m = 1.0
+    amt = int(round(float(b) * float(m)))
+    if amt <= 0:
+        return 0
+    return int(max(MIN_BUDGET, min(HARD_MAX_ORDER, amt)))
+
+
+def dist555_of(res, j=None, pair=""):
+    """매수 시점 **직하위 분봉**의 555선 거리(%) — 신호 짝의 하위 프레임 기준.
+
+    `5↔3` → 3분봉 · `10↔5` → 5분봉. `engine.analyze` 가 짝 블록마다 넣어 준 `dist555` 를 읽는다.
+    신호 짝(`pair`) → 나머지 트리거 짝 순서로 보고, 어느 것도 없으면 None(→ 1.0배).
+    """
+    pairs = []
+    for t in [str(pair or "")] + list((j or {}).get("tfs") or []) + list(engine.ULTRA_TRIGGER_TFS):
+        t = str(t or "").replace("↔", "_").strip()
+        if t and t not in pairs:
+            pairs.append(t)
+    for t in pairs:
+        blk = (res or {}).get("tf_" + t) or {}
+        v = _num(blk.get("dist555"))
+        if v is not None:
+            return round(float(v), 2)
+    return None
+
+
+def size555_info(res, j=None, sig=None, s=None):
+    """이번 매수의 ⚖️ 차등 사이징 정보 — {'dist555', 'mult', 'label', 'on'}."""
+    s = s or settings()
+    dist = dist555_of(res, j, (sig or {}).get("pair"))
+    mult = size555_mult(dist, s)
+    return {"dist555": dist, "mult": mult, "label": size555_label(mult),
+            "on": size555_on(s)}
+
+
 def judge(res):
     """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값).
 
@@ -2051,7 +2173,8 @@ def _buy_pass(now=None):
 
     held = {p.get("code") for p in st["positions"]}
     entered = set(st.get("entered") or [])
-    budget = float(max_order_budget(s))
+    # ⚖️ 차등 사이징이 켜져 있으면 1.5배까지 커질 수 있다 — 1주 값이 그 상한보다 큰 종목만 거른다
+    budget = float(max_order_budget(s)) * (SIZE555_MAX if size555_on(s) else 1.0)
     pool = []
     for c in _candidates():
         code = c["code"]
@@ -2132,17 +2255,20 @@ def _buy_pass(now=None):
             if price <= 0:
                 _scan_feed_add(code, name, "skip", "현재가를 못 받음")
                 continue
-            qty = int(int(pair_budget(s, j)) // price)
+            # ⚖️ 555 깊이 차등 사이징 — 신호 짝의 직하위 555선 거리로 금액 배율을 정한다
+            sig_info = _signal_info(res, j)
+            size = size555_info(res, j, sig_info, s)
+            cap = sized_budget(pair_budget(s, j), size["mult"])
+            qty = int(int(cap) // price)
             if qty < 1:
                 _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
                 _log("skip", code=code, name=name, price=round(price, 2),
-                     why=f"1주 값({int(price):,}원)이 1종목 금액({int(pair_budget(s, j)):,}원)보다 커요")
+                     why=f"1주 값({int(price):,}원)이 1종목 금액({int(cap):,}원)보다 커요")
                 continue
-            act = _enter(now, c, price, qty, j, budget=pair_budget(s, j),
-                         sig=_signal_info(res, j))
+            act = _enter(now, c, price, qty, j, budget=cap, sig=sig_info, size=size)
             if act:
                 _scan_feed_add(code, name, "pass",
-                               f"⚡ 안전픽{_daily_suffix(j)} · {int(act['qty'])}주 매수")
+                               f"⚡ 안전픽{_daily_suffix(j)}{_size_suffix(size)} · {int(act['qty'])}주 매수")
                 acts.append(act)
             else:
                 _scan_feed_add(code, name, "skip", "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
@@ -2319,11 +2445,15 @@ def _signal_info(res, j):
 
 
 def _new_pos(now, cand, code, qty, order_px, fill_px, sess, exch, after, mode, j, cap,
-             ord_no, fill_state, sig, qty_ord=None):
-    """보유 장부 한 건 — 체결가(`fill_px`)를 진입가로 쓴다(가상은 판정가)."""
+             ord_no, fill_state, sig, qty_ord=None, size=None):
+    """보유 장부 한 건 — 체결가(`fill_px`)를 진입가로 쓴다(가상은 판정가).
+
+    `size` 는 ⚖️ 555 깊이 차등 사이징 정보(`size555_info`) — dist555·배율을 같이 남긴다.
+    """
     order_px = round(float(order_px), 2)
     fill_px = round(float(fill_px), 2)
     slip = round((fill_px / order_px - 1.0) * 100.0, 3) if order_px > 0 else 0.0
+    size = size or {}
     return {
         "code": code, "name": str(cand.get("name") or code),
         "market": str(cand.get("market") or "KOSPI"),
@@ -2343,6 +2473,10 @@ def _new_pos(now, cand, code, qty, order_px, fill_px, sess, exch, after, mode, j
         "fill_state": fill_state,
         "pair": sig.get("pair") or "", "n": sig.get("n"), "ma_h": sig.get("ma_h"),
         "bar_start": sig.get("bar_start"), "signal_at": sig.get("signal_at") or "",
+        # ⚖️ 555 깊이 차등 사이징 — 매수 시점 직하위 555선 거리(%)와 적용 배율(사후 추적용)
+        "dist555": _num(size.get("dist555")),
+        "size_mult": (float(size.get("mult")) if _num(size.get("mult")) is not None else 1.0),
+        "size_label": str(size.get("label") or size555_label(size.get("mult"))),
     }
 
 
@@ -2368,7 +2502,11 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
              slip_pct=pos.get("slip_pct"), qty_ord=pos.get("qty_ord"),
              fill_state=pos.get("fill_state"), exchange=pos.get("exchange") or "",
              after=bool(pos.get("after")), chg=_num(cand.get("chg")),
-             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})")
+             # ⚖️ 555 깊이 차등 사이징 — 사후 대조용(거리%·배율·적용 금액)
+             dist555=pos.get("dist555"), size_mult=pos.get("size_mult"),
+             size_label=pos.get("size_label") or "", budget=int(pos.get("budget") or 0),
+             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})" +
+                 (f" · ⚖️{pos['size_label']}" if pos.get("size_label") else ""))
         _save()
         if not st.get("enabled"):
             # 체결 확인(최대 몇 초) 중에 OFF·긴급 청산이 들어온 경우 — 보유에는 실되 감시는 멈춤
@@ -2376,10 +2514,12 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
                  price=pos["entry_price"], mode=pos["mode"],
                  why="체결 확인 중 자동매매가 OFF 됨 — 보유에 등록했지만 손절 감시는 멈춘 상태(확인 필요)")
     _push_trade(("💰 매수 체결" if pos.get("mode") == "live" else "🧪 매수 체결(가상)"),
-                "%s %d주 · %s원 · ⚡ %s%s" % (
+                "%s %d주 · %s원 · ⚡ %s%s%s" % (
                     pos["name"], int(pos["qty"]), format(int(round(float(pos["entry_price"]))), ","),
                     pos.get("tfs") or "안전픽",
-                    (" · 도미노 %d/4" % int(pos["domino"])) if int(pos.get("domino") or 0) >= 2 else ""),
+                    (" · 도미노 %d/4" % int(pos["domino"])) if int(pos.get("domino") or 0) >= 2 else "",
+                    _size_suffix({"label": pos.get("size_label"),
+                                  "dist555": pos.get("dist555")})),
                 tag="radar-buy-" + code)
     return {"code": code, "name": pos["name"], "qty": int(pos["qty"]),
             "price": pos["entry_price"], "why": "⚡ 초단타 안전픽",
@@ -2388,7 +2528,7 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
             "slip_pct": pos.get("slip_pct"), "fill_state": pos.get("fill_state")}
 
 
-def _enter(now, cand, price, qty, j, budget=None, sig=None):
+def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None):
     """한 종목 매수(가상=장부, 실전=현재 시간대·종목에 맞는 거래소로 주문).
 
     중복 매수는 잠금 안에서 다시 확인하고, **실전은 주문 뒤 실제 체결을 확인**한다.
@@ -2398,9 +2538,10 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None):
       · 체결 조회가 실패하면 기존 안전 폴백 — 판정가로 등록하고 주문번호·경고를 남긴다
     🧪 가상은 예전처럼 즉시 체결로 장부에 넣는다(키움 API 호출 없음).
 
-    `budget` 은 이 매수에 적용할 1종목 금액 — 짝별 금액(`order_krw_5_3`·`order_krw_10_5`)이 있으면
-    호출하는 쪽이 넘겨 준다. 안 주면 `budget_per_stock`(현행).
+    `budget` 은 이 매수에 적용할 1종목 금액 — 짝별 금액(`order_krw_5_3`·`order_krw_10_5`)에
+    ⚖️ 555 깊이 배율(1.5·1.0·0.7)을 곱한 값이다. 안 주면 `budget_per_stock`(현행).
     `sig` 는 신호 근거(`_signal_info`) — 로그의 pair·n·ma_h·bar_start·signal_at.
+    `size` 는 ⚖️ 차등 사이징 근거(`size555_info`) — 장부·로그·푸시에 dist555·배율로 남는다.
 
     · 정규장(09:00~15:18)          → KRX 시장가
     · 프리(08:05~08:48)·애프터 초반(15:42~15:59) → NXT 최유리지정가 · NXT 미상장 종목은 제외
@@ -2444,7 +2585,7 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None):
                 return None
             st["paper_cash"] = cash - cost
             pos = _new_pos(now, cand, code, qty, order_px, order_px, sess, exch, after,
-                           mode, j, cap, "", "paper", sig)
+                           mode, j, cap, "", "paper", sig, size=size)
             return _register_buy(now, cand, pos, j, cap, sig, "")
         _pending[code] = {"at": now.isoformat(timespec="seconds"),
                           "qty": int(qty), "px": order_px, "sess": sess}
@@ -2495,7 +2636,7 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None):
 
     pos = _new_pos(now, cand, code, filled, order_px, fill_px, sess, exch, after,
                    mode, j, cap, ord_no, (state if state != "unknown" else "unknown"),
-                   sig, qty_ord=int(qty))
+                   sig, qty_ord=int(qty), size=size)
     act = _register_buy(now, cand, pos, j, cap, sig, ord_no)
     _pending.pop(code, None)
     if act is None:
@@ -3109,20 +3250,24 @@ def _ws_try_buy(code, now=None, src=None):
         _ws_diag_skip(code, name, GATE_ETC, "현재가를 못 받음")
         _scan_feed_add(code, name, "skip", "현재가를 못 받음")
         return None
-    qty = int(int(pair_budget(s, j)) // price)
+    cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI",
+            "nxt": meta.get("nxt")}
+    # ⚖️ 555 깊이 차등 사이징 — 신호 짝의 직하위 555선 거리로 금액 배율을 정한다
+    sig_info = _signal_info(res, j)
+    size = size555_info(res, j, sig_info, s)
+    cap = sized_budget(pair_budget(s, j), size["mult"])
+    qty = int(int(cap) // price)
     if qty < 1:
         _ws_diag_skip(code, name, GATE_ETC, "안전픽 · 1주 값이 1종목 금액보다 커요")
         _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
         _log("skip", code=code, name=name, price=round(price, 2),
-             why=f"1주 값({int(price):,}원)이 1종목 금액({int(pair_budget(s, j)):,}원)보다 커요")
+             why=f"1주 값({int(price):,}원)이 1종목 금액({int(cap):,}원)보다 커요")
         return None
-    cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI",
-            "nxt": meta.get("nxt")}
-    act = _enter(now or _now(), cand, price, qty, j, budget=pair_budget(s, j),
-                 sig=_signal_info(res, j))
+    act = _enter(now or _now(), cand, price, qty, j, budget=cap, sig=sig_info, size=size)
     if act:
         _ws_diag_pass()
-        _scan_feed_add(code, name, "pass", f"⚡ 실시간 안전픽 · {int(act['qty'])}주 매수")
+        _scan_feed_add(code, name, "pass",
+                       f"⚡ 실시간 안전픽{_size_suffix(size)} · {int(act['qty'])}주 매수")
     else:
         _ws_diag_skip(code, name, GATE_ETC, "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
         _scan_feed_add(code, name, "skip", "안전픽 · 매수 안 됨 (예수금·중복·미체결)")

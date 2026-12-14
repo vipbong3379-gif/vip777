@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-14.12"         # 📈 분봉 차트 과거 300봉 → 900봉
+APP_VERSION = "2026-12-15.1"          # ⚖️ 직하위 555 깊이 차등 사이징(1.5x/1.0x/0.7x) + 추적 배지
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

@@ -405,8 +405,8 @@ def test_ui_has_pool_chips_and_no_fixed_100():
     assert "100종목" not in card, "감시 카드에 100종목 고정 문구가 남아 있다"
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as fh:
         sw = fh.read()
-    assert '"radar-shell-v20"' in sw, sw[:200]
-    print("  ✓ 화면 — 감시 200/100 칩 · 시장 배분 칩 · sw v20")
+    assert '"radar-shell-v21"' in sw, sw[:200]
+    print("  ✓ 화면 — 감시 200/100 칩 · 시장 배분 칩 · sw v21")
 
 
 def main():
