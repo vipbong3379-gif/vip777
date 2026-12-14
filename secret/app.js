@@ -7,7 +7,7 @@
  *    마스터키를 감싸 두고 지문 인증을 통과해야 풀린다. 실패하면 항상 비밀번호.
  * ========================================================================= */
 (function () {
-  const APP_VERSION = '1.0.5';
+  const APP_VERSION = '1.0.6';
   const DB_NAME = 'secret-vault';
   const DB_VER = 1;
   const ITER_DEFAULT = 310000;
@@ -116,14 +116,20 @@
     });
   }
   async function wipeDatabase() {
-    try { const d = await idb(); d.close(); } catch (e) { /* noop */ }
-    dbPromise = null;
-    return new Promise((res, rej) => {
-      const r = indexedDB.deleteDatabase(DB_NAME);
-      r.onsuccess = () => res(true);
-      r.onerror = () => rej(r.error);
-      r.onblocked = () => res(true);
+    // 주의: indexedDB.deleteDatabase() 는 다른 연결이 남아 있으면 'blocked' 로 멈춰 있고,
+    // 그 상태에서 새로 고치면 다음 열기가 영원히 기다리게 됩니다(빈 화면).
+    // 그래서 DB 를 지우는 대신 모든 저장소를 비우고(같은 결과, 멈출 위험 없음) 연결은 그대로 둡니다.
+    const d = await idb();
+    await new Promise((res, rej) => {
+      const t = d.transaction(['meta', 'items', 'blobs'], 'readwrite');
+      t.objectStore('meta').clear();
+      t.objectStore('items').clear();
+      t.objectStore('blobs').clear();
+      t.oncomplete = () => res(true);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error || new Error('삭제가 취소되었습니다'));
     });
+    return true;
   }
 
   /* ---------- 암호화 ---------- */
@@ -846,10 +852,22 @@
     const pw = await askPassword('전체 삭제', '저장된 메모·파일·비밀번호를 모두 지웁니다. 되돌릴 수 없습니다.', { danger: true, okText: '모두 삭제' });
     if (pw === null) return;
     if (!(await verifyPw(pw))) { toast('비밀번호가 맞지 않습니다', true); return; }
-    await wipeDatabase();
-    S.key = null; S.unlocked = false; S.vault = null; S.items = [];
+    try {
+      await wipeDatabase();
+    } catch (e) {
+      toast('지우지 못했습니다: ' + ((e && e.message) || e), true);
+      return;
+    }
+    if (S.pdf && S.pdf.destroy) { try { S.pdf.destroy(); } catch (e) { /* ignore */ } }
+    S.pdf = null; S.pdfBlobMeta = null;
+    S.key = null; S.unlocked = false; S.vault = null; S.items = []; S.edit = null; S.query = '';
+    clearTimeout(S.idleTimer);
+    $('#list').innerHTML = '';
+    $('#suPw1').value = ''; $('#suPw2').value = '';
+    $('#suErr').classList.add('hidden');
+    updateLockUI();
+    showScreen('setup');
     toast('모두 삭제했습니다');
-    setTimeout(() => location.reload(), 700);
   }
 
   /* ---------- 이벤트 연결 ---------- */
@@ -1073,13 +1091,30 @@
   }
 
   /* ---------- 부팅 ---------- */
+  function showFatal(html) {
+    SCREENS.forEach((n) => $('#screen-' + n).classList.remove('active'));
+    $('#fatalMsg').innerHTML = html;
+    $('#fatal').classList.remove('hidden');
+  }
+
+  function withTimeout(promise, ms, msg) {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error(msg || '저장소 응답이 없습니다')), ms);
+      promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+    });
+  }
+
   async function boot() {
-    bind();
+    try { bind(); } catch (e) { /* 화면 연결 실패는 아래 저장소 확인으로 이어집니다 */ }
+    $('#fatalReload').addEventListener('click', () => location.reload());
+    let vault = null;
     try {
-      S.vault = await getVault();
+      vault = await withTimeout(getVault(), 6000, '저장소 응답이 없습니다');
     } catch (e) {
-      toast('저장소를 열지 못했습니다: ' + (e && e.message ? e.message : e), true);
+      showFatal(esc((e && e.message) || '저장소를 열지 못했습니다') + '<br><br>브라우저를 새로 고치거나, 다른 탭에서 시크릿을 닫은 뒤 다시 열어 주세요.');
+      return;
     }
+    S.vault = vault || null;
     if (!S.vault) { showScreen('setup'); return; }
     updateLockUI();
     renderSettings();
