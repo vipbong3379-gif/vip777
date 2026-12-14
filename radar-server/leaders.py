@@ -48,7 +48,7 @@ LEADERS_KEPT = 4                 # 스냅샷·08:40 온도에 남길 1~4등주
 
 CACHE_TTL_S = 60                 # 오늘 화면 (장중 1분마다 새로)
 CACHE_TTL_AFTER_S = 300          # 장 마감 뒤엔 값이 안 변한다
-INTRADAY_TTL_S = 180             # 종목별 요약(분봉) 재사용
+INTRADAY_TTL_S = 240             # 종목별 요약(분봉) 재사용 — 자동매매 유량과 겹치지 않게
 INFO_TTL_S = 12 * 3600           # 종목정보(업종·시장·감리구분)
 MORNING_TTL_S = 300
 

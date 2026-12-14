@@ -6246,8 +6246,10 @@
         L.busy = false;
         if (!d || !d.ok){ lMsg("⚠️ " + esc((d && d.error) || "대장주를 못 읽었어요")); return; }
         if (d.pending){
-          lMsg(esc(d.note || "계산 중이에요…"));
-          $("lthemes").innerHTML = '<div class="loading"><span class="dotspin"></span>거래대금·분봉을 받아오는 중…</div>';
+          lMsg(d.error ? "⚠️ " + esc(d.error) : esc(d.note || "계산 중이에요…"));
+          $("lthemes").innerHTML = d.error
+            ? '<div class="note">키움에서 순위·분봉을 받지 못했어요 — 잠시 뒤 다시 열어 주세요.<br>' + esc(d.error) + '</div>'
+            : '<div class="loading"><span class="dotspin"></span>거래대금·분봉을 받아오는 중…</div>';
           lPoll();
           return;
         }
@@ -6424,7 +6426,7 @@
     lStopTimer();
     L.timer = setInterval(function(){
       if (!document.hidden && S.view === "leaders" && L.sub === "today" && !L.saving) lLoad();
-    }, 90000);
+    }, 120000);
   }
 
   /* ---------------- wiring ---------------- */
