@@ -104,7 +104,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_ws_feed.py` | ⚡ WebSocket `0B` 파싱·1분봉 빌더·분봉 집계·메모리 판정(`5↔3` 첫 돌파 → 안전픽) 테스트 12개 |
 | `tests/test_closed_bar_and_fill.py` | 🕯️🧾 **완성봉 확정 매수**(경계 `bar_start+tf*60<=now`·`_run_plan`/WS 필터·`day_break_check` 시뮬 일치) + **체결 확인**(전량·부분+잔량취소·미체결 취소·조회실패 폴백·매도 미체결 보유유지·재시도·`kt00007` 파싱·취소 0 가드) 테스트 17개 |
 | `tests/test_monitor_api.py` | 🔎 **감시 API** — 토큰 없이/틀린 토큰 401 · `X-Monitor-Key`/Bearer 200 · 토큰 파일(0600) 자동 생성·환경변수 우선 · 응답 모양 · AppKey/Secret/계좌/PIN 미포함 테스트 6개 |
-| `tests/test_leaders.py` | 👑 **대장주** — 테마 사전(중복 없음·업종 fallback)·ETF/우선주/관리/투자경고 제외·같은 테마 3개 이상만 그룹·4기준 가중 점수(30·30·25·15)·1등주 하한 강등·5분봉 요약(고가·눌림·선도 시각)·15:35 스냅샷/캘린더/하루 상세·전일 대비 상태·API 5종 테스트 17개 |
+| `tests/test_leaders.py` | 👑 **대장주** — 테마 사전(중복 없음·업종 fallback)·ETF/우선주/관리/투자경고 제외·같은 테마 3개 이상만 그룹·4기준 가중 점수(30·30·25·15)·1등주 하한 강등·5분봉 요약(고가·눌림·선도 시각)·15:35 스냅샷/캘린더/하루 상세·전일 대비 상태·API 5종·3분 자동 갱신(화면 볼 때만·장중만) 테스트 18개 |
 | `tests/test_ws_trader.py` | ⚡ 실시간 틱 손절·롤링 익절·즉시 매수·WS 현재가 우선·REST 폴백 테스트 10개 |
 | `tests/test_ws_live.py` | ⚡ 로컬 가짜 WS 서버로 LOGIN·PING echo·REG·REAL·재구독·재접속 대기 테스트 2개 |
 | `requirements.txt` | `flask` · `requests` · `websockets` (install.sh 가 apt→pip 순으로 같은 패키지를 설치) |
@@ -208,6 +208,11 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 - **`📅 자금흐름 캘린더`** — `< 2026-12 >` 월 이동, 7열 달력 칸마다 그날 **1·2위 테마와
   합산 거래대금**(예: `전력 1.15조`)을 **테마 고정 색** 배지로. 날짜를 누르면 그날 섹터별
   자금 유입과 대장~3등주 상세가 아래에 펼쳐집니다.
+- **🔄 3분 자동 갱신** — `📡 오늘 대장주 · 섹터` 화면을 **실제로 보고 있을 때만**(`!document.hidden`),
+  **장중(평일 08:00~20:00)** 에만 **180초마다** 조용히 다시 불러옵니다(로딩 표시 없이 값만 교체).
+  앱을 닫거나 다른 탭·캘린더 서브뷰로 가면 타이머가 서고, 이미 불러오는 중(`L.busy`·`poll`·저장)이면
+  그 주기는 건너뜁니다. 화면 맨 위 `🔄 3분 자동 갱신` 라벨에 마지막 갱신 시각이 찍히고, 장 시간이
+  아니면 `장 시간(평일 08:00~20:00)에만` 으로 바뀝니다.
 
 ### 저장·부하 (512MB 서버)
 

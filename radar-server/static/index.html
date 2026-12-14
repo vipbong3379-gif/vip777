@@ -555,6 +555,19 @@
   .lbtn:active{background:var(--panel2)}
   .lbtn[disabled]{opacity:.55}
   .lmsg{font-size:11px; color:var(--muted); margin:-3px 0 8px; min-height:0}
+  /* 🔄 3분 자동 갱신 안내 — 👑 대장주 · 📡 오늘 화면 맨 위 */
+  .lauto{display:flex; align-items:center; gap:6px; margin:2px 0 8px; padding:6px 9px;
+    background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    font-size:10.5px; color:var(--muted); font-weight:700; min-width:0}
+  .lauto b{color:var(--text); font-weight:900; font-size:11px; letter-spacing:-.02em}
+  .lauto .adot{width:7px; height:7px; border-radius:50%; background:var(--dim); flex:0 0 7px}
+  .lauto .atx{margin-left:auto; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:9.5px;
+    color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .lauto[data-state="auto"] .adot{background:var(--ok); animation:lautoblip 2.2s ease-in-out infinite}
+  .lauto[data-state="auto"] b{color:var(--accent)}
+  .lauto[data-state="wait"] .atx{color:var(--warn, #f59e0b)}
+  @keyframes lautoblip{0%,100%{opacity:1; box-shadow:0 0 0 0 rgba(46,230,168,.35)}
+    50%{opacity:.5; box-shadow:0 0 0 3px rgba(46,230,168,0)}}
   .tcard{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
     padding:11px 12px; margin:0 0 10px}
   .tch{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
@@ -1571,6 +1584,10 @@
     </div>
 
     <div id="lToday">
+      <div class="lauto" id="lauto" data-state="off" title="이 화면을 보고 있을 때만, 장중(평일 08:00~20:00)에만 3분마다 조용히 새로 불러옵니다">
+        <span class="adot"></span>🔄 <b>3분 자동 갱신</b>
+        <span class="atx" id="lautotx">화면을 보는 동안만</span>
+      </div>
       <div class="lsum" id="lsum"></div>
       <div class="lbar">
         <div class="lfilter" id="lfilter">
@@ -6107,7 +6124,7 @@
 
   /* ================= 👑 대장주 ================= */
   var L = { sub: "today", market: "all", data: null, busy: false, poll: null, timer: null,
-            month: "", cal: null, day: "", dd: null, saving: false, busyT: false };
+            month: "", cal: null, day: "", dd: null, saving: false, busyT: false, at: 0 };
 
   function lNowMonth(){
     var d = new Date();
@@ -6231,6 +6248,7 @@
     $("lthemes").innerHTML = h;
     lRenderSectors(d);
     lRenderSolo(d);
+    lAutoLabel();
   }
 
   function lPoll(){
@@ -6254,6 +6272,7 @@
           return;
         }
         L.data = d;
+        L.at = Date.now();
         lMsg("");
         lRender();
         if (d.updating) lPoll();
@@ -6415,19 +6434,68 @@
     $("lCal").hidden = (L.sub !== "cal");
     if (L.sub === "cal"){ if (!L.cal) lLoadCal(); else lRenderCal(); }
     else if (L.data) lRender();
+    lAutoLabel();
   }
 
   function lStopTimer(){ if (L.timer){ clearInterval(L.timer); L.timer = null; } }
+
+  /* ===== 🔄 3분 자동 갱신 =====
+     👑 대장주 탭의 📡 오늘 화면을 실제로 보고 있을 때만, 장중(평일 08:00~20:00)에만 180초마다
+     조용히 다시 불러온다(lLoad 는 화면을 교체하지 않고 값만 갱신).
+     앱을 닫거나 다른 탭·다른 서브뷰로 가면 타이머 자체를 세우고, 이미 불러오는 중(L.busy·poll·저장)이면
+     그 주기는 건너뛰어 서버 요청이 겹치지 않게 한다. */
+  var LAUTO_S = 180;                       /* 3분 */
+
+  function lMarketOpen(now){
+    var d = now || new Date();
+    var w = d.getDay();                    /* 0=일 … 6=토 */
+    if (w === 0 || w === 6) return false;
+    var m = d.getHours() * 60 + d.getMinutes();
+    return m >= 8 * 60 && m < 20 * 60;     /* 08:00 ~ 19:59 */
+  }
+  function lPad2(n){ return ("0" + n).slice(-2); }
+  function lClock(ms){
+    var d = new Date(ms || Date.now());
+    return lPad2(d.getHours()) + ":" + lPad2(d.getMinutes()) + ":" + lPad2(d.getSeconds());
+  }
+  function lAutoOn(){
+    return !document.hidden && S.view === "leaders" && L.sub === "today" && !!L.timer;
+  }
+  function lAutoLabel(){
+    var box = $("lauto");
+    if (!box) return;
+    var st = !lAutoOn() ? "off" : (lMarketOpen() ? "auto" : "wait");
+    if (box.getAttribute("data-state") !== st) box.setAttribute("data-state", st);
+    var tx = st === "auto"
+      ? (L.at ? "자동 켜짐 · 마지막 " + lClock(L.at) : "장중 3분마다")
+      : (st === "wait" ? "장 시간(평일 08:00~20:00)에만" : "화면을 보는 동안만");
+    var el = $("lautotx");
+    if (el && el.textContent !== tx) el.textContent = tx;
+  }
+  function lAutoTick(){
+    if (!lAutoOn()) return;                /* 숨김·다른 탭·다른 서브뷰면 아무 것도 안 보낸다 */
+    if (!lMarketOpen()){ lAutoLabel(); return; }
+    if (L.busy || L.poll || L.saving || L.busyT) return;   /* 이미 불러오는 중이면 이번 주기는 건너뛴다 */
+    lLoad();                               /* 조용한 갱신(로딩 표시 없이 값만 바뀜) */
+    lAutoLabel();
+  }
 
   function lEnter(){
     if (!L.data){ lLoad(); }
     else lRender();
     lSetSub(L.sub);
     lStopTimer();
-    L.timer = setInterval(function(){
-      if (!document.hidden && S.view === "leaders" && L.sub === "today" && !L.saving) lLoad();
-    }, 120000);
+    L.timer = setInterval(lAutoTick, LAUTO_S * 1000);
+    lAutoLabel();
   }
+
+  /* 폰을 다시 볼 때: 숨김 동안에는 안 보냈으니, 복귀 시 오래된 값이면 한 번만 새로 받는다 */
+  document.addEventListener("visibilitychange", function(){
+    if (S.view !== "leaders") return;
+    if (!document.hidden && L.sub === "today" && L.data && lMarketOpen() &&
+        (!L.at || Date.now() - L.at > (LAUTO_S - 15) * 1000)) lLoad();
+    lAutoLabel();
+  });
 
   /* ---------------- wiring ---------------- */
   $("scanbtn").addEventListener("click", startScan);

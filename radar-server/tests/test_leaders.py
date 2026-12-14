@@ -453,6 +453,36 @@ def test_api_locked_when_auth_on():
         os.environ["RADAR_AUTH"] = "off"
 
 
+def test_ui_leaders_auto_refresh_3min():
+    """📡 오늘 대장주 화면 — 보고 있을 때만 3분(180초) 자동 갱신 + 안내 라벨.
+
+    김규봉님 요청(2026-12-14): 화면을 켜 둔 채로 가만히 있어도 3분마다 최신 자금 흐름이
+    저절로 바뀌게. 앱을 닫거나 다른 탭·캘린더로 가면 요청을 보내지 않고, 장중(평일
+    08:00~20:00)에만 돌게 한다. 서버의 4분 캐시·자동매매 REST 와 겹치지 않게 이미
+    불러오는 중이면 그 주기는 건너뛴다.
+    """
+    html = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
+    # 1) 안내 라벨 — lToday 맨 위(요약 카드보다 먼저)
+    today = html.split('id="lToday"', 1)[1][:400]
+    assert 'id="lauto"' in today and "3분 자동 갱신" in today, today[:300]
+    assert today.index('id="lauto"') < today.index('id="lsum"'), "라벨은 요약 카드 위"
+    assert "🔄" in today, today[:300]
+    # 2) 180초 타이머 + 조건 3개(오늘 서브뷰·화면 보임·장중)
+    fn = html.split("var LAUTO_S =", 1)[1][:200]
+    assert "180" in fn, fn
+    tick = html.split("function lAutoTick()", 1)[1][:600]
+    assert "lAutoOn()" in tick and "lMarketOpen()" in tick, tick
+    assert "L.busy" in tick and "L.poll" in tick, "이미 불러오는 중이면 건너뛴다"
+    on = html.split("function lAutoOn()", 1)[1][:200]
+    assert "document.hidden" in on and 'S.view === "leaders"' in on and 'L.sub === "today"' in on, on
+    market = html.split("function lMarketOpen(now)", 1)[1][:400]
+    assert "getDay()" in market and "8 * 60" in market and "20 * 60" in market, market
+    # 3) 탭을 떠나면 타이머 정지(lStopTimer) — setViewTab 이 매번 부른다
+    assert 'if (S.view === "leaders") lEnter(); else lStopTimer();' in html
+    assert "clearInterval(L.timer)" in html
+    print("  ✓ 📡 오늘 대장주 — 3분(180초) 자동 갱신 · 화면 볼 때만 · 장중만 · 라벨 '🔄 3분 자동 갱신'")
+
+
 if __name__ == "__main__":
     for fn in [v for k, v in sorted(globals().items()) if k.startswith("test_")]:
         fn()
