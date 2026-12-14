@@ -7,7 +7,7 @@
  *    마스터키를 감싸 두고 지문 인증을 통과해야 풀린다. 실패하면 항상 비밀번호.
  * ========================================================================= */
 (function () {
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.0.1';
   const DB_NAME = 'secret-vault';
   const DB_VER = 1;
   const ITER_DEFAULT = 310000;
@@ -169,6 +169,7 @@
     query: '',
     edit: null,
     idleTimer: null,
+    picking: false,
     pdf: null,
     pdfBlobMeta: null,
     pdfPage: 1,
@@ -305,8 +306,11 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (!S.unlocked) return;
+    // 파일 선택기·백업 파일 고르는 동안에는 잠그지 않습니다(고르고 돌아오면 잠겨 있는 일 방지)
+    if (!document.hidden) { if (S.picking) S.picking = false; return; }
+    if (S.picking) return;
     const onHide = S.vault && S.vault.autolock && S.vault.autolock.onHide;
-    if (document.hidden && onHide) lockVault('hide');
+    if (onHide) lockVault('hide');
   });
 
   /* ---------- 목록 렌더 ---------- */
@@ -379,6 +383,7 @@
   async function editorSave(silent) {
     const e = S.edit;
     if (!e) return false;
+    if (!S.key) return false;
     const title = $('#editTitle').value.trim();
     const body = $('#editBody').value;
     if (!e.id && !title && !body.trim()) return false;       // 빈 새 메모는 저장하지 않음
@@ -399,6 +404,7 @@
     const idx = S.items.findIndex((i) => i.id === e.id);
     const mem = { id: e.id, type: e.type, created: e.created, updated: rec.updated, pinned: !!e.pinned, size: rec.size, title: payload.title, text: body, name: e.name || '', mime: e.mime || '', encName: e.encName || '' };
     if (idx >= 0) S.items[idx] = mem; else S.items.push(mem);
+    updateEditMeta();
     if (!silent) { $('#editSaved').textContent = '저장됨 ' + fmtDate(rec.updated); toast('저장했습니다'); }
     return true;
   }
@@ -448,6 +454,8 @@
 
   async function importFiles(files) {
     if (!files || !files.length) return;
+    S.picking = false;
+    if (!S.key) { toast('잠겨 있습니다. 다시 열어 주세요', true); return; }
     let okCount = 0, fail = [];
     for (const f of files) {
       try {
@@ -944,7 +952,7 @@
       else { openEditor(item); }
     });
     $('#fabNew').addEventListener('click', () => openEditor(null));
-    $('#fabFile').addEventListener('click', () => $('#fileInput').click());
+    $('#fabFile').addEventListener('click', () => { S.picking = true; $('#fileInput').click(); });
     $('#fileInput').addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []);
       e.target.value = '';
@@ -1026,10 +1034,11 @@
     $('#hideLock').addEventListener('change', setAutolock);
     $('#changePw').addEventListener('click', changePassword);
     $('#exportBtn').addEventListener('click', exportBackup);
-    $('#importBtn').addEventListener('click', () => $('#backupInput').click());
+    $('#importBtn').addEventListener('click', () => { S.picking = true; $('#backupInput').click(); });
     $('#backupInput').addEventListener('change', async (e) => {
       const f = (e.target.files || [])[0];
       e.target.value = '';
+      S.picking = false;
       if (f) await importBackup(f);
     });
     $('#wipeBtn').addEventListener('click', wipeAll);
