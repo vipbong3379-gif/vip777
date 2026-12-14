@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-14.2"          # ⚡ 방안 C — 거래대금 200에서 '+3% 미만'을 먼저 채운 100슬롯 (+ 탐색 로그 중복 제거·커버리지 진단)
+APP_VERSION = "2026-12-14.3"          # 🕚 점심 신규 진입 차단 11:30~15:41 → 12:30~15:41 (사용자 요청)
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

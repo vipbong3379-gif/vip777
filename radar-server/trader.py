@@ -95,7 +95,7 @@ DEFAULTS = {
     # ⚡ 짝별 1종목 금액 — 0 이면 `budget_per_stock` 을 쓴다(둘 다 잡히면 더 큰 금액)
     "order_krw_5_3": 0,             # 5↔3 트리거 매수 금액(원)
     "order_krw_10_5": 0,            # 10↔5 트리거 매수 금액(원)
-    "skip_midday": False,           # 🕚 11:30~15:41 신규 매수 진입 차단 — 청산·손절·익절 감시는 계속
+    "skip_midday": False,           # 🕚 12:30~15:41 신규 매수 진입 차단 — 청산·손절·익절 감시는 계속
     "pause_new_buys": False,        # ⏸️ 신규 매수만 정지 — 보유 감시(손절·롤링·청산)는 유지
     "require_daily_support": True,  # 🛡️ 일봉 60봉 바닥지지(-1.5%) — 안전픽 필수 조건(기본 ON)
     "lower_long5_filter": True,     # 🧱 직하위 장기 5선(111~555) 역배열 — 안전픽 필수 조건(기본 ON)
@@ -176,7 +176,8 @@ TRAIL_ALIASES = (("rolling_trigger_pct", "trail_start_pct"),
 # ⚡ 짝별 매수 금액 설정 키 — 트리거 짝 키(engine.ULTRA_TRIGGER_TFS: "5_3"·"10_5")와 짝지어 둔다
 PAIR_ORDER_KEYS = {"5_3": "order_krw_5_3", "10_5": "order_krw_10_5"}
 # 🕚 점심 게이트 — 이 시간대에는 **신규 매수만** 막는다(청산·손절·익절은 계속)
-MIDDAY_FROM = dt.time(11, 30)
+#   2026-12-14 김규봉님 요청 — 11:30~15:41 → **12:30~15:41** 로 늦춘다(오전장 마지막 한 시간을 더 쓴다)
+MIDDAY_FROM = dt.time(12, 30)
 MIDDAY_TO = dt.time(15, 41)
 MIDDAY_NEXT = dt.time(15, 42)        # 게이트가 풀려 다시 사는 시각(애프터마켓 시작)
 
@@ -1050,8 +1051,8 @@ def _scan_view(s=None, st=None):
         if p.get("current_name"):
             text += f" ({p['current_name']})"
     elif _midday_blocked(now, s):
-        # 🕚 C12 게이트 — 11:30~15:41 은 **신규 매수만** 막고 보유 감시는 계속 돈다
-        kind, text = "midday", f"🕚 11:30~15:41 신규 진입 차단 ({_next_window_text(now, s)}) · 보유 감시 중"
+        # 🕚 C12 게이트 — 12:30~15:41 은 **신규 매수만** 막고 보유 감시는 계속 돈다
+        kind, text = "midday", f"🕚 12:30~15:41 신규 진입 차단 ({_next_window_text(now, s)}) · 보유 감시 중"
     elif ws.get("state") == "live":
         kind = "live"
         text = (f"⚡ 실시간 감시 중 · {int(ws.get('subscribed') or 0)}종목 · "
@@ -1826,7 +1827,7 @@ def _in_entry_window(now):
 
 
 def _midday_blocked(now, s=None):
-    """🕚 점심 게이트 — `skip_midday` 가 켜져 있고 11:30~15:41 이면 True(신규 매수만 막힌다)."""
+    """🕚 점심 게이트 — `skip_midday` 가 켜져 있고 12:30~15:41 이면 True(신규 매수만 막힌다)."""
     s = s or settings()
     if not s.get("skip_midday"):
         return False

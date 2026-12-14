@@ -1,7 +1,7 @@
 """⚡ C12 원터치 구성 프리셋 — 짝별 금액 · trail 별칭 · 🕚 점심 게이트 단위 테스트.
 
 C12(2026-12-13 20거래일 시뮬 권장안) = `5↔3 25만 · 10↔5 15만 + 롤링 +6%→-2%p
-+ 11:30~15:41 신규 진입 차단`. 화면의 🚀·🛡️ 버튼 하나로 그 조합이 저장되고,
++ 12:30~15:41 신규 진입 차단`. 화면의 🚀·🛡️ 버튼 하나로 그 조합이 저장되고,
 이미 켜져 있으면 다음 판정부터 그대로 적용된다 — 실전 PIN 원칙은 그대로 둔다.
 
 검증 항목
@@ -9,7 +9,7 @@ C12(2026-12-13 20거래일 시뮬 권장안) = `5↔3 25만 · 10↔5 15만 + �
  2) `trail_start_pct`·`trail_drop_pct` ↔ `rolling_*` 별칭이 어느 이름으로 와도 같은 값으로 저장
  3) 짝별 매수 금액 — 5↔3·10↔5 따로, 둘 다 잡히면 더 큰 금액, 0 이면 기본 금액
  4) 실제 매수 수량이 짝별 금액으로 계산됨(가상 장부 · pos.budget)
- 5) 🕚 `skip_midday` — 11:30~15:41 신규 매수만 막고, 손절·청산 감시는 계속
+ 5) 🕚 `skip_midday` — 12:30~15:41 신규 매수만 막고, 손절·청산 감시는 계속 (2026-12-14: 11:30 → 12:30)
  6) 🚀 C12 / 🛡️ 현행 복원 프리셋 저장값 · `preset` 이름 · `/api/trader/config` GET·POST
 
 실행:  python3 tests/test_c12_preset.py      (또는 pytest tests -q)
@@ -200,31 +200,31 @@ def test_skip_midday_blocks_new_buys_only():
     trader.apply_preset("c12")              # skip_midday True
     hooks(res_for("5_3", price=10000))
 
-    # 11:29 — 아직 진입 가능
+    # 12:29 — 아직 진입 가능(오전장 마지막 구간)
     trader.set_enabled(True)
-    assert len(trader._buy_pass(at(11, 29))) == 1, "11:29 은 오전장이라 매수돼야 한다"
+    assert len(trader._buy_pass(at(12, 29))) == 1, "12:29 은 아직 점심 전이라 매수돼야 한다"
 
-    # 11:30~15:41 — 신규 진입 차단(다른 종목도 안 산다)
+    # 12:30~15:41 — 신규 진입 차단(다른 종목도 안 산다)
     fresh()
     trader.apply_preset("c12")
     hooks(res_for("5_3", price=10000))
     trader.set_enabled(True)
-    assert trader._buy_pass(at(12, 0)) == [], "12:00 신규 진입 차단"
+    assert trader._buy_pass(at(12, 30)) == [], "12:30 신규 진입 차단"
     assert trader._buy_pass(at(15, 41)) == [], "15:41 까지 차단"
     old_now = trader._now
-    trader._now = lambda: at(12, 0)          # 화면 상태 문구를 점심 시간대로 고정
+    trader._now = lambda: at(13, 0)          # 화면 상태 문구를 점심 시간대로 고정
     try:
         view = trader.snapshot()["scan_progress"]
     finally:
         trader._now = old_now
     assert view["skip_midday"] is True and view["midday_blocked"] is True
-    assert view["state_kind"] == "midday" and "11:30~15:41" in view["state_text"], view
+    assert view["state_kind"] == "midday" and "12:30~15:41" in view["state_text"], view
 
     # 15:45 애프터장 — 다시 매수
     acts = trader._buy_pass(at(15, 45))
     assert len(acts) == 1, "15:45 는 애프터장이라 다시 산다"
     assert trader._in_entry_window(at(15, 45)) is True
-    print("  ✓ 11:30~15:41 신규 진입만 차단 · 11:29·15:45 는 매수 · 화면 상태 'midday'")
+    print("  ✓ 12:30~15:41 신규 진입만 차단 · 12:29·15:45 는 매수 · 화면 상태 'midday'")
 
 
 def test_skip_midday_keeps_stop_loss_and_exits():
@@ -236,7 +236,7 @@ def test_skip_midday_keeps_stop_loss_and_exits():
     assert trader.snapshot()["count"] == 1
 
     trader._price_fn = lambda c, m=None: 9200        # -8%
-    acts = trader._sell_pass(at(12, 30))             # 점심 시간대에도 감시는 계속
+    acts = trader._sell_pass(at(13, 0))              # 점심 시간대에도 감시는 계속
     assert len(acts) == 1 and "손절" in acts[0]["why"], acts
     assert trader.snapshot()["count"] == 0
     print("  ✓ 점심 게이트 중에도 -6% 손절·청산 감시는 계속 돈다")
@@ -246,9 +246,9 @@ def test_skip_midday_off_by_default():
     fresh()
     hooks(res_for("5_3", price=10000))
     trader.set_enabled(True)
-    assert len(trader._buy_pass(at(12, 0))) == 1, "기본(현행)은 12:00 에도 매수"
+    assert len(trader._buy_pass(at(11, 0))) == 1, "기본(현행)은 11:00 에도 매수"
     assert trader.snapshot()["scan_progress"]["midday_blocked"] is False
-    print("  ✓ skip_midday OFF(현행) 는 12:00 에도 매수")
+    print("  ✓ skip_midday OFF(현행) 는 12:30 에도 매수")
 
 
 def test_c12_trail_six_percent_drives_exits():

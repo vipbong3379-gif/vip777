@@ -1273,7 +1273,7 @@
           <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
         <button type="button" class="pbtn" id="tpresetC12" data-preset="c12" aria-pressed="false">
           <b>🚀 C12 세팅 적용 (일평균 1.37%)</b>
-          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 🎯 <b>+7% 고정 전량 익절</b> · <b>11:30~15:41</b> 신규 진입 차단 · 프리 08:05 포함 · 🚀 <b>2+3+4 ON</b></small>
+          <small>5↔3 <b>25만</b> · 10↔5 <b>15만</b> · 🎯 <b>+7% 고정 전량 익절</b> · <b>12:30~15:41</b> 신규 진입 차단 · 프리 08:05 포함 · 🚀 <b>2+3+4 ON</b></small>
         </button>
         <button type="button" class="pbtn" id="tpresetDef" data-preset="default" aria-pressed="false">
           <b>🛡️ 현행 기본 복원</b>
@@ -1332,7 +1332,7 @@
           <b>111&lt;222&lt;333&lt;444&lt;555</b>가 <b>완전 역배열</b>인 종목만 삽니다.
           <span class="domhint">(혼조·정배열·555봉 부족은 제외 · 20거래일 시뮬 77건 승률 72.7%·MDD −63% · 실전에서 바꿀 땐 PIN)</span></span></label>
       <label class="tgrow" id="tSkipMidlabel"><input type="checkbox" id="tSkipMid">
-        <span>🕚 <b>11:30~15:41 신규 진입 차단</b> — 오전·애프터장에만 새로 사고, 점심 시간대에는 보유 종목
+        <span>🕚 <b>12:30~15:41 신규 진입 차단</b> — 오전·애프터장에만 새로 사고, 점심 시간대에는 보유 종목
           <b>손절·🎯 익절·장마감 청산</b>만 계속 감시해요.
           <span class="domhint">(C12 권장 · 보유 감시는 끄지 않아요)</span></span></label>
       <div class="tfield">
@@ -4922,7 +4922,7 @@
       ? "<b>" + eod + "</b> 장마감에 당일 마이너스는 정리하고, <b>애프터장 포착·플러스·🔗 도미노 2+</b>만 <b>D+1</b>까지 보유"
       : "<b>" + eod + "</b> 장마감에 전량 정리";
     var midday = s.skip_midday
-      ? ", <b>11:30~15:41</b>에는 새로 사지 않고 보유만 감시"
+      ? ", <b>12:30~15:41</b>에는 새로 사지 않고 보유만 감시"
       : "";
     var c12p = [];
     if (s.use_pc1) c12p.push("PC상한선 +1점");
@@ -5027,7 +5027,7 @@
       }
       T.nextAt = null;
     } else if (p.state_kind === "midday"){
-      txt = "🕚 " + (p.state_text || "11:30~15:41 신규 진입 차단 · 보유 감시 중");
+      txt = "🕚 " + (p.state_text || "12:30~15:41 신규 진입 차단 · 보유 감시 중");
       T.nextAt = null;
     } else if (ws.state === "live"){
       txt = "⚡ 실시간 감시 중 · " + num(ws.subscribed || 0) + "종목";
@@ -5342,7 +5342,7 @@
       hold_domino_overnight: !!$("tHdomino").checked,
       require_daily_support: !!$("tDsup").checked,  /* 🛡️ 일봉 60봉 바닥지지(-1.5%) */
       lower_long5_filter: !!$("tL5").checked,        /* 🧱 직하위 장기 5선(111~555) 역배열 */
-      skip_midday: !!$("tSkipMid").checked,           /* 🕚 11:30~15:41 신규 진입 차단 */
+      skip_midday: !!$("tSkipMid").checked,           /* 🕚 12:30~15:41 신규 진입 차단 */
       use_pc1: !!$("tPc1").checked,                    /* 🚀 2번 · PC 상한선 +1점 */
       use_team_rev: !!$("tTeamRev").checked,           /* 🚀 3번 · 1·0번팀 역배열 */
       use_team_h_rev: !!$("tTeamHRev").checked         /* 🚀 4번 · 하팀(10·5·3) 역배열 */
@@ -5384,7 +5384,7 @@
 
   /* ⚡ 구성 프리셋 적용 — 저장하고, 꺼져 있으면 그 세팅으로 바로 켠다(💰 실전은 PIN 확인) */
   var PRESET_DESC = {
-    c12: "5↔3 25만 · 10↔5 15만 · 🎯 +7% 전량 익절 · 11:30~15:41 진입 차단 · 08:05 포함 · 🚀 2+3+4 ON",
+    c12: "5↔3 25만 · 10↔5 15만 · 🎯 +7% 전량 익절 · 12:30~15:41 진입 차단 · 08:05 포함 · 🚀 2+3+4 ON",
     "default": "1종목 15만 · 🎯 +7% 전량 익절 · 하루 종일 진입 · 🚀 2+3+4 OFF"
   };
   function tApplyPreset(name){
