@@ -4,7 +4,7 @@
  *       → 비행기 모드·오프라인에서도 앱이 열리고 PDF까지 열립니다.
  * 다른 앱(lotto·city·island 등)의 경로는 이 워커 범위 밖이라 손대지 않습니다.
  */
-const CACHE = 'secret-v1.0.0';
+const CACHE = 'secret-v1.0.1';
 const ASSETS = [
   './',
   './index.html',
