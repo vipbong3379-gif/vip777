@@ -36,6 +36,7 @@ import engine
 import kiwoom
 import leaders
 import monitor
+import strategy
 import trader
 import ultra_bt
 
@@ -2410,6 +2411,48 @@ def api_trader_reset_paper():
     snap = trader.snapshot()
     snap.update({"cleared": out.get("cleared", 0)})
     return jsonify(snap)
+
+
+# ============================================================ 🔒 내 전략 규칙
+#  상세 수식·규칙은 화면(index.html)에 두지 않고 서버(strategy.py)에만 둔다.
+#  앱 입장 비밀번호(또는 실전 PIN)를 다시 확인한 뒤에만 본문을 내려 준다.
+#  `RADAR_AUTH=off` 이고 PIN 도 없으면(테스트·복구) 바로 열린다.
+@app.get("/api/strategy/status")
+def api_strategy_status():
+    """🔒 잠금 상태 — 화면이 어떤 열쇠를 물어볼지 정한다."""
+    method = "password" if auth.enabled() else ("pin" if trader.pin_configured() else "open")
+    return jsonify(ok=True, method=method, auth_enabled=auth.enabled(),
+                   pin_configured=trader.pin_configured(),
+                   updated=strategy.UPDATED, sections=len(strategy.SECTIONS))
+
+
+@app.post("/api/strategy/unlock")
+def api_strategy_unlock():
+    """🔒 내 전략 규칙 — 입장 비밀번호(또는 실전 PIN) 확인 뒤 본문을 준다.
+
+    body: `{password}` (잠금 켜짐) 또는 `{pin}` (잠금 꺼짐 + 실전 PIN 있음).
+    잠금·PIN 이 모두 없으면 빈 body 로도 열린다(테스트·복구 환경).
+    """
+    body = request.get_json(silent=True) or {}
+    password = str(body.get("password") or "")
+    pin = str(body.get("pin") or "")
+    try:
+        if auth.enabled():
+            if not password:
+                return jsonify(ok=False, code="password_required",
+                               error="입장 비밀번호를 넣어 주세요"), 403
+            auth.check_password(password)
+        elif trader.pin_configured():
+            if not pin:
+                return jsonify(ok=False, code="pin_required", pin_configured=True,
+                               error="실전 잠금 PIN을 넣어 주세요"), 403
+            trader.verify_pin(pin)
+    except auth.AuthError as e:
+        return _auth_json(e)
+    except trader.PinError as e:
+        return jsonify(ok=False, code="bad_pin", error=e.message,
+                       pin_configured=trader.pin_configured()), e.status
+    return jsonify(ok=True, unlocked=True, rules=strategy.payload())
 
 
 # ================================================================= 👑 대장주

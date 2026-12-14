@@ -68,8 +68,8 @@ def test_cache_and_version_bumped():
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
     v = re.search(r'APP_VERSION = "([\d.\-]+)"', mon)
-    assert v and v.group(1) >= "2026-12-14.6", v and v.group(1)
-    print("  ✓ sw v15 · 2026-12-14.6")
+    assert v and v.group(1) >= "2026-12-14.7", v and v.group(1)
+    print("  ✓ sw v16 · 2026-12-14.7")
 
 
 if __name__ == "__main__":

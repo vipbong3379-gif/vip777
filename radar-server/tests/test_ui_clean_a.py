@@ -1,0 +1,124 @@
+"""🧹 화면 A안 대청소 (2026-12-14) — 실전에 쓰는 것만 남기고 낡은 탭·필터·설명을 걷어낸다.
+
+김규봉님 요청(A안): 레이더 탭은 `전체·15↔10·10↔5·5↔3`만, 스캔 모드는 실전 풀 중심,
+필터는 `⚡ C12+ 안전픽`·시장·정렬만. 수익률 테스트는 낡은 +3% 모드 제거,
+자동매매는 `🛡️ 현행 기본 복원` 제거. 상세 수식·규칙 설명은 화면에서 빼고 🔒 잠금으로.
+
+브라우저 없이 HTML 배선만 검사한다(실기기 화면은 390px 스크린샷으로 확인).
+
+실행:  python3 tests/test_ui_clean_a.py      (또는 pytest tests -q)
+"""
+
+from __future__ import annotations
+
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _html():
+    with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
+        return f.read()
+
+
+def _seg(html, start, end):
+    """start~end 사이만 잘라 본다(다른 화면의 같은 단어와 섞이지 않게)."""
+    i = html.index(start)
+    j = html.index(end, i)
+    return html[i:j]
+
+
+def test_tfbar_only_live_pairs():
+    html = _html()
+    bar = _seg(html, 'id="tfbar"', "</div>")
+    assert 'data-tf="all"' in bar
+    for keep in ("15_10", "10_5", "5_3"):
+        assert 'data-tf="%s"' % keep in bar, keep
+    for gone in ("w_d", "d_120", "120_60", "60_30", "30_15", "3_1"):
+        assert 'data-tf="%s"' % gone not in bar, gone
+    # 백엔드·계산은 9개 그대로 — 화면 탭만 줄인다
+    assert '"w_d"' in html and "TF_ORDER = [" in html
+    print("  ✓ 레이더 분봉 탭 — 전체·15↔10·10↔5·5↔3")
+
+
+def test_scanmode_is_live_pool_only():
+    html = _html()
+    box = _seg(html, 'id="scanmode"', "</div>")
+    assert 'data-scanmode="top200"' in box
+    assert 'data-scanmode="up3"' not in box
+    assert 'data-scanmode="up3_top100"' not in box
+    assert 'id="scanultra"' in box and "⚡ C12+ 안전픽 스캔" in box
+    # 기본은 실전 풀(거래대금 200)
+    assert '<span id="scanlabel">거래대금 상위 200 스캔</span>' in html
+    assert 'function loadMode(){\n    return "top200";' in html
+    print("  ✓ 스캔 모드 — 거래대금 200 + ⚡ C12+ 안전픽 스캔")
+
+
+def test_filters_are_clean():
+    html = _html()
+    core = _seg(html, 'id="corebar"', "</div>")
+    assert 'id="ultrabtn"' in core and "⚡ C12+ 안전픽" in core
+    assert 'aria-pressed="true">⚡ C12+ 안전픽' in core          # 기본 ON
+    for gone in ("recbtn", "revbtn", "morebtn", "dsupbtn", "l5btn", "todaybtn"):
+        assert 'id="%s"' % gone not in core, gone
+    for gone in ('id="morebox"', 'id="recbar"', 'id="filters"',
+                 'data-cond="min2"', 'data-cond="both"'):
+        assert gone not in html, gone
+    # 정렬만 남긴다
+    for s in ('data-sort="count"', 'data-sort="tv"', 'data-sort="chg"'):
+        assert s in html, s
+    # ⚡ 안전픽 기본 ON
+    assert 'ultra: sessionStorage.getItem("ultra") !== "0"' in html
+    print("  ✓ 필터 — ⚡ C12+ 안전픽(기본 ON) + 시장 + 정렬만")
+
+
+def test_backtest_modes_clean():
+    html = _html()
+    box = _seg(html, 'id="btmode"', "</div>")
+    assert 'data-btmode="top200"' in box and 'data-btmode="top100"' in box
+    assert 'data-btmode="up3"' not in box
+    assert 'data-btmode="up3_top100"' not in box
+    assert 'aria-pressed="true">📡 거래대금 200' in box
+    assert "data-btrec" not in html and "data-btrev" not in html
+    assert ">🎯 오늘의 추천<" not in html and ">📉 역배열만<" not in html
+    assert 'localStorage.getItem("btultra") !== "0"' in html      # ⚡ C12+ 안전픽 기본 ON
+    # 낡은 상세 로직 푸터도 정리
+    assert "15:30 정규장 마감" not in html
+    print("  ✓ 수익률 테스트 — 거래대금 100/200 + ⚡ C12+ 안전픽")
+
+
+def test_trader_preset_only_c12():
+    html = _html()
+    assert 'id="tpresetC12"' in html and "🚀 C12 세팅" in html
+    assert 'id="tpresetDef"' not in html
+    assert "현행 기본 복원" not in html
+    # 상세 수식·수치 설명은 설정 카드에서 사라진다
+    card = _seg(html, 'id="tpreset"', 'id="stratcard"')
+    for gone in ("3.6억", "12:30~15:41", "111&lt;222", "PC 상한선 +1점",
+                 "프리마켓", "최종 전략"):
+        assert gone not in card, gone
+    assert "🔒 내 전략 규칙" in card
+    print("  ✓ 자동매매 — 🚀 C12 세팅만 · 규칙 설명은 잠금 안내로")
+
+
+def test_outer_screen_hides_rule_text():
+    html = _html()
+    head = _seg(html, "<header>", "</header>")
+    assert "8가중 이평선 · 주↔일" not in head
+    assert "실시간 C12+ 자동매매" in head
+    footer = _seg(html, "<footer>", "</footer>")
+    assert "포착: 당일 처음" not in footer and "9개 타임프레임" not in footer
+    assert "🔒 내 전략 규칙" in footer
+    # 실시간 감시 카드의 상태 표시는 그대로
+    tr = _seg(html, 'id="tradar"', "</div>\n      </div>")
+    assert 'id="tradarmeta"' in tr
+    assert "역배열 대기 중" in html
+    print("  ✓ 바깥 화면 — 일반 문구만 · 실시간 상태는 유지")
+
+
+if __name__ == "__main__":
+    for fn in (test_tfbar_only_live_pairs, test_scanmode_is_live_pool_only,
+               test_filters_are_clean, test_backtest_modes_clean,
+               test_trader_preset_only_c12, test_outer_screen_hides_rule_text):
+        fn()
+    print("\n✅ 화면 A안 대청소 테스트 전부 통과")
