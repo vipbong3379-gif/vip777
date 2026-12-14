@@ -1475,6 +1475,19 @@
         <div class="thint" id="tc12phint">🚀 C12 세팅을 누르면 셋 다 자동 ON — 수치·검증 성적은 <b>🔒 내 전략 규칙</b>에 모아 두었습니다.</div>
       </div>
       <div class="tfield">
+        <div class="flab">📡 실시간 감시 종목 <b id="tpooltext">200종목</b>
+          <span class="dim" id="tpooldim">— 코스피 100 + 코스닥 100</span></div>
+        <div class="tchips" id="tpoolchips">
+          <button type="button" data-pool="200">200종목<span>일반주 200 전부 감시</span></button>
+          <button type="button" data-pool="100">100종목<span>예전 방안 C · 메모리 절약</span></button>
+        </div>
+        <div class="tchips" id="tpoolmodechips">
+          <button type="button" data-poolmode="market">📊 코스피 100 + 코스닥 100<span>두 시장 골고루</span></button>
+          <button type="button" data-poolmode="top">📈 통합 거래대금 순<span>두 시장 합쳐서 1~200위</span></button>
+        </div>
+        <div class="thint" id="tpoolhint">키움 실시간은 <b>그룹당 100종목·전체 200종목</b>까지예요 — 200이면 그룹 2개(1·2)로 나눠 등록합니다.</div>
+      </div>
+      <div class="tfield">
         <div class="flab">매매 시간대 <b id="tsesstext">08:00~20:00</b>
           <span class="dim" id="tsessdim">— 프리 08:05 포함 · 시간대별 KRX/NXT 자동 라우팅</span></div>
         <div class="tchips" id="tsesschips">
@@ -5099,6 +5112,54 @@
       ? "수익률이 <b>+" + tp + "%</b>에 닿는 즉시 전량 시장가 매도해요. 상승장이 오면 <b>📈 롤링</b> 칩으로 되돌릴 수 있어요."
       : "익절 시작선에 닿은 뒤 고점 대비 하락만큼 내려오면 시장가 익절. 시작 0 = 롤링 끔.";
   }
+  /* 📡 실시간 감시 종목 수(100/200) + 시장 배분(코스피·코스닥 / 통합) 칩 */
+  function tPool(){
+    if (T.pool != null) return Number(T.pool) || 200;
+    return Number(T.data && T.data.settings && T.data.settings.pool_size) || 200;
+  }
+  function tPoolMode(){
+    if (T.poolmode != null) return T.poolmode;
+    return (T.data && T.data.settings && T.data.settings.pool_mode) || "market";
+  }
+  function tPoolChips(){
+    var box = $("tpoolchips");
+    if (box){
+      var cur = String(tPool());
+      var bs = box.querySelectorAll("button[data-pool]");
+      for (var i = 0; i < bs.length; i++)
+        bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-pool") === cur ? "true" : "false");
+    }
+    var mode = tPoolMode(), mk = tPoolMode() === "market";
+    var mb = $("tpoolmodechips");
+    if (mb){
+      var ms = mb.querySelectorAll("button[data-poolmode]");
+      for (var j = 0; j < ms.length; j++)
+        ms[j].setAttribute("aria-pressed", ms[j].getAttribute("data-poolmode") === mode ? "true" : "false");
+    }
+    var n = tPool(), half = Math.floor(n / 2);
+    var tx = $("tpooltext");
+    if (tx) tx.textContent = n + "종목";
+    var dim = $("tpooldim");
+    if (dim) dim.textContent = mk ? ("— 코스피 " + half + " + 코스닥 " + half) : "— 통합 거래대금 1~" + n + "위";
+    var h = $("tpoolhint");
+    if (h) h.innerHTML = n > 100
+      ? "키움 실시간은 <b>그룹당 100종목·전체 200종목</b>까지 — 그룹 <b>1</b>(코스피) · <b>2</b>(코스닥)로 나눠 등록해요."
+      : "100종목 모드는 예전 방안 C — 메모리를 아끼고 싶을 때만 쓰세요(그룹 1개).";
+  }
+  function tPoolSet(n){
+    T.pool = Number(n) || 200;
+    T.dirty = true;
+    tErr("");
+    tPoolChips();
+    tSaveSettings();            /* 칩 누르면 바로 서버에 저장 — 실전이면 PIN 칸 안내가 뜬다 */
+  }
+  function tPoolModeSet(mode){
+    T.poolmode = (mode === "top") ? "top" : "market";
+    T.dirty = true;
+    tErr("");
+    tPoolChips();
+    tSaveSettings();
+  }
   /* 🤖 자동매매 제목 아래 설명 — 설정값(금액·손절·익절·시간대)만 짧게. 규칙 전문은 🔒 잠금 안에 */
   function tHeadHint(s){
     var el = $("thint"); if (!el || !s) return;
@@ -5176,8 +5237,11 @@
     var txt, cls = "rdws";
     if (ws.state === "live"){
       cls += " on";
-      txt = "⚡ 실시간 WebSocket 연결됨 · " + num(ws.subscribed || 0) + "종목 구독 · 틱 " +
-            num(ws.ticks || 0) + "건";
+      var mk = ws.pool_market || {};
+      var mkt = ((mk.KOSPI || mk.KOSDAQ)
+        ? " (코스피 " + num(mk.KOSPI || 0) + "·코스닥 " + num(mk.KOSDAQ || 0) + ")" : "");
+      txt = "⚡ 실시간 WebSocket 연결됨 · " + num(ws.subscribed || 0) + "종목 구독" + mkt +
+            " · 틱 " + num(ws.ticks || 0) + "건";
     } else if (ws.state === "loading"){
       cls += " wait";
       txt = "⏳ 실시간 시세 연결 중..." +
@@ -5191,7 +5255,12 @@
     }
     el.className = cls;
     el.textContent = txt;
-    el.title = ws.last_tick_at ? "마지막 체결 " + ws.last_tick_at : "";
+    var gp = ws.groups || {};
+    var gt = "";
+    if (gp["1"] != null || gp["2"] != null)
+      gt = "1그룹 " + num(gp["1"] || 0) + "종목 · 2그룹 " + num(gp["2"] || 0) + "종목";
+    el.title = (gt ? gt + " · " : "") +
+               (ws.last_tick_at ? "마지막 체결 " + ws.last_tick_at : "");
   }
   /* 📡 레이더 회전 — 스위치 ON(감시 중)일 때만 살아 움직이게 하는 두 갈래 길
      ① CSS 키프레임이 도는 환경 → 그대로 둔다(가장 가볍다)
@@ -5279,8 +5348,7 @@
       T.nextAt = null;
     } else if (ws.state === "live"){
       txt = "⚡ 실시간 감시 중 · " + num(ws.subscribed || 0) + "종목";
-      T.nextAt = null;
-    } else if (ws.state === "loading"){
+      T.nextAt = null;    } else if (ws.state === "loading"){
       txt = "⏳ 실시간 시세 준비 중 · " + num(ws.loaded || 0) + "/" + num(ws.pool || 0) + "종목";
       T.nextAt = null;
     } else if (p.state_kind === "outside"){
@@ -5454,6 +5522,8 @@
       tSet("tbudget", s.budget_per_stock);
       tSet("tbudget53", s.order_krw_5_3 || 0);
       tSet("tbudget105", s.order_krw_10_5 || 0);
+      T.pool = Number(s.pool_size) || 200;            /* 📡 실시간 감시 종목 수(C1) */
+      T.poolmode = s.pool_mode || "market";           /* 📊 코스피·코스닥 100씩 | 📈 통합 순서 */
       tSet("tmaxpos", s.max_positions);
       tSet("tstop", s.stop_pct);
       tSet("trolltrig", s.rolling_trigger_pct);
@@ -5472,7 +5542,7 @@
     }
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
-    tSessChips(); tStopChips(); tExitChips(); tPresetChips(); tMidChips();
+    tSessChips(); tStopChips(); tExitChips(); tPresetChips(); tMidChips(); tPoolChips();
     tRenderPos(); tRenderLog();
   }
 
@@ -5593,6 +5663,8 @@
       require_daily_support: !!$("tDsup").checked,  /* 🛡️ 일봉 60봉 바닥지지(-1.5%) */
       lower_long5_filter: !!$("tL5").checked,        /* 🧱 직하위 장기 5선(111~555) 역배열 */
       skip_midday: !!$("tSkipMid").checked,           /* 🕚 12:30~15:41 신규 진입 차단 */
+      pool_size: Number(tPool()),                     /* 📡 실시간 감시 종목 수 200/100 */
+      pool_mode: tPoolMode(),                         /* 📊 market(코스피·코스닥) | 📈 top(통합) */
       use_pc1: !!$("tPc1").checked,                    /* 🚀 2번 · PC 상한선 +1점 */
       use_team_rev: !!$("tTeamRev").checked,           /* 🚀 3번 · 1·0번팀 역배열 */
       use_team_h_rev: !!$("tTeamHRev").checked         /* 🚀 4번 · 하팀(10·5·3) 역배열 */
@@ -6840,6 +6912,17 @@
     var b = e.target.closest("button[data-mid]");
     if (!b || !T.data) return;
     tMidSet(b.getAttribute("data-mid") === "block");
+  });
+  /* 📡 실시간 감시 종목 수(200/100) · 시장 배분(코스피·코스닥 ↔ 통합) */
+  $("tpoolchips").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-pool]");
+    if (!b || !T.data) return;
+    tPoolSet(b.getAttribute("data-pool"));
+  });
+  $("tpoolmodechips").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-poolmode]");
+    if (!b || !T.data) return;
+    tPoolModeSet(b.getAttribute("data-poolmode"));
   });
   $("tSkipMid").addEventListener("change", function(){ T.dirty = true; tMidChips(); });
   /* 🎯 익절 방식 칩 — 고정(+7% 전량) ↔ 롤링 */

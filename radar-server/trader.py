@@ -112,6 +112,9 @@ DEFAULTS = {
     "fill_poll_s": 1.2,             # 폴링 간격(초) — 0.5~5
     "scan_per_cycle": 12,           # 매수 탐색 1회에 판정할 후보 수
     "cycle_budget_s": 150,          # 매수 탐색 1회 시간 예산
+    # 📡 실시간 감시 슬롯(C1) — 키움 WebSocket 한도(그룹 100 × 2 = 200종목) 안에서 고른다
+    "pool_size": 200,               # 감시 종목 수: 200(기본 · 순수 일반주 200 전부) | 100(예전 방안 C)
+    "pool_mode": "market",          # 200을 채우는 방식: "market" 코스피 100 + 코스닥 100 | "top" 통합 거래대금 순
     "settings_version": 2,          # 설정 마이그레이션 표식 — 2 = -6%·통합장·오버나잇 규칙
 }
 
@@ -159,7 +162,14 @@ HARD_MAX_BUDGET = 500000
 HARD_MAX_POSITIONS = 10             # 최대 동시 보유 상한(2026-12-11 5 → 10)
 MIN_BUDGET = 10000
 MIN_LOSS_LIMIT = -1000000
-CANDIDATES_N = 100                  # 후보 풀 = 거래대금 200 중 '+3% 미만'을 먼저 채운 100종목(방안 C)
+CANDIDATES_N = 200                  # 후보 풀 기본값 — 거래대금 상위 순수 일반주 200 전부를 감시한다(C1)
+# 📡 감시 슬롯 — 키움 실시간 한도가 ‘그룹 1개 100 × 2그룹 = 200’이라 이 둘만 허용한다
+POOL_SIZES = (100, 200)             # 200 = 기본(전체 일반주) · 100 = 예전 방안 C(100슬롯)
+# 감시 목록을 채우는 방식
+#   "market" — 코스피 상위 100(그룹1) + 코스닥 상위 100(그룹2) : 두 시장을 골고루
+#   "top"    — 통합 거래대금 순서대로 앞 100(그룹1) + 다음 100(그룹2)
+POOL_MODES = ("market", "top")
+POOL_MODE_DEFAULT = "market"
 CHG_MAX = engine.ULTRA_MAX_CHG      # 당일 등락 +3% 이상은 이미 오른 종목이라 건너뛴다(초단타 상한과 같은 값)
 QUOTE_TTL_S = 20                    # 시세 캐시(초)
 LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건수
@@ -239,6 +249,8 @@ WS_HOT_GAP_S = 5.0          # 1분봉 마감·급등 신호는 이 간격으로 
 WS_HOT_PER_PASS = 8         # 한 바퀴에 처리할 마감·급등 판정 수
 WS_COOL_PER_PASS = 4        # 한 바퀴에 처리할 일반 틱 판정 수
 WS_ACTIVE_MIN = 10          # 이만큼 구독되면 REST 3분 순환 대신 실시간이 매수를 맡는다
+WS_PRELOAD_GAP_S = 0.35     # 종목 사이 대기 — ka10080(분봉) 5개×페이지를 종목마다 부르므로
+#                             키움 초당 3회 유량을 넘기지 않게 한 종목씩 천천히(백그라운드 스레드).
 WS_PRELOAD_TICS = (("1", 1), ("3", 1), ("5", 1), ("15", 1), ("60", 1))   # 10·30분봉은 5·15분봉에서 집계
 #  3분봉을 **직접** 한 페이지(최대 900봉) 받는 이유: 🧱 직하위 장기 5선(111~555)이 555봉을 요구하는데,
 #  1분봉(900봉 ≈ 2.4일)에서 집계하면 3분봉이 300봉뿐이라 장기 5선을 못 만든다(ws_feed 는 600봉까지만 보관).
@@ -357,6 +369,42 @@ def _krw(v, dflt=0, lo=0):
     return max(MIN_BUDGET, min(HARD_MAX_BUDGET, n))
 
 
+def _pool_size(v):
+    """감시 슬롯 수 — 100 · 200 만 쓴다(키움 그룹 한도). 그 사이 값은 가까운 쪽으로 맞춘다."""
+    n = _num(v)
+    if n is None:
+        return int(DEFAULTS["pool_size"])
+    n = int(round(n))
+    if n in POOL_SIZES:
+        return n
+    if n <= 0:
+        return int(DEFAULTS["pool_size"])
+    return min(POOL_SIZES, key=lambda x: (abs(x - n), x))
+
+
+def _pool_mode(v):
+    """감시 목록 채우는 방식 — `market`(코스피·코스닥 각 100) | `top`(통합 순서)."""
+    s = str(v or "").strip().lower()
+    alias = {"kospi_kosdaq": "market", "kos": "market", "split": "market", "시장": "market",
+             "통합": "top", "all": "top", "rank": "top", "top200": "top"}
+    s = alias.get(s, s)
+    return s if s in POOL_MODES else POOL_MODE_DEFAULT
+
+
+def pool_size(s=None):
+    """지금 설정의 감시 슬롯 수(100/200)."""
+    try:
+        v = (s or settings()).get("pool_size")
+    except Exception:              # noqa: BLE001
+        v = None
+    return _pool_size(v)
+
+
+def candidates_n(s=None):
+    """감시·후보 종목 수(100/200) — 옛 `CANDIDATES_N` 의 함수판(설정을 읽는다)."""
+    return pool_size(s)
+
+
 def normalize_settings(raw):
     """들어온 설정을 기본값 + 안전 상한 안으로 접어 넣는다."""
     raw = raw if isinstance(raw, dict) else {}
@@ -421,6 +469,8 @@ def normalize_settings(raw):
                                   10, 600, DEFAULTS["sell_every_s"])
     out["buy_every_s"] = _clampi(raw.get("buy_every_s", DEFAULTS["buy_every_s"]),
                                  30, 1800, DEFAULTS["buy_every_s"])
+    out["pool_size"] = _pool_size(raw.get("pool_size", DEFAULTS["pool_size"]))
+    out["pool_mode"] = _pool_mode(raw.get("pool_mode", DEFAULTS["pool_mode"]))
     out["scan_per_cycle"] = _clampi(raw.get("scan_per_cycle", DEFAULTS["scan_per_cycle"]),
                                     1, 40, DEFAULTS["scan_per_cycle"])
     out["cycle_budget_s"] = _clampi(raw.get("cycle_budget_s", DEFAULTS["cycle_budget_s"]),
@@ -618,7 +668,7 @@ def reload():
         _ws_judged.clear()
         _ws_meta.clear()
         _ws_state.update({"loaded": 0, "pool": 0, "pool_cool": 0, "last_pool_at": "", "error": "",
-                          "loading": False})
+                          "loading": False, "pool_market": {"KOSPI": 0, "KOSDAQ": 0}})
     return _ensure()
 
 
@@ -2421,7 +2471,9 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None):
 #  매수 포착은 1분봉 마감·급등 순간마다 바로 판정한다.
 _ws_feed_obj = None
 _ws_lock = threading.RLock()
-_ws_state = {"loaded": 0, "pool": 0, "pool_cool": 0, "last_pool_at": "", "error": "", "loading": False}
+_ws_state = {"loaded": 0, "pool": 0, "pool_cool": 0, "last_pool_at": "", "error": "",
+             "loading": False, "pool_market": {"KOSPI": 0, "KOSDAQ": 0},
+             "pool_mode": POOL_MODE_DEFAULT, "pool_size": DEFAULTS["pool_size"]}
 _ws_meta = {}               # code -> {name, market, chg}
 _ws_prices = {}             # code -> (epoch, price)
 _ws_held = set()            # 지금 보유 중인 코드 (틱마다 손절 감시)
@@ -2483,18 +2535,26 @@ def ws_status():
     st = _state()
     out = {"available": ws_feed.Feed.available(), "state": "off", "connected": False,
            "subscribed": 0, "ticks": 0, "last_tick_at": "", "last_tick_ts": 0.0,
-           "error": "", "loaded": 0, "pool": 0, "pool_cool": 0}
+           "error": "", "loaded": 0, "pool": 0, "pool_cool": 0,
+           "groups": {g: 0 for g in ws_feed.GROUP_IDS}, "group_ticks": {g: 0 for g in ws_feed.GROUP_IDS},
+           "group_size": ws_feed.GROUP_SIZE, "max_codes": ws_feed.MAX_CODES,
+           "pool_market": {"KOSPI": 0, "KOSDAQ": 0}, "pool_mode": POOL_MODE_DEFAULT,
+           "pool_size": DEFAULTS["pool_size"]}
     f = _ws_feed_obj
     fs = f.status() if f is not None else {}
     if fs:
         for k in ("available", "connected", "subscribed", "ticks", "last_tick_at",
-                  "last_tick_ts", "error", "want", "books"):
+                  "last_tick_ts", "error", "want", "books", "groups", "group_ticks",
+                  "group_size", "max_codes"):
             if k in fs:
                 out[k] = fs[k]
     with _ws_lock:
         out["loaded"] = int(_ws_state.get("loaded") or 0)
         out["pool"] = int(_ws_state.get("pool") or out.get("subscribed") or 0)
-        out["pool_cool"] = int(_ws_state.get("pool_cool") or 0)     # 그중 '+3% 미만'이 몇이었나(방안 C)
+        out["pool_cool"] = int(_ws_state.get("pool_cool") or 0)     # 그중 '+3% 미만'이 몇이었나
+        out["pool_market"] = dict(_ws_state.get("pool_market") or {})   # 코스피/코스닥 몇 개씩
+        out["pool_mode"] = str(_ws_state.get("pool_mode") or POOL_MODE_DEFAULT)
+        out["pool_size"] = int(_ws_state.get("pool_size") or DEFAULTS["pool_size"])
         loading = bool(_ws_state.get("loading"))
         if _ws_state.get("error") and not out.get("error"):
             out["error"] = _ws_state["error"]
@@ -2573,10 +2633,10 @@ def is_cool(chg):
 
 
 def cool_first(rows):
-    """'+3% 미만'을 거래대금 순으로 앞에, 나머지(+3% 이상)를 뒤에 — 방안 C 슬롯 배정 순서.
+    """'+3% 미만'을 거래대금 순으로 앞에, 나머지(+3% 이상)를 뒤에 — 감시 목록 배정 순서.
 
     `server.trader_candidates()` 와 `_ws_pool()` 이 **같은 규칙**을 쓰도록 여기 한 곳에 둔다.
-    슬롯이 '+3% 미만'으로 다 차지 않으면(+3% 미만이 100개보다 적은 날) 남는 자리는
+    슬롯이 '+3% 미만'으로 다 차지 않으면(+3% 미만이 슬롯보다 적은 날) 남는 자리는
     뒤에 붙은 +3% 이상 거래대금 상위 종목이 그대로 채운다.
     """
     def key(s):
@@ -2585,8 +2645,42 @@ def cool_first(rows):
     return sorted(rows, key=key)
 
 
+def pick_pool(rows, s=None):
+    """감시 목록 뽑기 — 설정의 `pool_size`(100/200)·`pool_mode`(market/top) 대로.
+
+    · `pool_mode="market"` — **코스피 상위 100 + 코스닥 상위 100**. 키움 실시간 그룹
+      두 개(`grp_no` "1"·"2")에 그대로 대응해, 100위 밖으로 밀렸던 코스닥 종목이
+      코스피 대형주에 자리를 빼앗기지 않는다. 슬롯이 남으면 반대 시장으로 채운다.
+    · `pool_mode="top"` — 두 시장을 합친 거래대금 순서대로 앞에서 자른다(예전 방식).
+    두 방식 모두 `cool_first()` 로 '+3% 미만(살 수 있는 자리)'을 앞에 세운다.
+    """
+    s = s or settings()                     # 설정을 안 주면 지금 저장된 설정을 본다
+    n = _pool_size(s.get("pool_size", DEFAULTS["pool_size"]))
+    rows = [r for r in (rows or []) if r]
+    if _pool_mode(s.get("pool_mode", DEFAULTS["pool_mode"])) == "top":
+        return cool_first(rows)[:n]
+    per = max(1, n // 2)                     # 200 → 시장별 100
+    kospi = [r for r in rows if str(r.get("market") or "KOSPI").upper() != "KOSDAQ"]
+    kosdaq = [r for r in rows if str(r.get("market") or "").upper() == "KOSDAQ"]
+    out = cool_first(kospi)[:per] + cool_first(kosdaq)[:per]
+    if len(out) < n:                         # 한쪽 시장이 모자라면 반대쪽 거래대금 상위로 채운다
+        got = {r["code"] for r in out}
+        rest = cool_first([r for r in rows if r["code"] not in got])
+        out += rest[:n - len(out)]
+    return out[:n]
+
+
+def market_counts(rows):
+    """목록의 시장 구성 `{"KOSPI": n, "KOSDAQ": n}` — 화면·로그 설명용."""
+    out = {"KOSPI": 0, "KOSDAQ": 0}
+    for r in rows or []:
+        m = "KOSDAQ" if str(r.get("market") or "").upper() == "KOSDAQ" else "KOSPI"
+        out[m] = out.get(m, 0) + 1
+    return out
+
+
 def _ws_pool():
-    """거래대금 상위 후보 — 등락 +3% 미만(초단타 대상)을 앞에, 나머지를 뒤에."""
+    """실시간 감시 대상 — 슬롯 수(100/200)·시장 배분(`pick_pool`) 대로 고른다."""
     rows = []
     for c in _candidates():
         code = str(c.get("code") or "")
@@ -2597,10 +2691,16 @@ def _ws_pool():
                      "market": str(c.get("market") or "KOSPI"), "chg": chg,
                      "nxt": c.get("nxt"),
                      "price": _num(c.get("price"))})
-    out = cool_first(rows)[:CANDIDATES_N]
+    out = pick_pool(rows)
+    s = settings()
+    mode = _pool_mode(s.get("pool_mode"))
+    size = _pool_size(s.get("pool_size"))
     with _ws_lock:
         _ws_state["pool"] = len(out)
         _ws_state["pool_cool"] = sum(1 for r in out if is_cool(r["chg"]))
+        _ws_state["pool_market"] = market_counts(out)
+        _ws_state["pool_mode"] = mode
+        _ws_state["pool_size"] = size
         _ws_state["last_pool_at"] = _now().strftime("%H:%M:%S")
         for r in out:
             m = _ws_meta.setdefault(r["code"], {})
@@ -2610,7 +2710,11 @@ def _ws_pool():
 
 
 def _ws_desired(pool=None):
-    """구독할 코드 — 보유 종목 먼저, 그다음 프리로드가 끝난 후보(최대 100)."""
+    """구독할 코드 — 보유 종목 먼저, 그다음 프리로드가 끝난 후보(최대 200 = 그룹 2×100).
+
+    **순서가 곧 그룹**이다(앞 100 = `grp_no` "1", 다음 100 = "2"). `pool_mode="market"`
+    이면 풀이 이미 코스피 100 → 코스닥 100 순서라, 그룹 1 = 코스피 · 그룹 2 = 코스닥이 된다.
+    """
     pool = pool if pool is not None else _ws_pool()
     held = [str(p.get("code")) for p in _state()["positions"] if p.get("code")]
     f = ws_feed_client()
@@ -2656,7 +2760,13 @@ def _ws_load_code(code, market="KOSPI"):
 
 
 def _ws_preload(initial=False):
-    """풀 전체(최대 100종목) 과거 봉을 채우고, 준비된 종목부터 구독을 넓힌다."""
+    """풀 전체(최대 200종목) 과거 봉을 채우고, 준비된 종목부터 구독을 넓힌다.
+
+    200종목은 종목당 ka10080 5회(1·3·5·15·60분) + 일봉 1회라 한 번에 밀어 넣으면
+    키움 초당 유량(3회)과 512MB 서버 메모리에 무리가 간다. 그래서 **백그라운드 스레드에서
+    한 종목씩** 받고(종목 사이 `WS_PRELOAD_GAP_S`(0.35초) 대기), 4종목마다 구독 목록을
+    넓혀 **이미 준비된 종목부터 바로 실시간 감시**에 들어간다. OFF/중지면 즉시 멈춘다.
+    """
     pool = _ws_pool()
     f = ws_feed_client()
     todo = [r for r in pool if not f.loaded(r["code"])]
@@ -2672,6 +2782,8 @@ def _ws_preload(initial=False):
     for i, r in enumerate(todo):
         if not _state()["enabled"]:
             break
+        if i and WS_PRELOAD_GAP_S > 0 and _stop_evt.wait(WS_PRELOAD_GAP_S):
+            break                       # OFF/중지 — 종목 사이 대기도 바로 끝낸다
         _ws_load_code(r["code"], r.get("market") or "KOSPI")
         with _ws_lock:
             _ws_state["loaded"] = f.loaded()

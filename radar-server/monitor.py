@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-14.7"          # 🧹 화면 A안 대청소 + 🔒 전략 규칙 비밀번호 잠금
+APP_VERSION = "2026-12-14.8"          # 📡 200위 전체 감시(C1) — WebSocket 2그룹(100×2) 분할 등록
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
@@ -221,6 +221,13 @@ def payload():
         "ws_connected": bool(ws.get("connected")),
         "ws_state": str(ws.get("state") or ""),
         "ws_subscribed": int(ws.get("subscribed") or 0),
+        "ws_pool": int(ws.get("pool") or 0),
+        "ws_pool_max": int(ws.get("max_codes") or 0),
+        "ws_pool_mode": str(ws.get("pool_mode") or ""),
+        "ws_pool_market": ws.get("pool_market") or {},
+        "ws_groups": ws.get("groups") or {},
+        "ws_group_ticks": ws.get("group_ticks") or {},
+        "ws_ticks": int(ws.get("ticks") or 0),
         "ws_last_tick_age_s": age,
         "trader": {
             "enabled": bool(st.get("enabled")),
@@ -233,6 +240,8 @@ def payload():
             "today_pnl_pct": pnl_pct,
             "today_pnl_krw": pnl,
             "paused": bool(s.get("pause_new_buys")),
+            "pool_size": int(s.get("pool_size") or 0),
+            "pool_mode": str(s.get("pool_mode") or ""),
             "off_reason": str(st.get("off_reason") or "")[:160],
         },
         "recent_errors": recent_errors[:RECENT_MAX],

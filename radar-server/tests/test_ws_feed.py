@@ -300,8 +300,8 @@ def test_set_codes_caps_and_dedupes():
     f.set_codes(["005930", "005930_AL", "000660", "", "BAD"] + ["%06d" % i for i in range(200)])
     codes = f.codes()
     assert codes[0] == "005930" and codes[1] == "000660"
-    assert len(codes) == ws_feed.MAX_CODES == 100
-    print("  ✓ 구독 목록 — 6자리 정규화·중복 제거·최대 100종목")
+    assert len(codes) == ws_feed.MAX_CODES == 200, len(codes)     # 그룹 2개 × 100종목
+    print("  ✓ 구독 목록 — 6자리 정규화·중복 제거·최대 200종목(그룹 2개)")
 
 
 def main():

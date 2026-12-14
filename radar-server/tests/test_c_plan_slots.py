@@ -37,6 +37,7 @@ import engine  # noqa: E402
 import kiwoom  # noqa: E402
 import server  # noqa: E402
 import trader  # noqa: E402
+import ws_feed  # noqa: E402
 
 trader.AUTOLOOP = False
 trader.WS_AUTOSTART = False
@@ -44,11 +45,17 @@ trader.WS_AUTOSTART = False
 
 # --------------------------------------------------------------- 도우미
 def fresh():
-    """자동매매 상태를 빈 임시 폴더에서 새로 읽는다(테스트끼리 섞이지 않게)."""
+    """자동매매 상태를 빈 임시 폴더에서 새로 읽는다(테스트끼리 섞이지 않게).
+
+    2026-12-14 C1 이후 기본값은 **200슬롯 · 코스피+코스닥 100씩**이다. 이 파일은
+    ‘방안 C(100슬롯 · 통합 거래대금 추순)’을 검증하므로 그 설정으로 고정해 둔다
+    (200슬롯·시장 배분은 `test_ws_2groups.py` 가 본다).
+    """
     os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="radar-cplan-")
     trader._candidates_fn = None
     trader._ws_feed_obj = None
     trader.reload()
+    trader.update_settings({"pool_size": 100, "pool_mode": "top"})
     return os.environ["DATA_DIR"]
 
 
@@ -90,13 +97,14 @@ def test_threshold_single_source():
 
 # ------------------------------------- 2) 200위까지 본 뒤 '+3% 미만'을 먼저 자른다
 def test_candidates_cool_first_beyond_rank_100():
+    fresh()                                 # 이 파일은 100슬롯(방안 C) 기준
     rows = universe(200, hot=40)            # 1~40위 +3% 이상 · 41~200위 눌림
     old = patch_universe(rows)
     try:
         got = codes(server.trader_candidates())
     finally:
         server.get_universe = old
-    assert len(got) == trader.CANDIDATES_N == 100, len(got)
+    assert len(got) == trader.candidates_n() == 100, len(got)
     # 41~140위(눌린 종목 거래대금 상위 100) — 101위 밖 종목이 실제로 들어온다
     assert got == [f"{i:06d}" for i in range(41, 141)], got[:5] + ["..."] + got[-3:]
     # 상위권이라도 +3% 이상이면 100슬롯이 다 차는 날엔 뺀다
@@ -107,6 +115,7 @@ def test_candidates_cool_first_beyond_rank_100():
 
 # ------------------------------ 3) '+3% 미만'이 100개보다 적은 날 — 남는 슬롯은 +3% 이상
 def test_candidates_fill_leftover_slots_with_hot():
+    fresh()                                 # 이 파일은 100슬롯(방안 C) 기준
     rows = universe(200, hot=130)           # 1~130위 +3% 이상 · 131~200위 눌림 = 70개
     old = patch_universe(rows)
     try:
@@ -122,6 +131,7 @@ def test_candidates_fill_leftover_slots_with_hot():
 
 def test_candidates_cool_short_then_hot_sorted_by_tv():
     """+3% 미만이 아주 적어도(예: 5개) 순서는 '눌린 종목 → 거래대금' 그대로."""
+    fresh()                                 # 이 파일은 100슬롯(방안 C) 기준
     rows = universe(200, hot=195)           # 1~195위 +3% 이상 · 196~200위 눌림 5개
     old = patch_universe(rows)
     try:
@@ -180,7 +190,9 @@ def test_ws_desired_keeps_positions_first():
         trader._candidates_fn = None
         trader._ws_feed_obj = None
     assert desired[:3] == held, desired[:5]                  # 보유가 먼저 — 풀 밖 종목도 들어온다
-    assert len(desired) == 100, len(desired)                 # 100칸 상한 유지
+    # 2026-12-14 C1 — 세션 한도가 200(그룹 2×100)이라 상한도 200. 보유 3 + 풀 100(중복 1) = 102
+    assert len(desired) == 102, len(desired)
+    assert len(desired) <= ws_feed.MAX_CODES == 200
     assert desired[3:6] == ["000031", "000032", "000033"], desired[3:6]   # 그다음 풀 순서
     assert len(set(desired)) == len(desired)                 # 중복 없음
     print("  ✓ 보유 종목 3개가 먼저(풀 밖 포함) · 나머지를 풀로 채워 100칸 · 중복 없음")

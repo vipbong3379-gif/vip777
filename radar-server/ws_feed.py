@@ -8,7 +8,9 @@
   · 로그인 `{"trnm": "LOGIN", "token": access_token}` → `trnm=LOGIN`, `return_code=0`
   · PING   받은 JSON 을 **그대로 echo** (websockets.connect(ping_interval=None))
   · 등록   `{"trnm": "REG", "grp_no": "1", "refresh": "1",
-             "data": [{"item": [...], "type": ["0B"]}]}` — 한 번에 100종목까지
+             "data": [{"item": [...], "type": ["0B"]}]}` — **그룹 1개에 100종목까지**
+           세션 전체 한도는 200종목 → `grp_no` "1"(앞 100) · "2"(다음 100)로 나눠 등록한다.
+           해제는 같은 `grp_no` 로 `REMOVE` — 그룹마다 따로 보낸다(`split_groups()`/`group_id()`).
   · 수신   `trnm=REAL`, `data[].values` 의 FID:
              `20` 체결시간 HHmmss · `10` 현재가 · `12` 등락률 · `15` 단건 거래량
              `13` 누적거래량 · `14` 누적거래대금(백만원)
@@ -51,7 +53,12 @@ WS_PATH = "/api/dostk/websocket"
 WS_PATHS = ("/api/dostk/websocket", "/api/websocket")   # 문서·구현마다 경로 표기가 달라 둘 다 시도
 DEFAULT_HOST = "wss://api.kiwoom.com"
 
-MAX_CODES = 100                     # 등록 1회에 넣을 수 있는 종목 수 (전체 실시간 한도 200)
+# ── 실시간 등록 한도 — 키움은 **그룹(grp_no) 1개 = 100종목**, **세션 전체 200종목**이다.
+#    그래서 100개를 넘으면 그룹을 하나 더 열어("1"·"2") 나눠 등록·해제한다(2026-12-14 C1).
+#    그룹 순서는 `trader` 가 정한다 — 코스피 100(그룹1) + 코스닥 100(그룹2) 로 넣으면 그대로 따라간다.
+GROUP_SIZE = 100                    # REG/REMOVE 1회 = 그룹 1개 = 100종목
+GROUP_IDS = ("1", "2")              # grp_no — 세션 전체 200 = 100 × 2
+MAX_CODES = GROUP_SIZE * len(GROUP_IDS)     # 200 (전체 실시간 한도)
 BACKOFF_MIN = 2.0
 BACKOFF_MAX = 30.0
 
@@ -102,6 +109,25 @@ def backoff(attempt):
     """재접속 대기 — 2, 4, 8, 16, 30, 30…초."""
     n = max(0, int(attempt))
     return min(BACKOFF_MAX, BACKOFF_MIN * (2 ** min(n, 5)))
+
+
+def group_id(index):
+    """0부터 세는 순번 → `grp_no`. 0~99 → "1", 100~199 → "2"(넘치면 마지막 그룹)."""
+    i = max(0, int(index))
+    return GROUP_IDS[min(i // GROUP_SIZE, len(GROUP_IDS) - 1)]
+
+
+def split_groups(codes):
+    """코드 목록 → `{"1": [앞 100], "2": [다음 100]}` — 등록·해제할 그룹 묶음.
+
+    목록 **순서**가 곧 그룹이다(최대 200개). 그래서 부르는 쪽(`trader._ws_desired`)이
+    순서를 정하면 그룹도 따라간다 — 코스피 상위 100을 앞에, 코스닥 상위 100을 뒤에 두면
+    그룹 1 = 코스피, 그룹 2 = 코스닥이 된다.
+    """
+    out = {g: [] for g in GROUP_IDS}
+    for i, c in enumerate(list(codes or [])[:MAX_CODES]):
+        out[group_id(i)].append(c)
+    return out
 
 
 def tick_epoch(hhmmss, now=None):
@@ -371,7 +397,10 @@ class Feed:
         self._lock = threading.RLock()
         self._books = {}
         self._desired = []
-        self._subscribed = []
+        self._subscribed = []                        # 등록된 코드(그룹1 + 그룹2 순서)
+        self._groups = {g: [] for g in GROUP_IDS}    # grp_no -> 등록된 코드(그룹별 추적)
+        self._code_group = {}                        # code -> grp_no (틱 그룹 집계용)
+        self._group_ticks = {g: 0 for g in GROUP_IDS}
         self._ticks = 0
         self._day = ""
         self._last_tick_at = ""
@@ -428,13 +457,13 @@ class Feed:
         t = self._thread
         if t and t.is_alive() and wait:
             t.join(timeout=wait)
+        self._set_subs({})              # 그룹 1·2 등록 상태도 함께 비운다
         with self._lock:
-            self._subscribed = []
             self._state = "off"
 
     # ------------------------------------------------------------- 구독 목록
     def set_codes(self, codes):
-        """구독할 6자리 코드 목록(최대 100). 바뀐 만큼만 REG/REMOVE 로 반영한다."""
+        """구독할 6자리 코드 목록(최대 200 = 그룹 2개 × 100). 바뀐 만큼만 REG/REMOVE 로 반영한다."""
         want, seen = [], set()
         for c in codes or []:
             c = kiwoom.clean_code(c)
@@ -460,6 +489,20 @@ class Feed:
     def subscribed(self):
         with self._lock:
             return list(self._subscribed)
+
+    def groups(self):
+        """그룹별 등록 현황 `{"1": [코드…], "2": [코드…]}` (사본)."""
+        with self._lock:
+            return {g: list(v) for g, v in self._groups.items()}
+
+    def _set_subs(self, groups):
+        """그룹별 등록 상태를 한 번에 갈아 끼운다(flat 목록·코드→그룹 표도 함께)."""
+        with self._lock:
+            self._groups = {g: list(groups.get(g) or []) for g in GROUP_IDS}
+            flat = [c for g in GROUP_IDS for c in self._groups[g]]
+            self._subscribed = flat
+            self._code_group = {c: g for g in GROUP_IDS for c in self._groups[g]}
+            return flat
 
     # --------------------------------------------------------------- 봉 심기
     def _book(self, code):
@@ -670,6 +713,10 @@ class Feed:
                 "connected": bool(self._state == "live"),
                 "subscribed": len(self._subscribed),
                 "want": len(self._desired),
+                "groups": {g: len(self._groups.get(g) or []) for g in GROUP_IDS},
+                "group_ticks": {g: int(self._group_ticks.get(g) or 0) for g in GROUP_IDS},
+                "group_size": GROUP_SIZE,
+                "max_codes": MAX_CODES,
                 "ticks": int(self._ticks),
                 "last_tick_at": self._last_tick_at,
                 "last_tick_ts": float(self._last_tick_ts),   # 감시 API 의 틱 경과(초)용
@@ -687,9 +734,9 @@ class Feed:
             with self._lock:
                 self._error = f"{type(e).__name__}: {str(e)[:120]}"
         finally:
+            self._set_subs({})
             with self._lock:
                 self._state = "off"
-                self._subscribed = []
 
     async def _main(self):
         self._loop = asyncio.get_running_loop()
@@ -715,8 +762,8 @@ class Feed:
                     attempt = 0
             finally:
                 self._ws = None
+                self._set_subs({})          # 끊기면 그룹 1·2 를 처음부터 다시 등록한다
                 with self._lock:
-                    self._subscribed = []
                     if self._state != "off":
                         self._state = "connecting"
             if self._stop.is_set():
@@ -743,11 +790,11 @@ class Feed:
             self._ws = ws
             await ws.send(json.dumps({"trnm": "LOGIN", "token": token}, ensure_ascii=False))
             await self._wait_login(ws)
+            self._set_subs({})              # 새 세션 — 두 그룹 모두 처음부터 등록
             with self._lock:
                 self._state = "live"
                 self._error = ""
                 self._connects += 1
-                self._subscribed = []
             self._sub_evt.clear()
             sub_task = asyncio.create_task(self._sub_loop(ws))
             try:
@@ -782,23 +829,31 @@ class Feed:
                 raise
 
     async def _sync_subs(self, ws):
-        """원하는 목록과 등록된 목록의 차이만 REG / REMOVE 로 보낸다."""
+        """원하는 목록과 등록된 목록의 차이만 **그룹별로** REG / REMOVE 로 보낸다.
+
+        그룹 1개 = 100종목 · 세션 전체 200종목이 키움 한도라, 앞 100개는 `grp_no="1"`,
+        다음 100개는 `grp_no="2"` 로 나눠 보낸다. 한 그룹에 변화가 없으면 그 그룹은
+        아무것도 보내지 않는다(불필요한 해제·재등록으로 틱이 끊기지 않게).
+        """
         with self._lock:
             want = list(self._desired)
-            have = list(self._subscribed)
-        have_set, want_set = set(have), set(want)
-        add = [c for c in want if c not in have_set]
-        rem = [c for c in have if c not in want_set]
-        if add:
-            await ws.send(json.dumps({"trnm": "REG", "grp_no": "1", "refresh": "1",
-                                      "data": [{"item": add[:MAX_CODES], "type": ["0B"]}]},
-                                     ensure_ascii=False))
-        if rem:
-            await ws.send(json.dumps({"trnm": "REMOVE", "grp_no": "1",
-                                      "data": [{"item": rem[:MAX_CODES], "type": ["0B"]}]},
-                                     ensure_ascii=False))
-        with self._lock:
-            self._subscribed = want
+            have = {g: list(v) for g, v in self._groups.items()}
+        want_g = split_groups(want)
+        for g in GROUP_IDS:
+            have_set, want_set = set(have.get(g) or []), set(want_g[g])
+            rem = [c for c in (have.get(g) or []) if c not in want_set]
+            add = [c for c in want_g[g] if c not in have_set]
+            for i in range(0, len(rem), GROUP_SIZE):       # 그룹 1회 100종목 한도
+                await ws.send(json.dumps({"trnm": "REMOVE", "grp_no": g,
+                                          "data": [{"item": rem[i:i + GROUP_SIZE],
+                                                    "type": ["0B"]}]},
+                                         ensure_ascii=False))
+            for i in range(0, len(add), GROUP_SIZE):
+                await ws.send(json.dumps({"trnm": "REG", "grp_no": g, "refresh": "1",
+                                          "data": [{"item": add[i:i + GROUP_SIZE],
+                                                    "type": ["0B"]}]},
+                                         ensure_ascii=False))
+        self._set_subs(want_g)
 
     # --------------------------------------------------------------- 수신 루프
     def _handle_raw(self, raw, ws):
@@ -818,8 +873,10 @@ class Feed:
         if trnm in ("LOGIN", "REG", "REMOVE"):
             rc = _int(msg.get("return_code"), 0)
             if rc:
+                g = str(msg.get("grp_no") or "").strip()
                 with self._lock:
-                    self._error = f"{trnm} 오류 {rc}: {str(msg.get('return_msg') or '')[:80]}"
+                    self._error = (f"{trnm}{' 그룹 ' + g if g in GROUP_IDS else ''} 오류 {rc}: "
+                                   f"{str(msg.get('return_msg') or '')[:80]}")
             return
         if trnm != "REAL":
             return
@@ -833,6 +890,7 @@ class Feed:
             if self._day != day:
                 self._day = day
                 self._ticks = 0
+                self._group_ticks = {g: 0 for g in GROUP_IDS}
             for row in msg.get("data") or []:
                 t = parse_tick(row, now)
                 if not t:
@@ -840,6 +898,9 @@ class Feed:
                 b = self._book(t["code"])
                 closed, hot = b.add_tick(t, now)
                 self._ticks += 1
+                g = self._code_group.get(t["code"])
+                if g:
+                    self._group_ticks[g] = self._group_ticks.get(g, 0) + 1
                 self._last_tick_at = now.strftime("%H:%M:%S")
                 self._last_tick_ts = time.time()
                 events.append((t["code"], t, hot))

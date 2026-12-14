@@ -35,7 +35,9 @@ class FakeServer:
     def __init__(self):
         self.login = None
         self.reg = []
+        self.regs = []          # [(grp_no, [codes], refresh)] — 그룹 분할 확인용
         self.remove = []
+        self.rems = []          # [(grp_no, [codes])]
         self.ping_echoed = 0
         self.closed = threading.Event()
         self.port = 0
@@ -65,12 +67,15 @@ class FakeServer:
                                                  "13": "1200", "14": "5000"}}]}))
                 elif trnm == "REG":
                     items = (msg.get("data") or [{}])[0].get("item") or []
+                    self.regs.append((str(msg.get("grp_no") or ""), list(items),
+                                      str(msg.get("refresh") or "")))
                     for c in items:
                         if c not in self.reg:
                             self.reg.append(c)
                     await conn.send(json.dumps({"trnm": "REG", "return_code": 0}))
                 elif trnm == "REMOVE":
                     items = (msg.get("data") or [{}])[0].get("item") or []
+                    self.rems.append((str(msg.get("grp_no") or ""), list(items)))
                     self.remove.extend(items)
                     await conn.send(json.dumps({"trnm": "REMOVE", "return_code": 0}))
         except Exception:  # noqa: BLE001
@@ -150,6 +155,52 @@ def test_live_login_reg_ping_real_and_resubscribe():
         os.environ.pop("KIWOOM_WS_URL", None)
     assert not f.status()["connected"], "stop 뒤에는 미연결"
     print("  ✓ 가짜 실시간 서버 — LOGIN → PING echo → REG → REAL(1분봉) → REMOVE/재등록 → 종료")
+
+
+def test_live_200_codes_two_groups_and_resubscribe():
+    """200종목 → `grp_no` "1" 100개 + "2" 100개로 등록 · 끊기면 두 그룹 재등록(2026-12-14 C1)."""
+    if websockets is None:
+        print("  ⏭ websockets 없음 — 건너뜀")
+        return
+    srv = FakeServer()
+    port = srv.start()
+    os.environ["KIWOOM_WS_URL"] = f"ws://127.0.0.1:{port}/api/dostk/websocket"
+    codes = ["%06d" % (i + 1) for i in range(200)]
+    try:
+        f = ws_feed.Feed()
+        f.configure(token_fn=lambda force=False: "TEST-TOKEN")
+        f.set_codes(codes)
+        assert f.start() is True
+        deadline = time.time() + 8
+        while time.time() < deadline and len(srv.regs) < 2:
+            time.sleep(0.05)
+        assert len(srv.regs) == 2, srv.regs                # 그룹 1 + 그룹 2
+        by = {g: items for g, items, _r in srv.regs}
+        assert set(by) == {"1", "2"}, by.keys()
+        assert by["1"] == codes[:100] and by["2"] == codes[100:]
+        assert all(len(v) <= ws_feed.GROUP_SIZE for v in by.values())
+        assert all(r == "1" for _g, _i, r in srv.regs), "등록하면 현재 값도 한 번 받는다"
+        st = f.status()
+        assert st["subscribed"] == 200 and st["groups"] == {"1": 100, "2": 100}, st
+
+        # 끊김 → 지수 백오프 뒤 다시 붙고 **두 그룹 모두** 재등록
+        ws = f._ws
+        assert ws is not None
+        asyncio.run_coroutine_threadsafe(ws.close(), f._loop)
+        deadline = time.time() + 20
+        while time.time() < deadline and len(srv.regs) < 4:
+            time.sleep(0.1)
+        assert len(srv.regs) >= 4, srv.regs
+        again = {g: items for g, items, _r in srv.regs[2:]}
+        assert set(again) == {"1", "2"}, again.keys()
+        assert again["1"] == codes[:100] and again["2"] == codes[100:]
+        st = f.status()
+        assert st["connected"] is True and st["subscribed"] == 200, st
+    finally:
+        f.stop(wait=3)
+        srv.stop()
+        os.environ.pop("KIWOOM_WS_URL", None)
+    print("  ✓ 실제 연결 — 200종목 그룹 1·2 등록 · 끊겨도 두 그룹 재등록")
 
 
 def test_backoff_on_connection_failure():
