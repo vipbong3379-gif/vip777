@@ -117,6 +117,49 @@ def test_mark_passed_covers_only_finished_slots():
     print("  ✓ 갱신이 슬롯을 지나 끝나면 그 슬롯은 채운 것 — 주말엔 안 찍는다")
 
 
+def test_slot_preload_keeps_watching_and_loads_only_new():
+    """슬롯 풀 갱신은 감시를 끊지 않는다 — 이미 받은 종목은 건너뛰고 새로 든 종목만 받는다."""
+    import ws_feed                              # 스레드·네트워크 없이 메모리 저장소만
+
+    def bars():
+        return [{"t": i, "o": 100, "h": 101, "l": 99, "c": 100, "v": 10} for i in range(30)]
+
+    feed = ws_feed.Feed()
+    old = ["%06d" % i for i in range(1, 4)]        # 예전부터 감시하던 종목
+    new = ["%06d" % i for i in range(4, 6)]        # 아침에 새로 순위에 든 종목
+    for c in old:
+        feed.seed(c, "1", bars())
+        feed.seed(c, "60", bars())
+    assert all(feed.loaded(c) for c in old)
+
+    rows = [{"code": c, "name": c, "market": "KOSPI", "chg": 1.0} for c in old + new]
+    added = []
+
+    def fake_load(code, market="KOSPI"):
+        added.append(code)
+        feed.seed(code, "1", bars())
+        feed.seed(code, "60", bars())
+        return True
+
+    real = (trader._ws_feed_obj, trader._candidates_fn, trader._ws_load_code,
+            trader._state)
+    trader._ws_feed_obj = feed
+    trader._candidates_fn = lambda: rows
+    trader._ws_load_code = fake_load
+    trader._state = lambda: {"enabled": True, "positions": []}
+    try:
+        n = trader._ws_preload(initial=False)
+    finally:
+        (trader._ws_feed_obj, trader._candidates_fn, trader._ws_load_code,
+         trader._state) = real
+
+    assert added == new, added                        # 옛 종목은 ka10080 다시 안 받는다
+    assert sorted(feed.codes()) == sorted(old + new)  # 구독은 ‘옛 + 새’로 넓힌다(중단 없음)
+    assert all(feed.loaded(c) for c in old + new)
+    assert n == 5, n
+    print("  ✓ 슬롯 갱신 — 옛 종목 감시 유지 · 새 종목만 과거 봉 받기")
+
+
 def test_slots_reset_next_day():
     """어제 돌린 슬롯 키는 지워져 오늘 08:01 은 다시 열린다."""
     done = {trader.ws_slot_key(h(14, 8, 1), "08:01"),
