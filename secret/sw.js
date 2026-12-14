@@ -11,7 +11,7 @@
  * 미리 받을 때는 cache:'reload' 로 HTTP 캐시를 건너뛰어, GitHub Pages 의 10분 캐시에
  * 걸려 묵은 파일이 캐시되는 일을 막습니다. 앱을 고칠 때는 VERSION 을 올려 배포하세요.
  */
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const CACHE = 'secret-v' + VERSION;
 const SHELL = [
   './',

@@ -7,7 +7,7 @@
  *    마스터키를 감싸 두고 지문 인증을 통과해야 풀린다. 실패하면 항상 비밀번호.
  * ========================================================================= */
 (function () {
-  const APP_VERSION = '1.0.4';
+  const APP_VERSION = '1.0.5';
   const DB_NAME = 'secret-vault';
   const DB_VER = 1;
   const ITER_DEFAULT = 310000;
