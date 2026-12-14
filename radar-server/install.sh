@@ -21,7 +21,7 @@ DATA_DIR="$APP_DIR/data"
 CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
-FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py monitor.py leaders.py strategy.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py monitor.py leaders.py strategy.py push.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
 
 say()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
@@ -152,7 +152,7 @@ with open(path, "w", encoding="utf-8") as f:
 PY
 ok "설치 메타(build.json): ${COMMIT:-커밋 미확인}"
 
-say "4/6 파이썬 패키지 (flask · requests · websockets)"
+say "4/6 파이썬 패키지 (flask · requests · websockets · 📲 웹 푸시는 표준 라이브러리)"
 if python3 -c "import flask, requests, websockets" >/dev/null 2>&1; then
   ok "이미 설치되어 있음"
 else

@@ -109,6 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `trader.py` | 🤖 자동매매 엔진 — ON/OFF·가상/실전·**-6% 손절**·🎯 +7% 고정 전량 익절(📈 롤링 선택)·**통합장(08:00~20:00) KRX/NXT 라우팅**·**오버나잇/D+1 정리**·⏸️ 매수만 정지·일일 손실한도·긴급 청산 (아래 🤖 자동매매 항목) |
 | `ws_feed.py` | ⚡ 키움 WebSocket(`0B` 주식체결) 수신 + 실시간 1분봉 빌더 — 3분 대기 없이 틱으로 즉시 판정 (아래 ⚡ 실시간 WebSocket 항목) |
 | `monitor.py` | 🔎 **읽기 전용 감시 API** — `GET /api/monitor` 한 개(토큰 전용) · 오류·체결·실시간 상태만 노출 (아래 🔎 감시 API 항목) |
+| `push.py` | 📲 **상단 웹 푸시** — VAPID 키(`data/vapid.json`)·구독(`data/push_subs.json`)·RFC 8291 `aes128gcm` 암호화·ES256 서명을 **표준 라이브러리만**으로 (추가 패키지 0 · 아래 📲 상단 웹 푸시 항목) |
 | `leaders.py` | 👑 **대장주** — 거래대금 상위 30에서 테마(3개 이상) 대장·2·3등주 판정(4기준 점수) · 코스피/코스닥 강세 섹터 합산 · 월별 자금흐름(`data/leaders/YYYY-MM.json`) · 평일 15:35 자동 저장 · 08:40 예상체결 온도 (아래 👑 대장주 항목) |
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
 | `static/` | `index.html`(단독 앱 화면) · `auth.html`(🔐 잠금 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
@@ -138,7 +139,8 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_leaders.py` | 👑 **대장주** — 테마 사전(중복 없음·업종 fallback)·ETF/우선주/관리/투자경고 제외·같은 테마 3개 이상만 그룹·4기준 가중 점수(30·30·25·15)·1등주 하한 강등·5분봉 요약(고가·눌림·선도 시각)·15:35 스냅샷/캘린더/하루 상세·전일 대비 상태·API 5종·3분 자동 갱신(화면 볼 때만·장중만) 테스트 18개 |
 | `tests/test_ws_trader.py` | ⚡ 실시간 틱 손절·롤링 익절·즉시 매수·WS 현재가 우선·REST 폴백 테스트 10개 |
 | `tests/test_ws_live.py` | ⚡ 로컬 가짜 WS 서버로 LOGIN·PING echo·REG·REAL·재구독·재접속 대기 테스트 2개 |
-| `requirements.txt` | `flask` · `requests` · `websockets` (install.sh 가 apt→pip 순으로 같은 패키지를 설치) |
+| `tests/test_web_push.py` | 📲 **상단 웹 푸시** — NIST AES-GCM·RFC 5869 HKDF·**RFC 8291 부록 A 암호문 완전 일치**·VAPID ES256 서명 검증·구독 API(허용 호스트·중복·상한)·전송/410 정리·매매 연동(매수·익절·손절·장마감·푸시 고장 시 매매 지속)·화면 배선·`sw.js push` 테스트 21개 |
+| `requirements.txt` | `flask` · `requests` · `websockets` (install.sh 가 apt→pip 순으로 같은 패키지를 설치) — 📲 웹 푸시는 표준 라이브러리만이라 추가 패키지 없음 |
 
 ## API
 
@@ -853,7 +855,34 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
   - 알림을 누르면 앱으로 돌아옵니다(`sw.js` 의 `notificationclick` → 열린 탭 focus).
   - 권한이 없거나 거부된 상태면 알림은 안 울리고 **소리·토스트만** 나갑니다.
 - 서버 쪽 매수 판정은 그대로 서버 스레드에서 돌기 때문에, 앱을 닫아 둔 동안의 매수도 다음에 앱을 열면
-  로그·보유 현황에 그대로 남아 있습니다(푸시 알림은 아직 없음).
+  로그·보유 현황에 그대로 남아 있습니다.
+
+### 📲 상단 웹 푸시 — 매수·익절·손절·장마감 청산 (2026-12-14 추가)
+
+"저창은 제가 확인하지 않으면 없어지지 않아요" — 앱을 닫아 둬도 **안드로이드 상단 알림창**에
+**실제 체결 순간** 뜨고, 직접 확인하거나 지우기 전까지 사라지지 않습니다(`requireInteraction: true`).
+
+- **켜는 곳**: `🤖 자동매매` → `📦 보유 현황` 머리 오른쪽 `🔔 알림음 ON` 옆 **`📲 상단 푸시 켜기`** + **`테스트`**.
+  켜면 그 기기(브라우저)의 구독이 서버 `data/push_subs.json`(0600)에 저장되고, 버튼이 `📲 상단 푸시 ON` 으로 바뀝니다.
+  `테스트` 는 실제로 한 건 보내 알림창에 뜨는지 확인합니다. (HTTPS·홈 화면 앱/크롬에서만 — 시크릿 창은 안 됨)
+- **언제 오나**: `trader.py` 가 **매수 체결 · 🎯 익절(+7%) · 🛑 손절(-6%) · 🌙 장마감 청산 · 🚨 긴급 청산** 직후 한 건.
+  제목은 `💰 매수 체결` / `🎯 익절 체결` / `🛑 손절 체결` / `🌙 장마감 청산`, 본문은 종목·수량·체결가·손익입니다.
+  한 종목 알림은 태그(`radar-buy-005930`)로 묶여 같은 종목이 겹치지 않고, 다른 종목은 각각 쌓입니다.
+- **서버 부담 거의 0**: 추가 패키지 없이 표준 라이브러리로 RFC 8291(`aes128gcm`)·RFC 8292(VAPID ES256)를 구현했습니다
+  — `pywebpush`·`cryptography`(수십 MB)를 넣지 않습니다. 전송은 **전용 스레드 1개 + 큐**라 매매 루프를 기다리게 하지 않고,
+  푸시가 실패해도 매수·청산은 그대로 진행합니다(예외 전부 삼킴).
+- **키·구독**: VAPID 키는 `data/vapid.json` 에 한 번 만들어 영구 보관되고, 구독 주소(data/push_subs.json)는
+  알려진 푸시 서비스(FCM·Mozilla·Apple·WNS)만 받습니다 — 이 API 가 다른 서버를 찌르는 통로가 되지 않게.
+  404/410(만료) 응답이 오면 그 구독은 자동으로 지웁니다.
+- **API**: `GET /api/push/vapid_key` · `GET /api/push/status` · `POST /api/push/subscribe` ·
+  `POST /api/push/unsubscribe` · `POST /api/push/test` (모두 앱 세션 보호 · `_auth_gate`).
+
+### 🗂️ 카드 접기/펼치기 (2026-12-14 추가)
+
+- **`🛡️ 안전 설정`** — 카드 머리를 누르면 열리고 닫힙니다. 처음엔 접힘, 마지막 상태는 `localStorage`(`radar_safe_open`)에 기억.
+  접혀 있어도 머리에 핵심 한 줄(`C12 · 40만/25만 · +7%/-6% · 12:30 차단`)이 보입니다.
+- **`🔐 보안 · 인증 · 감시 설정`** — `🔐 실전 잠금 PIN` · `🔒 보안 및 지문 설정` · `🔎 감시 API` 세 카드를 하나로 묶어
+  접었다 펼 수 있습니다(`radar_sec_open`, 기본 접힘). `🔒 내 전략 규칙` 은 그 위에 **독립 카드** 그대로입니다(필요할 때 바로).
 
 ### 🔐 실전 잠금 PIN (*실계좌 보호*)
 

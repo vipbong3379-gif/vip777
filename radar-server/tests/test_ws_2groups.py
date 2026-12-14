@@ -384,9 +384,9 @@ def test_monitor_reports_200_and_groups():
     assert d["ws_groups"] == {"1": 100, "2": 100}, d["ws_groups"]
     assert d["ws_pool_market"] == {"KOSPI": 100, "KOSDAQ": 100}, d["ws_pool_market"]
     assert d["trader"]["pool_size"] == 200 and d["trader"]["pool_mode"] == "market"
-    assert d["version"] == monitor.APP_VERSION == "2026-12-14.8", d["version"]
+    assert d["version"] == monitor.APP_VERSION == "2026-12-14.9", d["version"]
     trader._ws_feed_obj = None
-    print("  ✓ /api/monitor — ws_subscribed·ws_pool·ws_groups 200 · version 2026-12-14.8")
+    print("  ✓ /api/monitor — ws_subscribed·ws_pool·ws_groups 200 · version 2026-12-14.9")
 
 
 # --------------------------------------------------------------- 8) 화면
@@ -404,7 +404,7 @@ def test_ui_has_pool_chips_and_no_fixed_100():
     assert "100종목" not in card, "감시 카드에 100종목 고정 문구가 남아 있다"
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as fh:
         sw = fh.read()
-    assert '"radar-shell-v17"' in sw, sw[:200]
+    assert '"radar-shell-v18"' in sw, sw[:200]
     print("  ✓ 화면 — 감시 200/100 칩 · 시장 배분 칩 · sw v17")
 
 

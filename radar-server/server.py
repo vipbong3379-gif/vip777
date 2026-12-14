@@ -36,6 +36,7 @@ import engine
 import kiwoom
 import leaders
 import monitor
+import push
 import strategy
 import trader
 import ultra_bt
@@ -56,6 +57,7 @@ DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(HERE, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 auth.set_data_dir(DATA_DIR)          # 🔐 입장 잠금 상태 파일(data/auth.json) 위치
 leaders.set_data_dir(DATA_DIR)       # 👑 대장주 월별 기록(data/leaders/YYYY-MM.json)
+push.set_data_dir(DATA_DIR)          # 📲 웹 푸시 VAPID 키(data/vapid.json)·구독(data/push_subs.json)
 leaders.set_client_factory(lambda: kiwoom_client())   # 호출 시점에 키움 클라이언트를 받는다
 DB_PATH = os.path.join(DATA_DIR, "scanner.db")
 UNIV_PATH = os.path.join(DATA_DIR, "universe.json")
@@ -190,6 +192,81 @@ def api_monitor():
     resp = jsonify(out)
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+# ================================================================= 📲 웹 푸시 알림
+#  매수 체결·익절·손절·장마감 청산이 실제로 일어나면 폰 상단 알림창에 바로 뜬다
+#  (`trader.py` 가 push.send_bg 로 큐에 넣고, 전용 워커 스레드가 전송한다).
+#  구독·키는 DATA_DIR(vapid.json · push_subs.json)에 남고, 기기 주소는 이 앱에서만 쓴다.
+@app.get("/api/push/vapid_key")
+def api_push_vapid_key():
+    """브라우저가 `pushManager.subscribe` 에 넣을 VAPID 공개키(없으면 새로 만든다)."""
+    try:
+        key = push.vapid()
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("VAPID 키 실패: %s", e)
+        return jsonify(ok=False, error=f"푸시 키를 만들지 못했어요: {str(e)[:120]}"), 500
+    return jsonify(ok=True, key=key.get("pub") or "", count=push.count())
+
+
+@app.get("/api/push/status")
+def api_push_status():
+    """켜져 있는 기기 수·마지막 전송 결과 — 화면이 📲 버튼 상태를 그릴 때 쓴다."""
+    try:
+        return jsonify(push.status())
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"푸시 상태를 읽지 못했어요: {str(e)[:120]}"), 200
+
+
+@app.post("/api/push/subscribe")
+def api_push_subscribe():
+    """브라우저 구독(PushSubscription.toJSON())을 저장한다 — 같은 주소는 새 값으로 교체."""
+    body = request.get_json(silent=True) or {}
+    raw = body.get("subscription") if isinstance(body.get("subscription"), dict) else body
+    if isinstance(raw, dict) and raw.get("ua") is None:
+        raw = dict(raw)
+        raw["ua"] = (request.headers.get("User-Agent") or "")[:180]
+    try:
+        out = push.subscribe(raw)
+    except ValueError as e:
+        return jsonify(ok=False, code="bad_subscription", error=str(e)[:160]), 400
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("푸시 구독 실패: %s", e)
+        return jsonify(ok=False, error=f"구독을 저장하지 못했어요: {str(e)[:120]}"), 500
+    return jsonify(ok=True, count=out.get("count", 0), new=bool(out.get("new")))
+
+
+@app.post("/api/push/unsubscribe")
+def api_push_unsubscribe():
+    """구독 해제 — `{endpoint}` 또는 구독 객체를 받는다."""
+    body = request.get_json(silent=True) or {}
+    ep = str(body.get("endpoint") or (body.get("subscription") or {}).get("endpoint") or "")
+    if not ep:
+        return jsonify(ok=False, code="bad_request", error="endpoint 가 필요해요"), 400
+    try:
+        out = push.unsubscribe(ep)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"구독을 지우지 못했어요: {str(e)[:120]}"), 500
+    return jsonify(ok=True, count=out.get("count", 0), removed=out.get("removed", 0))
+
+
+@app.post("/api/push/test")
+def api_push_test():
+    """테스트 알림 한 건 — 실제 전송 결과(보냄/실패)를 그대로 알려 준다."""
+    n = push.count()
+    if not n:
+        return jsonify(ok=False, count=0, sent=0, failed=0,
+                       error="켜 둔 기기가 없어요 — 먼저 📲 상단 푸시를 켜 주세요"), 200
+    try:
+        sent, failed = push.send_now("📲 짝선 레이더 테스트 알림",
+                                     "이 알림이 상단에 떴다면 준비 완료예요. 직접 지울 때까지 남습니다.",
+                                     tag="radar-test", url="/")
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("푸시 테스트 실패: %s", e)
+        return jsonify(ok=False, count=n, sent=0, failed=n,
+                       error=f"전송 실패: {str(e)[:140]}"), 200
+    return jsonify(ok=(sent > 0), count=n, sent=sent, failed=failed,
+                   error="" if sent else "푸시 서비스가 받지 않았어요 — 잠시 뒤 다시 시도해 주세요")
 
 
 @app.post("/chart")

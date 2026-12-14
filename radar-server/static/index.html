@@ -50,7 +50,10 @@
   .hd{display:flex; align-items:center; gap:12px}
   .scope{position:relative; width:52px; height:52px; flex:0 0 52px}
   .scope svg{display:block; width:52px; height:52px}
-  .sweep{transform-origin:26px 26px; animation:sweep 3.6s linear infinite}
+  /* 회전층은 HTML div — SVG transform-origin 이 폰 브라우저에서 (0,0) 으로 잡혀 빔이
+     원 밖을 공전하던 문제를 없앤다. div 의 50% 50% 는 언제나 이 상자의 정중앙이다. */
+  .scope .sweep{position:absolute; inset:0; transform-origin:50% 50%;
+    animation:sweep 3.6s linear infinite; will-change:transform; pointer-events:none}
   @keyframes sweep{to{transform:rotate(360deg)}}
   /* 📡 자동매매 스위치 ON(감시 중)일 때만 헤더 로고 레이더도 살아 움직인다 — 색·속도만 살짝 */
   .rd-mon .scope .sweep{animation-duration:2.4s}
@@ -64,7 +67,7 @@
     .rd-mon .scope .sweep path{fill:rgba(10,168,119,.20)}
     .rd-mon.rd-mon-live .scope .sweep path{fill:rgba(224,43,77,.20)}
   }
-  @media (prefers-reduced-motion: reduce){.sweep{animation:none}}
+  @media (prefers-reduced-motion: reduce){.scope .sweep{animation:none}}
   .hd h1{
     margin:0; font-family:"Black Han Sans","Pretendard",sans-serif; font-weight:400;
     font-size:24px; letter-spacing:-.02em;
@@ -685,6 +688,26 @@
     flex-wrap:wrap; gap:6px; row-gap:6px; margin-bottom:9px; letter-spacing:.01em}
   .tcard .ct em{font-style:normal; color:var(--accent); font-family:"JetBrains Mono",ui-monospace,monospace}
   .tcard .ct .dim{font-weight:600; color:var(--dim); font-size:10px}
+  /* ---------- 🗂️ 카드 접기/펼치기 — 🛡️ 안전 설정 · 🔐 보안·인증·감시 설정 ---------- */
+  .tcard.acc{padding-bottom:12px}
+  .tcard .acchead{width:100%; margin:0; padding:2px 0; background:none; border:0; cursor:pointer;
+    font-family:inherit; font-size:12px; font-weight:800; color:var(--muted); text-align:left;
+    display:flex; align-items:center; gap:7px; letter-spacing:.01em}
+  .tcard .acchead .accttl{flex:0 0 auto; color:var(--text); font-size:12.5px; font-weight:900}
+  .tcard .acchead .accsum{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; text-align:right; font-size:10.5px; font-weight:700; color:var(--dim);
+    font-family:"JetBrains Mono",ui-monospace,monospace}
+  .tcard .acchead .chev{flex:0 0 auto; font-size:11px; color:var(--dim); line-height:1;
+    transition:transform .18s ease}
+  .tcard.acc.open .acchead .chev{transform:rotate(180deg)}
+  .tcard .acchead:active{opacity:.85}
+  .tcard .accbody{padding-top:10px; margin-top:9px; border-top:1px solid var(--line)}
+  .tcard .accbody[hidden]{display:none}
+  .secblock{padding:0 0 12px; margin:0 0 12px; border-bottom:1px dashed var(--line)}
+  .secblock:last-child{padding-bottom:0; margin-bottom:0; border-bottom:0}
+  .secblockhd{margin:0 0 8px; font-size:11.5px; font-weight:900; color:var(--text); letter-spacing:-.01em}
+  .secblockhd .dim{font-weight:600; color:var(--dim); font-size:10px}
+  @media (max-width:560px){ .tcard .acchead .accsum{font-size:10px} }
   /* 🔔 알림음 ON/OFF + 소리 종류 — 보유 현황 카드 머리 오른쪽 */
   .tcard .ct .soundwrap{margin-left:auto; display:flex; align-items:center; flex-wrap:wrap;
     justify-content:flex-end; gap:5px; row-gap:5px; min-width:0}
@@ -703,9 +726,15 @@
     color:var(--ok)}
   .soundbtn.ghost{background:transparent; color:var(--dim)}
   .soundbtn:active{transform:scale(.96)}
+  /* 📲 상단 푸시 — 알림음 버튼 옆. 켜져 있으면 빨간 테두리로 눈에 띄게 */
+  .tcard .ct .pushgrp{display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap; min-width:0}
+  .soundbtn.push[aria-checked="true"]{border-color:rgba(255,107,107,.6); background:rgba(239,68,68,.15);
+    color:#ff9a9a; font-weight:900}
+  .soundbtn.push[disabled]{opacity:.55}
   @media (max-width:560px){          /* 390px 폰: 알림음 줄은 머리 아랫줄로 내려 겹침 없이 */
     .tcard .ct .soundwrap{flex:1 1 100%; margin-left:0; justify-content:flex-end}
     .selsel{flex:1 1 auto; max-width:none}
+    .tcard .ct .pushgrp{flex:1 1 100%; justify-content:flex-end; margin-top:1px}
   }
   /* 🟢 매수 체결 토스트 — 화면 상단 고정 */
   .ttoast{position:fixed; left:50%; top:calc(10px + env(safe-area-inset-top, 0px));
@@ -853,12 +882,16 @@
   .tradar.paused{--rdc:#ffb020; --rdline:rgba(255,176,32,.3)}
   .tradar.busy{--rdc:#5cffc0; --rdline:rgba(92,255,192,.4)}
   .tradar.live.on{--rdc:#ff6b6b; --rdline:rgba(239,68,68,.34)}      /* 💰 실전 가동 = 빨강 */
-  .tradar .rd{width:68px; height:68px; flex:0 0 68px; display:block; overflow:visible}
+  .tradar .rd{width:68px; height:68px; flex:0 0 68px; display:block; position:relative}
   .tradar .rd-ring{fill:none; stroke:var(--rdline); stroke-width:1.6}
   .tradar .rd-cross{stroke:var(--rdline); stroke-width:.8; opacity:.7}
   .tradar .rd-core{fill:var(--rdc); opacity:.9}
-  .tradar .rd-sweep{transform-box:view-box; transform-origin:50% 50%;
-    will-change:transform; animation:rdspin 2.8s linear infinite}
+  .tradar .rd > svg{display:block; width:100%; height:100%; overflow:visible}
+  /* 📡 빔 회전층도 HTML div — SVG <g> 의 transform-origin 은 브라우저마다 해석(transform-box)이
+     달라 실기기에서 원 밖으로 이탈했다. div 를 정중앙(50% 50%)에서 돌리면 어느 폰에서도 같다. */
+  .tradar .rd-sweep{position:absolute; inset:0; transform-origin:50% 50%;
+    will-change:transform; animation:rdspin 2.8s linear infinite; pointer-events:none}
+  .tradar .rd-sweep > svg{display:block; width:100%; height:100%; overflow:visible}
   .tradar .rd-wedge{fill:var(--rdc); opacity:.36}
   .tradar .rd-edge{stroke:var(--rdc); stroke-width:1.8; opacity:.95; stroke-linecap:round}
   .tradar.busy .rd-sweep{animation-duration:1.4s}
@@ -1153,13 +1186,15 @@
           <circle cx="26" cy="26" r="8" fill="none" stroke="var(--line)" stroke-width="1"/>
           <line x1="26" y1="2" x2="26" y2="50" stroke="var(--line)" stroke-width="1"/>
           <line x1="2" y1="26" x2="50" y2="26" stroke="var(--line)" stroke-width="1"/>
-          <g class="sweep">
-            <path d="M26 26 L26 2 A24 24 0 0 1 43 9 Z" fill="rgba(255,176,32,.20)"/>
-            <line x1="26" y1="26" x2="26" y2="2" stroke="var(--accent)" stroke-width="1.6"/>
-          </g>
           <circle cx="34" cy="17" r="2" fill="var(--up)"/>
           <circle cx="18" cy="33" r="1.7" fill="var(--ok)"/>
         </svg>
+        <div class="sweep" aria-hidden="true">
+          <svg viewBox="0 0 52 52">
+            <path d="M26 26 L26 2 A24 24 0 0 1 43 9 Z" fill="rgba(255,176,32,.20)"/>
+            <line x1="26" y1="26" x2="26" y2="2" stroke="var(--accent)" stroke-width="1.6"/>
+          </svg>
+        </div>
       </div>
       <div style="min-width:0">
         <h1>짝선 레이더</h1>
@@ -1290,21 +1325,25 @@
 
     <div class="tstate off" id="tstate">
       <div class="tradar off" id="tradar">
-        <svg class="rd" viewBox="0 0 100 100" role="img" aria-label="자동매매 실시간 레이더">
-          <circle class="rd-ring" cx="50" cy="50" r="46"></circle>
-          <circle class="rd-ring" cx="50" cy="50" r="32"></circle>
-          <circle class="rd-ring" cx="50" cy="50" r="17"></circle>
-          <line class="rd-cross" x1="50" y1="4" x2="50" y2="96"></line>
-          <line class="rd-cross" x1="4" y1="50" x2="96" y2="50"></line>
-          <g class="rd-sweep">
-            <path class="rd-wedge" d="M50 50 L50 4 A46 46 0 0 1 76.6 12.3 Z"></path>
-            <line class="rd-edge" x1="50" y1="50" x2="50" y2="4"></line>
-          </g>
-          <circle class="rd-dot d1" cx="67" cy="33" r="2.4"></circle>
-          <circle class="rd-dot d2" cx="33" cy="63" r="2"></circle>
-          <circle class="rd-dot d3" cx="59" cy="71" r="1.8"></circle>
-          <circle class="rd-core" cx="50" cy="50" r="2.8"></circle>
-        </svg>
+        <div class="rd" role="img" aria-label="자동매매 실시간 레이더">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="rd-ring" cx="50" cy="50" r="46"></circle>
+            <circle class="rd-ring" cx="50" cy="50" r="32"></circle>
+            <circle class="rd-ring" cx="50" cy="50" r="17"></circle>
+            <line class="rd-cross" x1="50" y1="4" x2="50" y2="96"></line>
+            <line class="rd-cross" x1="4" y1="50" x2="96" y2="50"></line>
+            <circle class="rd-dot d1" cx="67" cy="33" r="2.4"></circle>
+            <circle class="rd-dot d2" cx="33" cy="63" r="2"></circle>
+            <circle class="rd-dot d3" cx="59" cy="71" r="1.8"></circle>
+            <circle class="rd-core" cx="50" cy="50" r="2.8"></circle>
+          </svg>
+          <div class="rd-sweep" aria-hidden="true">
+            <svg viewBox="0 0 100 100">
+              <path class="rd-wedge" d="M50 50 L50 4 A46 46 0 0 1 76.6 12.3 Z"></path>
+              <line class="rd-edge" x1="50" y1="50" x2="50" y2="4"></line>
+            </svg>
+          </div>
+        </div>
         <div class="rdinfo">
           <div class="rdstate" id="tradarstate">⏹ OFF</div>
           <div class="rdws" id="tradarws" hidden></div>
@@ -1378,6 +1417,12 @@
           <button type="button" class="soundbtn" id="tsound" role="switch" aria-checked="true"
                   aria-label="매수 알림음 켜짐 — 눌러서 끄기">🔔 알림음 ON</button>
           <button type="button" class="soundbtn ghost" id="tsoundtest" aria-label="매수 알림음 테스트">테스트</button>
+          <span class="pushgrp">
+            <button type="button" class="soundbtn push" id="tpush" role="switch" aria-checked="false"
+                    aria-label="상단 푸시 알림 켜기">📲 상단 푸시 켜기</button>
+            <button type="button" class="soundbtn ghost" id="tpushtest"
+                    aria-label="상단 푸시 알림 테스트">테스트</button>
+          </span>
         </span>
       </div>
       <div id="tpos"></div>
@@ -1391,8 +1436,13 @@
       <div class="thint" id="tfeedhint">종목을 판정할 때마다 왜 담았는지·왜 건너뛰었는지가 여기에 쌓여요 (실시간 · 최근 20건 · 같은 종목·사유는 2분에 한 번).</div>
     </div>
 
-    <div class="tcard">
-      <div class="ct">🛡️ 안전 설정</div>
+    <div class="tcard acc" id="tsafecard">
+      <button class="ct acchead" id="tsafehead" type="button" aria-expanded="false" aria-controls="tsafebody">
+        <span class="accttl">🛡️ 안전 설정</span>
+        <span class="accsum" id="tsafesum">불러오는 중…</span>
+        <span class="chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="accbody" id="tsafebody" hidden>
       <div class="tpreset" id="tpreset">
         <div class="ptitle">⚡ 구성 프리셋
           <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
@@ -1504,6 +1554,7 @@
       <button class="sbtn" id="tsave" type="button">💾 설정 저장</button>
       <div class="errbox" id="tsaveerr" role="alert" aria-live="polite"></div>
       <div class="thint">상한: 1종목 <b>50만원</b> · 최대 <b>10종목</b> — 서버가 강제합니다(넘기면 자동으로 깎여요). 일일 손실한도 0 = 사용 안 함.</div>
+      </div>
     </div>
 
     <!-- 🔒 내 전략 규칙 — 상세 수식·검증 성적은 이 잠금 안에만 -->
@@ -1513,8 +1564,15 @@
       <button class="sbtn stratopen" id="stratopen" type="button">🔒 내 전략 규칙 보기</button>
     </div>
 
-    <div class="tcard" id="tpincard">
-      <div class="ct">🔐 실전 잠금 PIN</div>
+    <div class="tcard acc" id="seccombo">
+      <button class="ct acchead" id="seccombohead" type="button" aria-expanded="false" aria-controls="seccombobody">
+        <span class="accttl">🔐 보안 · 인증 · 감시 설정</span>
+        <span class="accsum" id="seccombosum">PIN · 지문 · 감시 API</span>
+        <span class="chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="accbody" id="seccombobody" hidden>
+      <section class="secblock" id="tpincard">
+        <h4 class="secblockhd">🔐 실전 잠금 PIN</h4>
       <div id="tpinsetup">
         <div class="pinerr ask" id="tpinneed" hidden>👉 <b>실전 잠금 PIN을 먼저 설정하세요</b> — 여기서 정하면 바로 💰 실전을 쓸 수 있어요.</div>
         <div class="thint" style="margin-top:0">아직 PIN이 없습니다. <b>💰 실전(실계좌)</b>을 쓰려면 먼저 정해 주세요 — 4~12자리 숫자·영문.</div>
@@ -1543,10 +1601,10 @@
           <button class="sbtn" id="tpinsave2" type="button">🔐 PIN 변경 저장</button>
         </div>
       </div>
-    </div>
+      </section>
 
-    <div class="tcard" id="seccard">
-      <div class="ct">🔒 보안 및 지문 설정</div>
+      <section class="secblock" id="seccard">
+        <h4 class="secblockhd">🔒 보안 및 지문 설정</h4>
       <div class="thint" style="margin-top:0">주소를 아는 사람도 <b>비밀번호·지문</b> 없이는 못 들어와요. 지문을 등록하면 다음부터 잠금 화면에서 <b>👆 지문으로 열기</b>만 누르면 됩니다.</div>
       <div class="secstat" id="secstat">확인하는 중…</div>
       <button class="sbtn" id="secreg" type="button">👆 이 기기 지문(생체인증) 등록</button>
@@ -1562,10 +1620,10 @@
       <button class="sbtn ghost" id="secpwbtn" type="button">🔑 비밀번호 변경</button>
       <button class="sbtn ghost" id="seclock" type="button">🔒 지금 잠그기 (로그아웃)</button>
       <div class="errbox" id="secerr" role="alert" aria-live="polite"></div>
-    </div>
+      </section>
 
-    <div class="tcard" id="moncard">
-      <div class="ct">🔎 감시 API <span class="dim">(읽기 전용 · 오류·체결 확인용)</span></div>
+      <section class="secblock" id="moncard">
+        <h4 class="secblockhd">🔎 감시 API <span class="dim">(읽기 전용 · 오류·체결 확인용)</span></h4>
       <div class="thint" style="margin-top:0">서버 밖에서 <b>오류·미체결·체결가</b>만 읽는 전용 열쇠예요. 이 토큰으로는 <b>매수·매도·설정 변경·계좌 조회를 할 수 없습니다</b>.</div>
       <button class="sbtn ghost" id="secmon" type="button">🔎 감시 토큰 보기</button>
       <div class="pinrow tokrow" id="secmonrow" hidden>
@@ -1574,6 +1632,9 @@
         <button class="copybtn" id="secmoncopy" type="button" aria-label="감시 API 토큰 복사">📋 복사</button>
       </div>
       <div class="thint" id="secmonhint" hidden></div>
+      </section>
+
+      </div>
     </div>
 
     <div class="tcard">
@@ -5033,7 +5094,9 @@
   function tLoad(silent){
     return api("GET", "trader/status").then(function(d){
       if (!d || !d.ok) throw new Error((d && d.error) || "상태를 못 받았어요");
-      T.data = d; tWatchBuys(d); tRender(); return d;
+      T.data = d; tWatchBuys(d); tRender();
+      if (!T.pushInit){ T.pushInit = true; tPushRefresh(); }
+      return d;
     }).catch(function(e){
       if (!silent) tErr("자동매매 상태를 못 읽었어요: " + (e && e.message ? e.message : e));
     });
@@ -5264,14 +5327,16 @@
   }
   /* 📡 레이더 회전 — 스위치 ON(감시 중)일 때만 살아 움직이게 하는 두 갈래 길
      ① CSS 키프레임이 도는 환경 → 그대로 둔다(가장 가볍다)
-     ② CSS 애니메이션이 아예 없는 환경(움직임 줄이기·구형 웹뷰) → SVG transform 으로 직접 돌린다
-        그래서 어떤 폰에서도 감시 중이면 빙글빙글, OFF 면 멈춘다. */
+     ② CSS 애니메이션이 아예 없는 환경(움직임 줄이기·구형 웹뷰) → 직접 돌린다
+        회전하는 것은 SVG <g> 가 아니라 **정중앙 상자(div)** 라서, 폰 브라우저가
+        SVG transform-origin 을 (0,0) 으로 잡아 빔이 원 밖을 공전하던 문제가 없다.
+        (div 의 50% 50% 는 언제나 이 상자의 정중앙 — 90°/180°/270° 에서도 원 안쪽만 돈다) */
   var RDSPIN = {raf: 0, g: null, t0: 0, dur: 2800, watch: 0};
   function rdSpinStop(){
     if (RDSPIN.watch){ clearTimeout(RDSPIN.watch); RDSPIN.watch = 0; }
     if (RDSPIN.raf){ cancelAnimationFrame(RDSPIN.raf); RDSPIN.raf = 0; }
     if (RDSPIN.g){
-      RDSPIN.g.removeAttribute("transform");
+      RDSPIN.g.style.transform = "";          /* JS 각도 지우기 */
       RDSPIN.g.style.animation = "";          /* 다음에 켜질 땐 CSS 회전으로 돌아간다 */
       RDSPIN.g = null;
     }
@@ -5283,7 +5348,7 @@
     RDSPIN.t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var step = function(t){
       var deg = ((t - RDSPIN.t0) % RDSPIN.dur) / RDSPIN.dur * 360;
-      g.setAttribute("transform", "rotate(" + deg.toFixed(2) + " 50 50)");
+      g.style.transform = "rotate(" + deg.toFixed(2) + "deg)";     /* 상자 정중앙 회전 */
       RDSPIN.raf = requestAnimationFrame(step);
     };
     RDSPIN.raf = requestAnimationFrame(step);
@@ -5543,6 +5608,9 @@
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
     tSessChips(); tStopChips(); tExitChips(); tPresetChips(); tMidChips(); tPoolChips();
+    tSafeSummary(s);
+    var csum = $("seccombosum");
+    if (csum) csum.textContent = (hasPin ? "PIN 설정됨" : "PIN 미설정") + " · 지문 · 감시 API";
     tRenderPos(); tRenderLog();
   }
 
@@ -5797,6 +5865,7 @@
   function tPinNeeded(){
     T.pinNeed = true; T.pendingLive = false; T.pendingOn = false;
     tRender();
+    tAcc("seccombo", true, true);              /* 🔐 보안 설정 카드를 펼쳐서 보여 준다 */
     var c = $("tpincard");
     if (c && c.scrollIntoView) c.scrollIntoView({behavior:"smooth", block:"center"});
     setTimeout(function(){ var el = $("tnewpin"); if (el) el.focus(); }, 80);
@@ -6093,6 +6162,165 @@
     if (T.poll){ clearInterval(T.poll); T.poll = null; }
     if (T.tick){ clearInterval(T.tick); T.tick = null; }
   }
+
+  /* ================= 🗂️ 카드 접기/펼치기 =================
+     🛡️ 안전 설정 · 🔐 보안·인증·감시 설정 — 머리를 누르면 열리고 닫힌다.
+     마지막 상태는 localStorage 에 기억하고, 처음 들어오면 깔끔하게 접힘. */
+  var TACC = {tsafecard: ["tsafebody", "tsafehead", "radar_safe_open"],
+              seccombo:  ["seccombobody", "seccombohead", "radar_sec_open"]};
+  function tAcc(id, open, save){
+    var m = TACC[id]; if (!m) return;
+    var c = $(id), b = $(m[0]), h = $(m[1]);
+    if (!c || !b || !h) return;
+    b.hidden = !open;
+    c.classList.toggle("open", !!open);
+    h.setAttribute("aria-expanded", open ? "true" : "false");
+    if (save){ try { localStorage.setItem(m[2], open ? "1" : "0"); } catch(e){} }
+  }
+  function tAccToggle(id){
+    var m = TACC[id]; if (!m) return;
+    var b = $(m[0]); if (!b) return;
+    tAcc(id, b.hidden, true);
+  }
+  function tAccInit(){
+    for (var id in TACC){
+      if (!Object.prototype.hasOwnProperty.call(TACC, id)) continue;
+      var open = false;
+      try { open = localStorage.getItem(TACC[id][2]) === "1"; } catch(e){}
+      tAcc(id, open, false);
+    }
+  }
+  if ($("tsafehead")) $("tsafehead").addEventListener("click", function(){ tAccToggle("tsafecard"); });
+  if ($("seccombohead")) $("seccombohead").addEventListener("click", function(){ tAccToggle("seccombo"); });
+  tAccInit();
+
+  /* 🛡️ 접힌 안전 설정 — 핵심만 한 줄(누르면 열린다) */
+  function tManWon(v){
+    var n = Math.round(Number(v) || 0);
+    if (!n) return "0";
+    if (n >= 10000){ var m = n / 10000; return (m >= 10 ? Math.round(m) : Math.round(m * 10) / 10) + "만"; }
+    return n.toLocaleString("ko-KR");
+  }
+  function tSafeSummary(s){
+    var el = $("tsafesum"); if (!el || !s) return;
+    var base = tManWon(s.budget_per_stock);
+    var a53 = tManWon(s.order_krw_5_3), a105 = tManWon(s.order_krw_10_5);
+    var pair = (Number(s.order_krw_5_3) > 0 || Number(s.order_krw_10_5) > 0);
+    var ex = (String(s.exit_mode || "fixed") === "rolling")
+      ? "롤링 +" + s.rolling_trigger_pct + "→-" + s.rolling_drop_pct + "%p"
+      : "+" + (Number(s.fixed_tp_pct) || 7) + "%";
+    var mid = s.skip_midday ? "12:30 차단" : "종일";
+    el.textContent = (s.skip_midday ? "C12 · " : "") + base + (pair ? "/" + a53 : "") +
+                     " · " + ex + "/" + s.stop_pct + "% · " + mid;
+    el.title = el.textContent;
+  }
+
+  /* ================= 📲 상단 푸시 알림 (Web Push) =================
+     서버가 매수·익절·손절·장마감 청산 체결 순간 폰으로 보낸다.
+     여기서는 이 기기를 등록/해제하고 테스트만 한다(알림은 확인 전까지 안 사라짐). */
+  var PUSH = {on: false, busy: false};
+  function tPushSupported(){
+    return ("serviceWorker" in navigator) && ("PushManager" in window) && ("Notification" in window);
+  }
+  function tPushUI(){
+    var b = $("tpush");
+    if (b){
+      b.setAttribute("aria-checked", PUSH.on ? "true" : "false");
+      b.textContent = PUSH.on ? "📲 상단 푸시 ON" : "📲 상단 푸시 켜기";
+      b.setAttribute("aria-label", PUSH.on ? "상단 푸시 알림 켜짐 — 눌러서 끄기"
+                                           : "상단 푸시 알림 켜기");
+    }
+    var t = $("tpushtest"); if (t) t.disabled = !PUSH.on;
+  }
+  function tPushKeyBytes(b64){
+    var s = String(b64 || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var raw = atob(s), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function tPushRefresh(){
+    if (!tPushSupported()){
+      var b = $("tpush");
+      if (b){ b.disabled = true; b.textContent = "📲 푸시 미지원"; }
+      return;
+    }
+    navigator.serviceWorker.ready.then(function(reg){
+      return reg.pushManager.getSubscription();
+    }).then(function(sub){
+      PUSH.on = !!sub; tPushUI();
+    }).catch(function(){ tPushUI(); });
+  }
+  function tPushErrMsg(e){
+    var m = (e && e.message) ? String(e.message) : String(e);
+    if (/permission|denied|Registration failed|incognito/i.test(m))
+      return "알림 권한이 막혀 있어요 — 크롬 설정에서 이 사이트 알림을 허용하고, 시크릿 창이 아닌 홈 화면 앱에서 다시 눌러 주세요";
+    if (/push service|network|ServiceWorker|Registration/i.test(m))
+      return "푸시 서비스에 연결하지 못했어요 — 잠시 뒤 다시 시도해 주세요";
+    return m;
+  }
+  function tPushOn(){
+    var b = $("tpush");
+    PUSH.busy = true; if (b) b.disabled = true;
+    Notification.requestPermission().then(function(perm){
+      if (perm !== "granted") throw new Error("알림 권한이 꺼져 있어요 — 브라우저·폰 설정에서 이 앱 알림을 허용해 주세요");
+      return navigator.serviceWorker.ready;
+    }).then(function(reg){
+      return api("GET", "push/vapid_key").then(function(d){
+        if (!d || !d.ok || !d.key) throw new Error((d && d.error) || "푸시 키를 못 받았어요");
+        return reg.pushManager.subscribe({userVisibleOnly: true,
+                                          applicationServerKey: tPushKeyBytes(d.key)});
+      });
+    }).then(function(sub){
+      return api("POST", "push/subscribe", {subscription: sub.toJSON()});
+    }).then(function(d){
+      if (!d || !d.ok) throw new Error((d && d.error) || "구독을 저장하지 못했어요");
+      PUSH.on = true; tPushUI();
+      tSay("📲 <b>상단 푸시를 켰어요</b> — 매수·익절·손절·장마감 청산이 알림창에 뜹니다");
+    }).catch(function(e){
+      tSay("📲 " + esc(tPushErrMsg(e)));
+    }).then(function(){ PUSH.busy = false; if (b) b.disabled = false; });
+  }
+  function tPushOff(){
+    var b = $("tpush");
+    PUSH.busy = true; if (b) b.disabled = true;
+    navigator.serviceWorker.ready.then(function(reg){
+      return reg.pushManager.getSubscription();
+    }).then(function(sub){
+      if (!sub) return null;
+      var ep = sub.endpoint;
+      return sub.unsubscribe().then(function(){
+        return api("POST", "push/unsubscribe", {endpoint: ep});
+      });
+    }).then(function(){
+      PUSH.on = false; tPushUI();
+      tSay("📲 상단 푸시를 껐어요 — 이 기기에는 앞으로 알림이 오지 않습니다");
+    }).catch(function(e){
+      tSay("📲 " + esc(tPushErrMsg(e)));
+    }).then(function(){ PUSH.busy = false; if (b) b.disabled = false; });
+  }
+  function tPushToggle(){
+    if (PUSH.busy) return;
+    if (!tPushSupported()){ tSay("이 브라우저는 상단 푸시를 지원하지 않아요 — 크롬에서 열어 주세요"); return; }
+    if (PUSH.on) tPushOff(); else tPushOn();
+  }
+  function tPushTest(){
+    var b = $("tpushtest");
+    if (b){ b.disabled = true; b.textContent = "보내는 중…"; }
+    api("POST", "push/test").then(function(d){
+      if (!d || !d.ok){
+        tSay("📲 " + esc((d && d.error) || "테스트 알림을 보내지 못했어요"));
+        return;
+      }
+      tSay("📲 테스트 알림 <b>" + num(d.sent) + "대</b> 전송 — 상단 알림창을 확인해 보세요" +
+           (d.failed ? " (실패 " + num(d.failed) + ")" : ""));
+    }).catch(function(e){
+      tSay("📲 " + esc((e && e.message) ? e.message : String(e)));
+    }).then(function(){ if (b){ b.disabled = !PUSH.on; b.textContent = "테스트"; } });
+  }
+  if ($("tpush")) $("tpush").addEventListener("click", tPushToggle);
+  if ($("tpushtest")) $("tpushtest").addEventListener("click", tPushTest);
+  tPushUI();
 
   /* ================= 🔔 매수 체결 알림음 ================= */
   /* 외부 오디오 파일 없이 Web Audio 로 만드는 짧은 차임.

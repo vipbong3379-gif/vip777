@@ -804,6 +804,19 @@ def _note(msg):
     _state()["note"] = str(msg or "")[:200]
 
 
+def _push_trade(title, body, tag="radar-trade"):
+    """📲 폰 상단 알림창 웹 푸시 — 체결 순간에만, 매매 로직을 절대 막지 않는다.
+
+    `push.send_bg` 는 큐에 넣고 바로 돌아온다(전송은 전용 스레드).
+    모듈·파일 문제로 무엇이 터져도 매매는 그대로 진행돼야 하므로 전부 삼킨다.
+    """
+    try:
+        import push
+        push.send_bg(title, body, tag=tag, url="/")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _roll_day(now):
     """날짜가 바뀌면 일일 실현손익·오늘 진입 목록을 새로 시작한다."""
     st = _state()
@@ -1692,6 +1705,20 @@ def _exit_check(pos, price, now, s):
     return _exit(pos, price, why, exchange=(_order_route(now, pos) if live else None))
 
 
+def _push_title_for(why):
+    """청산 사유 → 상단 알림 제목(익절·손절·장마감 청산을 한눈에)."""
+    w = str(why or "")
+    if "익절" in w:
+        return "🎯 익절 체결"
+    if "손절" in w:
+        return "🛑 손절 체결"
+    if "긴급" in w:
+        return "🚨 긴급 청산"
+    if "장마감" in w or "정리" in w:
+        return "🌙 장마감 청산"
+    return "✅ 청산 체결"
+
+
 def _exit(pos, price, why, exchange=None):
     """포지션 하나를 청산한다(가상=장부 기록, 실전=주문 + 실제 체결 확인).
 
@@ -1785,6 +1812,13 @@ def _exit(pos, price, why, exchange=None):
              order_px=round(float(price), 2), fill_px=round(float(fill_px), 2),
              slip_pct=slip, qty_ord=int(qty), fill_state=fill_state)
         _save()
+    _push_trade(_push_title_for(why),
+                "%s %d주 · %s원 · 손익 %s원 (%+.2f%%) · %s" % (
+                    pos.get("name") or code, sold,
+                    format(int(round(float(fill_px))), ","),
+                    format(pnl, "+,"), round(_ret(pos, fill_px), 2),
+                    "💰 실전" if mode == "live" else "🧪 가상"),
+                tag="radar-sell-" + str(code))
     _check_daily_limit()
     return {"code": code, "name": pos.get("name"), "qty": sold,
             "price": round(float(fill_px), 2), "pnl": pnl, "why": why, "mode": mode,
@@ -2341,6 +2375,12 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
             _log("warn", code=code, name=pos["name"], ord_no=ord_no, qty=int(pos["qty"]),
                  price=pos["entry_price"], mode=pos["mode"],
                  why="체결 확인 중 자동매매가 OFF 됨 — 보유에 등록했지만 손절 감시는 멈춘 상태(확인 필요)")
+    _push_trade(("💰 매수 체결" if pos.get("mode") == "live" else "🧪 매수 체결(가상)"),
+                "%s %d주 · %s원 · ⚡ %s%s" % (
+                    pos["name"], int(pos["qty"]), format(int(round(float(pos["entry_price"]))), ","),
+                    pos.get("tfs") or "안전픽",
+                    (" · 도미노 %d/4" % int(pos["domino"])) if int(pos.get("domino") or 0) >= 2 else ""),
+                tag="radar-buy-" + code)
     return {"code": code, "name": pos["name"], "qty": int(pos["qty"]),
             "price": pos["entry_price"], "why": "⚡ 초단타 안전픽",
             "mode": pos["mode"], "ord_no": ord_no,

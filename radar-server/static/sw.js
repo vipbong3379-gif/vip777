@@ -1,6 +1,6 @@
 /* 짝선 레이더 서비스 워커 — 화면·아이콘만 캐시하고 API/중계는 절대 캐시하지 않는다.
    🔐 잠금 화면(X-Radar-Gate)은 캐시하지 않고, 캐시돼 있던 앱 화면도 지운다. */
-const CACHE = "radar-shell-v17";        // 2026-12-14 📡 200위 전체 감시(C1) — 2그룹(100×2) 분할
+const CACHE = "radar-shell-v18";        // 2026-12-14 📲 상단 웹 푸시 · 안전설정/보안 설정 접기 · 레이더 빔 중심 회전
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -20,13 +20,39 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+self.addEventListener("push", (e) => {
+  // 📲 매수·익절·손절·장마감 청산 체결 — 직접 확인/지우기 전까지 알림창에 남긴다
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) {
+    try { d = {body: e.data ? e.data.text() : ""}; } catch (_) { d = {}; }
+  }
+  const title = d.title || "📡 짝선 레이더";
+  const opts = {
+    body: d.body || "",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    tag: d.tag || "radar-trade",
+    renotify: true,
+    requireInteraction: true,          // 👆 확인할 때까지 사라지지 않는다
+    silent: false,
+    data: {url: d.url || "/", ts: d.ts || 0},
+  };
+  e.waitUntil(self.registration.showNotification(title, opts));
+});
+
 self.addEventListener("notificationclick", (e) => {
-  // 📱 매수 체결 알림을 누르면 앱으로 돌아온다(열린 탭이 있으면 그 탭을 앞으로)
+  // 📱 알림을 누르면 앱으로 돌아온다(열린 탭이 있으면 그 탭을 앞으로)
   e.notification.close();
+  const target = (e.notification.data && e.notification.data.url) || "/";
   e.waitUntil(
     self.clients.matchAll({type: "window", includeUncontrolled: true}).then((list) => {
-      for (const c of list) if ("focus" in c) return c.focus();
-      if (self.clients.openWindow) return self.clients.openWindow("/");
+      for (const c of list) {
+        if ("focus" in c) {
+          if (c.navigate && target !== "/") { try { c.navigate(target); } catch (_) {} }
+          return c.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(target);
     })
   );
 });

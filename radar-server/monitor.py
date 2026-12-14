@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-14.8"          # 📡 200위 전체 감시(C1) — WebSocket 2그룹(100×2) 분할 등록
+APP_VERSION = "2026-12-14.9"          # 📲 상단 웹 푸시 · 안전설정/보안 설정 접기 · 레이더 빔 중심 회전
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
