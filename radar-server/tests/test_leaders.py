@@ -157,6 +157,8 @@ def fresh(tmp=None):
     leaders._intraday.clear()
     leaders._morning.update(ts=0.0, data=None)
     leaders._worker.update(thread=None, error="")
+    leaders._fu_kick.update(ts=time.time())   # 캘린더 조회가 뒤에서 채우는 스레드를 띄우지 않게
+    leaders.set_daily_fetcher(None)
     return d
 
 
@@ -481,6 +483,172 @@ def test_ui_leaders_auto_refresh_3min():
     assert 'if (S.view === "leaders") lEnter(); else lStopTimer();' in html
     assert "clearInterval(L.timer)" in html
     print("  ✓ 📡 오늘 대장주 — 3분(180초) 자동 갱신 · 화면 볼 때만 · 장중만 · 라벨 '🔄 3분 자동 갱신'")
+
+
+# ================================================== 9) 후속 등락률 D+1·D+2·D+3
+def _dayago(n):
+    return (dt.date.fromisoformat(TODAY) - dt.timedelta(days=n)).isoformat()
+
+
+def _seed_day(day, rows, theme="전력/원전/변압기"):
+    """과거 날짜 기록 하나를 월 파일에 심는다(대장~4등주까지)."""
+    rec = {"saved_at": "15:35:01", "saved_by": "auto", "summary": {},
+           "themes": [{"name": theme, "value": 1_000_000_000, "count": len(rows),
+                       "kospi": 1, "kosdaq": 0, "avg_chg": 5.0, "leaders": rows}]}
+    doc = leaders._read_month(day[:7])
+    doc["days"][day] = rec
+    leaders._write_month(day[:7], doc)
+    return rec
+
+
+def _rows(*items):
+    """(rank, code, name, market, price) → 저장 모양의 대장주 행."""
+    return [{"rank": r, "code": c, "name": n, "market": m, "price": p}
+            for r, c, n, m, p in items]
+
+
+def _closes(mapping):
+    calls = []
+
+    def fn(code, market):
+        calls.append(code)
+        return dict(mapping.get(code) or {})
+
+    return fn, calls
+
+
+def test_followup_d1_d2_d3_and_no_refetch():
+    """선정일 종가 대비 D+1·D+2·D+3 — 세 칸이 차면 followup_done, 그 뒤 재조회 0건."""
+    fresh()
+    day = _dayago(4)
+    d1, d2, d3 = [(dt.date.fromisoformat(day) + dt.timedelta(days=i)).isoformat()
+                  for i in (1, 2, 3)]
+    _seed_day(day, _rows((1, "062040", "산일전기", "KOSPI", 10000),
+                         (2, "033100", "제룡전기", "KOSDAQ", 20000)))
+    fn, calls = _closes({"062040": {day: 10000.0, d1: 10320.0, d2: 10510.0, d3: 9860.0},
+                         "033100": {day: 20000.0, d1: 19800.0}})
+    leaders.set_daily_fetcher(fn)
+    out = leaders.fill_followups(recent=3, today=TODAY)
+    assert out["ok"] and out["rows"] == 4, out
+    assert sorted(calls) == ["033100", "062040"], calls
+    rec = leaders._read_month(day[:7])["days"][day]
+    a, b = rec["themes"][0]["leaders"]
+    assert a["followup"] == {"d1": 3.2, "d2": 5.1, "d3": -1.4}, a["followup"]
+    assert a["followup_done"] is True
+    assert b["followup"] == {"d1": -1.0, "d2": None, "d3": None}, b["followup"]
+    assert not b.get("followup_done")           # 아직 D+2·D+3 미도래 — 다음에 채운다
+    calls.clear()
+    leaders.fill_followups(recent=3, force=True, today=TODAY)
+    assert calls == ["033100"], calls          # 끝난 종목(062040)은 **다시 조회하지 않는다**
+    later = (dt.date.fromisoformat(TODAY) + dt.timedelta(days=2)).isoformat()
+    fn2, calls2 = _closes({"033100": {day: 20000.0, d1: 19800.0, d2: 20400.0, d3: 21000.0},
+                           "062040": {day: 10000.0, d1: 10320.0}})
+    leaders.set_daily_fetcher(fn2)
+    leaders.fill_followups(recent=3, force=True, today=later)
+    assert calls2 == ["033100"], calls2         # 이틀 뒤 D+2·D+3 이 생겨 b 만 채운다
+    b = leaders._read_month(day[:7])["days"][day]["themes"][0]["leaders"][1]
+    assert b["followup"] == {"d1": -1.0, "d2": 2.0, "d3": 5.0}, b["followup"]
+    assert b["followup_done"] is True
+    calls2.clear()
+    leaders.fill_followups(recent=3, force=True, today=later)
+    assert calls2 == [], calls2                  # 둘 다 끝 — 요청 0건
+    print("  ✓ D+1·D+2·D+3 계산 · followup_done 뒤 재조회 0건")
+
+
+def test_followup_shape_from_snapshot():
+    """15:35 스냅샷은 종목마다 followup 빈칸 모양을 남긴다(화면이 바로 칩을 그릴 수 있게)."""
+    fresh()
+    use()
+    out = leaders.save_snapshot(by="manual")
+    assert out["ok"]
+    rec = leaders._read_month(out["date"][:7])["days"][out["date"]]
+    row = rec["themes"][0]["leaders"][0]
+    assert row["followup"] == {"d1": None, "d2": None, "d3": None}, row.get("followup")
+    assert "fu_days" in out and "fu_rows" in out
+    print("  ✓ 스냅샷 저장 — 종목별 followup {d1,d2,d3} 빈칸")
+
+
+def test_followup_gives_up_quietly():
+    """종가를 못 받은 옛 날짜는 몇 번 시도 뒤 포기 — 무한 재조회로 유량을 쓰지 않는다."""
+    fresh()
+    day = _dayago(9)
+    _seed_day(day, _rows((1, "999999", "상장폐지주", "KOSPI", 1000)))
+    fn, calls = _closes({})
+    leaders.set_daily_fetcher(fn)
+    out = leaders.fill_followups(recent=3, today=TODAY)
+    assert out["ok"] and calls == ["999999"], calls
+    row = leaders._read_month(day[:7])["days"][day]["themes"][0]["leaders"][0]
+    assert row["followup_done"] is True          # 8일 지나면 포기 표시
+    assert row["followup"] == {"d1": None, "d2": None, "d3": None}
+    calls.clear()
+    leaders.fill_followups(recent=3, force=True, today=TODAY)
+    assert calls == [], calls
+    print("  ✓ 못 채운 옛 날짜는 포기 표시 뒤 재조회 안 함")
+
+
+def test_followup_lock_and_calendar_d1_avg():
+    """동시 중복 호출은 락으로 막고, 달력 칸에는 1~3등주 익일 평균(d1_avg)이 실린다."""
+    fresh()
+    day = _dayago(4)
+    rows = _rows((1, "062040", "산일전기", "KOSPI", 10000),
+                 (2, "033100", "제룡전기", "KOSDAQ", 20000),
+                 (3, "010120", "LS ELECTRIC", "KOSPI", 120000))
+    _seed_day(day, rows)
+    leaders._fu_lock.acquire()
+    try:
+        busy = leaders.fill_followups(recent=3, today=TODAY)
+    finally:
+        leaders._fu_lock.release()
+    assert busy["ok"] is False and busy["busy"] is True, busy
+    # 락이 풀린 뒤 다시 — 이번엔 채운다
+    d1, d2 = (day_of(day, 1), day_of(day, 2))
+    fn, _calls = _closes({"062040": {day: 10000.0, d1: 10320.0, d2: 10510.0},
+                          "033100": {day: 20000.0, d1: 19800.0},
+                          "010120": {day: 120000.0, d1: 118800.0}})
+    leaders.set_daily_fetcher(fn)
+    assert leaders.fill_followups(recent=3, today=TODAY)["ok"]
+    cal = leaders.calendar(day[:7])
+    cell = cal["days"][day]
+    # (3.2 - 1.0 - 1.0) / 3 = 0.4 · 1등주 3.2
+    assert cell["d1_avg"] == 0.4 and cell["d1_n"] == 3, cell
+    assert cell["d1_top"] == 3.2 and cell["d1_top_n"] == 1, cell
+    assert cell["d2_avg"] == 5.1
+    assert cal["fu_pending"] == 1, cal["fu_pending"]     # 이틀치는 D+2·D+3 아직
+    det = leaders.day_detail(day)
+    assert det["ok"] and det["themes"][0]["fu"]["d1"] == 0.4, det["themes"][0].get("fu")
+    assert det["themes"][0]["leaders"][0]["followup"]["d1"] == 3.2
+    assert det["fu_pending"] == 3          # 종목별 D+3 이 아직
+    # 후속 값이 없던 날은 d1_avg 키 자체가 없다(화면이 배지를 안 그린다)
+    other = _dayago(2)
+    _seed_day(other, _rows((1, "005930", "삼성전자", "KOSPI", 190000)), theme="반도체/HBM")
+    assert "d1_avg" not in leaders.calendar(day[:7])["days"][other]
+    print(f"  ✓ 달력 칸 d1_avg {cell['d1_avg']}% (3종목) · 1등주 {cell['d1_top']}% · 락 중복 방지")
+
+
+def day_of(day, back):
+    return (dt.date.fromisoformat(day) + dt.timedelta(days=back)).isoformat()
+
+
+# ================================================================ 화면 배선
+def test_ui_calendar_followup_badge_and_chips():
+    """📅 달력 칸 '익일 +x%' 배지 · 하루 상세 D+1·D+2·D+3 칩 · 버전 올림."""
+    html = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
+    cal = html.split("function lRenderCal()", 1)[1][:2400]
+    assert "d1_avg" in cal and "익일" in cal, cal[:600]
+    assert "lCls(e.d1_avg)" in cal, "상승 빨강·하락 파랑"
+    assert "function lFuChips(" in html and 'd1: "D+1"' in html
+    assert 'lThemeCard(t, {noMat: true, fu: true})' in html, "하루 상세에서 만 칩"
+    assert ".lfu .chip.up" in html and "pointer-events:none" in html, "칩이 차트 클릭을 막지 않게"
+    assert '$("lcalday").addEventListener("click"' in html, "하루 상세 종목도 눌러서 차트"
+    cal_js = html.split("function lLoadCal(", 1)[1][:800]
+    assert "fu_pending" in cal_js and "9000" in cal_js, "뒤에서 채우면 한 번 다시"
+    assert ".lcal .fu.up" in html and ".lcal .fu.down" in html
+    with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
+        sw = f.read()
+    assert '"radar-shell-v19"' in sw, sw[:160]
+    with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
+        assert 'APP_VERSION = "2026-12-14.11"' in f.read()
+    print("  ✓ 달력 '익일' 배지 · D+1·D+2·D+3 칩 · sw v19 · 2026-12-14.11")
 
 
 if __name__ == "__main__":

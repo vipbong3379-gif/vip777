@@ -102,7 +102,7 @@ def test_cache_and_version_bumped():
         mon = f.read()
     v = re.search(r'APP_VERSION = "([\d.\-]+)"', mon)
     assert v and _ver_tuple(v.group(1)) >= (2026, 12, 14, 10), v and v.group(1)
-    print("  ✓ sw v18 · 2026-12-14.10")
+    print(f"  ✓ sw v{int(m.group(1))} · {v.group(1)}")
 
 
 if __name__ == "__main__":

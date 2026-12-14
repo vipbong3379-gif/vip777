@@ -46,6 +46,17 @@ FLOOR_CHG = 3.0                  # 1등주 하한 — 당일 등락률이 이보
 DEF_SPAN = 5.0                   # 방어력 0점이 되는 눌림 폭(%p)
 LEADERS_KEPT = 4                 # 스냅샷·08:40 온도에 남길 1~4등주
 
+# 후속 등락률(D+1·D+2·D+3) — 선정일 종가 대비 3거래일까지
+FOLLOWUP_KEYS = ("d1", "d2", "d3")
+FU_MAX_TRIES = 5                 # 하루에 '진전 없는' 재시도는 이만큼까지만
+FU_RECENT = 3                    # 15:35 저장 때 채울 최근 영업일 수
+FU_RECENT_VIEW = 8               # 캘린더를 볼 때 훑어볼 최근 영업일 수
+FU_BUDGET_S = 18.0               # 한 번에 쓰는 최대 시간(512MB·유량 보호)
+FU_STALE_MIN = 20                # 같은 날짜를 다시 채우기까지 쉬는 시간(분)
+FU_GIVEUP_DAYS = 8               # 이만큼 지나도 안 채워지면 포기(거래정지·상폐)
+FU_KICK_MIN = 10                 # 캘린더 조회로 뒤에서 채우는 주기(분)
+FU_RNG = "3mo"                   # 일봉 조회 범위(종가 몇 개만 쓴다)
+
 CACHE_TTL_S = 60                 # 오늘 화면 (장중 1분마다 새로)
 CACHE_TTL_AFTER_S = 300          # 장 마감 뒤엔 값이 안 변한다
 INTRADAY_TTL_S = 240             # 종목별 요약(분봉) 재사용 — 자동매매 유량과 겹치지 않게
@@ -902,12 +913,17 @@ def today(market="all", fresh=False, wait=False):
 
 # ================================================================ 월별 기록
 def _day_record(data, by="manual", morning=None):
+    themes = []
+    for t in data.get("themes") or []:
+        row = {k: v for k, v in t.items() if k not in ("tier",)}
+        row["leaders"] = [dict(l, followup=dict(l.get("followup") or _fu_blank()))
+                          for l in (t.get("leaders") or [])]
+        themes.append(row)
     return {
         "saved_at": _now().strftime("%H:%M:%S"),
         "saved_by": by,
         "summary": data.get("summary") or {},
-        "themes": [{k: v for k, v in t.items() if k not in ("tier",)}
-                   for t in (data.get("themes") or [])],
+        "themes": themes,
         "sectors": (data.get("sectors") or [])[:15],
         "solo": (data.get("solo") or [])[:10],
         "dropout": data.get("dropout") or [],
@@ -933,13 +949,282 @@ def save_snapshot(by="manual"):
     if data is None:
         data = compute(market="all", fresh=True)
     day = data["date"]
-    doc = _read_month(day[:7])
-    morning = doc.get("morning_checks", {}).get(day) or None
-    doc["days"][day] = _day_record(data, by=by, morning=morning)
-    _write_month(day[:7], doc)
+    with _month_lock:
+        doc = _read_month(day[:7])
+        morning = doc.get("morning_checks", {}).get(day) or None
+        doc["days"][day] = _day_record(data, by=by, morning=morning)
+        _write_month(day[:7], doc)
+    # 직전 최근 3영업일치 D+1~D+3 을 여기서 한 번에 채운다(자동이면 매일 15:35 — 예외는 삼킴)
+    fu = {"days": [], "rows": 0}
+    try:
+        fu = fill_followups(recent=FU_RECENT, force=(by == "auto")) or fu
+    except Exception as e:                 # noqa: BLE001 — 저장은 이미 끝냈다
+        print(f"[leaders] 후속 등락률 실패: {e}", flush=True)
     _remember_colors([t["name"] for t in data.get("themes") or []])
     return {"ok": True, "date": day, "saved_at": doc["days"][day]["saved_at"],
-            "themes": len(data.get("themes") or []), "by": by}
+            "themes": len(data.get("themes") or []), "by": by,
+            "fu_days": len(fu.get("days") or []), "fu_rows": fu.get("rows") or 0}
+
+
+# ================================================== 후속 등락률 (D+1·D+2·D+3)
+#  선정일 종가 대비 다음 1·2·3거래일 종가 등락률을 종목별로 `followup` 에 숫자 세 개만
+#  남긴다. 세 칸이 다 차면 `followup_done: true` — 그 뒤로는 절대 다시 조회하지 않는다
+#  (512MB 서버·야후 유량 보호). 채우는 때는 두 곳뿐:
+#    ① 매일 15:35 스냅샷 저장 직후 최근 3영업일치
+#    ② 캘린더를 열 때 — 뒤에서 조용히 한 번(10분에 한 번, 락으로 중복 방지, 실패는 삼킴)
+
+_month_lock = threading.Lock()           # 월 파일 읽기·수정·쓰기
+_fu_lock = threading.Lock()              # 후속 등락률 채우는 작업(동시 중복 방지)
+_fu_kick = {"ts": 0.0}
+_daily_fetcher = None                    # 테스트가 가짜 일봉을 넣는다
+
+
+def set_daily_fetcher(fn):
+    """일봉 종가 조회를 바꿔 끼운다(테스트용) — `fn(code, market) -> {YYYY-MM-DD: close}`."""
+    global _daily_fetcher
+    _daily_fetcher = fn
+
+
+def _fu_blank():
+    return dict.fromkeys(FOLLOWUP_KEYS)
+
+
+def _fu_of(row):
+    """행의 followup 을 항상 {d1,d2,d3} 모양으로 돌려준다(없으면 만들어 붙인다)."""
+    fu = (row or {}).get("followup")
+    if not isinstance(fu, dict):
+        fu = _fu_blank()
+        if isinstance(row, dict):
+            row["followup"] = fu
+    for k in FOLLOWUP_KEYS:
+        fu.setdefault(k, None)
+    return fu
+
+
+def _fu_done(fu):
+    return all(isinstance(fu.get(k), (int, float)) for k in FOLLOWUP_KEYS)
+
+
+def _fu_val(row, key):
+    fu = (row or {}).get("followup")
+    if not isinstance(fu, dict):
+        return None
+    v = fu.get(key)
+    return float(v) if isinstance(v, (int, float)) else None
+
+
+def _daily_closes(code, market, rng=None):
+    """종목 하나의 `{YYYY-MM-DD: 종가}` — 일봉만, 숫자 몇 개.
+
+    실패해도 예외를 올리지 않는다(그날은 비워 두고 다음에). 시장 구분이 비어 있으면
+    코스피 → 코스닥 순서로 접미사를 바꿔 한 번 더 본다.
+    """
+    fn = _daily_fetcher
+    if fn is not None:
+        return fn(code, market) or {}
+    import engine                          # noqa: PLC0415 — 순환 import·기동 시간 회피
+    mkt = str(market or "").upper()
+    order = (["KOSDAQ"] if mkt == "KOSDAQ" else
+             (["KOSPI"] if mkt == "KOSPI" else ["KOSPI", "KOSDAQ"]))
+    for mk in order:
+        try:
+            bars = engine.fetch_bars(engine.yahoo_symbol(code, mk), "1d", rng or FU_RNG,
+                                     timeout=3.2, max_attempts=1)
+        except Exception:                  # noqa: BLE001
+            continue
+        out = {}
+        for b in bars or []:
+            try:
+                d = dt.datetime.fromtimestamp(int(b["t"]), KST).strftime("%Y-%m-%d")
+            except Exception:              # noqa: BLE001
+                continue
+            if b.get("c"):
+                out[d] = float(b["c"])
+        if out:
+            return out
+    return {}
+
+
+def fu_target_days(recent=FU_RECENT, today=None):
+    """채울 만한 과거 날짜 — 저장된 날짜 중 오늘 이전 최근 `recent`개(오래된 것부터)."""
+    today = today or _today_str()
+    d = dt.date.fromisoformat(today)
+    prev = d.replace(day=1) - dt.timedelta(days=1)
+    keys = []
+    for m in ("%04d-%02d" % (d.year, d.month), "%04d-%02d" % (prev.year, prev.month)):
+        keys.extend((_read_month(m).get("days") or {}).keys())
+    days = sorted(k for k in keys if k < today)
+    return days[-int(recent):] if recent else days
+
+
+def _fu_stale(rec, force=False):
+    """같은 날짜를 너무 자주 다시 채우지 않는다(20분)."""
+    if force:
+        return True
+    at = str((rec or {}).get("fu_at") or "")
+    if not at:
+        return True
+    try:
+        t = dt.datetime.strptime(at, "%Y-%m-%d %H:%M").replace(tzinfo=KST)
+    except ValueError:
+        return True
+    return (time.time() - t.timestamp()) >= FU_STALE_MIN * 60
+
+
+def _fu_needs(row, day, today):
+    """이 종목은 아직 채울 게 있나 — 완료(followup_done)면 영원히 건너뛴다."""
+    if not isinstance(row, dict) or not row.get("code") or row.get("followup_done"):
+        return False
+    if day >= today:
+        return False
+    if (row.get("fu_try") or "") == today and int(row.get("fu_n") or 0) >= FU_MAX_TRIES:
+        return False
+    return True
+
+
+def _fu_apply(day, rec, closes, today):
+    """메모리의 기록에 종가들을 반영한다(네트워크 없음). 새로 채운 칸 수를 돌려준다."""
+    age = (dt.date.fromisoformat(today) - dt.date.fromisoformat(day)).days
+    gained_total = 0
+    for t in rec.get("themes") or []:
+        for r in t.get("leaders") or []:
+            if not _fu_needs(r, day, today):
+                continue
+            fu = _fu_of(r)
+            if r.get("fu_try") != today:   # 재시도 횟수는 날마다 새로 센다
+                r["fu_try"] = today
+                r["fu_n"] = 0
+            series = closes.get((r.get("code"), r.get("market") or "")) or {}
+            base = series.get(day)
+            if not base:                   # 일봉에 그날이 없으면 스냅샷 당시 가격으로
+                p = r.get("price")
+                base = float(p) if isinstance(p, (int, float)) and p else None
+            gained = 0
+            if base and series:
+                later = sorted(k for k in series if k > day and series[k])
+                for i, key in enumerate(FOLLOWUP_KEYS):
+                    if fu.get(key) is None and i < len(later):
+                        v = series[later[i]]
+                        if v:
+                            fu[key] = _r((float(v) - float(base)) / float(base) * 100.0)
+                            gained += 1
+            gained_total += gained
+            r["fu_n"] = 0 if gained else int(r.get("fu_n") or 0) + 1
+            if _fu_done(fu) or age >= FU_GIVEUP_DAYS:
+                r["followup_done"] = True   # 이 날짜는 끝 — 다시 조회하지 않는다
+    return gained_total
+
+
+def fill_followups(recent=FU_RECENT, budget_s=FU_BUDGET_S, force=False, today=None):
+    """미완성 과거 날짜(최근 `recent`개)의 D+1~D+3 등락률을 채워 월 파일에 저장한다.
+
+    네트워크는 락 밖에서(먼저 종가를 모으고) 하고, 파일 쓰기만 락 안에서 짧게 한다.
+    실패해도 예외를 올리지 않고 그때까지 채운 것만 저장한다(화면은 기존 데이터 그대로).
+    """
+    today = today or _today_str()
+    if not _fu_lock.acquire(timeout=1.0):
+        return {"ok": False, "busy": True, "days": [], "rows": 0}
+    try:
+        recs = {}
+        for day in fu_target_days(recent, today=today):
+            rec = (_read_month(day[:7]).get("days") or {}).get(day) or {}
+            if not _fu_stale(rec, force):
+                continue
+            rows = [r for t in rec.get("themes") or [] for r in (t.get("leaders") or [])]
+            if any(_fu_needs(r, day, today) for r in rows):
+                recs[day] = rec
+        if not recs:
+            return {"ok": True, "days": [], "rows": 0}
+        deadline = time.time() + max(3.0, float(budget_s))
+        closes = {}
+        for day in sorted(recs):               # 오래된 날짜부터 — 채울 칸이 많다
+            for t in recs[day].get("themes") or []:
+                for r in t.get("leaders") or []:
+                    key = (r.get("code"), r.get("market") or "")
+                    if not key[0] or key in closes or not _fu_needs(r, day, today):
+                        continue
+                    if time.time() > deadline:
+                        break
+                    try:
+                        closes[key] = _daily_closes(key[0], key[1])
+                    except Exception:      # noqa: BLE001
+                        closes[key] = {}
+        filled = 0
+        for day, rec in recs.items():
+            filled += _fu_apply(day, rec, closes, today)
+            rec["fu_at"] = _now().strftime("%Y-%m-%d %H:%M")
+        with _month_lock:                      # 다른 저장과 겹치지 않게 짧게
+            by_month = {}
+            for day, rec in recs.items():
+                by_month.setdefault(day[:7], {})[day] = rec
+            for month, days_rec in by_month.items():
+                doc = _read_month(month)
+                for day, rec in days_rec.items():
+                    doc.setdefault("days", {})[day] = rec
+                _write_month(month, doc)
+        return {"ok": True, "days": sorted(recs), "rows": filled}
+    except Exception as e:                     # noqa: BLE001 — 화면은 기존 데이터로 뜬다
+        print(f"[leaders] 후속 등락률 실패: {e}", flush=True)
+        return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}", "days": [], "rows": 0}
+    finally:
+        _fu_lock.release()
+
+
+def kick_followup(recent=FU_RECENT_VIEW):
+    """캘린더를 열 때 — 미완성 과거 날짜를 뒤에서 조용히 한 번 채운다.
+
+    10분에 한 번만, 실패는 로그만(사용자 화면은 받은 데이터 그대로). 응답을 기다리게
+    하지 않으려고 스레드로 띄운다.
+    """
+    now = time.time()
+    if _fu_kick["ts"] and now - _fu_kick["ts"] < FU_KICK_MIN * 60:
+        return False
+    _fu_kick["ts"] = now
+
+    def run():
+        try:
+            fill_followups(recent=recent)
+            _fu_kick["ts"] = time.time()
+        except Exception as e:             # noqa: BLE001
+            print(f"[leaders] 후속 등락률(조회) 실패: {e}", flush=True)
+
+    threading.Thread(target=run, daemon=True, name="leaders-followup").start()
+    return True
+
+
+def _fu_avg(rows, ranks, key):
+    vals = [_fu_val(r, key) for r in rows or [] if int(r.get("rank") or 9) in ranks]
+    vals = [v for v in vals if v is not None]
+    return (_r(sum(vals) / len(vals)) if vals else None), len(vals)
+
+
+def day_followup(rec):
+    """그날 대장주들의 후속 등락률 요약 — 1~3등주 평균과 1등주 평균."""
+    rows = [r for t in (rec or {}).get("themes") or [] for r in (t.get("leaders") or [])]
+    out = {}
+    for key in FOLLOWUP_KEYS:
+        out[key], out[key + "_n"] = _fu_avg(rows, (1, 2, 3), key)
+    out["d1_top"], out["d1_top_n"] = _fu_avg(rows, (1,), "d1")
+    return out
+
+
+def theme_followup(theme):
+    """테마 하나의 1~3등주 후속 등락률 평균 — 하루 상세 카드용."""
+    rows = (theme or {}).get("leaders") or []
+    return {k: _fu_avg(rows, (1, 2, 3), k)[0] for k in FOLLOWUP_KEYS}
+
+
+def _fu_pending(days):
+    """아직 채울 게 남은 과거 날짜 수(화면 안내용)."""
+    today = _today_str()
+    n = 0
+    for day, rec in (days or {}).items():
+        if day >= today:
+            continue
+        rows = [r for t in rec.get("themes") or [] for r in (t.get("leaders") or [])]
+        if any(_fu_needs(r, day, today) for r in rows):
+            n += 1
+    return n
 
 
 def set_material(theme, action, day=None):
@@ -949,13 +1234,14 @@ def set_material(theme, action, day=None):
     if not theme or action not in ("keep", "skip", "clear"):
         return {"ok": False, "error": "theme·action(keep|skip|clear) 이 필요해요"}
     day = day or _today_str()
-    doc = _read_month(day[:7])
-    mats = doc.setdefault("materials", {})
-    if action == "clear":
-        mats.pop(theme, None)
-    else:
-        mats[theme] = action
-    _write_month(day[:7], doc)
+    with _month_lock:
+        doc = _read_month(day[:7])
+        mats = doc.setdefault("materials", {})
+        if action == "clear":
+            mats.pop(theme, None)
+        else:
+            mats[theme] = action
+        _write_month(day[:7], doc)
     if _cache["data"]:
         for t in _cache["data"].get("themes") or []:
             if t["name"] == theme:
@@ -1008,10 +1294,11 @@ def calendar(month=None, day=None):
     month = str(month or _month_str())[:7]
     if not re.fullmatch(r"\d{4}-\d{2}", month):
         return {"ok": False, "error": "month 는 YYYY-MM 형식이에요"}
+    kick_followup()                        # 미완성 과거 날짜를 뒤에서 한 번 채운다(기다리지 않음)
     doc = _read_month(month)
     reg = _colors()
     days, theme_set = {}, set()
-    for day, rec in (doc.get("days") or {}).items():
+    for key, rec in (doc.get("days") or {}).items():
         themes = rec.get("themes") or []
         top2 = [{"name": t.get("name"),
                  "value": t.get("value") or 0,
@@ -1021,7 +1308,8 @@ def calendar(month=None, day=None):
         for t in themes:
             if t.get("name"):
                 theme_set.add(t["name"])
-        days[day] = {
+        fu = day_followup(rec)
+        cell = {
             "saved_at": rec.get("saved_at") or "",
             "saved_by": rec.get("saved_by") or "",
             "themes": top2,
@@ -1032,12 +1320,18 @@ def calendar(month=None, day=None):
                      "status": t.get("status") or ""} for t in themes[:4]],
             "has_morning": bool(rec.get("morning")),
         }
+        if fu.get("d1") is not None:       # 익일 평균이 있을 때만(미도래·빈칸은 키 자체 없음)
+            cell.update(d1_avg=fu["d1"], d1_n=fu["d1_n"],
+                        d1_top=fu["d1_top"], d1_top_n=fu["d1_top_n"],
+                        d2_avg=fu["d2"], d3_avg=fu["d3"])
+        days[key] = cell
     y, m = int(month[:4]), int(month[5:7])
     prev_m = "%04d-%02d" % ((y, m - 1) if m > 1 else (y - 1, 12))
     next_m = "%04d-%02d" % ((y, m + 1) if m < 12 else (y + 1, 1))
     legend = sorted(theme_set, key=lambda n: (reg.get(n, 99), n))[:12]
     out = {"ok": True, "month": month, "days": days,
            "prev": prev_m, "next": next_m, "today": _today_str(),
+           "fu_pending": _fu_pending(doc.get("days") or {}),
            "legend": [{"name": n, "color": theme_color(n, reg)} for n in legend]}
     if day:
         out["day_detail"] = day_detail(day)
@@ -1057,10 +1351,14 @@ def day_detail(day):
     themes = rec.get("themes") or []
     for t in themes:
         t["color"] = theme_color(t.get("name"), reg)
+        t["fu"] = theme_followup(t)        # 1~3등주 평균 D+1·D+2·D+3
+    pending = sum(1 for t in themes for r in (t.get("leaders") or [])
+                  if _fu_needs(r, day, _today_str()))
     return {"ok": True, "day": day, "saved_at": rec.get("saved_at") or "",
             "saved_by": rec.get("saved_by") or "", "themes": themes,
             "sectors": rec.get("sectors") or [], "solo": rec.get("solo") or [],
             "dropout": rec.get("dropout") or [], "morning": rec.get("morning"),
+            "fu_pending": pending,
             "summary": rec.get("summary") or {}}
 
 

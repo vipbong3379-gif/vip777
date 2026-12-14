@@ -653,6 +653,23 @@
     color:#0b0f14; font-weight:900; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     margin-bottom:2px; letter-spacing:-.03em}
   .lcal .bd b{display:block; font-size:7px; font-weight:900}
+  /* 📅 칸 맨 아래 '익일 +2.8%' — 대장 1~3등주의 다음 거래일 평균(상승 빨강·하락 파랑) */
+  .lcal .fu{display:block; font-size:7px; line-height:1.25; font-weight:900; text-align:center;
+    letter-spacing:-.04em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    margin-top:1px; padding:0 1px; border-radius:3px; color:var(--muted); background:var(--panel2)}
+  .lcal .fu.up{color:var(--up); background:rgba(239,68,68,.12)}
+  .lcal .fu.down{color:var(--down); background:rgba(59,130,246,.14)}
+  /* 🔎 하루 상세 — 종목 아래 D+1·D+2·D+3 칩(누르면 차트가 열리도록 탭은 통과) */
+  .lfu{display:flex; gap:4px; margin:3px 0 0 23px; pointer-events:none}
+  .lfu .chip{display:inline-flex; align-items:baseline; gap:3px; font-size:9.5px; font-weight:800;
+    line-height:1.5; padding:1px 5px; border-radius:6px; border:1px solid var(--line2);
+    color:var(--muted); font-family:"JetBrains Mono",ui-monospace,monospace; white-space:nowrap}
+  .lfu .chip i{font-style:normal; font-size:8.5px; font-weight:700; color:var(--dim)}
+  .lfu .chip.up{color:var(--up); border-color:rgba(239,68,68,.45); background:rgba(239,68,68,.10)}
+  .lfu .chip.down{color:var(--down); border-color:rgba(59,130,246,.45); background:rgba(59,130,246,.10)}
+  .lfu .chip.up i, .lfu .chip.down i{color:inherit; opacity:.75}
+  .tfu{display:flex; gap:7px; flex-wrap:wrap; font-size:10px; color:var(--muted); margin:2px 0 0}
+  .tfu b{font-family:"JetBrains Mono",ui-monospace,monospace; font-weight:800}
   .lcd{border:1px solid var(--line); border-radius:var(--radius); background:var(--panel);
     padding:11px 12px; margin-top:10px}
   .lcd .h{font-weight:900; font-size:13.5px; margin-bottom:2px}
@@ -1702,7 +1719,7 @@
       </div>
       <div class="lcal" id="lcalgrid"></div>
       <div id="lcalday"></div>
-      <div class="lmsgbar">평일 <b>15:35</b>에 그날 1·2위 테마와 합산 거래대금이 자동 저장됩니다 — 칸을 누르면 그날 대장~3등주를 볼 수 있어요.</div>
+      <div class="lmsgbar">평일 <b>15:35</b>에 그날 1·2위 테마와 합산 거래대금이 자동 저장됩니다 — 칸을 누르면 그날 대장~3등주를 볼 수 있어요. 칸 맨 아래 <b>익일 +2.8%</b>는 대장 1~3등주의 다음 거래일 평균이고, 종목별 <b>D+1·D+2·D+3</b>은 1~3거래일 뒤에 자동으로 채워집니다.</div>
     </div>
   </div>
 
@@ -6559,7 +6576,8 @@
 
   /* ================= 👑 대장주 ================= */
   var L = { sub: "today", market: "all", data: null, busy: false, poll: null, timer: null,
-            month: "", cal: null, day: "", dd: null, saving: false, busyT: false, at: 0 };
+            month: "", cal: null, day: "", dd: null, saving: false, busyT: false, at: 0,
+            fuTimer: null };
 
   function lNowMonth(){
     var d = new Date();
@@ -6584,6 +6602,18 @@
   }
   function lRankIc(i){ return i === 1 ? "👑" : (i === 2 ? "🥈" : (i === 3 ? "🥉" : "4️⃣")); }
   function lMsg(t){ var b = $("lmsg"); if (b) b.innerHTML = t || ""; }
+  /* D+1·D+2·D+3 후속 등락률 칩 — 선정일(15:35) 종가 대비 다음 1·2·3거래일 종가 */
+  var LFU_LAB = {d1: "D+1", d2: "D+2", d3: "D+3"};
+  function lFuChips(fu){
+    var h = '<div class="lfu">';
+    ["d1", "d2", "d3"].forEach(function(k){
+      var v = fu ? fu[k] : null;
+      var has = (v !== null && v !== undefined && v !== "" && !isNaN(v));
+      h += '<span class="chip' + (has ? " " + lCls(v) : "") + '"><i>' + LFU_LAB[k] + '</i>' +
+           (has ? lPct(v) : "-") + '</span>';
+    });
+    return h + '</div>';
+  }
 
   function lRenderSum(d){
     var s = d.summary || {};
@@ -6609,6 +6639,13 @@
     h += '<div class="tmeta">' + num(t.count || 0) + '종목 · 코스피 ' + num(t.kospi || 0) +
          ' · 코스닥 ' + num(t.kosdaq || 0) + ' · 평균 ' + lPct(t.avg_chg) +
          ' · 점수 ' + (t.score_avg == null ? "—" : t.score_avg) + '</div>';
+    if (opt.fu && t.fu && (t.fu.d1 != null || t.fu.d2 != null || t.fu.d3 != null)){
+      h += '<div class="tfu"><span>후속 평균</span>' + ["d1", "d2", "d3"].map(function(k){
+        var v = t.fu[k];
+        return '<span>' + LFU_LAB[k] + ' <b class="' + lCls(v) + '">' +
+               (v == null ? "—" : lPct(v)) + '</b></span>';
+      }).join("") + '</div>';
+    }
     (t.leaders || []).forEach(function(r){
       h += '<div class="lrow" data-code="' + esc(r.code) + '" data-mkt="' + esc(r.market) + '">';
       h += '<div class="l1"><span class="rk">' + lRankIc(r.rank) + '</span>';
@@ -6620,6 +6657,7 @@
       h += '<div class="l2"><span>거래대금 <b>' + lTv(r.tv) + '</b></span><span>고점 ' + lPct(r.high_chg) +
            '</span><span>눌림 ' + (r.press == null ? "—" : Number(r.press).toFixed(1) + "%p") +
            '</span><span>선도 ' + esc(r.lead || "—") + '</span></div>';
+      if (opt.fu) h += lFuChips(r.followup);   /* D+1·D+2·D+3 — 아직 안 온 날은 '-' */
       h += '</div>';
     });
     if (!opt.noMat){
@@ -6744,7 +6782,8 @@
       b.disabled = false;
       b.textContent = "💾 오늘 저장";
       if (!d || !d.ok){ lMsg("⚠️ " + esc((d && d.error) || "저장하지 못했어요")); return; }
-      lMsg("✓ " + esc(d.date) + " " + esc(d.saved_at) + " 저장 — 테마 " + num(d.themes || 0) + "개");
+      lMsg("✓ " + esc(d.date) + " " + esc(d.saved_at) + " 저장 — 테마 " + num(d.themes || 0) + "개" +
+        (d.fu_rows ? " · 후속 등락률 " + num(d.fu_rows) + "칸" : ""));
       L.cal = null;
       lLoad(true);
     }).catch(function(e){
@@ -6787,8 +6826,9 @@
   /* 📅 자금흐름 캘린더 */
   var LWD = ["일", "월", "화", "수", "목", "금", "토"];
 
-  function lLoadCal(month){
+  function lLoadCal(month, retry){
     L.month = month || L.month || lNowMonth();
+    clearTimeout(L.fuTimer);
     api("GET", "leaders/calendar?month=" + encodeURIComponent(L.month)).then(function(d){
       if (!d || !d.ok){
         $("lcalgrid").innerHTML = '<div class="note">' + esc((d && d.error) || "달력을 못 읽었어요") + '</div>';
@@ -6796,6 +6836,11 @@
       }
       L.cal = d;
       lRenderCal();
+      /* 서버가 뒤에서 D+1~D+3 을 채우는 중이면 9초 뒤 **한 번만** 다시 받아 배지를 단다 */
+      if (!retry && d.fu_pending){
+        clearTimeout(L.fuTimer);
+        L.fuTimer = setTimeout(function(){ lLoadCal(L.month, true); }, 9000);
+      }
     }).catch(function(e){
       $("lcalgrid").innerHTML = '<div class="note">' + esc(e && e.message ? e.message : e) + '</div>';
     });
@@ -6821,6 +6866,12 @@
         h += '<span class="bd" style="background:' + esc(t.color || "#8ea3bd") + '" title="' +
              esc(t.name + " " + lTv(t.value)) + '"><b>' + esc(lShort(t.name)) + '</b>' + lTv(t.value) + '</span>';
       });
+      if (e && e.d1_avg !== null && e.d1_avg !== undefined && !isNaN(e.d1_avg)){
+        /* 익일 = 대장 1~3등주 평균(D+1). 상승 빨강·하락 파랑 */
+        h += '<span class="fu ' + lCls(e.d1_avg) + '" title="익일(' +
+             num(e.d1_n || 0) + '종목) ' + lPct(e.d1_avg) +
+             (e.d1_top == null ? '' : ' · 1등주 ' + lPct(e.d1_top)) + '">익일' + lPct(e.d1_avg) + '</span>';
+      }
       h += '</div>';
     }
     $("lcalgrid").innerHTML = h;
@@ -6843,8 +6894,9 @@
     if (!L.day || !L.dd || L.dd.day !== L.day){ box.innerHTML = ""; return; }
     var d = L.dd;
     var h = '<div class="lcd"><div class="h">' + esc(d.day) + ' 자금흐름</div><div class="s">저장 ' +
-            esc(d.saved_at || "") + (d.saved_by === "auto" ? " · 자동" : " · 수동") + '</div>';
-    (d.themes || []).forEach(function(t){ h += lThemeCard(t, {noMat: true}); });
+            esc(d.saved_at || "") + (d.saved_by === "auto" ? " · 자동" : " · 수동") +
+            (d.fu_pending ? " · 후속 등락률 채우는 중" : "") + '</div>';
+    (d.themes || []).forEach(function(t){ h += lThemeCard(t, {noMat: true, fu: true}); });
     if ((d.sectors || []).length){
       var max = 0;
       d.sectors.forEach(function(s){ max = Math.max(max, s.value || 0); });
@@ -6988,6 +7040,11 @@
     if (!c) return;
     var key = c.getAttribute("data-day");
     if (key) lSelectDay(key);
+  });
+  /* 하루 상세의 대장주 행 — 누르면(후속 등락률 칩도 통과) 짝선 분봉 차트 */
+  $("lcalday").addEventListener("click", function(e){
+    var row = e.target.closest(".lrow[data-code]");
+    if (row) openDetail(row.getAttribute("data-code"), row.getAttribute("data-mkt"), "");
   });
   $("scanmode").addEventListener("click", function(e){
     var b = e.target.closest("button[data-scanmode]");
