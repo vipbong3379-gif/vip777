@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-15.5"          # 🏆 점수판 보유 중 진입조건 즉시 표시
+APP_VERSION = "2026-12-15.6"          # 📈 청산 후 D+0~D+3 추적 · 🚀 3일 +20% 급등
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

@@ -2650,10 +2650,14 @@ def api_leaders_morning():
 def api_journal_calendar():
     """📅 매매 복기 달력 — `month=YYYY-MM` · `mode=live|sim` · `day=YYYY-MM-DD`(그날 상세 포함).
 
-    달력 칸: 그날 **매수 건수** · 익절/손절 · 일 실현손익. 하루 상세: 매수·청산 조건 카드.
+    달력 칸: 그날 **매수 건수** · 익절/손절 · 일 실현손익. 하루 상세: 매수·청산 조건 카드 ·
+    📈 청산 후 D+0~D+3 추적 · 🚀 3일 +20% 급등 배지.
     trader 보유·로그에만 있던 오늘 매매는 이때 한 번 맞춰 넣는다(중복 없이).
+    청산 후 추적은 **뒤에서** 일봉으로 한 번 채운다 — 응답을 기다리게 하지 않고,
+    남은 건이 있으면 `fu_pending` 으로 알려 화면이 몇 초 뒤 한 번 더 받는다.
     """
     try:
+        journal.kick_followups()               # 미완성 D+0~D+3 을 뒤에서 조용히(10분에 한 번)
         out = journal.calendar(request.args.get("month"),
                                request.args.get("mode") or "live",
                                request.args.get("day"))
@@ -2668,9 +2672,11 @@ def api_journal_scoreboard():
     """🏆 조건별 체크 점수판 — `mode=live|sim` · `min_n`(전체 1 / 5건 이상 5) · `month`(선택).
 
     `조건명 | 익절(W) | 손절(L) | 순점수(W-L) | 승률(%) | 평균수익률(%) | 표본(N)` +
-    강점 TOP(entry.top)·주의 TOP(entry.warn). **소표본은 참고만** 하도록 N 을 항상 함께 준다.
+    🚀 `surge_cnt`·`surge_rate`(3일 내 +20% 급등) · 급등 TOP(`surge_top`).
+    **소표본은 참고만** 하도록 N 을 항상 함께 준다.
     """
     try:
+        journal.kick_followups()               # 청산 후 추적도 같이 채운다
         out = journal.scoreboard(request.args.get("mode") or "live",
                                  request.args.get("min_n") or 1,
                                  request.args.get("month"))

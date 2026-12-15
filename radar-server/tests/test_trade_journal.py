@@ -12,11 +12,13 @@
  5) 점수판 — `조건명 | W | L | 순점수 | 승률 | 평균 | N` · `min_n` 필터 · 강점/주의 TOP
  6) 오늘 trader 로그만 있던 매매 **자동 백필**(중복 없이 · 2026-12-15 호환)
  7) 저장은 월별 파일 + 임시파일→`os.replace`(반쪽 JSON 없음)
- 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판·🚫 미매수 섹션 · sw v25 · APP_VERSION 2026-12-15.5
+ 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판·🚫 미매수 섹션 · sw v26 · APP_VERSION 2026-12-15.6
  9) 🚫 포착 후 미매수 — 사유(1주 초과·예수금·NXT 미상장·주문 오류·미체결·자리 없음·상한 초과)·
     중복 억제(count/last_at)·이미 보유/당일 매매 제외·trader 로그 백필·달력 `미N`·결국 사면 삭제
 10) 🏆 보유 중(open) 진입 조건 즉시 표시 — 청산 0건 + 보유 1건이어도 `📥 진입 조건`에
     조건행(`open_cnt=1`·`total_entries=1`)이 바로 뜨고, W/L·승률·평균은 청산 표본만 센다
+11) 📈 청산 후 D+0~D+3 · 🚀 3일 내 +20% 급등 — 청산가·매수가 두 기준 저장, `done` 잠금(재조회 0),
+    15:40 전 장중 대기, 보유 중 MFE +20% 도 급등으로 판정, 점수판 `surge_cnt`/`surge_rate`/`surge_top`
 
 실행:  python3 tests/test_trade_journal.py      (또는 pytest tests -q)
 """
@@ -54,6 +56,8 @@ def fresh(**settings):
     J.set_meta_fn(None)
     J.MISS_GAP_S = 0.0                    # 테스트는 반복 기록을 바로바로 파일에서 본다
     J._miss_mem.clear()
+    J.set_daily_fetcher(None)             # 📈 청산 후 추적 — 테스트마다 가짜 일봉을 새로 끼운다
+    J._fu_kick["ts"] = 0.0
     trader.reload()
     trader._candidates_fn = None
     trader._price_fn = None
@@ -583,12 +587,19 @@ def test_ui_has_journal_subtab_and_version_bumped():
     assert "포착됐지만 미매수" in html and "jmisshead" in html
     assert ".jtrade.jmiss" in html and "mbadge" in html
     assert "missed_total" in html and "미매수" in html
+    # 📈 청산 후 D+0~D+3 추적 · 🚀 3일 +20% 급등 배지·점수판
+    assert "function jFuChips(" in html and "청산 후 추적" in html
+    assert 'JFU_LAB' in html and '0: "당일"' in html and "아직 장중/대기" in html
+    assert "3일 +20% 급등" in html and 'class="surg"' in html
+    assert "surge_cnt" in html and "surge_top" in html and "surge_rate" in html
+    assert 'b class="surge"' in html and "fu_pending" in html
+    assert ".jtrade .jfu .chip.up" in html and ".jtrade .jfu .chip.down" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert "radar-shell-v25" in sw, sw.splitlines()[2][:80]
+    assert "radar-shell-v26" in sw, sw.splitlines()[2][:80]
     import monitor
-    assert monitor.APP_VERSION.startswith("2026-12-15.5"), monitor.APP_VERSION
-    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v25 · APP_VERSION 2026-12-15.5")
+    assert monitor.APP_VERSION.startswith("2026-12-15.6"), monitor.APP_VERSION
+    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v26 · APP_VERSION 2026-12-15.6")
 
 
 # ---------------------- 10) 🏆 보유 중(open) 진입 조건 즉시 표시
@@ -683,6 +694,134 @@ def test_scoreboard_open_only_for_live_mode_and_reason_counts():
     # 가상 모드에는 이 매매가 없다
     assert J.scoreboard(mode="sim")["entry"] == []
     print("  ✓ 실전·부분 청산 open — 보유로 집계 · 청산 조건은 청산 전까지 빈 화면")
+
+
+# ---------------------- 11) 📈 청산 후 D+0~D+3 · 🚀 3일 내 +20% 급등
+def closed_trade(code, entry_px=10000, exit_px=10700, days_ago=6, mfe=None, pair="5_3",
+                 name=None):
+    """매수 → 청산까지 실제 기록 경로로 한 건 남긴다(청산일 = 오늘 - days_ago)."""
+    day = TODAY - dt.timedelta(days=days_ago)
+    ts = dt.datetime.combine(day, dt.time(9, 30), tzinfo=KST)
+    at_ = ts.isoformat(timespec="seconds")
+    pos = {"code": code, "name": name or f"종목{code}", "market": "KOSPI", "qty": 10,
+           "entry_price": entry_px, "entry_at": at_, "entry_day": at_[:10],
+           "sess": "reg", "mode": "paper", "domino": 1, "budget": entry_px * 10,
+           "pair": pair, "dist555": -5.0, "size_mult": 1.0, "tfs": pair}
+    if mfe is not None:
+        pos["peak_pct"] = mfe
+    J.record_entry(pos, cand={"code": code, "chg": 1.0, "rank": 5},
+                   j={"daily_ok": True, "long5_ok": True, "tfs": [pair]}, s={})
+    J.record_exit(pos, 10, exit_px,
+                  "🎯 +7% 고정 전량 익절" if exit_px > entry_px else "🛑 손절 -6%",
+                  (exit_px - entry_px) * 10, now=ts + dt.timedelta(hours=1))
+    return pos, day
+
+
+def fu_bars(base, rows):
+    """청산일부터 하루씩 — `rows` = [(고가, 종가), …] → {날짜: {h,c}}."""
+    out = {}
+    for i, (hi, cl) in enumerate(rows):
+        out[(base + dt.timedelta(days=i)).isoformat()] = {"h": hi, "c": cl}
+    return out
+
+
+def test_followup_d0_d3_two_bases_and_done_lock():
+    """D+0~D+3 — 청산가 대비(close/high)와 매수가 대비(vs_buy_*)를 둘 다 남기고 done 으로 잠근다."""
+    fresh()
+    pos, base = closed_trade("000001", 10000, 10700, days_ago=6)
+    bars = fu_bars(base, [(10800, 10600), (11200, 11100), (12500, 12000),
+                          (11800, 11600), (13000, 12900)])
+    calls = {}
+
+    def fn(code, mkt):
+        calls[code] = calls.get(code, 0) + 1
+        return bars
+
+    J.set_daily_fetcher(fn)
+    out = J.fill_followups(force=True, today=TODAY.isoformat(),
+                           now=dt.datetime.combine(TODAY, dt.time(16, 0), tzinfo=KST))
+    assert out["ok"] and out["rows"] > 0, out
+    rec = read_month()["trades"][0]
+    fu = rec["followup"]
+    assert fu["done"] is True and fu["surge20"] is True, fu
+    d = {int(x["offset"]): x for x in fu["days"]}
+    assert sorted(d) == [0, 1, 2, 3], d                    # D+3 까지 — D+4 는 보지 않는다
+    assert d[0]["day"] == base.isoformat(), d[0]
+    assert d[0]["close_pct"] == -0.93 and d[0]["high_pct"] == 0.93, d[0]     # 청산가 10,700 기준
+    assert d[0]["vs_buy_close_pct"] == 6.0 and d[0]["vs_buy_high_pct"] == 8.0, d[0]
+    assert d[2]["vs_buy_high_pct"] == 25.0, d[2]
+    assert d[3]["close_pct"] == 8.41, d[3]                 # 11,600 / 10,700
+    assert fu["max_3d_pct"] == 25.0 and fu["max_3d_at"] == "D+2", fu
+    # done 뒤에는 다시 조회하지 않는다(서버 부하 0) — 파일도 원자 저장 그대로
+    before = dict(calls)
+    J.fill_followups(force=True, today=TODAY.isoformat())
+    assert calls == before, calls
+    path = os.path.join(os.environ["DATA_DIR"], "trade_journal", TODAY.strftime("%Y-%m") + ".json")
+    assert os.path.exists(path) and not os.path.exists(path + ".tmp"), path
+    print("  ✓ D+0~D+3 매수가·청산가 두 기준 저장 · done 잠금(재조회 0) · 원자 저장")
+
+
+def test_followup_waits_until_market_close():
+    """오늘 청산한 건은 15:40 전까지 조회하지 않는다 — 장중 실시간 조회 금지."""
+    fresh()
+    pos, base = closed_trade("000002", 10000, 10300, days_ago=0)
+    bars = fu_bars(base, [(10400, 10350)])
+    J.set_daily_fetcher(lambda c, m: bars)
+    now = dt.datetime.combine(TODAY, dt.time(11, 20), tzinfo=KST)
+    out = J.fill_followups(force=True, today=TODAY.isoformat(), now=now)
+    assert out["rows"] == 0, out
+    assert read_month()["trades"][0].get("followup") is None
+    assert J.fu_pending(today=TODAY.isoformat(), now=now) == 0
+    now2 = dt.datetime.combine(TODAY, dt.time(15, 45), tzinfo=KST)
+    assert J.fu_pending(today=TODAY.isoformat(), now=now2) == 1
+    J.fill_followups(force=True, today=TODAY.isoformat(), now=now2)
+    fu = read_month()["trades"][0]["followup"]
+    assert len(fu["days"]) == 1 and fu["days"][0]["offset"] == 0, fu
+    assert fu["done"] is False and fu["surge20"] is False, fu
+    print("  ✓ 장중엔 대기(15:40 뒤 D+0) · fu_pending 0→1 로 화면이 다시 받는다")
+
+
+def test_surge20_from_holding_mfe():
+    """보유 중 최고(MFE)가 +20% 를 넘었으면 청산 후 일봉이 없어도 🚀 로 잡는다."""
+    fresh()
+    pos, base = closed_trade("000003", 10000, 10700, days_ago=7, mfe=23.5)
+    J.set_daily_fetcher(lambda c, m: fu_bars(base, [(10800, 10600)]))
+    J.fill_followups(force=True, today=TODAY.isoformat())
+    fu = read_month()["trades"][0]["followup"]
+    assert fu["max_3d_pct"] == 23.5 and fu["max_3d_at"] == "보유중", fu
+    assert fu["surge20"] is True and fu["done"] is False, fu
+    print("  ✓ 보유 중 MFE +23.5% → max_3d=23.5 · surge20=True (D+3 전이면 done=False)")
+
+
+def test_scoreboard_surge_cnt_rate_and_top():
+    """점수판 — 조건별 surge_cnt·surge_rate, 🚀 급등 TOP 조건, 달력 카드 fu 칩."""
+    fresh()
+    pa, ba = closed_trade("000101", 10000, 10600, days_ago=6, pair="5_3")
+    pb, bb = closed_trade("000102", 10000, 10700, days_ago=5, pair="10_5")
+    pc, bc = closed_trade("000103", 10000, 9400, days_ago=4, pair="10_5")
+    bars = {
+        "000101": fu_bars(ba, [(10800, 10600), (12900, 12800), (11500, 11400), (11000, 10900)]),
+        "000102": fu_bars(bb, [(10800, 10700), (10900, 10800), (10900, 10800), (10900, 10800)]),
+        "000103": fu_bars(bc, [(9500, 9400), (9600, 9500), (11500, 11400), (9900, 9800)]),
+    }
+    J.set_daily_fetcher(lambda code, mkt: bars.get(code) or {})
+    J.fill_followups(force=True, today=TODAY.isoformat())
+    sb = J.scoreboard(mode="sim")
+    rows = {r["key"]: r for r in sb["entry"]}
+    p5 = rows["pair:5_3"]
+    assert p5["n"] == 1 and p5["surge_cnt"] == 1 and p5["surge_rate"] == 100.0, p5
+    p10 = rows["pair:10_5"]
+    assert p10["n"] == 2 and p10["surge_cnt"] == 0 and p10["surge_rate"] == 0.0, p10
+    assert p10["surge_pending"] == 0, p10                 # done 이라 더 볼 게 없다
+    assert sb["summary"]["surge20"] == 1, sb["summary"]
+    top = sb["surge_top"]
+    assert top and top[0]["label"] == "5↔3" and top[0]["surge_cnt"] == 1, top
+    assert all(r["surge_cnt"] > 0 for r in top), top
+    dd = J.day_detail(ba.isoformat(), mode="sim")
+    card = [t for t in dd["trades"] if t["code"] == "000101"][0]
+    assert card["surge20"] is True and len(card["fu"]["days"]) == 4, card.get("fu")
+    assert dd["fu_pending"] == 0, dd.get("fu_pending")
+    print("  ✓ 점수판 surge_cnt/rate · 🚀 급등 TOP · 달력 카드 fu 칩·surge20")
 
 
 if __name__ == "__main__":

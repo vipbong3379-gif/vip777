@@ -686,7 +686,7 @@
 
   /* ---------- 📅 매매 복기 ---------- */
   .jbar{display:flex; gap:6px; align-items:center; margin:10px 0 9px; flex-wrap:wrap}
-  .jsum{display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin:0 0 10px}
+  .jsum{display:grid; grid-template-columns:repeat(auto-fit,minmax(56px,1fr)); gap:5px; margin:0 0 10px}
   .jsum .k{background:var(--panel); border:1px solid var(--line); border-radius:11px;
     padding:7px 8px; min-width:0}
   .jsum .k b{display:block; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:14px;
@@ -751,6 +751,24 @@
     font-family:"JetBrains Mono",ui-monospace,monospace}
   .jc.good{color:var(--ok); border-color:rgba(46,230,168,.45); background:rgba(46,230,168,.10)}
   .jc.bad{color:var(--down); border-color:rgba(59,130,246,.45); background:rgba(59,130,246,.10)}
+  /* 📈 청산 후 D+0~D+3 추적 · 🚀 3일 +20% 급등 */
+  .jtrade .jfu{display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin-top:7px}
+  .jtrade .jfu .ft{font-size:9px; font-weight:900; color:var(--dim); letter-spacing:-.01em; white-space:nowrap}
+  .jtrade .jfu .chip{display:inline-flex; align-items:baseline; gap:2px; font-size:9.5px;
+    font-weight:800; padding:1px 5px; border-radius:6px; border:1px solid var(--line2);
+    color:var(--muted); white-space:nowrap; font-family:"JetBrains Mono",ui-monospace,monospace}
+  .jtrade .jfu .chip i{font-style:normal; font-size:8.5px; font-weight:700; color:var(--dim)}
+  .jtrade .jfu .chip.up{color:var(--up); border-color:rgba(239,68,68,.45); background:rgba(239,68,68,.10)}
+  .jtrade .jfu .chip.down{color:var(--down); border-color:rgba(59,130,246,.45); background:rgba(59,130,246,.10)}
+  .jtrade .jfu .chip.up i, .jtrade .jfu .chip.down i{color:inherit; opacity:.75}
+  .jtrade .jfu .chip.wait{color:var(--dim); border-style:dashed}
+  .jtrade .jfu .chip.max{color:#ff9a3c; border-color:rgba(255,154,60,.50); background:rgba(255,154,60,.12)}
+  .jtrade .surg{font-size:9px; font-weight:900; padding:1.5px 6px; border-radius:7px; color:#1a1200;
+    background:linear-gradient(135deg,#ffb44d,#ff7a3c); letter-spacing:-.02em; white-space:nowrap;
+    box-shadow:0 0 0 1px rgba(255,154,60,.45)}
+  .jtop .b.surge{color:#ff9a3c; background:rgba(255,154,60,.14); border:1px solid rgba(255,154,60,.45)}
+  .jrow .s .surgn{color:#ff9a3c; font-weight:900}
+  .jsum .k b.surge{color:#ff9a3c}
   .jgrp{font-size:10px; font-weight:900; color:var(--accent); margin:11px 0 3px; letter-spacing:-.02em}
   .jacc{border-top:1px solid var(--line); margin-top:6px}
   .jacc summary{cursor:pointer; list-style:none; padding:7px 0 5px; font-size:11px;
@@ -1833,7 +1851,7 @@
       <div id="jday"></div>
       <div class="tcard" id="jsbcard">
         <div class="ct">🏆 조건별 체크 점수판 <span class="dim" id="jsbnote"></span></div>
-        <div class="thint" style="margin-top:0">매수하면 <b>📥 진입 조건</b>이 바로 올라옵니다 — 청산이 끝나면 <b>익절(W)</b> · <b>손절(L)</b> · <b>순점수(W-L)</b> · 승률 · 평균수익률이 채워져요(표본 N 은 청산 기준)</div>
+        <div class="thint" style="margin-top:0">매수하면 <b>📥 진입 조건</b>이 바로 올라옵니다 — 청산이 끝나면 <b>익절(W)</b> · <b>손절(L)</b> · <b>순점수(W-L)</b> · 승률 · 평균수익률이 채워져요(표본 N 은 청산 기준). 청산 뒤 3일 안에 <b>매수가 대비 +20%</b> 를 넘기면 조건마다 <b>🚀 급등</b> 으로 집계됩니다.</div>
         <div id="jsbtop"></div>
         <div id="jsbentry"></div>
         <div id="jsbexit"></div>
@@ -6891,7 +6909,7 @@
      서버(trade_journal)가 매수·청산 때 남긴 **조건 스냅샷**을 날짜별로 보여 주고,
      청산이 끝난 매매를 조건별로 W/L 집계한 🏆 점수판을 그린다. 표본(N)은 항상 같이 보여 준다. */
   var J = {sub: "live", mode: "live", month: "", day: "", cal: null, dd: null, sb: null,
-           minN: 1, look: {}, busyCal: false, busySb: false};
+           minN: 1, look: {}, busyCal: false, busySb: false, fuTries: 0};
   try { if (sessionStorage.getItem("tsub") === "journal") J.sub = "journal"; } catch(e){}
   var JWD = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -6953,6 +6971,7 @@
 
   function jEnter(){
     if (!J.month) J.month = jMonthNow();
+    J.fuTries = 0;
     if (!J.cal) jLoadCal();
     else { jRenderCal(); jRenderSum(); jRenderDay(); }
     if (!J.sb) jLoadSb();
@@ -6972,6 +6991,11 @@
       J.cal = d;
       if (d.day_detail && d.day_detail.ok) J.dd = d.day_detail;
       jRenderCal(); jRenderSum(); jRenderDay();
+      /* 서버가 뒤에서 청산 후 추적을 채우는 중이면 9초 뒤 **한 번만** 더 받아 칩을 채운다 */
+      if (d.fu_pending && J.fuTries < 2){
+        J.fuTries++;
+        setTimeout(function(){ if (J.sub === "journal") jLoadCal(); }, 9000);
+      }
     }).catch(function(e){
       J.busyCal = false;
       $("jcalgrid").innerHTML = '<div class="note">' + esc(e && e.message ? e.message : e) + '</div>';
@@ -6990,6 +7014,7 @@
     h += '<div class="k"><b class="' + jCls(s.avg_pct) + '">' + (s.avg_pct == null ? "—" : pctTxt(s.avg_pct)) +
          '</b><span>평균 수익률</span></div>';
     h += '<div class="k"><b class="miss">' + num(J.cal.missed_total || 0) + '</b><span>🚫 포착 후 미매수</span></div>';
+    h += '<div class="k"><b class="surge">' + num(s.surge20 || 0) + '</b><span>🚀 3일 +20% 급등</span></div>';
     box.innerHTML = h;
     /* 이 모드엔 기록이 없는데 다른 모드엔 있을 때만 안내 — 조용할 때는 숨긴다 */
     var hint = $("jhint");
@@ -7062,6 +7087,32 @@
     return '<span class="jc' + cls + '" title="' + esc(tip) + '">' + esc(c.label) + '</span>';
   }
 
+  /* 📈 청산 후 D+0~D+3 추적 칩 — 청산가 대비 종가(툴팁에 매수가 대비 고가·그날 날짜)
+     서버가 장 마감 뒤 일봉으로 채워 주므로, 아직이면 `아직 장중/대기` 로 둔다. */
+  var JFU_LAB = {0: "당일", 1: "D+1", 2: "D+2", 3: "D+3"};
+  function jFuChips(fu){
+    var days = (fu && fu.days) || [];
+    if (!days.length)
+      return '<div class="jfu"><span class="ft">📈 청산 후 추적</span>' +
+        '<span class="chip wait" title="장이 끝나면 일봉으로 자동으로 채워집니다">아직 장중/대기</span></div>';
+    var by = {};
+    days.forEach(function(d){ by[Number(d.offset)] = d; });
+    var h = '<div class="jfu"><span class="ft">📈 청산 후 추적</span>';
+    [0, 1, 2, 3].forEach(function(o){
+      var d = by[o];
+      var v = d ? d.close_pct : null;
+      var has = (v !== null && v !== undefined && !isNaN(v));
+      var tip = d ? (d.day + ' 청산가 대비 · 매수가 대비 고가 ' +
+                     (d.vs_buy_high_pct == null ? "—" : pctTxt(d.vs_buy_high_pct))) : '아직 장중/대기';
+      h += '<span class="chip' + (has ? ' ' + jCls(v) : ' wait') + '" title="' + esc(tip) + '"><i>' +
+           JFU_LAB[o] + '</i>' + (has ? pctTxt(v) : '—') + '</span>';
+    });
+    if (fu.max_3d_pct !== null && fu.max_3d_pct !== undefined)
+      h += '<span class="chip max" title="매수 후 3거래일 안 최고 수익률 (기준 ' +
+           esc(fu.max_3d_at || '') + ')">최고 ' + pctTxt(fu.max_3d_pct) + '</span>';
+    return h + '</div>';
+  }
+
   function jRenderDay(){
     var box = $("jday");
     if (!box) return;
@@ -7079,6 +7130,9 @@
       h += '<div class="jh"><span class="nm">' + esc(t.name) + '</span>';
       if (t.market) h += '<span class="mk">' + esc(t.market === "KOSDAQ" ? "코스닥" : "코스피") + '</span>';
       if (t.sector) h += '<span class="mk">' + esc(t.sector) + '</span>';
+      if (closed && t.surge20)
+        h += '<span class="surg" title="청산 뒤 3거래일 안에 매수가 대비 +20% 이상 올랐어요">' +
+             '🚀 3일 +20% 급등</span>';
       h += closed
         ? '<span class="ret ' + jCls(x.pnl_pct) + '">' + pctTxt(x.pnl_pct) + '</span>'
         : '<span class="ret flat">보유 중</span>';
@@ -7092,6 +7146,7 @@
       if (closed && (x.mfe_pct != null || x.mae_pct != null))
         h += '<div class="ln">보유 중 최고 <b>' + (x.mfe_pct == null ? "—" : pctTxt(x.mfe_pct)) +
              '</b> · 최저 <b>' + (x.mae_pct == null ? "—" : pctTxt(x.mae_pct)) + '</b></div>';
+      if (closed) h += jFuChips(t.fu);        /* 📈 청산 후 D+0~D+3 */
       var chips = t.chips || [];
       if (chips.length) h += '<div class="jchips">' + chips.map(jChipHTML).join("") + '</div>';
       h += '</div>';
@@ -7172,7 +7227,10 @@
     return '진입 ' + num(t) + (o ? ' <b class="hold">(보유 ' + num(o) + ')</b>' : '') +
       ' · 익절 <span class="w">' + r.w + '</span> · 손절 <span class="l">' + r.l + '</span>' +
       (r.win_rate !== null && r.win_rate !== undefined ? ' · 승률 ' + num(r.win_rate, 1) + '%' : '') +
-      (r.avg_pct !== null && r.avg_pct !== undefined ? ' · 평균 ' + pctTxt(r.avg_pct) : '');
+      (r.avg_pct !== null && r.avg_pct !== undefined ? ' · 평균 ' + pctTxt(r.avg_pct) : '') +
+      (Number(r.surge_cnt || 0) ? ' · <span class="surgn" title="3일 안에 매수가 대비 +20% 이상">🚀 ' +
+        num(r.surge_cnt) + (r.surge_rate === null || r.surge_rate === undefined ? '' : ' (' + num(r.surge_rate, 1) + '%)') +
+        '</span>' : '');
   }
   /* 📤 청산 조건 한 줄 — 청산이 끝나야 쌓인다 */
   function jExitSub(r){
@@ -7188,10 +7246,16 @@
     var s = sb.summary || {};
     $("jsbnote").textContent = "진입 " + num(s.trades || 0) + " · 보유 " + num(s.open || 0) +
       " · 청산 " + num(s.closed || 0) + " · 익절 " + num(s.w || 0) +
-      " · 손절 " + num(s.l || 0) + (s.avg_pct == null ? "" : " · 평균 " + pctTxt(s.avg_pct));
-    var top = sb.top || [], warn = sb.warn || [], h = "";
-    if (top.length || warn.length){
+      " · 손절 " + num(s.l || 0) + " · 🚀 급등 " + num(s.surge20 || 0) +
+      (s.avg_pct == null ? "" : " · 평균 " + pctTxt(s.avg_pct));
+    var top = sb.top || [], warn = sb.warn || [], sturge = sb.surge_top || [], h = "";
+    if (top.length || warn.length || sturge.length){
       h += '<div class="jtop">';
+      /* 🚀 +20% 급등주 TOP 조건 — 어떤 진입 조건이 3일 내 +20% 로 이어졌나 */
+      sturge.forEach(function(r){
+        h += '<span class="b surge" title="3일 내 +20% 급등 ' + num(r.surge_cnt) + '건 / 청산 ' +
+             num(r.n) + '건">🚀 ' + esc(r.label) + ' ' + num(r.surge_cnt) + '건</span>';
+      });
       top.forEach(function(r){ h += '<span class="b good">강점 ' + esc(r.label) + ' ' + jNet(r.net) + '</span>'; });
       warn.forEach(function(r){ h += '<span class="b bad">주의 ' + esc(r.label) + ' ' + jNet(r.net) + '</span>'; });
       h += '</div>';

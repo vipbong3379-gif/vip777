@@ -24,6 +24,7 @@ import json
 import os
 import re
 import threading
+import time
 
 KST = dt.timezone(dt.timedelta(hours=9), "KST")
 
@@ -913,6 +914,349 @@ def _apply_log_exit(rec, sell, buy, ex_ts):
     rec["status"] = "closed" if (qty_in and sold >= qty_in) else "open"
 
 
+# ==================================== 📈 청산 후 D+0~D+3 추적 + 🚀 3일 내 +20% 급등
+#  `leaders.py` 의 D+1~D+3 후속 추적과 같은 방식이다 — **이미 장이 끝난 날만** 일봉으로
+#  한 번 채우고, D+3 까지 다 차면 `done: true` 로 잠가 그 뒤로는 조회하지 않는다
+#  (512MB 서버·야후 유량 보호). 장중 실시간 조회는 하지 않는다.
+#
+#  기준 가격은 **두 가지를 함께** 남긴다(이게 핵심):
+#    · 청산가 대비 — `close_pct` · `high_pct`  … +7% 익절 뒤 얼마나 더 갔나
+#    · 매수가 대비 — `vs_buy_close_pct` · `vs_buy_high_pct` … "3일 안에 매수가 +20% 를 넘었나"
+#  `max_3d_pct` 는 청산 전 MFE(보유 중 최고)와 청산 후 D+0~D+3 고가를 통틀어 **매수 후
+#  3거래일 안에 달성한 최고 수익률**이고, `surge20` 은 그게 +20% 이상인지다.
+FU_OFFSETS = (0, 1, 2, 3)             # D+0(청산일) ~ D+3
+FU_SURGE_PCT = 20.0                   # 🚀 3일 내 +20% 급등 기준
+FU_CLOSE_HHMM = 15 * 60 + 40          # 이 시각이 지나야 그날 장이 끝난 것으로 본다
+FU_MAX_TRIES = 5                      # 하루에 '진전 없는' 재시도 상한
+FU_STALE_MIN = 20                     # 같은 매매를 다시 채우기까지 쉬는 시간(분)
+FU_GIVEUP_DAYS = 10                   # 이만큼 지나도 안 채워지면 포기(거래정지·상폐)
+FU_KICK_MIN = 10                      # 조회 API 로 뒤에서 채우는 주기(분)
+FU_BUDGET_S = 6.0                     # 한 번에 일봉 조회에 쓰는 시간(초)
+FU_MONTHS = 2                         # 훑는 달 수(이번 달 + 지난 달)
+FU_RNG = "3mo"                        # 일봉 조회 범위(고가·종가 몇 개만 쓴다)
+
+_fu_lock = threading.Lock()           # 후속 등락률 채우는 작업(동시 중복 방지)
+_fu_kick = {"ts": 0.0}
+_daily_fetcher = None                 # 테스트가 가짜 일봉을 넣는다
+
+
+def set_daily_fetcher(fn):
+    """일봉 조회를 바꿔 끼운다(테스트용) — `fn(code, market) -> {YYYY-MM-DD: {h,c}|종가}`."""
+    global _daily_fetcher
+    _daily_fetcher = fn
+
+
+def _bar_of(v):
+    """일봉 한 칸 → `{h: 고가, c: 종가}` — 숫자(종가)만 주는 fetcher 도 받는다."""
+    if isinstance(v, dict):
+        c = _num(v.get("c"))
+        if c is None:
+            c = _num(v.get("close"))
+        h = _num(v.get("h"))
+        if h is None:
+            h = _num(v.get("high"))
+        return {"h": (h if h is not None else c), "c": c}
+    c = _num(v)
+    return {"h": c, "c": c} if c is not None else {}
+
+
+def _daily_bars(code, market):
+    """종목 하나의 `{YYYY-MM-DD: {h, c}}` — 실패하면 빈 dict(예외를 올리지 않는다).
+
+    시장 구분이 비어 있으면 코스피 → 코스닥 순서로 접미사를 바꿔 한 번 더 본다.
+    """
+    fn = _daily_fetcher
+    if fn is not None:
+        try:
+            return fn(code, market) or {}
+        except Exception:                      # noqa: BLE001 — 조회 실패는 그날만 비운다
+            return {}
+    import engine                              # noqa: PLC0415 — 기동 시간·순환 import 회피
+    mkt = str(market or "").upper()
+    order = (["KOSDAQ"] if mkt == "KOSDAQ" else
+             (["KOSPI"] if mkt == "KOSPI" else ["KOSPI", "KOSDAQ"]))
+    for mk in order:
+        try:
+            bars = engine.fetch_bars(engine.yahoo_symbol(code, mk), "1d", FU_RNG,
+                                     timeout=3.2, max_attempts=1)
+        except Exception:                      # noqa: BLE001
+            continue
+        out = {}
+        for b in bars or []:
+            try:
+                day = dt.datetime.fromtimestamp(int(b["t"]), KST).strftime("%Y-%m-%d")
+            except Exception:                  # noqa: BLE001
+                continue
+            bb = _bar_of(b)
+            if bb.get("c"):
+                out[day] = bb
+        if out:
+            return out
+    return {}
+
+
+def _fu_blank():
+    return {"days": [], "max_3d_pct": None, "max_3d_at": "", "surge20": False, "done": False}
+
+
+def followup_of(rec):
+    """기록 하나의 청산 후 추적을 **항상 같은 모양**으로 돌려준다(화면·API 공통)."""
+    rec = rec or {}
+    fu = rec.get("followup")
+    if not isinstance(fu, dict):
+        fu = {}
+    days = [d for d in (fu.get("days") or []) if isinstance(d, dict)]
+    days.sort(key=lambda d: int(_num(d.get("offset")) or 0))
+    return {"days": days,
+            "max_3d_pct": _num(fu.get("max_3d_pct")),
+            "max_3d_at": str(fu.get("max_3d_at") or ""),
+            "surge20": bool(fu.get("surge20")),
+            "done": bool(fu.get("done")),
+            "base_day": str(((rec.get("exit") or {}).get("day")) or "")[:10]}
+
+
+def _fu_surge(rec):
+    """이 매매가 🚀 3일 내 +20% 급등이었나(`surge20`)."""
+    fu = (rec or {}).get("followup")
+    return bool(fu.get("surge20")) if isinstance(fu, dict) else False
+
+
+def _fu_ready(day, now=None):
+    """그날 일봉이 확정됐나 — 과거 날짜이거나, 오늘이면 장 마감(15:40) 뒤."""
+    day = str(day or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return False
+    now = now or _now()
+    today = now.strftime("%Y-%m-%d")
+    if day < today:
+        return True
+    if day > today:
+        return False
+    return (now.hour * 60 + now.minute) >= FU_CLOSE_HHMM
+
+
+def _fu_needs(rec, today=None, now=None, force=False):
+    """이 매매는 아직 채울 게 있나 — `done` 이면 영원히 건너뛴다(서버 부하 0)."""
+    if not isinstance(rec, dict) or rec.get("status") != "closed":
+        return False
+    x = rec.get("exit") or {}
+    if not x:
+        return False
+    fu = rec.get("followup") if isinstance(rec.get("followup"), dict) else {}
+    if fu.get("done"):
+        return False
+    base = str(x.get("day") or "")[:10]
+    if not _fu_ready(base, now):
+        return False
+    now = now or _now()
+    today = today or now.strftime("%Y-%m-%d")
+    if base > today:
+        return False
+    if not force:
+        if rec.get("fu_try") == today and int(rec.get("fu_n") or 0) >= FU_MAX_TRIES:
+            return False
+        if not _fu_stale(rec):
+            return False
+    return True
+
+
+def _fu_stale(rec, force=False):
+    """같은 매매를 너무 자주 다시 채우지 않는다(기본 20분)."""
+    if force:
+        return True
+    at = str((rec or {}).get("fu_at") or "")
+    if not at:
+        return True
+    try:
+        t = dt.datetime.strptime(at, "%Y-%m-%d %H:%M").replace(tzinfo=KST)
+    except ValueError:
+        return True
+    return (time.time() - t.timestamp()) >= FU_STALE_MIN * 60
+
+
+def _fu_apply(rec, bars, today=None, now=None):
+    """메모리의 기록 하나에 일봉을 반영한다(네트워크 없음) — 새로 채운 칸 수를 돌려준다."""
+    today = today or (now or _now()).strftime("%Y-%m-%d")
+    e = rec.get("entry") or {}
+    x = rec.get("exit") or {}
+    base = str(x.get("day") or "")[:10]
+    buy = _num(e.get("buy_price"))
+    exit_px = _num(x.get("price"))
+    if exit_px is None:
+        exit_px = buy
+    fu = rec.get("followup")
+    if not isinstance(fu, dict):
+        fu = dict(_fu_blank())
+    old = {int(_num(d.get("offset")) or 0): d for d in (fu.get("days") or [])
+           if isinstance(d, dict)}
+    gained = 0
+    series = sorted(k for k, v in (bars or {}).items() if _bar_of(v).get("c"))
+    if base and exit_px and base in series:
+        idx = series.index(base)
+        for off in FU_OFFSETS:
+            j = idx + off
+            if j >= len(series):
+                break
+            bb = _bar_of(bars.get(series[j]))
+            hi, cl = bb.get("h"), bb.get("c")
+            if cl is None:
+                continue
+            row = {"offset": off, "day": series[j],
+                   "high_pct": _r((hi / exit_px - 1.0) * 100.0) if hi else None,
+                   "close_pct": _r((cl / exit_px - 1.0) * 100.0),
+                   "vs_buy_high_pct": _r((hi / buy - 1.0) * 100.0) if (hi and buy) else None,
+                   "vs_buy_close_pct": _r((cl / buy - 1.0) * 100.0) if buy else None}
+            if old.get(off) != row:
+                gained += 1
+            old[off] = row
+    fu["days"] = [old[o] for o in sorted(old)]
+    # ── 매수 후 3거래일 내 최고 수익률: 청산 전 MFE + 청산 후 D+0~D+3 고가
+    best = None
+    best_at = ""
+    mfe = _num(x.get("mfe_pct"))
+    if mfe is None:
+        mfe = max([_num(ev.get("mfe_pct")) for ev in (rec.get("exits") or [])
+                   if _num(ev.get("mfe_pct")) is not None] or [None])
+    if mfe is not None:
+        best, best_at = float(mfe), "보유중"
+    for d in fu["days"]:
+        v = _num(d.get("vs_buy_high_pct"))
+        if v is not None and (best is None or v > best):
+            best, best_at = float(v), f"D+{int(d.get('offset') or 0)}"
+    fu["max_3d_pct"] = _r(best)
+    fu["max_3d_at"] = best_at
+    fu["surge20"] = bool(best is not None and best >= FU_SURGE_PCT)
+    filled_all = all(any(int(_num(d.get("offset")) or 0) == o for d in fu["days"])
+                     for o in FU_OFFSETS)
+    age = FU_GIVEUP_DAYS + 1
+    try:
+        age = (dt.date.fromisoformat(today) - dt.date.fromisoformat(base)).days
+    except (TypeError, ValueError):
+        pass
+    fu["done"] = bool(filled_all or age >= FU_GIVEUP_DAYS)
+    rec["followup"] = fu
+    return gained
+
+
+def fill_followups(budget_s=FU_BUDGET_S, force=False, today=None, now=None, months=None):
+    """청산이 끝난 매매의 D+0~D+3 을 일봉으로 채워 월 파일에 **원자 저장**한다.
+
+    네트워크는 락 밖에서(고가·종가를 먼저 모으고) 하고, 파일 쓰기만 락 안에서 짧게 한다.
+    실패해도 예외를 올리지 않고 그때까지 채운 것만 저장한다(화면은 기존 데이터 그대로).
+    """
+    today = today or _now().strftime("%Y-%m-%d")
+    now = now or _now()
+    if not _fu_lock.acquire(timeout=1.0):
+        return {"ok": False, "busy": True, "rows": 0, "codes": 0}
+    try:
+        ms = months
+        if not ms:
+            y, m = int(today[:4]), int(today[5:7])
+            ms = ["%04d-%02d" % (y, m)]
+            for _i in range(1, max(1, int(FU_MONTHS))):
+                y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+                ms.append("%04d-%02d" % (y, m))
+        targets = []                       # (month, id, code, market)
+        for month in ms:
+            if not re.fullmatch(r"\d{4}-\d{2}", str(month or "")):
+                continue
+            for rec in _read_month(month).get("trades") or []:
+                if not _fu_needs(rec, today=today, now=now, force=force):
+                    continue
+                e = rec.get("entry") or {}
+                targets.append((month, str(rec.get("id") or ""),
+                                str(e.get("code") or rec.get("code") or ""),
+                                str(rec.get("market") or e.get("market") or "")))
+        if not targets:
+            return {"ok": True, "rows": 0, "codes": 0}
+        keys = []
+        seen = set()
+        for _m, _i, code, mkt in targets:
+            k = (code, mkt)
+            if code and k not in seen:
+                seen.add(k)
+                keys.append(k)
+        deadline = time.time() + max(2.0, float(budget_s))
+        bars = {}
+        for code, mkt in keys:             # 한 종목씩 — 실패는 그 종목만 비운다
+            if time.time() > deadline:
+                break
+            try:
+                bars[(code, mkt)] = _daily_bars(code, mkt)
+            except Exception:              # noqa: BLE001
+                bars[(code, mkt)] = {}
+        filled = 0
+        docs = {}
+        dirty = set()
+        with _lock:
+            for month, rid, code, mkt in targets:
+                if month not in docs:
+                    docs[month] = _read_month(month)
+                doc = docs[month]
+                rec = None
+                for r in doc.get("trades") or []:
+                    if str(r.get("id")) == rid:
+                        rec = r
+                        break
+                if rec is None or not _fu_needs(rec, today=today, now=now, force=force):
+                    continue
+                got = _fu_apply(rec, bars.get((code, mkt)) or {}, today=today, now=now)
+                filled += got
+                rec["fu_at"] = now.strftime("%Y-%m-%d %H:%M")
+                if rec.get("fu_try") != today:
+                    rec["fu_try"] = today
+                    rec["fu_n"] = 0
+                rec["fu_n"] = 0 if got else int(rec.get("fu_n") or 0) + 1
+                dirty.add(month)
+            for month in dirty:
+                _write_month(month, docs[month])
+        return {"ok": True, "rows": filled, "codes": len(keys)}
+    except Exception as e:                         # noqa: BLE001 — 화면은 기존 데이터로 뜬다
+        print(f"[journal] 청산 후 추적 실패: {str(e)[:120]}", flush=True)
+        return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}", "rows": 0, "codes": 0}
+    finally:
+        _fu_lock.release()
+
+
+def kick_followups(budget_s=FU_BUDGET_S):
+    """매매 복기 화면을 열 때 — 미완성 건을 뒤에서 조용히 한 번 채운다(10분에 한 번).
+
+    응답을 기다리게 하지 않으려고 스레드로 띄운다(실패는 로그만).
+    """
+    now = time.time()
+    if _fu_kick["ts"] and now - float(_fu_kick["ts"]) < FU_KICK_MIN * 60:
+        return False
+    _fu_kick["ts"] = now
+
+    def run():
+        try:
+            fill_followups(budget_s=budget_s)
+            _fu_kick["ts"] = time.time()
+        except Exception as e:                     # noqa: BLE001
+            print(f"[journal] 청산 후 추적(조회) 실패: {str(e)[:120]}", flush=True)
+
+    threading.Thread(target=run, daemon=True, name="journal-followup").start()
+    return True
+
+
+def fu_pending(months=None, today=None, now=None):
+    """아직 채울 게 남은 청산 매매 수 — 화면이 '뒤에서 채우는 중'을 알 수 있게."""
+    today = today or _now().strftime("%Y-%m-%d")
+    now = now or _now()
+    if not months:
+        y, m = int(today[:4]), int(today[5:7])
+        months = ["%04d-%02d" % (y, m)]
+        for _i in range(1, max(1, int(FU_MONTHS))):
+            y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+            months.append("%04d-%02d" % (y, m))
+    n = 0
+    for month in months:
+        for rec in _read_month(month).get("trades") or []:
+            if _fu_needs(rec, today=today, now=now):
+                n += 1
+    return n
+
+
 # ================================================================= 읽기(달력)
 def _cell_of(rec, mode):
     """달력 칸 계산용 — 그 기록이 매수한 날·청산한 날의 칸에 들어간다."""
@@ -977,7 +1321,7 @@ def calendar(month=None, mode="live", day=None):
            "prev": prev_m, "next": next_m,
            "today": _now().strftime("%Y-%m-%d"),
            "summary": _summary(recs), "total_open": sum(1 for r in recs if r.get("status") != "closed"),
-           "missed_total": len(missed)}
+           "missed_total": len(missed), "fu_pending": fu_pending()}
     other = "sim" if mode == "live" else "live"
     n_other = len(_all_records(mode=other, month=month))
     out["counts"] = {mode: len(recs), other: n_other}      # 화면 안내용(다른 모드에 기록이 있나)
@@ -1014,8 +1358,12 @@ def day_detail(day, mode="live"):
                       for d, v in _entry_keys(r)]
         r["exit_chips"] = [{"key": f"{d}:{v}", "label": _label(d, v)}
                            for d, v in _exit_keys(r) if r.get("status") == "closed"]
+        # 📈 청산 후 D+0~D+3 추적 — 화면이 바로 칩을 그릴 수 있게 모양을 맞춰 준다
+        r["fu"] = followup_of(r)
+        r["surge20"] = bool(r["fu"].get("surge20"))
     return {"ok": True, "day": day, "mode": mode, "trades": recs,
             "missed": missed, "missed_count": len(missed),
+            "fu_pending": fu_pending(),
             "summary": _summary(recs)}
 
 
@@ -1031,6 +1379,8 @@ def _summary(recs):
     pcts = [p for p in pcts if p is not None]
     w = sum(1 for p in pcts if p > 0)
     l = sum(1 for p in pcts if p < 0)
+    surge = sum(1 for r in closed if _fu_surge(r))          # 🚀 3일 내 +20% 급등
+    watched = sum(1 for r in closed if followup_of(r).get("done") or _fu_surge(r))
     return {
         "trades": len(recs), "closed": len(closed),
         "open": sum(1 for r in recs if _is_open(r)),
@@ -1038,6 +1388,8 @@ def _summary(recs):
         "win_rate": round(w * 100.0 / (w + l), 1) if (w + l) else None,
         "avg_pct": round(sum(pcts) / len(pcts), 2) if pcts else None,
         "pnl_krw": sum(int(_num((r.get("exit") or {}).get("pnl_krw")) or 0) for r in closed),
+        "surge20": surge,                               # 🚀 3일 내 +20% 급등 건수
+        "surge_watched": watched,                       # 그중 추적이 끝났거나 급등으로 확인된 건수
     }
 
 
@@ -1100,19 +1452,27 @@ def _group(dim):
     return dim
 
 
-def _add(agg, dim, val, pnl, held=False):
-    """조건 한 칸 집계 — `held=True` 면 **보유 중(open)** 건수만 올린다(W/L·승률은 청산 기준)."""
+def _add(agg, dim, val, pnl, held=False, surge=None, known=None):
+    """조건 한 칸 집계 — `held=True` 면 **보유 중(open)** 건수만 올린다(W/L·승률은 청산 기준).
+
+    `surge=True` 는 🚀 3일 내 +20% 급등, `known=True` 는 추적이 끝났거나 급등으로 확인된 건.
+    """
     key = f"{dim}:{val}"
     row = agg.get(key)
     if row is None:
         row = agg[key] = {"key": key, "dim": dim, "value": val,
                           "label": _label(dim, val), "group": _group(dim),
                           "w": 0, "l": 0, "n": 0, "open": 0,
-                          "sum_pct": 0.0, "pnl_krw": 0}
+                          "sum_pct": 0.0, "pnl_krw": 0,
+                          "surge_cnt": 0, "surge_known": 0}
     if held:
         row["open"] += 1
         return row
     row["n"] += 1
+    if surge:
+        row["surge_cnt"] += 1
+    if known:
+        row["surge_known"] += 1
     if pnl is None:
         return row
     row["sum_pct"] += float(pnl)
@@ -1139,6 +1499,10 @@ def _finish(rows):
             "avg_pct": round(row["sum_pct"] / (row["w"] + row["l"]), 2)
                        if (row["w"] + row["l"]) else None,
             "pnl_krw": row["pnl_krw"],
+            "surge_cnt": row["surge_cnt"],
+            "surge_known": row["surge_known"],
+            "surge_pending": max(0, n - row["surge_known"]),
+            "surge_rate": (round(row["surge_cnt"] * 100.0 / n, 1) if n else None),
         })
     order = {d: i for i, (d, _l) in enumerate(ENTRY_DIMS + (("filter", ""),) + EXIT_DIMS)}
     out.sort(key=lambda r: (order.get(r["dim"], 99), -r["net"], -r["total_entries"],
@@ -1174,13 +1538,16 @@ def scoreboard(mode="live", min_n=1, month=None):
         x = rec.get("exit") or {}
         pnl = _num(x.get("pnl_pct"))
         krw = int(_num(x.get("pnl_krw")) or 0)
+        fu = followup_of(rec)
+        surge = bool(fu.get("surge20"))
+        known = bool(fu.get("done") or surge)
         for dim, val in _entry_keys(rec):
-            _add(ent, dim, val, pnl)
+            _add(ent, dim, val, pnl, surge=surge, known=known)
             if krw:
                 row = ent[f"{dim}:{val}"]
                 row["pnl_krw"] += krw
         for dim, val in _exit_keys(rec):
-            _add(ex, dim, val, pnl)
+            _add(ex, dim, val, pnl, surge=surge, known=known)
             if krw:
                 row = ex[f"{dim}:{val}"]
                 row["pnl_krw"] += krw
@@ -1195,9 +1562,15 @@ def scoreboard(mode="live", min_n=1, month=None):
                  key=lambda r: (-r["net"], -r["n"]))[:3]
     warn = sorted([r for r in ranked if r["net"] < 0],
                   key=lambda r: (r["net"], -r["n"]))[:3]
+    # 🚀 +20% 급등주 TOP 조건 — 어떤 진입 조건이 3일 내 +20% 로 이어졌나
+    surge_top = sorted([r for r in entry_rows if r["dim"] != "filter" and r["surge_cnt"] > 0],
+                       key=lambda r: (-r["surge_cnt"], -(r["surge_rate"] or 0),
+                                      -r["n"], r["label"]))[:3]
     return {"ok": True, "mode": mode, "min_n": min_n, "month": month,
             "summary": _summary(recs), "entry": entry_rows, "exit": exit_rows,
-            "top": top, "warn": warn,
+            "top": top, "warn": warn, "surge_top": surge_top,
+            "fu_pending": fu_pending(),
+            "surge_note": "🚀 3일 내 +20% = 매수 후 3거래일(보유 중 + 청산 후 D+0~D+3) 안에 매수가 대비 +20% 이상 도달",
             "note": "소표본 주의 — 관찰·복기 참고용입니다(손익은 수수료·세금 전)."}
 
 
