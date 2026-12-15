@@ -457,12 +457,24 @@ def _exit_closed(entry, exits):
 
 
 def _is_closed(rec):
-    """기록 하나가 **청산 완료**인가 — 저장된 `status` 보다 청산 이벤트를 우선한다."""
+    """기록 하나가 **청산 완료**인가 — 저장된 `status` 보다 청산 이벤트를 우선한다.
+
+    ① 청산 이벤트(`exits`) 수량 합계가 매수 수량 이상 → 청산
+    ② 이벤트 목록이 없는 옛 기록은 집계 `exit.qty`(누적 매도 수량)로 판단
+    ③ 둘 다 없으면 저장된 `status` 를 따른다
+    """
     if not isinstance(rec, dict):
         return False
     if not (rec.get("exit") or rec.get("exits")):
         return False
-    return _exit_closed(rec.get("entry"), rec.get("exits")) or str(rec.get("status") or "") == "closed"
+    if _exit_closed(rec.get("entry"), rec.get("exits")):
+        return True
+    if not (rec.get("exits") or []):
+        qty_in = int((rec.get("entry") or {}).get("qty") or 0)
+        sold = int((rec.get("exit") or {}).get("qty") or 0)
+        if sold > 0 and (qty_in <= 0 or sold >= qty_in):
+            return True
+    return str(rec.get("status") or "") == "closed"
 
 
 # =============================================================== 종목 메타 정보

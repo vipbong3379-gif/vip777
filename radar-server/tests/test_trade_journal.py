@@ -993,7 +993,14 @@ def test_scoreboard_heals_stuck_open_status():
     cal = J.calendar(month=TODAY.strftime("%Y-%m"), mode="sim")
     assert cal["total_open"] == 0, cal
     assert cal["days"][TODAY.isoformat()]["open"] == 0, cal["days"]
-    print("  ✓ 어긋난 `status:open` + 전량 청산 이벤트 → 보유 0 · 청산 1 로 치유")
+    # 이벤트 목록 없이 집계 `exit` 만 있는 옛 기록도 매도 수량으로 판단한다
+    doc["trades"][0]["exits"] = []
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False)
+    J._last_sync = 0.0
+    assert J.scoreboard(mode="sim")["summary"]["open"] == 0
+    assert J.scoreboard(mode="sim")["summary"]["closed"] == 1
+    print("  ✓ 어긋난 `status:open` + 전량 청산 이벤트 → 보유 0 · 청산 1 로 치유(집계 `exit` 만 있어도)")
 
 
 if __name__ == "__main__":
