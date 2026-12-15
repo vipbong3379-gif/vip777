@@ -22,6 +22,9 @@
 `judge(completed_only=True)`(**기본**)는 **직전까지 마감된 봉만** 넘긴다 — `refresh()` 가 만드는
 오늘 봉에는 지금 진행 중인 1분봉(그 반쪽으로 집계된 3·5·10분봉)이 들어 있어, 그대로 쓰면
 봉이 마감되기 전에 돌파를 인정해 백테스트(완성봉)보다 먼저 사게 된다(2026-12-13 패치).
+**판정은 상위(큰) 분봉이 마감되는 순간** 한다 — 5분봉이 끝나면 그 창의 3분봉이 아직 진행
+중이어도 기다리지 않는다(김규봉님 원칙, 2026-12-15). 진행 중인 3분봉은 `completed_bars` 가
+이미 빼므로 반쪽 봉으로 사는 일은 없다.
 `websockets` 가 없으면 `available()` 이 False 이고, 자동매매는 예전 REST 폴링으로 돈다.
 
 테스트(tests/test_ws_feed.py)는 네트워크 없이 틱 파싱·1분봉·집계·판정만 직접 부른다.
@@ -61,6 +64,15 @@ GROUP_IDS = ("1", "2")              # grp_no — 세션 전체 200 = 100 × 2
 MAX_CODES = GROUP_SIZE * len(GROUP_IDS)     # 200 (전체 실시간 한도)
 BACKOFF_MIN = 2.0
 BACKOFF_MAX = 30.0
+# 체결시간이 벽시계와 이만큼(초) 넘게 어긋나면 그 시간을 버린다 — 2026-12-15 한진칼 사고
+MAX_TICK_SKEW_S = 120.0
+# 틱은 오는데 1분봉이 이만큼(분) 안 늘면 시계가 멈춘 것으로 보고 판정을 보류한다
+STALE_BAR_MIN = 5
+# refresh() 가 오늘 봉을 갈아 끼우기 전에 보는 '구멍' — REST 오늘 봉이 이만큼(분) 비면 보존한다
+#  (5분봉 2칸 = 10분 · 장 시작 직후 정상 1봉은 그보다 짧아 걸리지 않는다)
+REFRESH_HOLE_MIN = 10
+# 1분봉과 REST 봉을 '같은 시각'으로 볼지 — 봉 하나가 덮는 분(min)
+REFRESH_SLOT_MIN = 5
 
 # 분봉별로 들고 있을 최대 봉 수 — 메모리(512MB 서버)와 8가중 이평선 깊이의 균형
 #  3·5분은 🧱 장기 5선(111~555)을 계산해야 해서 **555봉 이상**이 필요하다(상한 600봉).
@@ -130,15 +142,27 @@ def split_groups(codes):
     return out
 
 
-def tick_epoch(hhmmss, now=None):
-    """`20` 체결시간 `HHmmss` → 오늘(KST) 그 시각의 epoch 초. 이상하면 현재 시각."""
+def tick_epoch(hhmmss, now=None, max_skew=None):
+    """`20` 체결시간 `HHmmss` → 오늘(KST) 그 시각의 epoch 초. 이상하면 현재 시각.
+
+    🕰️ **벽시계와 `max_skew` 초 넘게 어긋난 체결시간은 버리고 지금 시각을 쓴다.**
+    2026-12-15 한진칼 사고: 체결시간(`20`)이 08:30 대에 멈춘 채 가격·거래량만 37분
+    갱신돼, 1분봉이 08:30 한 개로 붙고 5·3분봉도 08:30 한 개가 됐다. 그 봉의 종가가
+    실시간 가격(178,400)을 따라가 `day_break_check` 가 차트에 없는 '08:30 첫 돌파'를
+    인정해 09:07:58 오매수가 났다. 틱은 도착 즉시 처리되므로 1~2분을 넘는 과거 시각은
+    신뢰할 수 없다 — 그때는 **벽시계**로 봉을 만드는 편이 안전하다.
+    """
     now = now or dt.datetime.now(KST)
+    wall = int(now.timestamp())
+    lim = MAX_TICK_SKEW_S if max_skew is None else max_skew
     s = str(hhmmss or "").strip()
     if len(s) == 6 and s.isdigit():
         h, m, sec = int(s[0:2]), int(s[2:4]), int(s[4:6])
         if 0 <= h < 24 and 0 <= m < 60 and 0 <= sec < 60:
-            return int(now.replace(hour=h, minute=m, second=sec, microsecond=0).timestamp())
-    return int(now.timestamp())
+            t = int(now.replace(hour=h, minute=m, second=sec, microsecond=0).timestamp())
+            if not lim or lim <= 0 or abs(t - wall) <= float(lim):
+                return t
+    return wall
 
 
 def day_start(ts):
@@ -305,6 +329,11 @@ class Book:
         self.tick_at = 0.0
         self.tick_hms = ""
         self.acc_vol = None
+        # 🛡️ refresh() 가 오늘 봉을 집계해 둔 날(day_start) — 그 전에는 series[tf] 의 오늘 봉이
+        #    REST 프리로드 그대로다(진실). REST 를 다시 심으면(seed) None 으로 되돌린다.
+        self._agg_day = 0
+        self.refresh_guard = ""        # 마지막 refresh() 가 오늘 봉 덮어쓰기를 막은 사유
+        self.refresh_skips = 0         # 그렇게 REST 봉을 보존한 횟수
 
     # -------------------------------------------------------------- 봉 채우기
     def add_tick(self, tick, now=None):
@@ -357,23 +386,76 @@ class Book:
         return inc if inc >= 0 else vol
 
     # ---------------------------------------------------------------- 상위 봉
-    def refresh(self, today_start_ts):
+    def refresh(self, today_start_ts, now=None):
         """오늘 구간의 3·5·10·15·30·60분봉을 실시간 1분봉으로 다시 만든다.
 
         과거 날짜 봉은 프리로드(REST) 그대로 두고, 오늘 봉만 갈아 끼운다.
+        돌려주는 값은 이번에 막은 사유(정상이면 "").
+
+        🛡️ **1분봉이 불완전하면 REST 오늘 봉을 지우지 않는다**(2026-12-15 vip 피클 감수 ·
+        한진칼 사고 2차 방어): 틱 시계가 멈추면 오늘 1분봉이 한두 개로 붕괴하는데, 그걸로
+        오늘 5·3분봉을 덮어쓰면 차트에 없는 종가가 생긴다. 그래서 아래 둘 중 하나면
+        **기존 REST 오늘 봉을 그대로 보존**하고 `refresh_guard` 에 사유를 남긴다
+        (`Feed.judge` 가 그 사유를 보고 판정을 보류 + REST 재적재를 요청한다).
+          · frozen — 틱은 살아 있는데 마지막 1분봉이 STALE_BAR_MIN 분 넘게 낡았다
+          · hole   — REST 오늘 봉 중 1분봉이 전혀 덮지 못한 구간이 REFRESH_HOLE_MIN 분 이상
+        한진칼 시절처럼 **틱이 아예 없는** 프리로드 직후·장 마감 뒤에는 그냥 집계한다.
         """
+        now_ts = int(now if now is not None else time.time())
+        today_start_ts = int(today_start_ts)
         s1 = self.series[1]
+        self.refresh_guard = ""
         if len(s1) < 2:
-            return
+            return ""
         i = bisect.bisect_left(s1.t, float(today_start_ts))
         rows1 = [{"t": int(s1.t[k]), "o": s1.o[k], "h": s1.h[k],
                   "l": s1.l[k], "c": s1.c[k], "v": s1.v[k]}
                  for k in range(i, len(s1))]
         if not rows1:
-            return
+            return ""
+        rest5 = None
+        if self._agg_day != today_start_ts:        # 아직 갈아 끼우지 않았다 — 지금 오늘 봉은 REST 것
+            s5 = self.series[5]
+            j = bisect.bisect_left(s5.t, float(today_start_ts))
+            rest5 = [int(s5.t[k]) for k in range(j, len(s5))]
+        why = self._refresh_guard_reason(rows1, rest5, now_ts)
+        if why:
+            self.refresh_skips += 1
+            self.refresh_guard = why
+            return why
         for tf in AGGREGATE_TFS:
             self.series[tf].drop_from(today_start_ts)
             self.series[tf].extend(resample(rows1, tf))
+        self._agg_day = today_start_ts
+        return ""
+
+    def _refresh_guard_reason(self, rows1, rest5, now_ts):
+        """오늘 봉을 1분봉으로 갈아 끼우면 차트가 더 얇아지는가 — 사유(문자열) 또는 "".
+
+        `rows1` 은 오늘 1분봉, `rest5` 는 아직 갈아 끼우지 않은 REST 오늘 5분봉의 시각 목록.
+        틱이 살아 있지 않으면(프리로드 직후·장 마감·구독 직후) 알 수 없으므로 막지 않는다.
+        """
+        if not self.tick_at or (now_ts - float(self.tick_at)) > 90.0:
+            return ""
+        last = int(rows1[-1]["t"])
+        if (now_ts - last) >= STALE_BAR_MIN * 60:
+            return "frozen"             # 틱은 오는데 1분봉이 안 늘어난다 — 한진칼 08:30
+        if not rest5:
+            return ""
+        cover = {int(b["t"]) - int(b["t"]) % (REFRESH_SLOT_MIN * 60) for b in rows1}
+        run, hole = 0, 0
+        for t in rest5:
+            k = int(t) - int(t) % (REFRESH_SLOT_MIN * 60)
+            if k + REFRESH_SLOT_MIN * 60 > now_ts:
+                continue                # 아직 진행 중인 REST 봉은 반쪽이라 봐준다
+            if k in cover:
+                run = 0
+                continue
+            run += REFRESH_SLOT_MIN
+            hole = max(hole, run)
+        if hole >= REFRESH_HOLE_MIN:
+            return "hole"               # REST 오늘 봉이 1분봉보다 촘촘하다 — 덮어쓰면 사라진다
+        return ""
 
     def prev_close(self):
         """전일 종가 — 틱 등락률(12)에서 역산, 없으면 일봉 마지막 종가."""
@@ -418,6 +500,9 @@ class Feed:
         self._stop = threading.Event()
         self.on_tick = None             # (code, tick, hot) — 수 초 안에 끝나야 한다
         self.on_minute = None           # (code, closed_bar)
+        self.on_stale = None            # (code) — 봉이 멈춘 종목의 REST 재적재 요청
+        self._stale_skips = 0           # 봉 정지로 판정을 보류한 횟수(진단용)
+        self._stale_reason = ""         # 마지막 보류 사유(frozen·hole)
 
     # ------------------------------------------------------------- 준비 상태
     @staticmethod
@@ -521,8 +606,11 @@ class Feed:
         if not code:
             return
         with self._lock:
-            self._book(code).series[tf].clear()
-            self._book(code).series[tf].extend(bars or [])
+            bk = self._book(code)
+            bk.series[tf].clear()
+            bk.series[tf].extend(bars or [])
+            if tf in AGGREGATE_TFS:
+                bk._agg_day = 0      # REST 봉을 다시 심었다 — 오늘 봉의 진실이 REST 로 돌아간다
 
     def derive(self, code):
         """1분봉→3분, 5분→10분, 15분→30분봉을 engine 과 같은 규칙으로 집계한다."""
@@ -605,6 +693,10 @@ class Feed:
         `refresh()` 가 만든 오늘 봉에는 지금 진행 중인 1분봉(그리고 그 반쪽 봉으로
         집계된 3·5·10…분봉)이 들어 있어, 그대로 쓰면 봉이 마감되기 전에 돌파를
         인정하게 된다(실전만 먼저 사는 휩소). `bar_start + tf*60 <= now` 인 봉만 남긴다.
+        🕰️ 판정은 **상위(큰) 봉이 마감되는 순간** 한다 — 5분봉이 끝나면 그 창의 3분봉이
+        아직 진행 중이어도 기다리지 않는다(김규봉님 원칙, 2026-12-15). 진행 중인 하위 봉은
+        `completed_bars` 가 이미 빼므로 반쪽 봉으로 사지 않는다. 창 정렬 대기(`window_ready`)는
+        4d4f3d4 에서 넣었다가 이 원칙에 따라 **제거**했다.
         """
         code = kiwoom.clean_code(code)
         if not code:
@@ -614,7 +706,9 @@ class Feed:
             b = self._books.get(code)
             if b is None or len(b.series[1]) < 30:
                 return None
-            b.refresh(day_start(now_ts))
+            where = day_start(now_ts)
+            b.refresh(where, now_ts)
+            guarded = b.refresh_guard
             data = {tf: b.series[tf].rows() for tf in (1, 3, 5, 10)}
             price = b.price
             chg = b.chg
@@ -624,8 +718,18 @@ class Feed:
             daily_gap = b.daily_gap_pct if b.daily_gap_pct is not None \
                 else engine.daily_support(b.daily)["daily_gap_pct"]
             tick_at = b.tick_at
+            s1_last = int(b.series[1].last_t()) if len(b.series[1]) else 0
         if not price:
             return None
+        # 🛡️ refresh() 가 오늘 봉 덮어쓰기를 막았다 — 1분봉이 불완전하다는 뜻이다. 기존 REST 봉을
+        #    보존한 채로는 판정하지 않고, REST 로 오늘 봉을 다시 받아 오게 한다(한진칼 08:30 방어).
+        if guarded:
+            return self._stale_skip(code, guarded)
+        # 🕰️ 봉 정지 감지 — 틱은 들어오는데 1분봉이 STALE_BAR_MIN 분 넘게 안 늘면
+        #    '시계가 멈춘' 상태다(2026-12-15 한진칼 08:30 붕괴). 그 봉들로는 판정하지 않는다.
+        if tick_at and s1_last and (now_ts - float(tick_at)) <= 90.0 \
+                and (now_ts - s1_last) >= STALE_BAR_MIN * 60:
+            return self._stale_skip(code)
         if completed_only:
             for tf in list(data):
                 data[tf] = engine.completed_bars(data[tf], tf, now_ts)
@@ -659,11 +763,7 @@ class Feed:
                 ("tf_10_5", 10, 5), ("tf_5_3", 5, 3), ("tf_3_1", 3, 1))
         for key, hi, lo in plan:
             bh, bl = data[hi], data[lo]
-            if (len(bh) <= 20 or len(bl) <= 20
-                    or (completed_only
-                        and not engine.window_ready(bh, bl, hi, lo, now_ts))):
-                # 🕰️ 완성봉이라도 두 프레임의 **시간창**이 다 닫히지 않았으면 보류한다
-                #    (5↔3: 5분봉 09:05 창의 3분봉 09:09 는 09:12 에 마감 — 그때 판정)
+            if len(bh) <= 20 or len(bl) <= 20:
                 res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
                             "ema_align_low": None, "long5_align_low": None,
                             "ma555_low": None, "dist555": None}
@@ -691,6 +791,23 @@ class Feed:
                         "best": r["best"], "bars_h": r["bars_h"], "bars_l": r["bars_l"],
                         "last_high": r["last_high"], "last_low": r["last_low"]}
         return res
+
+    def _stale_skip(self, code, why="frozen"):
+        """봉이 불완전한 종목의 판정을 보류하고 REST 재적재를 요청한다 → 항상 None.
+
+        `why` 는 진단용 사유 — `frozen`(1분봉 정지) · `hole`(오늘 봉이 REST 보다 얇다).
+        후크 `on_stale` 은 수 초 안에 끝나야 한다(받는 쪽에서 큐에 넣고 바로 돌아온다).
+        """
+        with self._lock:
+            self._stale_skips += 1
+            self._stale_reason = str(why or "frozen")
+        cb = self.on_stale
+        if cb is not None:
+            try:
+                cb(code)
+            except Exception:           # noqa: BLE001 — 재적재 실패가 판정 전체를 막지 않는다
+                pass
+        return None
 
     @staticmethod
     def _could_break(wm, data):
@@ -732,6 +849,8 @@ class Feed:
                 "connects": self._connects,
                 "drops": self._drops,
                 "books": len(self._books),
+                "stale_skips": int(self._stale_skips),
+                "stale_reason": self._stale_reason,
             }
 
     # =========================================================== asyncio 쪽

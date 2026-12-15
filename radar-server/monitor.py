@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-15.7"          # 🕰️ 두 프레임 시간창 정렬 — 5↔3 창이 덜 닫혔으면 판정 보류
+APP_VERSION = "2026-12-15.8"          # 🛡️ 체결시간 교정·봉 정지 보호·창 대기 제거(5분봉 마감 즉석)
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

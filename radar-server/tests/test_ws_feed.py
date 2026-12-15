@@ -218,6 +218,8 @@ def test_series_trim_and_replace_today():
 
 # ------------------------------------------------------------- 3) 수신·상태
 def test_handle_real_updates_status_and_callbacks():
+    # 이 테스트는 고정 시각("100500")을 쓰는 합성 틱이라 벽시계 편차 검사(2026-12-15 패치)를 끈다
+    _lim, ws_feed.MAX_TICK_SKEW_S = ws_feed.MAX_TICK_SKEW_S, float("inf")
     f = ws_feed.Feed()
     seen = {"tick": [], "minute": []}
     f.on_tick = lambda code, t, hot: seen["tick"].append((code, t["price"], hot))
@@ -232,6 +234,7 @@ def test_handle_real_updates_status_and_callbacks():
     f._handle_real(real_msg(row(hms="100600", price="+10150")))
     assert len(seen["minute"]) == 1
     assert f.status()["ticks"] == 3
+    ws_feed.MAX_TICK_SKEW_S = _lim
     print("  ✓ REAL 수신 — 틱 수·마지막 시각·틱/1분봉 마감 콜백")
 
 

@@ -273,6 +273,7 @@ WS_ACTIVE_MIN = 10          # 이만큼 구독되면 REST 3분 순환 대신 실
 WS_PRELOAD_GAP_S = 0.35     # 종목 사이 대기 — ka10080(분봉) 5개×페이지를 종목마다 부르므로
 #                             키움 초당 3회 유량을 넘기지 않게 한 종목씩 천천히(백그라운드 스레드).
 WS_PRELOAD_TICS = (("1", 1), ("3", 1), ("5", 1), ("15", 1), ("60", 1))   # 10·30분봉은 5·15분봉에서 집계
+WS_STALE_GAP_S = 60.0       # 🕰️ 봉이 멈춘 종목의 REST 재적재는 같은 종목 60초에 한 번만
 #  3분봉을 **직접** 한 페이지(최대 900봉) 받는 이유: 🧱 직하위 장기 5선(111~555)이 555봉을 요구하는데,
 #  1분봉(900봉 ≈ 2.4일)에서 집계하면 3분봉이 300봉뿐이라 장기 5선을 못 만든다(ws_feed 는 600봉까지만 보관).
 
@@ -2753,6 +2754,12 @@ _ws_judged = {}             # code -> epoch (마지막 판정 시각)
 _ws_evt = threading.Event()
 _ws_worker = None
 _ws_boot = None
+# 🕰️ 봉이 멈춘 종목(feed.on_stale) — REST 로 오늘 봉을 다시 받아 오는 대기열(별도 스레드)
+_ws_stale_pending = set()
+_ws_stale_at = {}           # code -> epoch (마지막 재적재 시각)
+_ws_stale_reloads = 0
+_ws_stale_evt = threading.Event()
+_ws_stale_thread = None
 
 
 def ws_feed_client():
@@ -2807,6 +2814,7 @@ def ws_status():
            "error": "", "loaded": 0, "pool": 0, "pool_cool": 0,
            "groups": {g: 0 for g in ws_feed.GROUP_IDS}, "group_ticks": {g: 0 for g in ws_feed.GROUP_IDS},
            "group_size": ws_feed.GROUP_SIZE, "max_codes": ws_feed.MAX_CODES,
+           "stale_skips": 0, "stale_reason": "", "stale_reloads": 0, "last_stale_at": "",
            "pool_market": {"KOSPI": 0, "KOSDAQ": 0}, "pool_mode": POOL_MODE_DEFAULT,
            "pool_size": DEFAULTS["pool_size"]}
     f = _ws_feed_obj
@@ -2814,10 +2822,12 @@ def ws_status():
     if fs:
         for k in ("available", "connected", "subscribed", "ticks", "last_tick_at",
                   "last_tick_ts", "error", "want", "books", "groups", "group_ticks",
-                  "group_size", "max_codes"):
+                  "group_size", "max_codes", "stale_skips", "stale_reason"):
             if k in fs:
                 out[k] = fs[k]
     with _ws_lock:
+        out["stale_reloads"] = int(_ws_stale_reloads)          # 🕰️ REST 재적재 성공 횟수
+        out["last_stale_at"] = str(_ws_state.get("last_stale_at") or "")
         out["loaded"] = int(_ws_state.get("loaded") or 0)
         out["pool"] = int(_ws_state.get("pool") or out.get("subscribed") or 0)
         out["pool_cool"] = int(_ws_state.get("pool_cool") or 0)     # 그중 '+3% 미만'이 몇이었나
@@ -2854,6 +2864,7 @@ def _ws_begin():
         f.configure(token_fn=_ws_token, base=_ws_base())
         f.on_tick = _ws_on_tick
         f.on_minute = _ws_on_minute
+        f.on_stale = _ws_on_stale         # 🕰️ 봉이 멈춘 종목 — REST 재적재(판정 스레드 안 막음)
         f.start()
     except Exception as e:  # noqa: BLE001
         with _ws_lock:
@@ -2889,6 +2900,7 @@ def _ws_halt():
         _ws_cool.clear()
         _ws_prices.clear()
         _ws_held.clear()
+        _ws_stale_pending.clear()          # 🕰️ 재적재 대기열도 비운다
         _ws_state["loading"] = False
 
 
@@ -3211,6 +3223,72 @@ def _ws_on_minute(code, bar):
     with _ws_lock:
         _ws_hot[code] = time.time()
     _ws_evt.set()
+
+
+# ------------------------------------------------- 🕰️ 봉 멈춤 → REST 재적재
+def _ws_on_stale(code):
+    """`ws_feed.Feed.on_stale` — 봉이 멈춘 종목을 재적재 대기열에 넣고 **바로 돌아온다**.
+
+    부르는 쪽은 판정 스레드(WebSocket 수신·매수 판정)라 여기서 REST 를 부르면 안 된다.
+    같은 종목은 `WS_STALE_GAP_S`(60초)에 한 번만 — 키움 초당 유량(3회)을 지킨다.
+    """
+    code = str(code or "").strip()
+    if not code:
+        return
+    now = time.time()
+    with _ws_lock:
+        if now - float(_ws_stale_at.get(code) or 0.0) < WS_STALE_GAP_S:
+            return
+        _ws_stale_at[code] = now
+        _ws_stale_pending.add(code)
+    _ws_stale_evt.set()
+    _ws_stale_ensure()
+
+
+def _ws_stale_ensure():
+    """재적재 스레드가 없으면 하나 띄운다(대기열은 하나뿐이라 중복 실행이 없다)."""
+    global _ws_stale_thread
+    with _ws_lock:
+        if _ws_stale_thread is not None and _ws_stale_thread.is_alive():
+            return
+        _ws_stale_thread = threading.Thread(target=_ws_stale_loop, daemon=True,
+                                            name="trader-stale")
+        _ws_stale_thread.start()
+
+
+def _ws_stale_loop():
+    """대기열의 종목을 한 종목씩 REST 로 다시 받는다(프리로드와 같은 `_ws_load_code`)."""
+    global _ws_stale_reloads
+    while True:
+        _ws_stale_evt.wait(5.0)
+        _ws_stale_evt.clear()
+        with _ws_lock:
+            codes = list(_ws_stale_pending)
+            _ws_stale_pending.clear()
+        for code in codes:
+            if not _state().get("enabled"):
+                continue
+            with _ws_lock:
+                loading = bool(_ws_state.get("loading"))
+            if loading:                 # 프리로드가 도는 중 — 키움 유량 경쟁을 피해 다음으로 미룬다
+                with _ws_lock:
+                    _ws_stale_pending.add(code)
+                continue
+            meta = _ws_meta.get(code) or {}
+            try:
+                ok = _ws_load_code(code, meta.get("market") or "KOSPI")
+            except Exception as e:      # noqa: BLE001 — 재적재 실패가 감시를 멈추지 않는다
+                with _ws_lock:
+                    _ws_state["error"] = "재적재 오류: " + str(e)[:100]
+                continue
+            with _ws_lock:
+                if ok:
+                    _ws_stale_reloads += 1
+                _ws_state["last_stale_at"] = _now().strftime("%H:%M:%S")
+            # 다시 받은 봉으로 바로 한 번 판정해 본다(대기열 맨 앞)
+            with _ws_lock:
+                _ws_hot[code] = time.time()
+            _ws_evt.set()
 
 
 def _ws_sync_held():

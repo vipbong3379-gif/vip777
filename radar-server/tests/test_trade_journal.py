@@ -12,7 +12,7 @@
  5) 점수판 — `조건명 | W | L | 순점수 | 승률 | 평균 | N` · `min_n` 필터 · 강점/주의 TOP
  6) 오늘 trader 로그만 있던 매매 **자동 백필**(중복 없이 · 2026-12-15 호환)
  7) 저장은 월별 파일 + 임시파일→`os.replace`(반쪽 JSON 없음)
- 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판·🚫 미매수 섹션 · sw v27 · APP_VERSION 2026-12-15.7
+ 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판·🚫 미매수 섹션 · sw v28 · APP_VERSION 2026-12-15.8
  9) 🚫 포착 후 미매수 — 사유(1주 초과·예수금·NXT 미상장·주문 오류·미체결·자리 없음·상한 초과)·
     중복 억제(count/last_at)·이미 보유/당일 매매 제외·trader 로그 백필·달력 `미N`·결국 사면 삭제
 10) 🏆 보유 중(open) 진입 조건 즉시 표시 — 청산 0건 + 보유 1건이어도 `📥 진입 조건`에
@@ -596,10 +596,10 @@ def test_ui_has_journal_subtab_and_version_bumped():
     assert ".jtrade .jfu .chip.up" in html and ".jtrade .jfu .chip.down" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert "radar-shell-v27" in sw, sw.splitlines()[2][:80]
+    assert "radar-shell-v28" in sw, sw.splitlines()[2][:80]
     import monitor
-    assert monitor.APP_VERSION.startswith("2026-12-15.7"), monitor.APP_VERSION
-    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v27 · APP_VERSION 2026-12-15.7")
+    assert monitor.APP_VERSION.startswith("2026-12-15.8"), monitor.APP_VERSION
+    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v28 · APP_VERSION 2026-12-15.8")
 
 
 # ---------------------- 10) 🏆 보유 중(open) 진입 조건 즉시 표시
