@@ -139,6 +139,13 @@ for f in $FILES; do
   fi
 done
 [ -f "$APP_DIR/server.py" ] || die "server.py 를 받지 못했습니다 (인터넷·주소 확인: $RAW)"
+# 🔎 파이썬 모듈 하나라도 빠지면 서버가 import 오류로 **아예 안 뜨다**(예: ind51.py = 🛡️ 51종 게이트).
+#    서비스를 재시작하기 전에 여기서 멈춘다 — 예전 프로세스는 그대로 살아 있다.
+missing=""
+for f in $FILES; do
+  case "$f" in *.py) [ -f "$APP_DIR/$f" ] || missing="$missing $f";; esac
+done
+[ -z "$missing" ] || die "파이썬 모듈을 받지 못했습니다:$missing — 서비스를 건드리지 않고 멈췄습니다. 인터넷 확인 뒤 다시 실행해 주세요"
 chmod +x "$APP_DIR/server.py" 2>/dev/null || true
 ok "코드 준비 완료 ($APP_DIR)  [실패 $fail개]"
 
