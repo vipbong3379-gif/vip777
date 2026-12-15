@@ -183,6 +183,44 @@ def bar_completed(t, tf_min, now_ts=None):
         return False
 
 
+def window_ready(bars_high, bars_low, hi_min, lo_min, now_ts=None):
+    """상위 마지막 봉의 시간창 `[t_hi, t_hi+hi분)` 안의 하위 봉이 **모두 마감**됐는가.
+
+    완성봉만 남겨도 두 프레임은 같은 시각에 마감되지 않는다(5분봉은 09:05·09:10…,
+    3분봉은 09:03·09:06·09:09…). 그래서 5분봉 `09:05`(09:05~09:10)를 볼 때
+    하위 3분봉은 `09:06`(09:06~09:09)·`09:09`(09:09~09:12)가 그 창에 들어가는데,
+    09:10 에는 09:09 봉이 아직 진행 중이고 마지막 완성봉은 `09:06` 하나뿐이다.
+
+    2026-12-15 한진칼 사고: 09:07:58 에 5분봉 09:05(종가 178,000 — 111선 위)와
+    **창이 다른** 3분봉 09:03(종가 176,500 — 185선 아래)을 비교해 `5↔3 · n=111`
+    포착이 떴다. 실제 같은 창의 3분봉 09:06 은 178,200 으로 이미 185선 위였다.
+    백테스트(`ultra_bt.day_triggers`)는 창 안의 하위 봉을 **전부** 보고 판정하므로
+    같은 자리에서 매수하지 않는다 — 실전만 먼저 사는 이 차이를 없앤다.
+
+    창 안의 하위 봉이 하나라도 마감 전이면 False → 그 창이 다 닫힌 뒤(위 예에서
+    09:12)에 판정한다. 거래가 없어 봉이 아예 없는 경우는 그 봉이 마감 시각을 지났으면
+    통과시킨다(빈 봉은 짝선을 넘을 수 없다).
+    """
+    try:
+        hi_min, lo_min = int(hi_min), int(lo_min)
+    except (TypeError, ValueError):
+        return True
+    if hi_min >= DAY_MIN or lo_min >= DAY_MIN or lo_min <= 0 or lo_min >= hi_min:
+        return True                     # 일봉·주봉은 분봉 창 개념이 없다
+    if not bars_high or not bars_low:
+        return False
+    now_ts = int(now_ts if now_ts is not None else time.time())
+    t_hi = int(bars_high[-1]["t"])
+    end = t_hi + hi_min * 60
+    step = lo_min * 60
+    k = t_hi if t_hi % step == 0 else t_hi + (step - t_hi % step)
+    while k < end:
+        if k + step > now_ts:           # 그 창의 하위 봉이 아직 마감 전 — 판정 보류
+            return False
+        k += step
+    return True
+
+
 def completed_bars(bars, tf_min, now_ts=None):
     """진행 중인 마지막 봉을 뺀 목록 — 분봉(tf<1일)만 자른다.
 
@@ -2103,6 +2141,9 @@ def _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo",
             # 🕯️ 완성봉 확정 — 진행 중인 반쪽 봉(예: 10:03 의 10:00~10:09 봉)은 뺀다
             hi = completed_bars(hi, hi_min, now_ts)
             lo = completed_bars(lo, lo_min, now_ts)
+            # 🕰️ 두 프레임의 창이 같은 시각에 닫혔는가 — 아니면 판정 보류
+            if not window_ready(hi, lo, hi_min, lo_min, now_ts):
+                continue
         if not hi or not lo or len(hi) <= 20 or len(lo) <= 20:
             continue
         res = analyze(hi, lo, pairs=pairs, max_pair_bars=len(lo),

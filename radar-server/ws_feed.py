@@ -659,7 +659,11 @@ class Feed:
                 ("tf_10_5", 10, 5), ("tf_5_3", 5, 3), ("tf_3_1", 3, 1))
         for key, hi, lo in plan:
             bh, bl = data[hi], data[lo]
-            if len(bh) <= 20 or len(bl) <= 20:
+            if (len(bh) <= 20 or len(bl) <= 20
+                    or (completed_only
+                        and not engine.window_ready(bh, bl, hi, lo, now_ts))):
+                # 🕰️ 완성봉이라도 두 프레임의 **시간창**이 다 닫히지 않았으면 보류한다
+                #    (5↔3: 5분봉 09:05 창의 3분봉 09:09 는 09:12 에 마감 — 그때 판정)
                 res[key] = {"hits": [], "htf_align": None, "htf_align_low": None,
                             "ema_align_low": None, "long5_align_low": None,
                             "ma555_low": None, "dist555": None}

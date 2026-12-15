@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-15.6"          # 📈 청산 후 D+0~D+3 추적 · 🚀 3일 +20% 급등
+APP_VERSION = "2026-12-15.7"          # 🕰️ 두 프레임 시간창 정렬 — 5↔3 창이 덜 닫혔으면 판정 보류
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
