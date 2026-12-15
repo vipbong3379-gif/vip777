@@ -71,6 +71,7 @@ import traceback
 
 import engine
 import kiwoom
+import trade_journal as journal      # 📅 매매 복기 — 매수·청산 조건 스냅샷(기록 실패는 매매를 막지 않는다)
 import ws_feed
 
 KST = engine.KST
@@ -837,6 +838,25 @@ def _push_trade(title, body, tag="radar-trade"):
         push.send_bg(title, body, tag=tag, url="/")
     except Exception:  # noqa: BLE001
         pass
+
+
+# ============================================================ 📅 매매 복기 기록
+#  매수 체결 직후 조건 스냅샷(`open`) → 청산 체결에서 갱신(`closed`).
+#  기록이 터져도 매매는 그대로 진행되어야 하므로 둘 다 통째로 삼킨다.
+def _journal_entry(pos, cand=None, j=None):
+    """📅 복기 장부에 매수 스냅샷을 남긴다(실패해도 조용히 넘어간다)."""
+    try:
+        journal.record_entry(pos, cand=cand, j=j, s=settings())
+    except Exception as e:  # noqa: BLE001
+        print(f"[journal] 매수 기록 실패: {str(e)[:120]}", flush=True)
+
+
+def _journal_exit(pos, qty, price, why, pnl):
+    """📅 복기 장부에 청산 이벤트를 더한다(부분 체결도 쌓인다 · 실패는 삼킨다)."""
+    try:
+        journal.record_exit(pos, qty, price, why, pnl)
+    except Exception as e:  # noqa: BLE001
+        print(f"[journal] 청산 기록 실패: {str(e)[:120]}", flush=True)
 
 
 def _roll_day(now):
@@ -1726,6 +1746,13 @@ def _exit_check(pos, price, now, s):
         peak = 0.0
     peak = round(max(peak, ret_r, 0.0), 2)
     pos["peak_pct"] = peak
+    # 📉 보유 중 최저 수익률(MAE)도 추적 — 📅 매매 복기에서 "얼마나 돌아왔나"를 본다
+    try:
+        trough = float(pos.get("trough_pct") or 0.0)
+    except (TypeError, ValueError):
+        trough = 0.0
+    trough = round(min(trough, ret_r, 0.0), 2)
+    pos["trough_pct"] = trough
     line = round(peak - drop, 2)
     if (not fixed) and trig > 0 and peak >= trig and not pos.get("rolling_active"):
         pos["rolling_active"] = True
@@ -1857,6 +1884,7 @@ def _exit(pos, price, why, exchange=None):
              order_px=round(float(price), 2), fill_px=round(float(fill_px), 2),
              slip_pct=slip, qty_ord=int(qty), fill_state=fill_state)
         _save()
+    _journal_exit(pos, sold, fill_px, why, pnl)
     _push_trade(_push_title_for(why),
                 "%s %d주 · %s원 · 손익 %s원 (%+.2f%%) · %s" % (
                     pos.get("name") or code, sold,
@@ -2467,7 +2495,7 @@ def _new_pos(now, cand, code, qty, order_px, fill_px, sess, exch, after, mode, j
         "daily_gap": j.get("daily_gap"), "daily_ok": j.get("daily_ok"),
         "tfs": j.get("tfs_str") or "", "ord_no": ord_no,
         "price": fill_px, "ret_pct": 0.0,
-        "peak_pct": 0.0, "rolling_active": False, "budget": int(cap),
+        "peak_pct": 0.0, "trough_pct": 0.0, "rolling_active": False, "budget": int(cap),
         # 🧾 월요일 사후 대조용 — 판정가·체결가·슬리피지·체결상태
         "order_px": order_px, "fill_px": fill_px, "slip_pct": slip,
         "qty_ord": int(qty_ord if qty_ord is not None else qty),
@@ -2496,6 +2524,8 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
         st["last_trade_at"] = now.isoformat(timespec="seconds")
         _log("buy", code=code, name=pos["name"], qty=int(pos["qty"]),
              price=pos["entry_price"], mode=pos["mode"], ord_no=ord_no,
+             market=pos.get("market"), sess=pos.get("sess") or "",
+             entry_day=pos.get("entry_day") or "",
              tfs=pos["tfs"], pair=pos.get("pair") or "", n=pos.get("n"),
              ma_h=pos.get("ma_h"), bar_start=pos.get("bar_start"),
              bar_time=sig.get("bar_time") or "", signal_at=pos.get("signal_at") or "",
@@ -2522,6 +2552,7 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
                     _size_suffix({"label": pos.get("size_label"),
                                   "dist555": pos.get("dist555")})),
                 tag="radar-buy-" + code)
+    _journal_entry(pos, cand, j)
     return {"code": code, "name": pos["name"], "qty": int(pos["qty"]),
             "price": pos["entry_price"], "why": "⚡ 초단타 안전픽",
             "mode": pos["mode"], "ord_no": ord_no,
@@ -2871,7 +2902,7 @@ def _ws_pool():
         chg = _num(c.get("chg"))
         rows.append({"code": code, "name": str(c.get("name") or code),
                      "market": str(c.get("market") or "KOSPI"), "chg": chg,
-                     "nxt": c.get("nxt"),
+                     "nxt": c.get("nxt"), "rank": c.get("rank"),
                      "price": _num(c.get("price"))})
     out = pick_pool(rows)
     s = settings()
@@ -2887,7 +2918,7 @@ def _ws_pool():
         for r in out:
             m = _ws_meta.setdefault(r["code"], {})
             m.update({"name": r["name"], "market": r["market"], "chg": r["chg"],
-                      "nxt": r.get("nxt")})
+                      "nxt": r.get("nxt"), "rank": r.get("rank")})
     return out
 
 
@@ -3252,7 +3283,7 @@ def _ws_try_buy(code, now=None, src=None):
         _scan_feed_add(code, name, "skip", "현재가를 못 받음")
         return None
     cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI",
-            "nxt": meta.get("nxt")}
+            "nxt": meta.get("nxt"), "rank": meta.get("rank")}
     # ⚖️ 555 깊이 차등 사이징 — 신호 짝의 직하위 555선 거리로 금액 배율을 정한다
     sig_info = _signal_info(res, j)
     size = size555_info(res, j, sig_info, s)

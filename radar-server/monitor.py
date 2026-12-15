@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-15.2"          # 📈 짝 2단 아래 패널 짝배수 이평(18.33…925) · 위·아래 시간축 정렬
+APP_VERSION = "2026-12-15.3"          # 📅 매매 복기 캘린더 + 🏆 조건 체크 점수판
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

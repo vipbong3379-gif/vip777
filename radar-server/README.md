@@ -119,6 +119,43 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 - **테스트**: `tests/test_size555.py` — 3구간 경계 · None/OFF 폴백 · 상한 · 신호 짝 프레임 · 매수 흐름(장부·
   로그·푸시) · 화면 배선.
 
+## 📅 매매 복기 캘린더 + 🏆 조건 체크 점수판 (2026-12-15 추가 — `vip` 피클 공동 설계)
+
+김규봉님 요청: *"어떤 조건에서 이기고 지는지 날짜별로 되짚어 보고 싶다"* — 매수·청산 **순간의 조건을
+그대로 저장**해 두고, 달력으로 날짜별 복기 + 조건별 점수판(W/L)을 본다. 판정·매매 로직은 **건드리지 않는다**.
+
+**저장 (`trade_journal.py` · `data/trade_journal/YYYY-MM.json`)**
+- **월별 JSON 한 파일** — 512MB 서버에서 메모리 부담이 0에 가깝다. `threading.Lock` + 임시파일 → `os.replace()`(Atomic).
+- **매수 체결 직후 `open` 선기록** → 청산 때 `closed` 갱신 — 보유 중 서버가 재시작돼도 매수 당시 스냅샷이 유실되지 않는다.
+- `mode` = `live`(실전) / `sim`(가상 · trader 의 `paper`) — 화면 기본은 **실전**만 집계(가상은 칩으로 전환).
+- 부분 체결은 청산 이벤트를 **전부** 쌓고(수량 가중 평균), 다 팔려야 `closed`.
+
+**매수(entry) 스냅샷** — `code·name·market·sector(업종)·theme(THEME_STOCKS 재사용, 없으면 기타/단독)` /
+`pair` · `dist555`+구간(`deep ≤-7` · `mid -7~-4.7` · `shallow >-4.7`) · `size_mult` · `budget_krw` · `buy_price` · `qty` /
+`session`(pre 08~09 · open 09~10 · mid 10~12:30 · pm 12:30~15:30 · after 15:40~20) · `rank_bucket`(1~50·51~100·101~200) ·
+`day_chg`+구간 / 필터 통과(`pc_upper`·`day_support`·`long5_rev`·`team_rev`·`sub_team_rev`) / `domino_cnt`
+
+**청산(exit) 스냅샷** — `exit_at·exit_price·exit_reason(tp/sl/eod/rolling/manual)·pnl_pct·pnl_krw·hold_min·hold_bucket(<30m·30m~2h·2h+·D+1)·mfe_pct(보유 중 최고)·mae_pct(최저)`
+(MFE/MAE 는 `trader._exit_check` 가 `peak_pct`·`trough_pct` 로 계속 갱신해 둔 값)
+
+**화면** — `🤖 자동매매 → 📅 매매 복기`(서브탭 · 상단 5개 메인 탭 폭은 그대로)
+1. `💰 실전 / 🧪 가상` + `전체 / 5건 이상` 칩 + 월 이동 달력 — 칸에 그날 **매수 건수 · 익절/손절 · 일 실현손익**
+2. 날짜를 누르면 그날 카드 — 매수(시각·가격·수량·금액) · 청산(시각·사유·수익률·손익·보유분) · 최고/최저 · **조건 칩**
+   (칩 색 = 그 조건의 누적 순점수: 초록 강점 · 파랑 주의 · 회색 표본 부족). 카드를 누르면 짝선 분봉 차트.
+3. 🏆 조건 점수판 — `조건명 | 익절(W) | 손절(L) | 순점수(W-L) | 승률 | 평균수익률 | 표본(N)`,
+   그룹(짝선·555 깊이·시간대·순위·등락·도미노·테마·적용 필터 / 청산 사유·보유 시간)별 접기,
+   위에 **강점 TOP3 · 주의 TOP3** 칩. 최소 표본 토글(`전체` / `5건 이상`).
+   ⚠️ 표본 3건 미만은 색을 칠하지 않는다(소표본 착시 방지) — N 을 항상 같이 보여 준다.
+
+**오늘 매매 연동** — trader 장부(`positions`·`log`)에만 있던 오늘 매매는 달력/점수판을 열 때
+`sync_from_trader()` 가 **중복 없이** 채운다(같은 종목·같은 날 매수는 한 번만, 끝난 매매의 매도를 다시 세지 않음).
+그래서 12/15 이전 코드로 산 보유·청산도 기록에 남는다.
+
+**API** — `GET /api/journal/calendar?month=YYYY-MM&mode=live|sim&day=YYYY-MM-DD` ·
+`GET /api/journal/scoreboard?mode=live|sim&min_n=1|5`. 매매 로직이 부르는 기록 함수는 **실패해도 삼킨다**(매매를 막지 않는다).
+
+**테스트** — `tests/test_trade_journal.py` 13개(선기록·청산 집계·부분 체결·달력·모드 분리·점수판·백필 멱등·월별 파일·화면 배선).
+
 ## 파일
 
 | 파일 | 역할 |
@@ -131,6 +168,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `ws_feed.py` | ⚡ 키움 WebSocket(`0B` 주식체결) 수신 + 실시간 1분봉 빌더 — 3분 대기 없이 틱으로 즉시 판정 (아래 ⚡ 실시간 WebSocket 항목) |
 | `monitor.py` | 🔎 **읽기 전용 감시 API** — `GET /api/monitor` 한 개(토큰 전용) · 오류·체결·실시간 상태만 노출 (아래 🔎 감시 API 항목) |
 | `push.py` | 📲 **상단 웹 푸시** — VAPID 키(`data/vapid.json`)·구독(`data/push_subs.json`)·RFC 8291 `aes128gcm` 암호화·ES256 서명을 **표준 라이브러리만**으로 (추가 패키지 0 · 아래 📲 상단 웹 푸시 항목) |
+| `trade_journal.py` | 📅 **매매 복기** — 매수·청산 조건 스냅샷을 월별 JSON(`data/trade_journal/YYYY-MM.json`)으로 · 매수 즉시 `open` → 청산 `closed` · 달력·조건 점수판(W/L·승률·평균·표본) · trader 장부 백필 (아래 📅 매매 복기 항목) |
 | `leaders.py` | 👑 **대장주** — 거래대금 상위 30에서 테마(3개 이상) 대장·2·3등주 판정(4기준 점수) · 코스피/코스닥 강세 섹터 합산 · 월별 자금흐름(`data/leaders/YYYY-MM.json`) · 평일 15:35 자동 저장 · 08:40 예상체결 온도 (아래 👑 대장주 항목) |
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
 | `static/` | `index.html`(단독 앱 화면) · `auth.html`(🔐 잠금 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
@@ -149,6 +187,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_ultra.py` | ⚡ 초단타 안전픽·🔗 도미노 연쇄·상위봉 8가중 배열·**직하위 8가중 3선 + EMA(5·20·60) 역배열**(10↔5→5분·5↔3→3분)·**`3↔1` 단독 돌파 차단** 테스트 12개 |
 | `tests/test_daily_support.py` | 🛡️ 일봉 60봉 바닥지지(-1.5%) — 갭 계산·-1.5 경계·오늘 봉 제외·스위치 ON/OFF·자동매매 게이트·WS·백테스트 테스트 9개 |
 | `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·**-6% 손절**·📈 롤링 익절(선택 모드)·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·**NXT 최유리지정가 규격**·🔐 실전 잠금 PIN·긴급 청산 옵션·**통합장 라우팅·오버나잇/D+1 정리·동시 포착 순서** 테스트 61개 |
+| `tests/test_trade_journal.py` | 📅 **매매 복기·조건 점수판** — 매수 `open` 선기록(짝·555구간·배율·시간대·순위·등락·필터·테마)·청산 집계(pnl·보유시간·MFE·MAE)·부분 체결 가중평균·달력(칸·일 손익·실전/가상 분리)·점수판(W/L·승률·평균·N·5건 필터·강점/주의)·로그 백필 멱등·월별 파일·화면 배선 테스트 13개 |
 | `tests/test_size555.py` | ⚖️ **555 깊이 차등 사이징** — 3구간 경계(-7.0·-4.7) · None/OFF 폴백 · 1종목 상한(75만) · 신호 짝의 직하위 프레임 · 매수 흐름(금액·수량·장부·로그·푸시) · 화면 배선 테스트 8개 |
 | `tests/test_fixed_tp.py` | 🎯 **+7% 고정 전량 익절** — 기본·C12 프리셋 적용 · +7.0% 도달 즉시 전량(부분 익절 없음) · +6.9% 유지 · -6% 손절 유지 · `exit_mode="rolling"` 되돌리기 · 실시간 틱 즉시 청산 · 값 범위·별칭 · `/api/trader/config` 테스트 13개 |
 | `tests/test_c12_preset.py` | ⚡ **C12 구성 프리셋** — 짝별 금액(5↔3·10↔5·둘 다면 큰 금액)·`trail_*` 별칭·🕚 점심 게이트(신규 진입만 차단, 손절 감시 유지)·🕛 12:30 차단 / ☀️ 종일 매수 칩 배선·옛 `trader.json` 호환·`/api/trader/config` GET·POST 테스트 13개 |
@@ -200,6 +239,8 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | POST | `/api/trader/reset_paper` | 🧪 가상 계좌 초기화(가동 중이면 거부) |
 | GET | `/api/monitor` | 🔎 **읽기 전용 감시**(아래 항목) — 헤더 `X-Monitor-Key: <토큰>` 또는 `Authorization: Bearer <토큰>`. **토큰이 없거나 틀리면 항상 401**(세션 쿠키로는 못 들어옴). 설정 변경·주문·계좌 조회 통로 없음 |
 | GET | `/api/leaders/today?market=all\|KOSPI\|KOSDAQ&fresh=1` | 👑 **오늘 대장주·테마·전체 섹터** — 계산은 뒤 스레드에서, 응답은 바로(`pending`이면 2~3초 뒤 다시). 테마 카드(1·2·3등주 점수·등락·거래대금·방어·선도시각·재료 상태) · 섹터 합산 막대 · 단독 급등 · 이탈 테마 |
+| GET | `/api/journal/calendar?month=YYYY-MM&mode=live\|sim&day=YYYY-MM-DD` | 📅 **매매 복기 달력** — 칸마다 그날 매수 건수·익절/손절·일 실현손익 · `day` 를 주면 그날 매수·청산 카드(조건 칩 포함) |
+| GET | `/api/journal/scoreboard?mode=live\|sim&min_n=1\|5` | 🏆 **조건 체크 점수판** — 진입/청산 조건별 `익절(W)·손절(L)·순점수·승률·평균수익률·표본(N)` + 강점/주의 TOP |
 | GET | `/api/leaders/calendar?month=YYYY-MM&day=YYYY-MM-DD` | 📅 **자금흐름 캘린더** — 달력 칸마다 그날 1·2위 테마와 합산 거래대금(테마 고정 색) · `day` 를 주면 그날 섹터별 유입·대장~3등주까지 |
 | POST | `/api/leaders/snapshot` | 💾 오늘 스냅샷을 지금 저장 — `data/leaders/YYYY-MM.json` (자동은 평일 15:35). 기록만 하므로 실전 PIN 은 묻지 않고 앱 잠금(세션)만 따른다 |
 | POST | `/api/leaders/material` `{theme, action:keep\|skip\|clear}` | 테마 **재료 유지/제외** 토글 — 월 파일 `materials` 에 남아 재계산 후에도 유지 |

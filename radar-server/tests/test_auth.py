@@ -467,6 +467,13 @@ def test_auth_off_bypasses_everything():
         assert c.get("/api/load?mode=up3").status_code == 200
         assert 'id="cards"' in c.get("/").get_data(as_text=True)
         assert c.get("/api/auth/status").get_json()["enabled"] is False
+        # 잠금 OFF 에서는 🤖 자동매매 탭이 부르는 지문 목록도 401 이 아니어야 한다
+        # (401 을 받으면 화면이 잠금으로 돌아가 reload 를 반복한다 — 2026-12-15 수정)
+        r = c.get("/api/auth/webauthn/creds")
+        assert r.status_code == 200, r.status_code
+        assert r.get_json()["ok"] is True
+        assert c.get("/api/journal/calendar?mode=live").status_code == 200
+        assert c.get("/api/journal/scoreboard?mode=live").status_code == 200
     finally:
         os.environ["RADAR_AUTH"] = "off"
     print("  ✓ RADAR_AUTH=off 면 잠금 없이 그대로(테스트·비상용)")

@@ -33,6 +33,20 @@ os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="radar-leaders-test-")
 import leaders  # noqa: E402
 import server    # noqa: E402
 
+
+def _sw_ver(text):
+    """서비스 워커 캐시 키 버전(`radar-shell-v23` → 23) — 버전을 올릴 때마다 같이 고친다."""
+    import re as _re
+    m = _re.search(r"radar-shell-v(\d+)", str(text or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _app_ver(text):
+    """`APP_VERSION = "2026-12-15.3"` → (날짜, 회차) — 이 날짜·회차 이상인지만 본다."""
+    import re as _re
+    m = _re.search(r'APP_VERSION\s*=\s*"(\d{4}-\d{2}-\d{2})\.(\d+)"', str(text or ""))
+    return (m.group(1), int(m.group(2))) if m else ("", 0)
+
 CLIENT = server.app.test_client()
 TODAY = dt.datetime.now(leaders.KST).strftime("%Y-%m-%d")
 YDAY = (dt.datetime.now(leaders.KST) - dt.timedelta(days=1)).strftime("%Y-%m-%d")
@@ -645,10 +659,10 @@ def test_ui_calendar_followup_badge_and_chips():
     assert ".lcal .fu.up" in html and ".lcal .fu.down" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert '"radar-shell-v22"' in sw, sw[:160]
+    assert _sw_ver(sw) >= 23, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
-        assert 'APP_VERSION = "2026-12-15.2"' in f.read()
-    print("  ✓ 달력 '익일' 배지 · D+1·D+2·D+3 칩 · sw v22 · 2026-12-15.2")
+        assert _app_ver(open(os.path.join(ROOT, "monitor.py"), encoding="utf-8").read()) >= ("2026-12-15", 2)
+    print("  ✓ 달력 '익일' 배지 · D+1·D+2·D+3 칩 · sw v22+ · 2026-12-15.2")
 
 
 if __name__ == "__main__":

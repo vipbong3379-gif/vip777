@@ -47,6 +47,13 @@ import server  # noqa: E402
 import trader  # noqa: E402
 import ws_feed  # noqa: E402
 
+
+def _sw_ver(text):
+    """서비스 워커 캐시 키 버전(`radar-shell-v23` → 23) — 버전을 올릴 때마다 같이 고친다."""
+    import re as _re
+    m = _re.search(r"radar-shell-v(\d+)", str(text or ""))
+    return int(m.group(1)) if m else 0
+
 KST = engine.KST
 trader.AUTOLOOP = False
 trader.WS_AUTOSTART = False
@@ -405,7 +412,7 @@ def test_ui_has_pool_chips_and_no_fixed_100():
     assert "100종목" not in card, "감시 카드에 100종목 고정 문구가 남아 있다"
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as fh:
         sw = fh.read()
-    assert '"radar-shell-v22"' in sw, sw[:200]
+    assert _sw_ver(sw) >= 23, sw[:200]
     print("  ✓ 화면 — 감시 200/100 칩 · 시장 배분 칩 · sw v21")
 
 

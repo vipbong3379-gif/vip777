@@ -126,14 +126,17 @@ def test_tick_stop_loss_without_waiting():
     acts = trader._ws_try_buy(CODE)
     assert acts and acts["code"] == CODE, acts
     pos = trader.snapshot()["positions"][0]
-    assert pos["qty"] == 10 and pos["entry_price"] == pos["price"]
+    # ⚖️ 555 깊이 차등 사이징(1.5·1.0·0.7배)이 붙으므로 수량은 "금액×배율 // 현재가"
+    qty = pos["qty"]
+    assert qty == int(int(100000 * float(pos["size_mult"])) // 10000), pos
+    assert pos["entry_price"] == pos["price"]
 
     trader._ws_sync_held()
     trader._ws_on_tick(CODE, ws_tick(9400))                 # -6.0%
     sold = trader._ws_exit_pass(at(10, 0))
     assert len(sold) == 1 and "손절" in sold[0]["why"], sold
     snap = trader.snapshot()
-    assert snap["count"] == 0 and snap["today"]["realized"] == -6000
+    assert snap["count"] == 0 and snap["today"]["realized"] == -600 * qty, snap["today"]
     print("  ✓ 틱 -6% → 30초 폴링 없이 즉시 손절 · 실현손익 -6,000원")
 
 
@@ -141,6 +144,7 @@ def test_tick_rolling_exit():
     with_feed(fake_5_3=True, exit_mode="rolling")     # 📈 롤링 모드(기본은 +7% 고정 익절)
     trader._price_fn = lambda code, market=None: 10000
     assert trader._ws_try_buy(CODE) is not None
+    qty = trader.snapshot()["positions"][0]["qty"]
     trader._ws_sync_held()
     trader._ws_on_tick(CODE, ws_tick(10600))                # +6.0% → 롤링 시작
     assert trader._ws_exit_pass(at(10, 0)) == []
@@ -148,7 +152,7 @@ def test_tick_rolling_exit():
     trader._ws_on_tick(CODE, ws_tick(10400))                # 고점 대비 -2.0%p
     sold = trader._ws_exit_pass(at(10, 1))
     assert len(sold) == 1 and "롤링" in sold[0]["why"], sold
-    assert trader.snapshot()["today"]["realized"] == 4000
+    assert trader.snapshot()["today"]["realized"] == 400 * qty, trader.snapshot()["today"]
     print("  ✓ 틱 고점 +6.0% → +4.0% 롤링 익절 즉시 · +4,000원")
 
 
@@ -171,7 +175,7 @@ def test_minute_close_buys_ultra():
     snap = trader.snapshot()
     pos = snap["positions"][0]
     assert pos["code"] == CODE and pos["name"] == "삼성전자"
-    assert pos["qty"] == int(100000 // pos["entry_price"])
+    assert pos["qty"] == int(int(100000 * float(pos["size_mult"])) // pos["entry_price"]), pos
     feed = snap["scan_feed"]
     assert feed and feed[0]["result"] == "pass" and "실시간" in feed[0]["reason"], feed
     # 같은 종목은 다시 안 산다

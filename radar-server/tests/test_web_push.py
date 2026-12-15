@@ -41,6 +41,13 @@ import push  # noqa: E402
 import server  # noqa: E402
 import trader  # noqa: E402
 
+
+def _sw_ver(text):
+    """서비스 워커 캐시 키 버전(`radar-shell-v23` → 23) — 버전을 올릴 때마다 같이 고친다."""
+    import re as _re
+    m = _re.search(r"radar-shell-v(\d+)", str(text or ""))
+    return int(m.group(1)) if m else 0
+
 CLIENT = server.app.test_client()
 
 # RFC 8291 부록 A 시험값
@@ -398,7 +405,7 @@ def test_sw_push_handler():
         assert key in sw, key
     assert 'addEventListener("notificationclick"' in sw
     assert "openWindow" in sw
-    assert "radar-shell-v22" in sw
+    assert _sw_ver(sw) >= 23
     print("  ✓ sw.js — push → 확인 전까지 유지 알림 · 누르면 앱 열기")
 
 

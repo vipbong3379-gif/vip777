@@ -38,6 +38,20 @@ import engine      # noqa: E402
 import server      # noqa: E402
 import trader      # noqa: E402
 
+
+def _sw_ver(text):
+    """서비스 워커 캐시 키 버전(`radar-shell-v23` → 23) — 버전을 올릴 때마다 같이 고친다."""
+    import re as _re
+    m = _re.search(r"radar-shell-v(\d+)", str(text or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _app_ver(text):
+    """`APP_VERSION = "2026-12-15.3"` → (날짜, 회차) — 이 날짜·회차 이상인지만 본다."""
+    import re as _re
+    m = _re.search(r'APP_VERSION\s*=\s*"(\d{4}-\d{2}-\d{2})\.(\d+)"', str(text or ""))
+    return (m.group(1), int(m.group(2))) if m else ("", 0)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 KST = engine.KST
@@ -264,8 +278,8 @@ def test_ui_wiring_time_grid_and_pair_series():
 def test_versions_and_c12_amounts():
     sw = open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8").read()
     mon = open(os.path.join(ROOT, "monitor.py"), encoding="utf-8").read()
-    assert '"radar-shell-v22"' in sw
-    assert 'APP_VERSION = "2026-12-15.2"' in mon
+    assert _sw_ver(sw) >= 23
+    assert _app_ver(mon) >= ("2026-12-15", 2), _app_ver(mon)
 
     c12 = trader.PRESETS["c12"]
     assert c12["budget_per_stock"] == 400000, "1종목 기본 40만"
@@ -280,7 +294,7 @@ def test_versions_and_c12_amounts():
     assert "25만원 · 10↔5 15만원" not in st and "-3만원</b>이면 자동 OFF" not in st
     h = html()
     assert "5↔3 40만 · 10↔5 25만" in h and "일일 손실한도 <b>-6만</b>" in h
-    print("  ✓ (h) sw v22 · 2026-12-15.2 · C12 40만/25만/-6만(코드·잠금 문안·카드)")
+    print("  ✓ (h) sw v22+ · 2026-12-15.2 · C12 40만/25만/-6만(코드·잠금 문안·카드)")
 
 
 # ============================================================ g) 실제 JS 실행

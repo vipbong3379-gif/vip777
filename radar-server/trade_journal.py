@@ -1,0 +1,921 @@
+"""📅 매매 복기 캘린더 + 🏆 조건 체크 점수판 — 매수·청산 조건 스냅샷 기록.
+
+매수 체결 **직후** 그때의 조건을 `open` 으로 먼저 남기고(보유 중 서버가 재시작돼도
+매수 당시 스냅샷이 유실되지 않는다), 청산 체결 때 `closed` 로 갱신한다.
+저장은 **월별 JSON 한 파일**씩(`data/trade_journal/YYYY-MM.json`) — 512MB 서버에서
+메모리 부담이 0에 가깝고, 파일도 그 달 것만 읽는다.
+
+  · `mode` 는 `live`(실전) / `sim`(가상 · trader 의 `paper`) — 기본 화면은 실전만 집계.
+  · 🧾 매수(entry) 스냅샷: 종목·섹터·테마 / 짝·555 거리·배율·금액·수량 / 시간대·순위·등락 /
+    필터 통과(PC 상한선·일봉 바닥지지·장기5·1·0번팀·하팀) / 도미노 개수.
+  · 🧾 청산(exit) 스냅샷: 시각·가격·사유·손익·보유시간·MFE·MAE (+ 부분 체결 이벤트 전부).
+  · 🏆 점수판: `조건명 | 익절(W) | 손절(L) | 순점수(W-L) | 승률 | 평균수익률 | 표본(N)`.
+
+trader 는 이 모듈을 직접 부르지 않고 `_journal_entry`·`_journal_exit` 로 감싸 부른다
+(기록 실패가 매매를 절대 막지 않게). `trader`·`leaders` 는 **함수 안에서만** import 한다
+(순환 import 방지).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import glob
+import json
+import os
+import re
+import threading
+
+KST = dt.timezone(dt.timedelta(hours=9), "KST")
+
+# ============================================================ 저장소 (월별 JSON)
+_DATA_DIR = ""
+_lock = threading.RLock()
+_meta_fn = None                    # code -> {name, market, sector}
+_last_sync = 0.0
+SYNC_GAP_S = 60.0                  # trader 장부 → 복기 장부 보정은 1분에 한 번만
+
+
+def set_data_dir(path):
+    """서버가 자기 DATA_DIR 을 넘긴다(환경변수·기본 경로보다 우선)."""
+    global _DATA_DIR
+    _DATA_DIR = str(path or "")
+
+
+def set_meta_fn(fn):
+    """종목 코드 → {name, market, sector} 조회 훅(서버 종목정보 캐시). 없으면 이름만 쓴다."""
+    global _meta_fn
+    _meta_fn = fn
+
+
+def _data_dir():
+    if _DATA_DIR:
+        return _DATA_DIR
+    return os.environ.get("DATA_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "data")
+
+
+def journal_dir():
+    p = os.path.join(_data_dir(), "trade_journal")
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _month_path(month):
+    return os.path.join(journal_dir(), f"{month}.json")
+
+
+def _now():
+    return dt.datetime.now(KST)
+
+
+def _parse_ts(txt):
+    """`2026-12-15T09:12:33` · `2026-12-15 09:12:33` · epoch → KST datetime (실패하면 None)."""
+    if isinstance(txt, (int, float)) and txt > 0:
+        try:
+            return dt.datetime.fromtimestamp(float(txt), KST)
+        except (OverflowError, OSError, ValueError):
+            return None
+    s = str(txt or "").strip().replace(" ", "T")
+    if not s:
+        return None
+    try:
+        d = dt.datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    return d.replace(tzinfo=KST) if d.tzinfo is None else d.astimezone(KST)
+
+
+def _num(v):
+    try:
+        if v is None or v == "":
+            return None
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _r(v, nd=2):
+    return None if v is None else round(float(v), nd)
+
+
+# ================================================================ 분류 도우미
+DIST_LABELS = {"deep": "555 ≤-7% · 1.5x", "mid": "-7~-4.7% · 1.0x",
+               "shallow": ">-4.7% · 0.7x", "": "555 미상"}
+SESS_LABELS = {"pre": "프리장 08~09", "open": "장초반 09~10", "mid": "오전 10~12:30",
+               "pm": "오후 12:30~15:30", "after": "애프터 15:40~20", "": "시간 미상"}
+RANK_LABELS = {"top50": "거래대금 1~50위", "51-100": "51~100위",
+               "101-200": "101~200위", "": "순위 미상"}
+CHG_LABELS = {"<0%": "당일 마이너스", "0~3%": "당일 0~3%", "3%+": "당일 3%+", "": "등락 미상"}
+HOLD_LABELS = {"<30m": "30분 안", "30m~2h": "30분~2시간", "2h+": "2시간+",
+               "D+1": "D+1 청산", "": "미상"}
+REASON_LABELS = {"tp": "🎯 익절", "sl": "🛑 손절", "eod": "🌙 장마감 정리",
+                 "rolling": "📈 롤링 익절", "manual": "🚨 긴급 청산", "etc": "기타 청산"}
+FILTER_LABELS = {"pc_upper": "PC 상한선 +1", "day_support": "일봉 바닥지지",
+                 "long5_rev": "직하위 장기5 역배열", "team_rev": "1·0번팀 역배열",
+                 "sub_team_rev": "하팀 역배열"}
+PAIR_LABELS = {"3_1": "3↔1", "5_3": "5↔3", "10_5": "10↔5", "15_10": "15↔10",
+               "30_15": "30↔15", "60_30": "60↔30", "120_60": "120↔60"}
+
+# 점수판 그룹 — (dim, 그룹명)
+ENTRY_DIMS = (("pair", "짝선"), ("dist", "555 깊이"), ("sess", "시간대"),
+              ("rank", "순위"), ("chg", "당일 등락"), ("dom", "도미노"),
+              ("theme", "테마"))
+EXIT_DIMS = (("reason", "청산 사유"), ("hold", "보유 시간"))
+
+
+def dist_bucket(d):
+    """직하위 555선 거리(%) → 깊이 구간 — ≤-7 deep · -7~-4.7 mid · >-4.7 shallow."""
+    v = _num(d)
+    if v is None:
+        return ""
+    if v <= -7.0:
+        return "deep"
+    if v > -4.7:
+        return "shallow"
+    return "mid"
+
+
+def session_bucket(ts=None, sess=""):
+    """매수 시각 → 시간대 — pre 08~09 / open 09~10 / mid 10~12:30 / pm 12:30~15:30 / after 15:40~20."""
+    d = _parse_ts(ts)
+    if d is not None:
+        m = d.hour * 60 + d.minute
+        if m < 9 * 60:
+            return "pre"
+        if m < 10 * 60:
+            return "open"
+        if m < 12 * 60 + 30:
+            return "mid"
+        if m < 15 * 60 + 40:
+            return "pm"
+        return "after"
+    return {"pre": "pre", "reg": "pm", "after": "after"}.get(str(sess or ""), "")
+
+
+def rank_bucket(rank):
+    n = _num(rank)
+    if n is None or n <= 0:
+        return ""
+    if n <= 50:
+        return "top50"
+    if n <= 100:
+        return "51-100"
+    if n <= 200:
+        return "101-200"
+    return "101-200"
+
+
+def chg_bucket(chg):
+    v = _num(chg)
+    if v is None:
+        return ""
+    if v < 0:
+        return "<0%"
+    if v < 3:
+        return "0~3%"
+    return "3%+"
+
+
+def reason_key(why):
+    """청산 사유 문자열 → 코드 — tp · sl · eod · rolling · manual · etc."""
+    w = str(why or "")
+    if "긴급" in w:
+        return "manual"
+    if "롤링" in w:
+        return "rolling"
+    if "익절" in w:
+        return "tp"
+    if "손절" in w:
+        return "sl"
+    if "장마감" in w or "정리" in w:
+        return "eod"
+    return "etc"
+
+
+def hold_bucket(minutes, day_in="", day_out=""):
+    if day_in and day_out and str(day_out) > str(day_in):
+        return "D+1"
+    m = _num(minutes)
+    if m is None:
+        return ""
+    if m < 30:
+        return "<30m"
+    if m < 120:
+        return "30m~2h"
+    return "2h+"
+
+
+def pair_label(pair):
+    p = str(pair or "")
+    return PAIR_LABELS.get(p) or p.replace("_", "↔")
+
+
+# ============================================================== 월별 읽기/쓰기
+def _read_month(month):
+    p = _month_path(month)
+    try:
+        with open(p, encoding="utf-8") as f:
+            doc = json.load(f) or {}
+        if isinstance(doc, dict):
+            doc.setdefault("month", month)
+            doc.setdefault("trades", [])
+            doc.setdefault("version", 1)
+            if isinstance(doc.get("trades"), list):
+                return doc
+    except Exception:                          # noqa: BLE001
+        pass
+    return {"month": month, "trades": [], "version": 1}
+
+
+def _write_month(month, doc):
+    """임시 파일에 쓰고 `os.replace` — 쓰는 중에 죽어도 반쪽 JSON 이 남지 않는다."""
+    p = _month_path(month)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, p)
+    return p
+
+
+def _months():
+    out = []
+    for p in glob.glob(os.path.join(journal_dir(), "????-??.json")):
+        m = os.path.basename(p)[:7]
+        if re.fullmatch(r"\d{4}-\d{2}", m):
+            out.append(m)
+    return sorted(out)
+
+
+def _all_records(mode=None, month=None):
+    out = []
+    for m in ([month] if month else _months()):
+        for rec in _read_month(m).get("trades") or []:
+            if not isinstance(rec, dict):
+                continue
+            if mode and rec.get("mode") != mode:
+                continue
+            out.append(rec)
+    out.sort(key=lambda r: str((r.get("entry") or {}).get("at") or ""))
+    return out
+
+
+# =============================================================== 종목 메타 정보
+def _meta_of(code):
+    code = str(code or "")
+    info = {}
+    if _meta_fn is not None:
+        try:
+            info = _meta_fn(code) or {}
+        except Exception:                      # noqa: BLE001 — 기록이 매매를 막지 않는다
+            info = {}
+    return {"name": str(info.get("name") or ""),
+            "market": str(info.get("market") or ""),
+            "sector": str(info.get("sector") or "")}
+
+
+def _theme_of(name, sector=""):
+    """테마 — `leaders.theme_of`(THEME_STOCKS 사전 + 이름 힌트 + 업종) 재사용, 없으면 `기타/단독`."""
+    try:
+        import leaders                          # noqa: PLC0415 — 순환 import 를 피한다
+        t = leaders.theme_of(name, sector)
+        return "기타/단독" if (not t or t == "기타") else t
+    except Exception:                          # noqa: BLE001
+        return "기타/단독"
+
+
+def _filters_of(j, s):
+    """필터 통과 스냅샷 — `{키: {on: 적용 여부, pass: 통과 여부}}`."""
+    j = j or {}
+    s = s or {}
+    team = j.get("team") or {}
+    out = {}
+    try:
+        import engine                            # noqa: PLC0415
+        pc_on = bool(engine.pc1_enabled())
+    except Exception:                            # noqa: BLE001
+        pc_on = bool(s.get("use_pc1"))
+    out["pc_upper"] = {"on": pc_on, "pass": pc_on}
+    out["day_support"] = {"on": bool(s.get("require_daily_support", True)),
+                          "pass": j.get("daily_ok")}
+    out["long5_rev"] = {"on": bool(s.get("lower_long5_filter", True)),
+                        "pass": j.get("long5_ok")}
+    out["team_rev"] = {"on": bool(s.get("use_team_rev", False)),
+                       "pass": (bool(team.get("T1")) and bool(team.get("T0"))
+                                if team else None)}
+    out["sub_team_rev"] = {"on": bool(s.get("use_team_h_rev", False)),
+                           "pass": (bool(team.get("H")) if team else None)}
+    for v in out.values():
+        if v.get("pass") is not None:
+            v["pass"] = bool(v["pass"])
+    return out
+
+
+# ================================================================== 기록(쓰기)
+def record_entry(pos, cand=None, j=None, s=None, size=None, now=None):
+    """매수 체결 직후 `status:"open"` 으로 조건 스냅샷을 남긴다(중복은 무시).
+
+    `pos` 는 trader 보유 장부 한 건(`_new_pos` 결과), `j` 는 판정 요약(`trader.judge`),
+    `s` 는 자동매매 설정, `size` 는 ⚖️ 차등 사이징 정보(`size555_info`) — pos 에 이미
+    dist555·size_mult 가 있으므로 없으면 그 값을 쓴다.
+    """
+    if not isinstance(pos, dict) or not pos.get("code"):
+        return None
+    now = now or _now()
+    ts = str(pos.get("entry_at") or now.isoformat(timespec="seconds"))
+    day = ts[:10] or now.strftime("%Y-%m-%d")
+    code = str(pos.get("code"))
+    rid = f"{ts}|{code}"
+    size = size or {}
+    meta = _meta_of(code)
+    name = str(pos.get("name") or meta["name"] or code)
+    sector = meta["sector"]
+    theme = _theme_of(name, sector)
+    entry_px = _num(pos.get("entry_price"))
+    budget = _num(pos.get("budget"))
+    dist = _num(pos.get("dist555"))
+    if dist is None:
+        dist = _num(size.get("dist555"))
+    mult = _num(pos.get("size_mult"))
+    if mult is None:
+        mult = _num(size.get("mult"))
+    rec = {
+        "id": rid,
+        "mode": "live" if str(pos.get("mode") or "") == "live" else "sim",
+        "status": "open",
+        "source": "trader",
+        "code": code,
+        "name": name,
+        "market": str(pos.get("market") or meta["market"] or "KOSPI"),
+        "sector": sector,
+        "theme": theme,
+        "entry": {
+            "at": ts, "day": day,
+            "code": code, "name": name,
+            "market": str(pos.get("market") or meta["market"] or "KOSPI"),
+            "sector": sector, "theme": theme,
+            "pair": str(pos.get("pair") or ""),
+            "dist555": _r(dist), "dist555_bucket": dist_bucket(dist),
+            "size_mult": _r(mult, 3) if mult is not None else None,
+            "budget_krw": int(round(budget)) if budget else None,
+            "buy_price": _r(entry_px),
+            "qty": int(pos.get("qty") or 0),
+            "session": session_bucket(ts, pos.get("sess")),
+            "rank": _num((cand or {}).get("rank")),
+            "rank_bucket": rank_bucket((cand or {}).get("rank")),
+            "day_chg_pct": _r(_num((cand or {}).get("chg"))),
+            "day_chg_bucket": chg_bucket((cand or {}).get("chg")),
+            "filters": _filters_of(j, s),
+            "domino_cnt": int(pos.get("domino") or 0),
+            "exchange": str(pos.get("exchange") or ""),
+            "tfs": str(pos.get("tfs") or ""),
+        },
+        "exit": None,
+        "exits": [],
+    }
+    with _lock:
+        doc = _read_month(day[:7])
+        for r in doc["trades"]:
+            if r.get("id") == rid:
+                return None
+        doc["trades"].append(rec)
+        _write_month(day[:7], doc)
+    return rec
+
+
+def record_exit(pos, qty, price, why, pnl=None, now=None):
+    """청산 체결 → 그 매매 기록에 청산 이벤트를 더하고 집계(`exit`)를 다시 계산한다.
+
+    부분 체결이면 이벤트만 쌓이고 `status` 는 `open` 그대로(다음 청산 때 또 쌓인다).
+    매수 기록이 없으면(예: 예전 매매) 조용히 넘어간다 — 청산이 매매를 막지 않는다.
+    """
+    if not isinstance(pos, dict) or not pos.get("code"):
+        return None
+    now = now or _now()
+    ts = str(pos.get("entry_at") or "")
+    day = str(pos.get("entry_day") or (ts[:10] if ts else "")) or now.strftime("%Y-%m-%d")
+    rid = f"{ts}|{str(pos.get('code'))}"
+    ex_ts = now.isoformat(timespec="seconds")
+    with _lock:
+        doc = _read_month(day[:7])
+        rec = None
+        for r in doc["trades"]:
+            if r.get("id") == rid:
+                rec = r
+                break
+        if rec is None:
+            return None
+        entry = rec.get("entry") or {}
+        epx = _num(entry.get("buy_price"))
+        q = int(qty or 0)
+        px = _num(price)
+        pnl_pct = (round((px / epx - 1.0) * 100.0, 2)
+                   if (px and epx) else None)
+        if pnl_pct is None:
+            pnl_pct = _num(pos.get("ret_pct"))
+        hold = None
+        d_in, d_out = _parse_ts(entry.get("at")), _parse_ts(ex_ts)
+        if d_in and d_out:
+            hold = max(0, int(round((d_out - d_in).total_seconds() / 60.0)))
+        ev = {
+            "at": ex_ts, "day": ex_ts[:10], "qty": q, "price": _r(px),
+            "reason": str(why or "")[:120], "reason_key": reason_key(why),
+            "pnl_pct": _r(pnl_pct), "pnl_krw": (int(pnl) if pnl is not None
+                                                else (int(round((px - epx) * q)) if (px and epx) else None)),
+            "hold_min": hold,
+            "hold_bucket": hold_bucket(hold, entry.get("day"), ex_ts[:10]),
+            "mfe_pct": _r(_num(pos.get("peak_pct"))),
+            "mae_pct": _r(_num(pos.get("trough_pct"))),
+        }
+        exits = rec.get("exits") or []
+        if any(e.get("at") == ex_ts for e in exits):        # 같은 청산 이벤트 중복 방지
+            return rec
+        exits.append(ev)
+        rec["exits"] = exits
+        sold = sum(int(e.get("qty") or 0) for e in exits)
+        qty_in = int(entry.get("qty") or 0)
+        pcts = [(e.get("pnl_pct"), int(e.get("qty") or 0)) for e in exits
+                if e.get("pnl_pct") is not None and int(e.get("qty") or 0) > 0]
+        wsum = sum(int(q2) for _p, q2 in pcts)
+        avg_pct = (round(sum(float(p) * q2 for p, q2 in pcts) / wsum, 2) if wsum else None)
+        rec["exit"] = {
+            "at": ex_ts, "day": ex_ts[:10],
+            "price": _r(px), "qty": sold,
+            "reason": ev["reason"], "reason_key": ev["reason_key"],
+            "pnl_pct": avg_pct, "pnl_krw": sum(int(e.get("pnl_krw") or 0) for e in exits),
+            "hold_min": hold, "hold_bucket": ev["hold_bucket"],
+            "mfe_pct": max([e["mfe_pct"] for e in exits if e.get("mfe_pct") is not None] or [None]),
+            "mae_pct": min([e["mae_pct"] for e in exits if e.get("mae_pct") is not None] or [None]),
+            "partial": bool(qty_in and sold < qty_in),
+            "exit_dist555": None,            # 청산 시점 555 거리 — 봉이 없으면 비운다(복기 참고용)
+            "exit_team_rev": None,
+        }
+        rec["status"] = "closed" if (qty_in and sold >= qty_in) else "open"
+        _write_month(day[:7], doc)
+        return rec
+
+
+# ================================================== trader 장부 → 복기 보정(백필)
+def _best_record_index(doc, code, ts):
+    """같은 매수를 찾는다 — ① 초 단위(분까지) ② 같은 날 · 같은 코드.
+
+    매수 로그의 시각(`t`)은 기록 시점 벽시계, 장부의 `entry_at` 은 체결 시각이라
+    몇 초 어긋날 수 있다. 한 종목은 하루에 한 번만 사므로 ②까지 보면 겹치지 않는다.
+    """
+    code = str(code or "")
+    key = str(ts or "")
+    trades = doc.get("trades") or []
+    for i, r in enumerate(trades):
+        e = r.get("entry") or {}
+        if (str(e.get("at") or "")[:16], str(r.get("code"))) == (key[:16], code):
+            return i
+    day = key[:10]
+    if day:
+        for i, r in enumerate(trades):
+            e = r.get("entry") or {}
+            if str(r.get("code")) == code and str(e.get("day") or e.get("at") or "")[:10] == day:
+                return i
+    return -1
+
+
+def _from_log(buy, sell, meta, theme):
+    """trader 매수·청산 로그 → 복기 기록(초기 백필용 — 필터 스냅샷은 비어 있다)."""
+    day = str(buy.get("day") or "")
+    ts = f"{day}T{buy.get('t') or '00:00:00'}"
+    code = str(buy.get("code") or "")
+    name = str(buy.get("name") or meta.get("name") or code)
+    chg = _num(buy.get("chg"))
+    dist = _num(buy.get("dist555"))
+    mult = _num(buy.get("size_mult"))
+    rec = {
+        "id": f"{ts}|{code}", "mode": "live" if str(buy.get("mode")) == "live" else "sim",
+        "status": "open", "source": "backfill", "code": code, "name": name,
+        "market": meta.get("market") or "KOSPI", "sector": meta.get("sector") or "",
+        "theme": theme,
+        "entry": {
+            "at": ts, "day": day, "code": code, "name": name,
+            "market": meta.get("market") or "KOSPI", "sector": meta.get("sector") or "",
+            "theme": theme,
+            "pair": str(buy.get("pair") or ""),
+            "dist555": _r(dist), "dist555_bucket": dist_bucket(dist),
+            "size_mult": _r(mult, 3) if mult is not None else None,
+            "budget_krw": int(_num(buy.get("budget")) or 0) or None,
+            "buy_price": _r(_num(buy.get("price"))), "qty": int(buy.get("qty") or 0),
+            "session": session_bucket(ts), "rank": None, "rank_bucket": "",
+            "day_chg_pct": _r(chg), "day_chg_bucket": chg_bucket(chg),
+            "filters": {}, "domino_cnt": 0,
+            "exchange": str(buy.get("exchange") or ""), "tfs": str(buy.get("tfs") or ""),
+        },
+        "exit": None, "exits": [],
+    }
+    return rec
+
+
+def sync_from_trader(force=False):
+    """오늘 trader 장부(보유·로그)와 복기 장부를 맞춘다 — 중복 없이, 실패해도 조용히.
+
+    ① 로그의 매수 중 복기에 없는 것 → `source:"backfill"` 로 추가(오늘 하루)
+    ② 로그의 청산 중 아직 안 들어간 것 → 그 매매에 청산 이벤트로 추가
+    ③ 지금 보유 중인데 매수 로그가 지워진 것 → `open` 으로 추가
+    """
+    global _last_sync
+    import time                                     # noqa: PLC0415
+    if not force and (time.time() - _last_sync) < SYNC_GAP_S:
+        return {"ok": True, "skipped": True}
+    _last_sync = time.time()
+    try:
+        import trader                                 # noqa: PLC0415 — 순환 import 방지
+        st = trader._state()
+    except Exception:                                 # noqa: BLE001
+        return {"ok": False, "error": "trader 상태를 못 읽었어요"}
+    logs = [e for e in (st.get("log") or []) if isinstance(e, dict)]
+    today = _now().strftime("%Y-%m-%d")
+    added = updated = 0
+    with _lock:
+        buys = {}                                     # code -> [매수 로그 …] (청산 대기)
+        for e in logs:
+            side = str(e.get("side") or "")
+            code = str(e.get("code") or "")
+            if not code or side not in ("buy", "sell"):
+                continue
+            day = str(e.get("day") or "")
+            if not day or day > today:
+                continue
+            month = day[:7]
+            doc = _read_month(month)
+            if side == "buy":
+                ts = f"{day}T{e.get('t') or '00:00:00'}"
+                meta = _meta_of(code)
+                name = str(e.get("name") or meta.get("name") or code)
+                if _best_record_index(doc, code, ts) < 0:
+                    rec = _from_log(e, None, meta, _theme_of(name, meta.get("sector") or ""))
+                    doc["trades"].append(rec)
+                    _write_month(month, doc)
+                    added += 1
+                buys.setdefault(code, []).append(e)
+                continue
+            # sell — 같은 종목의 가장 오래된 미청산 매수와 짝짓는다
+            q = buys.get(code) or []
+            buy = q.pop(0) if q else None
+            if buy is None:
+                continue
+            ts = f"{str(buy.get('day'))[:10]}T{buy.get('t') or '00:00:00'}"
+            ex_ts = f"{day}T{e.get('t') or '00:00:00'}"
+            doc = _read_month(str(buy.get("day"))[:7])
+            idx = _best_record_index(doc, code, ts)
+            if idx < 0:
+                continue
+            rec = doc["trades"][idx]
+            if rec.get("status") == "closed":
+                continue                      # 이미 끝난 매매 — 같은 매도를 두 번 세지 않는다
+            if _same_exit(rec.get("exits") or [], ex_ts, e.get("qty"), e.get("price")):
+                continue
+            html_doc = doc
+            _apply_log_exit(html_doc["trades"][idx], e, buy, ex_ts)
+            _write_month(str(buy.get("day"))[:7], html_doc)
+            updated += 1
+        # ③ 지금 보유 — 매수 로그가 지워졌어도 기록은 남긴다
+        for p in st.get("positions") or []:
+            code = str(p.get("code") or "")
+            if not code:
+                continue
+            ts = str(p.get("entry_at") or "")
+            if not ts:
+                continue
+            day = ts[:10]
+            doc = _read_month(day[:7])
+            if _best_record_index(doc, code, ts) >= 0:
+                continue
+            meta = _meta_of(code)
+            fake_buy = {"day": day, "t": ts[11:19], "code": code,
+                        "name": p.get("name"), "qty": p.get("qty"),
+                        "price": p.get("entry_price"), "mode": p.get("mode"),
+                        "pair": p.get("pair"), "dist555": p.get("dist555"),
+                        "size_mult": p.get("size_mult"), "budget": p.get("budget"),
+                        "chg": None, "exchange": p.get("exchange"), "tfs": p.get("tfs")}
+            name = str(p.get("name") or meta.get("name") or code)
+            doc["trades"].append(_from_log(fake_buy, None, meta,
+                                           _theme_of(name, meta.get("sector") or "")))
+            doc["trades"][-1]["entry"]["session"] = session_bucket(ts, p.get("sess"))
+            doc["trades"][-1]["entry"]["domino_cnt"] = int(p.get("domino") or 0)
+            _write_month(day[:7], doc)
+            added += 1
+    return {"ok": True, "added": added, "updated": updated}
+
+
+def _same_exit(exits, ex_ts, qty, price):
+    """같은 청산을 이미 기록했나 — 시각(초)·같은 날 같은 수량·가격 둘 다 본다.
+
+    기록 시각과 체결 시각이 1초 어긋나는 경우가 있어(로그 `t` 는 벽시계) 둘을 같이 본다.
+    """
+    q = int(qty or 0)
+    px = _r(_num(price))
+    for e in exits:
+        if e.get("at") == ex_ts:
+            return True
+        if (str(e.get("day") or "") == str(ex_ts or "")[:10]
+                and int(e.get("qty") or 0) == q and _r(e.get("price")) == px):
+            return True
+    return False
+
+
+def _apply_log_exit(rec, sell, buy, ex_ts):
+    """로그 한 건(청산)으로 기록을 갱신한다 — 화면·점수판과 같은 집계 규칙."""
+    entry = rec.get("entry") or {}
+    epx = _num(entry.get("buy_price"))
+    px = _num(sell.get("price"))
+    q = int(sell.get("qty") or 0)
+    pnl = _num(sell.get("pnl"))
+    pnl_pct = _num(sell.get("ret"))
+    if pnl_pct is None and px and epx:
+        pnl_pct = round((px / epx - 1.0) * 100.0, 2)
+    d_in, d_out = _parse_ts(entry.get("at")), _parse_ts(ex_ts)
+    hold = (max(0, int(round((d_out - d_in).total_seconds() / 60.0)))
+            if (d_in and d_out) else None)
+    prev = rec.get("exits") or []
+    if _same_exit(prev, ex_ts, q, px):
+        return rec
+    prev.append({
+        "at": ex_ts, "day": ex_ts[:10], "qty": q, "price": _r(px),
+        "reason": str(sell.get("why") or "")[:120],
+        "reason_key": reason_key(sell.get("why")),
+        "pnl_pct": _r(pnl_pct),
+        "pnl_krw": int(pnl) if pnl is not None else None,
+        "hold_min": hold,
+        "hold_bucket": hold_bucket(hold, entry.get("day"), ex_ts[:10]),
+        "mfe_pct": None, "mae_pct": None,
+    })
+    rec["exits"] = prev
+    sold = sum(int(e.get("qty") or 0) for e in prev)
+    qty_in = int(entry.get("qty") or 0)
+    pcts = [(e.get("pnl_pct"), int(e.get("qty") or 0)) for e in prev
+            if e.get("pnl_pct") is not None and int(e.get("qty") or 0) > 0]
+    wsum = sum(q2 for _p, q2 in pcts)
+    last = prev[-1]
+    rec["exit"] = {
+        "at": last["at"], "day": last["day"], "price": last["price"], "qty": sold,
+        "reason": last["reason"], "reason_key": last["reason_key"],
+        "pnl_pct": (round(sum(float(p) * q2 for p, q2 in pcts) / wsum, 2) if wsum else None),
+        "pnl_krw": sum(int(e.get("pnl_krw") or 0) for e in prev),
+        "hold_min": last["hold_min"], "hold_bucket": last["hold_bucket"],
+        "mfe_pct": None, "mae_pct": None,
+        "partial": bool(qty_in and sold < qty_in),
+        "exit_dist555": None, "exit_team_rev": None,
+    }
+    rec["status"] = "closed" if (qty_in and sold >= qty_in) else "open"
+
+
+# ================================================================= 읽기(달력)
+def _cell_of(rec, mode):
+    """달력 칸 계산용 — 그 기록이 매수한 날·청산한 날의 칸에 들어간다."""
+    e = rec.get("entry") or {}
+    x = rec.get("exit") or {}
+    return e.get("day") or "", x.get("day") or ""
+
+
+def calendar(month=None, mode="live", day=None):
+    """월간 달력 — 칸마다 그날 매수 건수 · 익절/손절 · 실현 손익.
+
+    `day` 를 주면 그날 상세(매수·청산 카드)까지 함께 돌려준다.
+    """
+    mode = "sim" if str(mode or "").lower() in ("sim", "paper", "가상") else "live"
+    month = str(month or _now().strftime("%Y-%m"))[:7]
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        return {"ok": False, "error": "month 는 YYYY-MM 형식이에요"}
+    try:
+        sync_from_trader()
+    except Exception:                              # noqa: BLE001 — 화면은 기록만으로도 뜬다
+        pass
+    recs = _all_records(mode=mode, month=month)
+    days = {}
+    for rec in recs:
+        e = rec.get("entry") or {}
+        x = rec.get("exit") or {}
+        buy_day = str(e.get("day") or "")
+        if buy_day.startswith(month):
+            c = days.setdefault(buy_day, _blank_cell(buy_day))
+            c["buys"] += 1
+            if rec.get("status") != "closed":
+                c["open"] += 1
+            c.setdefault("names", []).append(str(rec.get("name") or ""))
+        if x and str(x.get("day") or "").startswith(month):
+            d2 = str(x.get("day"))
+            c = days.setdefault(d2, _blank_cell(d2))
+            c["sells"] += 1
+            pnl = _num(x.get("pnl_pct"))
+            if pnl is not None and pnl > 0:
+                c["w"] += 1
+            elif pnl is not None and pnl < 0:
+                c["l"] += 1
+            c["pnl_krw"] = int(c["pnl_krw"]) + int(_num(x.get("pnl_krw")) or 0)
+            c["pnl_sum"] = round(float(c["pnl_sum"]) + (pnl or 0.0), 2)
+            c["pnl_n"] = int(c["pnl_n"]) + (1 if pnl is not None else 0)
+    for c in days.values():
+        c["names"] = c["names"][:6]
+        c["pnl_avg"] = (round(c["pnl_sum"] / c["pnl_n"], 2) if c["pnl_n"] else None)
+        c.pop("pnl_sum", None)
+        c.pop("pnl_n", None)
+    y, m = int(month[:4]), int(month[5:7])
+    prev_m = "%04d-%02d" % ((y, m - 1) if m > 1 else (y - 1, 12))
+    next_m = "%04d-%02d" % ((y, m + 1) if m < 12 else (y + 1, 1))
+    out = {"ok": True, "month": month, "mode": mode, "days": days,
+           "prev": prev_m, "next": next_m,
+           "today": _now().strftime("%Y-%m-%d"),
+           "summary": _summary(recs), "total_open": sum(1 for r in recs if r.get("status") != "closed")}
+    other = "sim" if mode == "live" else "live"
+    n_other = len(_all_records(mode=other, month=month))
+    out["counts"] = {mode: len(recs), other: n_other}      # 화면 안내용(다른 모드에 기록이 있나)
+    if day:
+        out["day_detail"] = day_detail(day, mode=mode)
+    return out
+
+
+def _blank_cell(day):
+    return {"day": day, "buys": 0, "sells": 0, "w": 0, "l": 0, "open": 0,
+            "pnl_krw": 0, "pnl_avg": None, "pnl_sum": 0.0, "pnl_n": 0, "names": []}
+
+
+def day_detail(day, mode="live"):
+    """그날 매수했거나 청산한 매매 카드들 — 매수·청산 조건 스냅샷 포함."""
+    day = str(day or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return {"ok": False, "error": "day 는 YYYY-MM-DD 형식이에요"}
+    mode = "sim" if str(mode or "").lower() in ("sim", "paper", "가상") else "live"
+    try:
+        sync_from_trader()
+    except Exception:                              # noqa: BLE001
+        pass
+    recs = [r for r in _all_records(mode=mode, month=day[:7])
+            if str((r.get("entry") or {}).get("day")) == day
+            or str((r.get("exit") or {}).get("day")) == day]
+    if not recs:
+        return {"ok": False, "day": day, "error": "그날 기록이 없어요"}
+    for r in recs:
+        # 카드 안 조건 칩 — 점수판과 **같은 키·라벨**을 쓰도록 여기서 만들어 준다
+        r["chips"] = [{"key": f"{d}:{v}", "label": _label(d, v)}
+                      for d, v in _entry_keys(r)]
+        r["exit_chips"] = [{"key": f"{d}:{v}", "label": _label(d, v)}
+                           for d, v in _exit_keys(r) if r.get("status") == "closed"]
+    return {"ok": True, "day": day, "mode": mode, "trades": recs,
+            "summary": _summary(recs)}
+
+
+# =========================================================== 점수판(집계)
+def _summary(recs):
+    closed = [r for r in recs if r.get("status") == "closed" and (r.get("exit") or {})]
+    pcts = [_num((r.get("exit") or {}).get("pnl_pct")) for r in closed]
+    pcts = [p for p in pcts if p is not None]
+    w = sum(1 for p in pcts if p > 0)
+    l = sum(1 for p in pcts if p < 0)
+    return {
+        "trades": len(recs), "closed": len(closed),
+        "w": w, "l": l, "net": w - l,
+        "win_rate": round(w * 100.0 / (w + l), 1) if (w + l) else None,
+        "avg_pct": round(sum(pcts) / len(pcts), 2) if pcts else None,
+        "pnl_krw": sum(int(_num((r.get("exit") or {}).get("pnl_krw")) or 0) for r in closed),
+    }
+
+
+def _entry_keys(rec):
+    """기록 하나 → 진입 조건 (dim, value) 목록 — 점수판·카드 칩의 공통 기준."""
+    e = rec.get("entry") or {}
+    out = [("pair", str(e.get("pair") or ""))]
+    out.append(("dist", str(e.get("dist555_bucket") or "")))
+    out.append(("sess", str(e.get("session") or "")))
+    out.append(("rank", str(e.get("rank_bucket") or "")))
+    out.append(("chg", str(e.get("day_chg_bucket") or "")))
+    dom = int(e.get("domino_cnt") or 0)
+    for n in (1, 2, 3, 4):
+        if dom >= n:
+            out.append(("dom", f"{n}+"))
+    out.append(("theme", str(rec.get("theme") or "기타/단독")))
+    for k, f in (e.get("filters") or {}).items():
+        if isinstance(f, dict) and f.get("on") and f.get("pass") is True:
+            out.append(("filter", k))
+    return out
+
+
+def _exit_keys(rec):
+    x = rec.get("exit") or {}
+    return [("reason", str(x.get("reason_key") or "etc")),
+            ("hold", str(x.get("hold_bucket") or ""))]
+
+
+def _label(dim, val):
+    if dim == "pair":
+        return pair_label(val) if val else "짝 미상"
+    if dim == "dist":
+        return DIST_LABELS.get(val, val or "555 미상")
+    if dim == "sess":
+        return SESS_LABELS.get(val, val or "시간 미상")
+    if dim == "rank":
+        return RANK_LABELS.get(val, val or "순위 미상")
+    if dim == "chg":
+        return CHG_LABELS.get(val, val or "등락 미상")
+    if dim == "dom":
+        return f"도미노 {val}"
+    if dim == "filter":
+        return FILTER_LABELS.get(val, val)
+    if dim == "reason":
+        return REASON_LABELS.get(val, val or "기타")
+    if dim == "hold":
+        return HOLD_LABELS.get(val, val or "미상")
+    return val
+
+
+def _group(dim):
+    for d, label in ENTRY_DIMS:
+        if d == dim:
+            return label
+    if dim == "filter":
+        return "적용 필터"
+    for d, label in EXIT_DIMS:
+        if d == dim:
+            return label
+    return dim
+
+
+def _add(agg, dim, val, pnl):
+    key = f"{dim}:{val}"
+    row = agg.get(key)
+    if row is None:
+        row = agg[key] = {"key": key, "dim": dim, "value": val,
+                          "label": _label(dim, val), "group": _group(dim),
+                          "w": 0, "l": 0, "n": 0, "sum_pct": 0.0, "pnl_krw": 0}
+    row["n"] += 1
+    if pnl is None:
+        return
+    row["sum_pct"] += float(pnl)
+    if pnl > 0:
+        row["w"] += 1
+    elif pnl < 0:
+        row["l"] += 1
+
+
+def _finish(rows):
+    out = []
+    for row in rows:
+        n = row["n"]
+        out.append({
+            "key": row["key"], "dim": row["dim"], "value": row["value"],
+            "label": row["label"], "group": row["group"],
+            "w": row["w"], "l": row["l"], "n": n, "net": row["w"] - row["l"],
+            "win_rate": (round(row["w"] * 100.0 / (row["w"] + row["l"]), 1)
+                         if (row["w"] + row["l"]) else None),
+            "avg_pct": round(row["sum_pct"] / (row["w"] + row["l"]), 2)
+                       if (row["w"] + row["l"]) else None,
+            "pnl_krw": row["pnl_krw"],
+        })
+    order = {d: i for i, (d, _l) in enumerate(ENTRY_DIMS + (("filter", ""),) + EXIT_DIMS)}
+    out.sort(key=lambda r: (order.get(r["dim"], 99), -r["net"], -r["n"], r["label"]))
+    return out
+
+
+def scoreboard(mode="live", min_n=1, month=None):
+    """조건 체크 점수판 — 청산이 끝난 매매만 센다.
+
+    `조건명 | 익절(W) | 손절(L) | 순점수(W-L) | 승률(%) | 평균수익률(%) | 표본(N)`
+    `min_n` 으로 표본이 적은 조건을 걸러 볼 수 있다(화면 토글 `전체` / `5건 이상`).
+    """
+    mode = "sim" if str(mode or "").lower() in ("sim", "paper", "가상") else "live"
+    try:
+        min_n = max(1, int(min_n or 1))
+    except (TypeError, ValueError):
+        min_n = 1
+    try:
+        sync_from_trader()
+    except Exception:                              # noqa: BLE001
+        pass
+    recs = _all_records(mode=mode, month=month)
+    closed = [r for r in recs if r.get("status") == "closed" and (r.get("exit") or {})]
+    ent, ex = {}, {}
+    for rec in closed:
+        x = rec.get("exit") or {}
+        pnl = _num(x.get("pnl_pct"))
+        krw = int(_num(x.get("pnl_krw")) or 0)
+        for dim, val in _entry_keys(rec):
+            _add(ent, dim, val, pnl)
+            if krw:
+                row = ent[f"{dim}:{val}"]
+                row["pnl_krw"] += krw
+        for dim, val in _exit_keys(rec):
+            _add(ex, dim, val, pnl)
+            if krw:
+                row = ex[f"{dim}:{val}"]
+                row["pnl_krw"] += krw
+    entry_rows = [r for r in _finish(ent.values()) if r["n"] >= min_n]
+    exit_rows = [r for r in _finish(ex.values()) if r["n"] >= min_n]
+    ranked = [r for r in entry_rows if r["dim"] != "filter" and r["n"] >= 3 and r["net"] != 0]
+    top = sorted([r for r in ranked if r["net"] > 0],
+                 key=lambda r: (-r["net"], -r["n"]))[:3]
+    warn = sorted([r for r in ranked if r["net"] < 0],
+                  key=lambda r: (r["net"], -r["n"]))[:3]
+    return {"ok": True, "mode": mode, "min_n": min_n, "month": month,
+            "summary": _summary(recs), "entry": entry_rows, "exit": exit_rows,
+            "top": top, "warn": warn,
+            "note": "소표본 주의 — 관찰·복기 참고용입니다(손익은 수수료·세금 전)."}
+
+
+# ================================================================ 편의(테스트)
+def month_files():
+    """저장된 월별 파일 목록 — 테스트·점검용."""
+    return _months()

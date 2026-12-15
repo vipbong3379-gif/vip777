@@ -38,6 +38,7 @@ import leaders
 import monitor
 import push
 import strategy
+import trade_journal as journal
 import trader
 import ultra_bt
 
@@ -58,6 +59,7 @@ os.makedirs(DATA_DIR, exist_ok=True)
 auth.set_data_dir(DATA_DIR)          # 🔐 입장 잠금 상태 파일(data/auth.json) 위치
 leaders.set_data_dir(DATA_DIR)       # 👑 대장주 월별 기록(data/leaders/YYYY-MM.json)
 push.set_data_dir(DATA_DIR)          # 📲 웹 푸시 VAPID 키(data/vapid.json)·구독(data/push_subs.json)
+journal.set_data_dir(DATA_DIR)       # 📅 매매 복기 장부(data/trade_journal/YYYY-MM.json)
 leaders.set_client_factory(lambda: kiwoom_client())   # 호출 시점에 키움 클라이언트를 받는다
 DB_PATH = os.path.join(DATA_DIR, "scanner.db")
 UNIV_PATH = os.path.join(DATA_DIR, "universe.json")
@@ -2320,6 +2322,14 @@ def trader_candidates():
     u = get_universe()
     rows = [dict(s) for s in (u.get("stocks") or [])
             if str(s.get("tradable") or "tradable") in ("", "tradable")]
+    # 📅 매매 복기 — 거래대금 순위(1~200)를 후보에 붙여 둔다(조건 점수판의 "순위" 축)
+    def _tv(s):
+        try:
+            return float(s.get("tv") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    for i, r in enumerate(sorted(rows, key=lambda s: -_tv(s))[:UNIVERSE_N]):
+        r["rank"] = i + 1
     return trader.pick_pool(rows)
 
 
@@ -2330,6 +2340,32 @@ def _trader_busy():
 
 trader.setup(client_factory=kiwoom_client, candidates_fn=trader_candidates,
              busy_fn=_trader_busy)
+
+
+# ================================================================ 📅 매매 복기
+#  매수·청산 조건 스냅샷은 `trade_journal` 이 월별 JSON(`data/trade_journal/YYYY-MM.json`)으로
+#  남긴다. 여기서는 종목 메타(섹터=업종명)를 붙이는 훅과 조회 API 만 맡는다.
+_JOURNAL_META = {"ts": 0.0, "map": {}}
+
+
+def _journal_meta(code):
+    """종목 코드 → {name, market, sector} — 종목정보 파일을 10분에 한 번만 읽는다.
+
+    매수 체결 경로에서 불리므로 키움을 새로 부르지 않는다(디스크 캐시만).
+    """
+    now = time.time()
+    if (now - float(_JOURNAL_META.get("ts") or 0) > 600) or not _JOURNAL_META.get("map"):
+        try:
+            _JOURNAL_META["map"] = _read_json(STOCKMAP_PATH).get("stocks") or {}
+            _JOURNAL_META["ts"] = now
+        except Exception:                        # noqa: BLE001 — 메타가 없어도 기록은 된다
+            pass
+    info = (_JOURNAL_META.get("map") or {}).get(str(code)) or {}
+    return {"name": info.get("name") or "", "market": info.get("market") or "",
+            "sector": info.get("up") or ""}
+
+
+journal.set_meta_fn(_journal_meta)
 
 
 @app.get("/api/trader/status")
@@ -2608,6 +2644,42 @@ def api_leaders_morning():
     return jsonify(out), 200
 
 
+# =============================================================== 📅 매매 복기
+#  매수·청산 **조건 스냅샷**을 달력·점수판으로 보여 준다(기록은 자동매매 체결 경로에서 남는다).
+@app.get("/api/journal/calendar")
+def api_journal_calendar():
+    """📅 매매 복기 달력 — `month=YYYY-MM` · `mode=live|sim` · `day=YYYY-MM-DD`(그날 상세 포함).
+
+    달력 칸: 그날 **매수 건수** · 익절/손절 · 일 실현손익. 하루 상세: 매수·청산 조건 카드.
+    trader 보유·로그에만 있던 오늘 매매는 이때 한 번 맞춰 넣는다(중복 없이).
+    """
+    try:
+        out = journal.calendar(request.args.get("month"),
+                               request.args.get("mode") or "live",
+                               request.args.get("day"))
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("journal calendar 실패: %s", e)
+        return jsonify(ok=False, error=f"복기 달력을 읽지 못했어요: {str(e)[:160]}"), 200
+    return jsonify(out), (200 if out.get("ok") else 400)
+
+
+@app.get("/api/journal/scoreboard")
+def api_journal_scoreboard():
+    """🏆 조건별 체크 점수판 — `mode=live|sim` · `min_n`(전체 1 / 5건 이상 5) · `month`(선택).
+
+    `조건명 | 익절(W) | 손절(L) | 순점수(W-L) | 승률(%) | 평균수익률(%) | 표본(N)` +
+    강점 TOP(entry.top)·주의 TOP(entry.warn). **소표본은 참고만** 하도록 N 을 항상 함께 준다.
+    """
+    try:
+        out = journal.scoreboard(request.args.get("mode") or "live",
+                                 request.args.get("min_n") or 1,
+                                 request.args.get("month"))
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("journal scoreboard 실패: %s", e)
+        return jsonify(ok=False, error=f"점수판을 못 만들었어요: {str(e)[:160]}"), 200
+    return jsonify(out), 200
+
+
 # ================================================================= 🔐 입장 잠금 (비밀번호 + 지문)
 #  잠금이 켜져 있으면(기본값) 세션 쿠키가 없는 /api/* 는 모두 401 이다.
 #  잠금 화면에서는 앱 HTML·계좌 잔고·종목 목록이 응답에 전혀 담기지 않는다.
@@ -2824,7 +2896,12 @@ def api_wa_register_finish():
 
 @app.get("/api/auth/webauthn/creds")
 def api_wa_creds():
-    if not _sess():
+    """등록된 지문 목록 — 잠금이 켜져 있으면 세션 필수, **꺼져 있으면 읽기만 허용**.
+
+    잠금 OFF(로컬 점검·비상용)에서도 🤖 자동매매 탭이 401 을 받고 잠금 화면으로
+    되돌아가 reload 를 반복하지 않도록 한다(목록은 비밀번호·공개키가 아니다).
+    """
+    if auth.enabled() and not _sess():
         return jsonify(ok=False, code="unauthorized", error="다시 열어 주세요"), 401
     return jsonify(ok=True, creds=auth.cred_list(), https=_is_https(), rp_id=_req_rp_id())
 

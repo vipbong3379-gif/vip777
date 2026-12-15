@@ -683,6 +683,90 @@
   /* ---------- 🤖 자동매매 ---------- */
   .thead{margin:14px 0 10px}
   @media (min-width:680px){ #traderView{max-width:640px; margin:0 auto} }
+
+  /* ---------- 📅 매매 복기 ---------- */
+  .jbar{display:flex; gap:6px; align-items:center; margin:10px 0 9px; flex-wrap:wrap}
+  .jsum{display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin:0 0 10px}
+  .jsum .k{background:var(--panel); border:1px solid var(--line); border-radius:11px;
+    padding:7px 8px; min-width:0}
+  .jsum .k b{display:block; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:14px;
+    font-weight:800; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .jsum .k b.up{color:var(--up)} .jsum .k b.down{color:var(--down)}
+  .jsum .k span{display:block; font-size:9px; color:var(--muted); margin-top:1px}
+  .jcal{display:grid; grid-template-columns:repeat(7,1fr); gap:3px}
+  .jcal .wd{text-align:center; font-size:9.5px; font-weight:800; color:var(--dim); padding:1px 0 2px}
+  .jcal .cell{min-height:56px; border:1px solid var(--line); border-radius:8px; padding:3px 2px;
+    background:var(--panel); overflow:hidden}
+  .jcal .cell.out{opacity:.22}
+  .jcal .cell.has{cursor:pointer}
+  .jcal .cell.has:active{background:var(--panel2)}
+  .jcal .cell.today{box-shadow:inset 0 0 0 1.5px var(--accent)}
+  .jcal .cell.sel{box-shadow:inset 0 0 0 1.5px var(--ok); background:var(--panel2)}
+  .jcal .d{font-family:"JetBrains Mono",ui-monospace,monospace; font-size:9.5px; font-weight:700;
+    color:var(--muted); text-align:center; margin-bottom:1px}
+  .jcal .jb{display:block; font-size:7.5px; line-height:1.35; font-weight:900; text-align:center;
+    border-radius:3px; padding:0 1px; margin-top:1px; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; color:var(--accent); background:var(--accent-soft); letter-spacing:-.03em}
+  .jcal .jb.w{color:var(--up); background:rgba(239,68,68,.14)}
+  .jcal .jb.l{color:var(--down); background:rgba(59,130,246,.16)}
+  .jcal .jp{display:block; font-size:7.5px; line-height:1.35; font-weight:900; text-align:center;
+    font-family:"JetBrains Mono",ui-monospace,monospace; margin-top:1px; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; letter-spacing:-.04em}
+  .jcal .jp.up{color:var(--up)} .jcal .jp.down{color:var(--down)} .jcal .jp.dim{color:var(--dim)}
+  .jlegend{font-size:9.5px; color:var(--dim); margin-top:8px; line-height:1.45}
+  .jlegend b{color:var(--muted)}
+  .jlegend .jw{color:var(--up); font-weight:800} .jlegend .jl{color:var(--down); font-weight:800}
+  .jdayhead{font-size:11px; color:var(--muted); font-weight:800; margin:2px 0 7px}
+  .jdayhead b{color:var(--text); font-family:"JetBrains Mono",ui-monospace,monospace; font-size:12.5px}
+  .jtrade{border:1px solid var(--line); border-radius:12px; background:var(--panel);
+    padding:9px 10px; margin:0 0 8px; cursor:pointer}
+  .jtrade:active{background:var(--panel2)}
+  .jtrade .jh{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap}
+  .jtrade .nm{font-weight:900; font-size:13.5px; letter-spacing:-.02em}
+  .jtrade .mk{font-size:9px; color:var(--dim); border:1px solid var(--line2); border-radius:4px;
+    padding:0 3px; white-space:nowrap}
+  .jtrade .ret{margin-left:auto; font-family:"JetBrains Mono",ui-monospace,monospace;
+    font-weight:900; font-size:14px; white-space:nowrap}
+  .jtrade .ret.up{color:var(--up)} .jtrade .ret.down{color:var(--down)} .jtrade .ret.flat{color:var(--muted)}
+  .jtrade .ln{font-size:10.5px; color:var(--muted); margin-top:3px; line-height:1.45}
+  .jtrade .ln b{color:var(--text); font-weight:800; font-family:"JetBrains Mono",ui-monospace,monospace}
+  .jtrade .ln .w{color:var(--up)} .jtrade .ln .l{color:var(--down)}
+  .jchips{display:flex; gap:4px; flex-wrap:wrap; margin-top:7px}
+  .jc{font-size:9.5px; font-weight:800; padding:1px 5px; border-radius:6px;
+    border:1px solid var(--line2); color:var(--muted); white-space:nowrap;
+    font-family:"JetBrains Mono",ui-monospace,monospace}
+  .jc.good{color:var(--ok); border-color:rgba(46,230,168,.45); background:rgba(46,230,168,.10)}
+  .jc.bad{color:var(--down); border-color:rgba(59,130,246,.45); background:rgba(59,130,246,.10)}
+  .jgrp{font-size:10px; font-weight:900; color:var(--accent); margin:11px 0 3px; letter-spacing:-.02em}
+  .jacc{border-top:1px solid var(--line); margin-top:6px}
+  .jacc summary{cursor:pointer; list-style:none; padding:7px 0 5px; font-size:11px;
+    font-weight:900; color:var(--muted); display:flex; align-items:baseline; gap:5px}
+  .jacc summary::-webkit-details-marker{display:none}
+  .jacc summary::before{content:"▸"; font-size:9px; color:var(--dim); transition:transform .15s}
+  .jacc[open] summary::before{content:"▾"}
+  .jacc summary .n{font-family:"JetBrains Mono",ui-monospace,monospace; font-size:9px;
+    font-weight:700; color:var(--dim)}
+  .jacc summary .jtag{margin-left:auto; font-family:"JetBrains Mono",ui-monospace,monospace;
+    font-size:9px; font-weight:900; padding:1px 5px; border-radius:5px; white-space:nowrap}
+  .jacc summary .jtag.good{color:var(--ok); background:rgba(46,230,168,.12)}
+  .jacc summary .jtag.bad{color:var(--down); background:rgba(59,130,246,.12)}
+  .jrow{padding:5px 0; border-top:1px solid var(--line)}
+  .jrow .h{display:flex; align-items:baseline; gap:6px}
+  .jrow .lb{flex:1 1 auto; min-width:0; font-weight:800; font-size:11.5px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .jrow .net{flex:0 0 auto; font-family:"JetBrains Mono",ui-monospace,monospace;
+    font-size:11.5px; font-weight:900; white-space:nowrap}
+  .jrow .net.good{color:var(--ok)} .jrow .net.bad{color:var(--down)} .jrow .net.dim{color:var(--muted)}
+  .jrow .s{font-size:9.5px; color:var(--muted); margin-top:2px;
+    font-family:"JetBrains Mono",ui-monospace,monospace; letter-spacing:-.02em}
+  .jrow .s .w{color:var(--up); font-weight:800} .jrow .s .l{color:var(--down); font-weight:800}
+  .jtop{display:flex; gap:5px; flex-wrap:wrap; margin:3px 0 2px}
+  .jtop .b{font-size:10px; font-weight:900; padding:2px 7px; border-radius:7px;
+    font-family:"JetBrains Mono",ui-monospace,monospace; white-space:nowrap}
+  .jtop .b.good{color:var(--ok); background:rgba(46,230,168,.12); border:1px solid rgba(46,230,168,.40)}
+  .jtop .b.bad{color:var(--down); background:rgba(59,130,246,.12); border:1px solid rgba(59,130,246,.40)}
+  .jnote{font-size:9.5px; color:var(--dim); margin-top:9px; line-height:1.45}
+  .jempty{font-size:11.5px; color:var(--muted); padding:10px 0}
   /* ---------- 🔒 보안 및 지문 ---------- */
   .lockbtn{margin-left:auto; flex:0 0 auto; width:44px; height:44px; border-radius:14px;
     border:1px solid var(--line2); background:var(--panel2); color:var(--text);
@@ -1347,6 +1431,12 @@
   </div>
 
   <div id="traderView" hidden>
+    <!-- 📡 실시간 제어 ↔ 📅 매매 복기 — 상단 5개 메인 탭 폭은 그대로 두고 안에서 나눈다 -->
+    <div class="lsub" id="tradersub">
+      <button data-tsub="live" aria-pressed="true">📡 실시간 제어</button>
+      <button data-tsub="journal" aria-pressed="false">📅 매매 복기</button>
+    </div>
+    <div id="tLivePane">
     <div class="thead">
       <div class="t">🤖 자동매매</div>
       <div class="hint" id="thint">⚡ <b>C12+ 안전픽</b> 기준으로 자동매매합니다 — 조건이 맞으면 1종목씩 사고, 손절·익절·장마감 정리를 서버가 지켜요. 기본은 <b>OFF</b>·시작은 언제나 <b>🧪 가상</b>입니다.<br>
@@ -1692,6 +1782,47 @@
     </div>
     <button class="rbtn ghost" id="treset" type="button">🧪 가상 계좌 초기화</button>
     <div class="errbox" id="terr"></div>
+    </div><!-- /tLivePane -->
+
+    <!-- ================= 📅 매매 복기 =================
+         매수·청산 때의 조건 스냅샷을 날짜별로 되짚고, 조건별 성적(점수판)을 본다. -->
+    <div id="tJournalPane" hidden>
+      <div class="thead" style="margin-top:2px">
+        <div class="t">📅 매매 복기</div>
+        <div class="hint">매수·청산 순간의 <b>조건을 그대로 저장</b>해 두고 날짜별로 되짚어 봅니다.<br>
+          아래 <b>🏆 조건별 체크 점수판</b>에 조건마다 익절·손절이 쌓여요 — 표본이 적으면 참고만 하세요.</div>
+      </div>
+      <div class="jbar">
+        <div class="lfilter" id="jmode">
+          <button type="button" data-jmode="live" aria-pressed="true">💰 실전</button>
+          <button type="button" data-jmode="sim" aria-pressed="false">🧪 가상</button>
+        </div>
+        <div class="lfilter" id="jmin">
+          <button type="button" data-jmin="1" aria-pressed="true">전체</button>
+          <button type="button" data-jmin="5" aria-pressed="false">5건 이상</button>
+        </div>
+      </div>
+      <div class="jsum" id="jsum"></div>
+      <div class="jempty" id="jhint" hidden></div>
+      <div class="tcard">
+        <div class="lcalhead">
+          <button id="jcalprev" type="button" aria-label="이전 달">◀</button>
+          <b id="jcalmonth">—</b>
+          <button id="jcalnext" type="button" aria-label="다음 달">▶</button>
+        </div>
+        <div class="jcal" id="jcalgrid"></div>
+        <div class="jlegend">칸 = 그날 <b>매수 건수</b> · <span class="jw">익절</span> / <span class="jl">손절</span> · 맨 아래 = 그날 실현 손익</div>
+      </div>
+      <div id="jday"></div>
+      <div class="tcard" id="jsbcard">
+        <div class="ct">🏆 조건별 체크 점수판 <span class="dim" id="jsbnote"></span></div>
+        <div class="thint" style="margin-top:0">청산이 끝난 매매만 셉니다 — <b>익절(W)</b> · <b>손절(L)</b> · <b>순점수(W-L)</b> · 승률 · 평균수익률 · <b>표본(N)</b></div>
+        <div id="jsbtop"></div>
+        <div id="jsbentry"></div>
+        <div id="jsbexit"></div>
+        <div class="jnote" id="jsbmsg">⚠️ 소표본 주의 — 관찰·복기 참고용입니다(수수료·세금 전). 투자 판단의 책임은 본인에게 있습니다.</div>
+      </div>
+    </div><!-- /tJournalPane -->
   </div>
 
   <div id="leadersView" hidden>
@@ -2711,7 +2842,7 @@
     $("leadersView").hidden = (S.view !== "leaders");
     if (S.view === "watch") renderWatch();
     if (S.view === "bt") { if (!B.days.length) loadDays(); resumeBt(); renderBtResult(); }
-    if (S.view === "trader"){ tAudioUnlock(); tEnter(); } else tLeave();
+    if (S.view === "trader"){ tAudioUnlock(); tEnter(); jSetSub(J.sub, false); } else tLeave();
     if (S.view === "leaders") lEnter(); else lStopTimer();
   }
 
@@ -6739,6 +6870,262 @@
     } else if (freshSell) tChime("sell");
   }
 
+  /* ================= 📅 매매 복기 =================
+     서버(trade_journal)가 매수·청산 때 남긴 **조건 스냅샷**을 날짜별로 보여 주고,
+     청산이 끝난 매매를 조건별로 W/L 집계한 🏆 점수판을 그린다. 표본(N)은 항상 같이 보여 준다. */
+  var J = {sub: "live", mode: "live", month: "", day: "", cal: null, dd: null, sb: null,
+           minN: 1, look: {}, busyCal: false, busySb: false};
+  try { if (sessionStorage.getItem("tsub") === "journal") J.sub = "journal"; } catch(e){}
+  var JWD = ["일", "월", "화", "수", "목", "금", "토"];
+
+  function jMonthNow(){
+    var d = new Date();
+    return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+  }
+  function jKrw(v){
+    if (v === null || v === undefined || isNaN(v)) return "—";
+    var n = Number(v);
+    return (n > 0 ? "+" : "") + num(n, 0) + "원";
+  }
+  function jHm(iso){ return String(iso || "").slice(11, 16); }
+  function jCls(v){ return (v == null || isNaN(v)) ? "flat" : (v > 0 ? "up" : (v < 0 ? "down" : "flat")); }
+  function jNet(n){ return (n > 0 ? "+" : "") + n; }
+
+  /* 서브탭 — 📡 실시간 제어 ↔ 📅 매매 복기 */
+  function jSetSub(v, save){
+    J.sub = (v === "journal") ? "journal" : "live";
+    if (save !== false){ try { sessionStorage.setItem("tsub", J.sub); } catch(e){} }
+    var bar = $("tradersub");
+    if (bar){
+      var bs = bar.querySelectorAll("button[data-tsub]");
+      for (var i = 0; i < bs.length; i++)
+        bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-tsub") === J.sub ? "true" : "false");
+    }
+    if ($("tLivePane")) $("tLivePane").hidden = (J.sub !== "live");
+    if ($("tJournalPane")) $("tJournalPane").hidden = (J.sub !== "journal");
+    if (J.sub === "journal") jEnter();
+  }
+
+  function jChips(box, attr, val){
+    if (!box) return;
+    var bs = box.querySelectorAll("button[" + attr + "]");
+    for (var i = 0; i < bs.length; i++)
+      bs[i].setAttribute("aria-pressed", bs[i].getAttribute(attr) === String(val) ? "true" : "false");
+  }
+
+  function jEnter(){
+    if (!J.month) J.month = jMonthNow();
+    if (!J.cal) jLoadCal();
+    else { jRenderCal(); jRenderSum(); jRenderDay(); }
+    if (!J.sb) jLoadSb();
+  }
+
+  function jLoadCal(){
+    if (J.busyCal) return;
+    J.busyCal = true;
+    var q = "journal/calendar?month=" + encodeURIComponent(J.month) + "&mode=" + J.mode +
+            (J.day ? "&day=" + encodeURIComponent(J.day) : "");
+    api("GET", q).then(function(d){
+      J.busyCal = false;
+      if (!d || !d.ok){
+        $("jcalgrid").innerHTML = '<div class="note">' + esc((d && d.error) || "복기 달력을 못 읽었어요") + '</div>';
+        return;
+      }
+      J.cal = d;
+      if (d.day_detail && d.day_detail.ok) J.dd = d.day_detail;
+      jRenderCal(); jRenderSum(); jRenderDay();
+    }).catch(function(e){
+      J.busyCal = false;
+      $("jcalgrid").innerHTML = '<div class="note">' + esc(e && e.message ? e.message : e) + '</div>';
+    });
+  }
+
+  /* 이 달 요약 — 청산·익절·손절·평균 + 순점수·실현손익 */
+  function jRenderSum(){
+    var box = $("jsum");
+    if (!box || !J.cal) return;
+    var s = J.cal.summary || {};
+    var h = '<div class="k"><b>' + num(s.closed || 0) + '</b><span>청산 매매</span></div>';
+    h += '<div class="k"><b class="up">' + num(s.w || 0) + '</b><span>익절</span></div>';
+    h += '<div class="k"><b class="down">' + num(s.l || 0) + '</b><span>손절</span></div>';
+    h += '<div class="k"><b class="' + jCls(s.avg_pct) + '">' + (s.avg_pct == null ? "—" : pctTxt(s.avg_pct)) +
+         '</b><span>평균 수익률</span></div>';
+    box.innerHTML = h;
+    /* 이 모드엔 기록이 없는데 다른 모드엔 있을 때만 안내 — 조용할 때는 숨긴다 */
+    var hint = $("jhint");
+    if (hint){
+      var cn = J.cal.counts || {};
+      var other = (J.mode === "live") ? "sim" : "live";
+      var otherName = (other === "sim") ? "🧪 가상" : "💰 실전";
+      if (!cn[J.mode] && cn[other]){
+        hint.hidden = false;
+        hint.innerHTML = otherName + " 매매 기록이 " + num(cn[other]) + "건 있어요 — 위 " + otherName + " 을 누르면 보입니다.";
+      } else { hint.hidden = true; hint.innerHTML = ""; }
+    }
+  }
+
+  function jRenderCal(){
+    var d = J.cal;
+    if (!d) return;
+    $("jcalmonth").textContent = d.month;
+    var y = +d.month.slice(0, 4), m = +d.month.slice(5, 7);
+    var first = new Date(y, m - 1, 1).getDay();
+    var last = new Date(y, m, 0).getDate();
+    var h = "";
+    JWD.forEach(function(w){ h += '<div class="wd">' + w + '</div>'; });
+    for (var i = 0; i < first; i++) h += '<div class="cell out"></div>';
+    for (var dd = 1; dd <= last; dd++){
+      var key = d.month + "-" + ("0" + dd).slice(-2);
+      var c = (d.days || {})[key];
+      h += '<div class="cell' + (c ? " has" : "") + (key === d.today ? " today" : "") +
+        (key === J.day ? " sel" : "") + '" data-jday="' + (c ? key : "") + '">';
+      h += '<div class="d">' + dd + '</div>';
+      if (c){
+        if (c.buys) h += '<span class="jb">매' + c.buys + '</span>';
+        if (c.w || c.l)
+          h += '<span class="jb ' + (c.w >= c.l ? "w" : "l") + '">' +
+            (c.w ? "익" + c.w : "") + (c.w && c.l ? "·" : "") + (c.l ? "손" + c.l : "") + '</span>';
+        if (c.pnl_avg !== null && c.pnl_avg !== undefined)
+          h += '<span class="jp ' + jCls(c.pnl_avg) + '">' + pctTxt(c.pnl_avg, 1) + '</span>';
+        else if (c.open) h += '<span class="jp dim">보유 ' + c.open + '</span>';
+      }
+      h += '</div>';
+    }
+    $("jcalgrid").innerHTML = h;
+  }
+
+  /* 날짜 누름 — 그날 매수·청산 카드 */
+  function jSelectDay(key){
+    J.day = key || "";
+    J.dd = null;
+    if (!J.day){ jRenderDay(); jRenderCal(); return; }
+    jRenderCal();
+    var q = "journal/calendar?month=" + encodeURIComponent(J.month) + "&mode=" + J.mode +
+            "&day=" + encodeURIComponent(J.day);
+    api("GET", q).then(function(d){
+      if (d && d.ok && d.day_detail && d.day_detail.ok) J.dd = d.day_detail;
+      jRenderDay();
+    }).catch(function(){ jRenderDay(); });
+  }
+
+  function jChipHTML(c){
+    var lk = J.look && J.look[c.key];
+    var cls = "";
+    if (lk && lk.n >= 2) cls = (lk.net > 0 ? " good" : (lk.net < 0 ? " bad" : ""));
+    return '<span class="jc' + cls + '" title="' +
+      esc((lk ? ("익절 " + lk.w + " · 손절 " + lk.l + " · 표본 " + lk.n) : "표본 없음")) +
+      '">' + esc(c.label) + '</span>';
+  }
+
+  function jRenderDay(){
+    var box = $("jday");
+    if (!box) return;
+    if (!J.dd || !J.dd.day){ box.innerHTML = ""; return; }
+    var d = J.dd;
+    var h = '<div class="jdayhead"><b>' + esc(d.day) + '</b> (' + weekdayLabel(d.day) + ') 매매 ' +
+            (d.trades || []).length + '건</div>';
+    (d.trades || []).forEach(function(t){
+      var e = t.entry || {}, x = t.exit || {};
+      var closed = (t.status === "closed") && x && x.pnl_pct !== null && x.pnl_pct !== undefined;
+      h += '<div class="jtrade" data-code="' + esc(t.code) + '" data-market="' + esc(t.market) +
+           '" data-tfs="' + esc(e.pair || "") + '">';
+      h += '<div class="jh"><span class="nm">' + esc(t.name) + '</span>';
+      if (t.market) h += '<span class="mk">' + esc(t.market === "KOSDAQ" ? "코스닥" : "코스피") + '</span>';
+      if (t.sector) h += '<span class="mk">' + esc(t.sector) + '</span>';
+      h += closed
+        ? '<span class="ret ' + jCls(x.pnl_pct) + '">' + pctTxt(x.pnl_pct) + '</span>'
+        : '<span class="ret flat">보유 중</span>';
+      h += '</div>';
+      h += '<div class="ln">▲ 매수 <b>' + esc(jHm(e.at)) + '</b> · <b>' + num(e.buy_price, 0) + '원</b> · ' +
+           num(e.qty) + '주' + (e.budget_krw ? ' · ' + num(e.budget_krw, 0) + '원' : '') + '</div>';
+      if (closed && x.reason)
+        h += '<div class="ln">▼ 청산 <b>' + esc(jHm(x.at)) + '</b> · ' + esc(x.reason) +
+             ' · <span class="' + jCls(x.pnl_pct) + '">' + pctTxt(x.pnl_pct) + ' (' + jKrw(x.pnl_krw) + ')</span>' +
+             (x.hold_min !== null && x.hold_min !== undefined ? ' · ' + num(x.hold_min) + '분' : '') + '</div>';
+      if (closed && (x.mfe_pct != null || x.mae_pct != null))
+        h += '<div class="ln">보유 중 최고 <b>' + (x.mfe_pct == null ? "—" : pctTxt(x.mfe_pct)) +
+             '</b> · 최저 <b>' + (x.mae_pct == null ? "—" : pctTxt(x.mae_pct)) + '</b></div>';
+      var chips = t.chips || [];
+      if (chips.length) h += '<div class="jchips">' + chips.map(jChipHTML).join("") + '</div>';
+      h += '</div>';
+    });
+    box.innerHTML = h;
+  }
+
+  function jLoadSb(){
+    if (J.busySb) return;
+    J.busySb = true;
+    api("GET", "journal/scoreboard?mode=" + J.mode + "&min_n=" + J.minN).then(function(d){
+      J.busySb = false;
+      if (!d || !d.ok){
+        $("jsbentry").innerHTML = '<div class="note">' + esc((d && d.error) || "점수판을 못 읽었어요") + '</div>';
+        return;
+      }
+      J.sb = d;
+      J.look = {};
+      (d.entry || []).forEach(function(r){ J.look[r.key] = r; });
+      jRenderSb();
+      jRenderDay();                     /* 카드 칩 색도 같이 맞춘다 */
+    }).catch(function(e){
+      J.busySb = false;
+      $("jsbentry").innerHTML = '<div class="note">' + esc(e && e.message ? e.message : e) + '</div>';
+    });
+  }
+
+  function jRows(rows, title, hint){
+    if (!rows || !rows.length)
+      return '<div class="jgrp">' + title + '</div><div class="jempty">아직 표본이 없어요' +
+        (hint ? ' — ' + hint : '') + '</div>';
+    /* 조건이 많으면 화면이 길어지므로 **그룹별 접기** — 앞 두 그룹만 펼친 상태로 둔다
+       (강점·주의 칩이 이미 요약을 보여 주므로 필요한 그룹만 열어 보면 된다) */
+    var groups = [], order = [];
+    rows.forEach(function(r){
+      if (!groups[r.group]){ groups[r.group] = []; order.push(r.group); }
+      groups[r.group].push(r);
+    });
+    var h = '<div class="jgrp">' + title + ' <span class="dim">' + rows.length + '개 조건</span></div>';
+    order.forEach(function(g, gi){
+      var list = groups[g];
+      var best = list.slice().sort(function(a, b){ return b.net - a.net; })[0];
+      var tag = "";
+      if (best && best.n >= 3 && best.net !== 0)
+        tag = '<span class="jtag ' + (best.net > 0 ? "good" : "bad") + '">' +
+              esc(best.label) + ' ' + jNet(best.net) + '</span>';
+      h += '<details class="jacc"' + (gi < 2 ? " open" : "") + '><summary>' + esc(g) +
+           ' <span class="n">' + list.length + '개</span>' + tag + '</summary>';
+      list.forEach(function(r){
+        var cls = (r.n >= 3) ? (r.net > 0 ? "good" : (r.net < 0 ? "bad" : "dim")) : "dim";
+        h += '<div class="jrow"><div class="h"><span class="lb">' + esc(r.label) + '</span>' +
+             '<span class="net ' + cls + '" title="순점수 W-L">' + jNet(r.net) + '</span></div>' +
+             '<div class="s">익절 <span class="w">' + r.w + '</span> · 손절 <span class="l">' + r.l + '</span>' +
+             (r.win_rate !== null && r.win_rate !== undefined ? ' · 승률 ' + num(r.win_rate, 1) + '%' : '') +
+             (r.avg_pct !== null && r.avg_pct !== undefined ? ' · 평균 ' + pctTxt(r.avg_pct) : '') +
+             ' · 표본 ' + r.n + '</div></div>';
+      });
+      h += '</details>';
+    });
+    return h;
+  }
+
+  function jRenderSb(){
+    var sb = J.sb;
+    if (!sb) return;
+    var s = sb.summary || {};
+    $("jsbnote").textContent = "청산 " + num(s.closed || 0) + "건 · 익절 " + num(s.w || 0) +
+      " · 손절 " + num(s.l || 0) + (s.avg_pct == null ? "" : " · 평균 " + pctTxt(s.avg_pct));
+    var top = sb.top || [], warn = sb.warn || [], h = "";
+    if (top.length || warn.length){
+      h += '<div class="jtop">';
+      top.forEach(function(r){ h += '<span class="b good">강점 ' + esc(r.label) + ' ' + jNet(r.net) + '</span>'; });
+      warn.forEach(function(r){ h += '<span class="b bad">주의 ' + esc(r.label) + ' ' + jNet(r.net) + '</span>'; });
+      h += '</div>';
+    }
+    $("jsbtop").innerHTML = h;
+    $("jsbentry").innerHTML = jRows(sb.entry, "📥 진입 조건",
+      J.minN > 1 ? "표본 " + J.minN + "건 이상 조건이 없어요 — 전체로 보세요" : "청산이 끝나면 쌓입니다");
+    $("jsbexit").innerHTML = jRows(sb.exit, "📤 청산 조건", "청산이 끝나면 쌓입니다");
+  }
+
   /* ================= 👑 대장주 ================= */
   var L = { sub: "today", market: "all", data: null, busy: false, poll: null, timer: null,
             month: "", cal: null, day: "", dd: null, saving: false, busyT: false, at: 0,
@@ -7554,6 +7941,46 @@
     if (!row) return;
     openDetail(row.getAttribute("data-code"), row.getAttribute("data-market") || "",
                row.getAttribute("data-tfs") || "");
+  });
+  // 📅 매매 복기 — 서브탭 · 실전/가상 · 표본 필터 · 달력 이동 · 종목 카드(차트)
+  if ($("tradersub")) $("tradersub").addEventListener("click", function(e){
+    var b = e.target.closest ? e.target.closest("button[data-tsub]") : null;
+    if (b) jSetSub(b.getAttribute("data-tsub"));
+  });
+  if ($("jmode")) $("jmode").addEventListener("click", function(e){
+    var b = e.target.closest ? e.target.closest("button[data-jmode]") : null;
+    if (!b) return;
+    J.mode = b.getAttribute("data-jmode") === "sim" ? "sim" : "live";
+    jChips($("jmode"), "data-jmode", J.mode);
+    J.day = ""; J.dd = null; J.look = {};
+    jLoadCal(); jLoadSb();
+  });
+  if ($("jmin")) $("jmin").addEventListener("click", function(e){
+    var b = e.target.closest ? e.target.closest("button[data-jmin]") : null;
+    if (!b) return;
+    J.minN = Number(b.getAttribute("data-jmin")) || 1;
+    jChips($("jmin"), "data-jmin", J.minN);
+    jLoadSb();
+  });
+  if ($("jcalprev")) $("jcalprev").addEventListener("click", function(){
+    if (!J.cal) return;
+    J.day = ""; J.dd = null; J.month = J.cal.prev; jLoadCal();
+  });
+  if ($("jcalnext")) $("jcalnext").addEventListener("click", function(){
+    if (!J.cal) return;
+    J.day = ""; J.dd = null; J.month = J.cal.next; jLoadCal();
+  });
+  if ($("jcalgrid")) $("jcalgrid").addEventListener("click", function(e){
+    var c = e.target.closest ? e.target.closest(".cell[data-jday]") : null;
+    if (!c) return;
+    var k = c.getAttribute("data-jday");
+    if (k) jSelectDay(k);
+  });
+  if ($("jday")) $("jday").addEventListener("click", function(e){
+    var r = e.target.closest ? e.target.closest(".jtrade[data-code]") : null;
+    if (!r) return;
+    openDetail(r.getAttribute("data-code"), r.getAttribute("data-market") || "",
+               r.getAttribute("data-tfs") || "");
   });
   $("q").addEventListener("keydown", function(e){
     if (e.key === "Enter"){ e.preventDefault(); $("onebtn").click(); }
