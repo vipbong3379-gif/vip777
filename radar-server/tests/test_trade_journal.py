@@ -12,7 +12,9 @@
  5) 점수판 — `조건명 | W | L | 순점수 | 승률 | 평균 | N` · `min_n` 필터 · 강점/주의 TOP
  6) 오늘 trader 로그만 있던 매매 **자동 백필**(중복 없이 · 2026-12-15 호환)
  7) 저장은 월별 파일 + 임시파일→`os.replace`(반쪽 JSON 없음)
- 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판 요소 · sw v23 · APP_VERSION 2026-12-15.3
+ 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판·🚫 미매수 섹션 · sw v24 · APP_VERSION 2026-12-15.4
+ 9) 🚫 포착 후 미매수 — 사유(1주 초과·예수금·NXT 미상장·주문 오류·미체결·자리 없음·상한 초과)·
+    중복 억제(count/last_at)·이미 보유/당일 매매 제외·trader 로그 백필·달력 `미N`·결국 사면 삭제
 
 실행:  python3 tests/test_trade_journal.py      (또는 pytest tests -q)
 """
@@ -48,12 +50,17 @@ def fresh(**settings):
     J.set_data_dir("")
     J._last_sync = 0.0
     J.set_meta_fn(None)
+    J.MISS_GAP_S = 0.0                    # 테스트는 반복 기록을 바로바로 파일에서 본다
+    J._miss_mem.clear()
     trader.reload()
     trader._candidates_fn = None
     trader._price_fn = None
     trader._scan_fn = None
     trader._busy_fn = None
     trader._client_factory = None
+    trader._fill_fn = None
+    trader._cancel_fn = None
+    trader._pending.clear()
     if settings:
         trader.update_settings(settings)
     return d
@@ -337,6 +344,224 @@ def test_monthly_files_and_atomic_write():
     print("  ✓ 월별 파일 분리 · 임시파일 남지 않음(os.replace)")
 
 
+# ---------------------------------- 9) 🚫 포착 후 미매수(사유·중복·달력)
+def test_missed_unit_over_cap_recorded_and_shown_in_calendar():
+    """⚡ 안전픽은 떴는데 1주 값이 1종목 금액보다 커서 못 샀다 → 사유·가격·달력에 남는다."""
+    fresh(budget_per_stock=100000)
+    meta_fn({"000001": {"name": "비싼종목", "market": "KOSPI", "sector": "반도체"}})
+    c = cand(code="000001", name="비싼종목", chg=1.0)
+    hooks(cands=[c], res=ultra_res(price=120000, prev_close=119000))
+    trader.set_enabled(True)
+    assert trader._buy_pass(at(9, 30)) == []
+    rows = read_month()["missed"]
+    assert len(rows) == 1, rows
+    m = rows[0]
+    assert m["code"] == "000001" and m["name"] == "비싼종목" and m["mode"] == "sim", m
+    assert m["reason"] == "unit_over_cap" and "1주 가격" in m["label"], m
+    assert m["price"] == 120000 and m["count"] == 1, m
+    assert m["at"][:10] == TODAY.strftime("%Y-%m-%d") and m["last_at"] == m["at"], m
+    assert "1주 120,000원" in m["detail"], m["detail"]
+    assert m["pair"] in ("5_3", "10_5", "15_10"), m                  # 짝선까지 남는다
+    feed = trader.snapshot()["scan_feed"][0]
+    assert feed["result"] == "skip" and "1주 가격" in feed["reason"], feed
+    day = TODAY.strftime("%Y-%m-%d")
+    cal = J.calendar(TODAY.strftime("%Y-%m"), mode="sim", day=day)
+    assert cal["days"][day]["missed_count"] == 1, cal["days"].get(day)
+    assert cal["missed_total"] == 1, cal
+    dd = cal["day_detail"]
+    assert dd["ok"] is True and dd["missed_count"] == 1 and dd["trades"] == [], dd
+    assert dd["missed"][0]["reason"] == "unit_over_cap"
+    assert J.calendar(TODAY.strftime("%Y-%m"), mode="live")["missed_total"] == 0
+    print("  ✓ 포착 후 미매수 — 1주 가격 초과 · 가격·짝·상세 기록 · 달력 '미N' · 실전/가상 분리")
+
+
+def test_missed_paper_no_cash_and_nxt_unlisted():
+    """예수금 부족(가상) · 프리장 NXT 미상장도 사유가 갈라져 기록된다."""
+    fresh()
+    trader._state()["paper_cash"] = 45000          # 가상 예수금을 직접 모자라게
+    trader._save()
+    hooks(cands=[cand(code="000010", name="현금부족")], res=ultra_res(price=10000))
+    trader.set_enabled(True)
+    assert trader._buy_pass(at(9, 30)) == []
+    rows = read_month()["missed"]
+    assert [r["reason"] for r in rows] == ["paper_no_cash"], rows
+    assert "원 <" in rows[0]["detail"], rows[0]
+
+    fresh()
+    c = cand(code="000011", name="미상장주")
+    c["nxt"] = False
+    hooks(cands=[c], res=ultra_res(price=10000))
+    trader.set_enabled(True)
+    assert trader._buy_pass(at(8, 10)) == [], "프리장 NXT 미상장은 살 수 없다"
+    rows = read_month()["missed"]
+    assert [r["reason"] for r in rows] == ["nxt_unlisted"], rows
+    assert "프리마켓" in rows[0]["detail"], rows[0]
+    print("  ✓ 예수금 부족(가상) · 프리장 NXT 미상장 — 사유가 구분돼 기록")
+
+
+def test_missed_dedupe_count_and_gap():
+    """같은 종목·사유는 하루 1건 — `count`·`last_at` 만 갱신(파일·달력 도배 금지)."""
+    fresh()
+    base = {"code": "000002", "name": "눌린종목", "market": "KOSDAQ"}
+    J.record_missed("paper", "000002", "paper_no_cash", cand=base, price=5000, at=at(9, 30))
+    J.record_missed("paper", "000002", "paper_no_cash", cand=base, price=5100, at=at(9, 31))
+    rows = read_month()["missed"]
+    assert len(rows) == 1, rows
+    m = rows[0]
+    assert m["count"] == 2 and m["at"] == at(9, 30).isoformat(timespec="seconds"), m
+    assert m["last_at"] == at(9, 31).isoformat(timespec="seconds") and m["price_last"] == 5100, m
+    assert m["price"] == 5000, "최초 포착 가격은 그대로"
+
+    # 간격(MISS_GAP_S) 안의 반복은 파일을 건드리지 않는다(틱마다 쓰기 방지)
+    J.MISS_GAP_S = 600.0
+    J._miss_mem.clear()
+    J.record_missed("paper", "000002", "paper_no_cash", cand=base, price=5200, at=at(9, 41))
+    J.record_missed("paper", "000002", "paper_no_cash", cand=base, price=5300, at=at(9, 42))
+    m = read_month()["missed"][0]
+    assert m["count"] == 3, "간격 안의 반복은 메모리에만 쌓인다"
+    # 간격이 지나면 메모리에 쌓인 횟수까지 한 번에 반영
+    key = (TODAY.strftime("%Y-%m-%d"), "sim", "000002", "paper_no_cash")
+    J._miss_mem[key]["written"] = 0.0
+    J.record_missed("paper", "000002", "paper_no_cash", cand=base, price=5400, at=at(9, 50))
+    rows = read_month()["missed"]
+    assert len(rows) == 1 and rows[0]["count"] == 5, rows
+    print("  ✓ 중복 억제 — 하루·종목·사유 1건 · count/last_at 만 갱신 · 쓰기 간격 제한")
+
+
+def test_missed_skips_already_holding_and_entered():
+    """이미 보유·당일 매매한 종목은 정상 중복 방지이므로 **미매수로 남기지 않는다**."""
+    fresh()
+    pos = buy_one(price=10000)
+    miss = {}
+    act = trader._enter(at(9, 40), {"code": pos["code"], "name": pos["name"], "market": "KOSPI"},
+                        10000, 1, {}, budget=100000, miss=miss)
+    assert act is None and miss["reason"] == "already_holding", miss
+    trader._missed_note(pos["code"], pos["name"], miss, price=10000, src="test")
+    assert read_month()["missed"] == [], "보유 중은 미매수가 아니다"
+    # 당일 이미 매매한 종목(진입 목록)
+    trader._state()["positions"] = []
+    trader._save()
+    miss2 = {}
+    trader._enter(at(9, 41), {"code": pos["code"], "name": pos["name"], "market": "KOSPI"},
+                10000, 1, {}, budget=100000, miss=miss2)
+    assert miss2["reason"] == "already_entered", miss2
+    trader._missed_note(pos["code"], pos["name"], miss2, price=10000, src="test")
+    assert read_month()["missed"] == []
+    print("  ✓ 이미 보유·당일 매매한 종목은 미매수 목록에 넣지 않는다(노이즈 제거)")
+
+
+def test_missed_live_order_error_and_unfilled():
+    """실전 주문 오류·미체결 — 오류 상세까지 미매수로 남는다."""
+    fresh()
+
+    class BadClient:
+        def buy_order(self, *a, **k):
+            raise trader.kiwoom.KiwoomError("주문가능금액이 부족합니다")
+
+    trader.set_pin("1234")
+    trader.set_mode("live", pin="1234")
+    trader._client_factory = lambda: BadClient()
+    hooks(res=ultra_res(price=10000))
+    trader.set_enabled(True, pin="1234")
+    assert trader._buy_pass(at(9, 30)) == []
+    rows = read_month()["missed"]
+    assert [r["reason"] for r in rows] == ["order_error"], rows
+    assert rows[0]["mode"] == "live" and "주문가능금액" in rows[0]["detail"], rows[0]
+
+    fresh()
+
+    class OkClient:
+        def buy_order(self, code, qty, dmst_stex_tp="KRX", price=None, after=False):
+            return "0000007"
+
+    t = {"now": 1000.0}
+    trader._clock_fn = lambda: t["now"]
+    trader._sleep_fn = lambda s: t.__setitem__("now", t["now"] + float(s))
+    trader._client_factory = lambda: OkClient()
+    trader._fill_fn = lambda code, no, side: {"found": True, "ord_qty": 10, "filled": 0,
+                                              "remain": 10, "fill_px": None, "state": "unfilled"}
+    trader._cancel_fn = lambda code, no, qty, ex: True
+    trader.set_pin("1234")
+    trader.set_mode("live", pin="1234")
+    hooks(res=ultra_res(price=10000))
+    trader.set_enabled(True, pin="1234")
+    assert trader._buy_pass(at(9, 30)) == []
+    rows = read_month()["missed"]
+    assert [r["reason"] for r in rows] == ["unfilled"], rows
+    assert "체결 0주" in rows[0]["detail"], rows[0]
+    # 가짜 시계는 되돌려 둔다(다른 테스트가 실제 시계를 쓰도록)
+    trader._clock_fn = __import__("time").time
+    trader._sleep_fn = __import__("time").sleep
+    print("  ✓ 실전 주문 오류·미체결 — 오류 문구·체결 상세까지 기록")
+
+
+def test_missed_max_positions_and_over_cap_via_enter():
+    """`_enter` 가 자리 없음·1종목 상한으로 돌려준 사유도 그대로 남는다."""
+    fresh(budget_per_stock=100000)
+    m1 = {}
+    assert trader._enter(at(9, 30), {"code": "000778", "name": "상한초과", "market": "KOSPI"},
+                        10000, 20, {}, budget=100000, miss=m1) is None
+    assert m1["reason"] == "over_cap" and "200,000원" in m1["detail"], m1
+    trader._missed_note("000778", "상한초과", m1, price=10000, j={}, src="test")
+    trader.update_settings({"max_positions": 1})
+    pos = buy_one(price=10000)
+    m2 = {}
+    assert trader._enter(at(9, 40), {"code": "000777", "name": "자리없음", "market": "KOSPI"},
+                        10000, 1, {}, budget=100000, miss=m2) is None
+    assert m2["reason"] == "max_positions", m2
+    trader._missed_note("000777", "자리없음", m2, price=10000, j={}, src="test")
+    rows = {r["code"]: r for r in read_month()["missed"]}
+    assert set(rows) == {"000778", "000777"}, rows
+    assert rows["000777"]["reason"] == "max_positions"
+    assert "최대 1종목" in rows["000777"]["detail"], rows["000777"]
+    print("  ✓ 1종목 상한 초과 · 자리 없음(max_positions) 사유 기록")
+
+
+def test_missed_backfill_from_trader_log():
+    """새 기록이 없던 시점의 trader skip 로그도 오늘 것만 백필(중복 없이)."""
+    fresh()
+    trader._log("skip", code="000123", name="한진칼", price=40000,
+                why="1주 값(40,000원)이 1종목 금액(30,000원)보다 커요", mode="paper")
+    out = J.sync_from_trader(force=True)
+    assert out["ok"] and out["missed"] == 1, out
+    rows = read_month()["missed"]
+    assert len(rows) == 1 and rows[0]["reason"] == "unit_over_cap", rows
+    assert rows[0]["src"] == "backfill" and rows[0]["name"] == "한진칼", rows[0]
+    J._last_sync = 0.0
+    J.sync_from_trader(force=True)
+    J._last_sync = 0.0
+    J.sync_from_trader(force=True)
+    assert read_month()["missed"][0]["count"] == 1, "백필은 횟수를 부풀리지 않는다"
+    print("  ✓ trader skip 로그 → 미매수 백필(오늘 것만 · 반복해도 1건)")
+
+
+def test_missed_cleared_when_bought_later():
+    """같은 종목을 그날 결국 샀다면 '미매수'는 지운다 — 달력이 사실과 어긋나지 않게."""
+    fresh(budget_per_stock=100000)
+    c = cand(code="000001", name="비싼종목", chg=1.0)
+    hooks(cands=[c], res=ultra_res(price=120000, prev_close=119000))
+    trader.set_enabled(True)
+    assert trader._buy_pass(at(9, 30)) == []
+    assert len(read_month()["missed"]) == 1
+    hooks(cands=[c], res=ultra_res(price=10000))
+    assert len(trader._buy_pass(at(9, 40))) == 1
+    assert read_month()["missed"] == [], "결국 산 종목은 미매수로 남기지 않는다"
+    print("  ✓ 그날 결국 매수한 종목의 미매수 기록은 매수 시점에 지워진다")
+
+
+def test_missed_labels_cover_reasons():
+    """브리프가 정한 사유 10가지가 모두 라벨·문구를 가진다(화면 배지 대비)."""
+    for code in ("price_missing", "unit_over_cap", "max_positions", "over_cap",
+                 "nxt_unlisted", "paper_no_cash", "live_no_cash", "order_error",
+                 "unfilled", "lunch_blocked", "daily_loss_limit"):
+        assert code in J.MISS_LABELS and code in J.MISS_TEXT, code
+        assert J.miss_label(code) and J.miss_text(code)
+    assert "already_holding" in J.MISS_SKIP and "already_entered" in J.MISS_SKIP
+    # 정상 중복 방지 사유는 기록 자체가 되지 않는다
+    assert J.record_missed("paper", "000001", "already_holding") is None
+    print("  ✓ 미매수 사유 11종 라벨·문구 · already_* 는 기록 제외")
+
+
 # ------------------------------------------------------------------ 7) 화면·버전
 def test_ui_has_journal_subtab_and_version_bumped():
     with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
@@ -347,12 +572,17 @@ def test_ui_has_journal_subtab_and_version_bumped():
     assert 'id="jsbentry"' in html and 'id="jsbexit"' in html
     assert 'id="jmode"' in html and 'id="jmin"' in html
     assert "조건별 체크 점수판" in html
+    # 🚫 포착 후 미매수 — 칸 배지 · 상세 섹션 · 카드
+    assert 'class="jb miss"' in html and "미N" in html
+    assert "포착됐지만 미매수" in html and "jmisshead" in html
+    assert ".jtrade.jmiss" in html and "mbadge" in html
+    assert "missed_total" in html and "미매수" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert "radar-shell-v23" in sw, sw.splitlines()[2][:80]
+    assert "radar-shell-v24" in sw, sw.splitlines()[2][:80]
     import monitor
-    assert monitor.APP_VERSION.startswith("2026-12-15.3"), monitor.APP_VERSION
-    print("  ✓ 화면 서브탭·달력·점수판 요소 · sw v23 · APP_VERSION 2026-12-15.3")
+    assert monitor.APP_VERSION.startswith("2026-12-15.4"), monitor.APP_VERSION
+    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v24 · APP_VERSION 2026-12-15.4")
 
 
 if __name__ == "__main__":

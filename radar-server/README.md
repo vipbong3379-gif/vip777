@@ -154,7 +154,38 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 **API** — `GET /api/journal/calendar?month=YYYY-MM&mode=live|sim&day=YYYY-MM-DD` ·
 `GET /api/journal/scoreboard?mode=live|sim&min_n=1|5`. 매매 로직이 부르는 기록 함수는 **실패해도 삼킨다**(매매를 막지 않는다).
 
-**테스트** — `tests/test_trade_journal.py` 13개(선기록·청산 집계·부분 체결·달력·모드 분리·점수판·백필 멱등·월별 파일·화면 배선).
+**테스트** — `tests/test_trade_journal.py` 22개(선기록·청산 집계·부분 체결·달력·모드 분리·점수판·백필 멱등·월별 파일·화면 배선·🚫 미매수 사유/중복 억제).
+
+## 🚫 포착 후 미매수 추적 (2026-12-15 추가)
+
+김규봉님 요청: *"안전픽에 걸렸는데 왜 안 샀는지 복기에서 보고 싶다"* — `ultra`(⚡ 안전픽) **판정을 통과했는데
+실제 매수로 이어지지 못한** 종목을 사유·가격·짝·555 깊이까지 남겨 `📅 매매 복기` 달력에 보여 준다.
+
+**사유 코드 (`trade_journal.MISS_LABELS`)** —
+`price_missing`(📡 현재가 미수신) · `unit_over_cap`(💰 1주 가격 초과) · `max_positions`(🔒 최대 보유 종목) ·
+`over_cap`(🚧 1종목 상한 초과) · `nxt_unlisted`(🌙 NXT 미상장 — 프리·애프터 초반) ·
+`paper_no_cash`/`live_no_cash`(💸 예수금 부족) · `order_error`(⚠️ 주문 오류, 오류 문구 요약) ·
+`unfilled`(⏳ 미체결) · `lunch_blocked`(🕚 점심 차단 12:30~15:41) · `daily_loss_limit`(🛑 일일 손실한도).
+`already_holding`·`already_entered` 는 **정상 중복 방지**이므로 기록하지 않는다(노이즈 제거).
+
+**기록 방식 (`trade_journal.record_missed`)**
+- 1분 스캔(`_buy_pass`)·실시간(`_ws_try_buy`) **두 경로 모두** — `_enter(..., miss={})` 가 사유를 채우고
+  `trader._missed_note` 가 장부에 넘긴다(기록 실패는 삼킨다 — 매매를 막지 않는다).
+- **중복 억제**: `(날짜 · 모드 · 종목 · 사유)` 로 한 건만 — 최초 포착 시각(`at`)은 그대로 두고 `count`·`last_at`·`price_last` 만 갱신.
+  같은 키의 반복은 `MISS_GAP_S`(기본 25초) 안에서 파일을 다시 쓰지 않는다(틱마다 쓰기 폭주 방지).
+- **그날 결국 샀다면** 그 종목의 미매수 기록은 매수 시점(`record_entry`)에 지운다 — 달력이 사실과 어긋나지 않게.
+- 백필 — `sync_from_trader()` 가 오늘 trader 로그의 `skip`·`error`·`unfilled` 문구를 읽어 사유로 되살린다(횟수는 부풀리지 않음).
+
+**화면** — 달력 칸에 `미N` 배지(주황) · 그날 상세 아래 **`🚫 포착됐지만 미매수 (N건)`** 카드
+(종목명·시장·사유 배지·포착 시각(반복 N회·최근 시각)·당시 가격·짝·555 깊이·오류 상세) ·
+카드를 누르면 매수 카드와 같은 **짝선 분봉 차트**. 상단 요약에 `🚫 포착 후 미매수` 칩 추가.
+
+**API** — `GET /api/journal/calendar` 응답에 날짜별 `days[day].missed_count` · `missed_total` ·
+`day_detail.missed`(종목·사유·상세·가격·짝·dist555·at/last_at/count).
+
+**테스트** — `tests/test_trade_journal.py` 의 미매수 9개(사유 기록·달력 `미N`·예수금/NXT 미상장·
+중복 억제(count/last_at/쓰기 간격)·이미 보유/당일 매매 제외·실전 주문 오류/미체결·자리 없음/상한 초과·
+로그 백필·결국 사면 삭제·라벨 11종).
 
 ## 파일
 
@@ -168,7 +199,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `ws_feed.py` | ⚡ 키움 WebSocket(`0B` 주식체결) 수신 + 실시간 1분봉 빌더 — 3분 대기 없이 틱으로 즉시 판정 (아래 ⚡ 실시간 WebSocket 항목) |
 | `monitor.py` | 🔎 **읽기 전용 감시 API** — `GET /api/monitor` 한 개(토큰 전용) · 오류·체결·실시간 상태만 노출 (아래 🔎 감시 API 항목) |
 | `push.py` | 📲 **상단 웹 푸시** — VAPID 키(`data/vapid.json`)·구독(`data/push_subs.json`)·RFC 8291 `aes128gcm` 암호화·ES256 서명을 **표준 라이브러리만**으로 (추가 패키지 0 · 아래 📲 상단 웹 푸시 항목) |
-| `trade_journal.py` | 📅 **매매 복기** — 매수·청산 조건 스냅샷을 월별 JSON(`data/trade_journal/YYYY-MM.json`)으로 · 매수 즉시 `open` → 청산 `closed` · 달력·조건 점수판(W/L·승률·평균·표본) · trader 장부 백필 (아래 📅 매매 복기 항목) |
+| `trade_journal.py` | 📅 **매매 복기** — 매수·청산 조건 스냅샷을 월별 JSON(`data/trade_journal/YYYY-MM.json`)으로 · 매수 즉시 `open` → 청산 `closed` · 달력·조건 점수판(W/L·승률·평균·표본) · 🚫 포착 후 미매수(`record_missed`, 사유·중복 억제) · trader 장부 백필 (아래 📅 매매 복기·🚫 포착 후 미매수 항목) |
 | `leaders.py` | 👑 **대장주** — 거래대금 상위 30에서 테마(3개 이상) 대장·2·3등주 판정(4기준 점수) · 코스피/코스닥 강세 섹터 합산 · 월별 자금흐름(`data/leaders/YYYY-MM.json`) · 평일 15:35 자동 저장 · 08:40 예상체결 온도 (아래 👑 대장주 항목) |
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
 | `static/` | `index.html`(단독 앱 화면) · `auth.html`(🔐 잠금 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
@@ -187,7 +218,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_ultra.py` | ⚡ 초단타 안전픽·🔗 도미노 연쇄·상위봉 8가중 배열·**직하위 8가중 3선 + EMA(5·20·60) 역배열**(10↔5→5분·5↔3→3분)·**`3↔1` 단독 돌파 차단** 테스트 12개 |
 | `tests/test_daily_support.py` | 🛡️ 일봉 60봉 바닥지지(-1.5%) — 갭 계산·-1.5 경계·오늘 봉 제외·스위치 ON/OFF·자동매매 게이트·WS·백테스트 테스트 9개 |
 | `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·**-6% 손절**·📈 롤링 익절(선택 모드)·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·**NXT 최유리지정가 규격**·🔐 실전 잠금 PIN·긴급 청산 옵션·**통합장 라우팅·오버나잇/D+1 정리·동시 포착 순서** 테스트 61개 |
-| `tests/test_trade_journal.py` | 📅 **매매 복기·조건 점수판** — 매수 `open` 선기록(짝·555구간·배율·시간대·순위·등락·필터·테마)·청산 집계(pnl·보유시간·MFE·MAE)·부분 체결 가중평균·달력(칸·일 손익·실전/가상 분리)·점수판(W/L·승률·평균·N·5건 필터·강점/주의)·로그 백필 멱등·월별 파일·화면 배선 테스트 13개 |
+| `tests/test_trade_journal.py` | 📅 **매매 복기·조건 점수판·미매수** — 매수 `open` 선기록(짝·555구간·배율·시간대·순위·등락·필터·테마)·청산 집계(pnl·보유시간·MFE·MAE)·부분 체결 가중평균·달력(칸·일 손익·실전/가상 분리)·점수판(W/L·승률·평균·N·5건 필터·강점/주의)·로그 백필 멱등·월별 파일·화면 배선 + 🚫 미매수(사유 11종·중복 억제·이미 보유/당일 매매 제외·주문 오류/미체결·자리 없음/상한 초과·백필·매수 시 삭제) 테스트 22개 |
 | `tests/test_size555.py` | ⚖️ **555 깊이 차등 사이징** — 3구간 경계(-7.0·-4.7) · None/OFF 폴백 · 1종목 상한(75만) · 신호 짝의 직하위 프레임 · 매수 흐름(금액·수량·장부·로그·푸시) · 화면 배선 테스트 8개 |
 | `tests/test_fixed_tp.py` | 🎯 **+7% 고정 전량 익절** — 기본·C12 프리셋 적용 · +7.0% 도달 즉시 전량(부분 익절 없음) · +6.9% 유지 · -6% 손절 유지 · `exit_mode="rolling"` 되돌리기 · 실시간 틱 즉시 청산 · 값 범위·별칭 · `/api/trader/config` 테스트 13개 |
 | `tests/test_c12_preset.py` | ⚡ **C12 구성 프리셋** — 짝별 금액(5↔3·10↔5·둘 다면 큰 금액)·`trail_*` 별칭·🕚 점심 게이트(신규 진입만 차단, 손절 감시 유지)·🕛 12:30 차단 / ☀️ 종일 매수 칩 배선·옛 `trader.json` 호환·`/api/trader/config` GET·POST 테스트 13개 |
@@ -239,7 +270,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | POST | `/api/trader/reset_paper` | 🧪 가상 계좌 초기화(가동 중이면 거부) |
 | GET | `/api/monitor` | 🔎 **읽기 전용 감시**(아래 항목) — 헤더 `X-Monitor-Key: <토큰>` 또는 `Authorization: Bearer <토큰>`. **토큰이 없거나 틀리면 항상 401**(세션 쿠키로는 못 들어옴). 설정 변경·주문·계좌 조회 통로 없음 |
 | GET | `/api/leaders/today?market=all\|KOSPI\|KOSDAQ&fresh=1` | 👑 **오늘 대장주·테마·전체 섹터** — 계산은 뒤 스레드에서, 응답은 바로(`pending`이면 2~3초 뒤 다시). 테마 카드(1·2·3등주 점수·등락·거래대금·방어·선도시각·재료 상태) · 섹터 합산 막대 · 단독 급등 · 이탈 테마 |
-| GET | `/api/journal/calendar?month=YYYY-MM&mode=live\|sim&day=YYYY-MM-DD` | 📅 **매매 복기 달력** — 칸마다 그날 매수 건수·익절/손절·일 실현손익 · `day` 를 주면 그날 매수·청산 카드(조건 칩 포함) |
+| GET | `/api/journal/calendar?month=YYYY-MM&mode=live\|sim&day=YYYY-MM-DD` | 📅 **매매 복기 달력** — 칸마다 그날 매수 건수·익절/손절·일 실현손익·`missed_count`(미N) · `day` 를 주면 그날 매수·청산 카드(조건 칩 포함) + 🚫 포착 후 미매수 목록 |
 | GET | `/api/journal/scoreboard?mode=live\|sim&min_n=1\|5` | 🏆 **조건 체크 점수판** — 진입/청산 조건별 `익절(W)·손절(L)·순점수·승률·평균수익률·표본(N)` + 강점/주의 TOP |
 | GET | `/api/leaders/calendar?month=YYYY-MM&day=YYYY-MM-DD` | 📅 **자금흐름 캘린더** — 달력 칸마다 그날 1·2위 테마와 합산 거래대금(테마 고정 색) · `day` 를 주면 그날 섹터별 유입·대장~3등주까지 |
 | POST | `/api/leaders/snapshot` | 💾 오늘 스냅샷을 지금 저장 — `data/leaders/YYYY-MM.json` (자동은 평일 15:35). 기록만 하므로 실전 PIN 은 묻지 않고 앱 잠금(세션)만 따른다 |

@@ -859,6 +859,38 @@ def _journal_exit(pos, qty, price, why, pnl):
         print(f"[journal] 청산 기록 실패: {str(e)[:120]}", flush=True)
 
 
+def _missed_note(code, name, miss, cand=None, j=None, price=None, size=None,
+                 sig=None, src=""):
+    """🚫 **포착(⚡ 안전픽) 후 미매수** 1건을 복기 장부에 남긴다 — 실패해도 매매를 막지 않는다.
+
+    `miss` 는 `_enter` 가 채운 사유 딕셔너리(`{"reason", "detail"}`).
+    이미 보유·당일 매매한 종목(`already_*`)은 정상 중복 방지이므로 남기지 않는다.
+    """
+    try:
+        reason = str((miss or {}).get("reason") or "")
+        if not reason or reason in journal.MISS_SKIP:
+            return None
+        c = dict(cand or {})
+        if name and not c.get("name"):
+            c["name"] = str(name)
+        return journal.record_missed(_state().get("mode") or "paper", code, reason,
+                                     cand=c, j=j, price=price, size=size, sig=sig,
+                                     detail=(miss or {}).get("detail") or "", src=src)
+    except Exception as e:  # noqa: BLE001
+        print(f"[journal] 미매수 기록 실패: {str(e)[:120]}", flush=True)
+        return None
+
+
+def _miss_feed_text(miss):
+    """레이더 로그 문구 — 예전 `안전픽 · 매수 안 됨 (예수금·중복·미체결)` 대신 **구체적 사유**."""
+    r = str((miss or {}).get("reason") or "")
+    if r in ("already_holding", "already_entered"):
+        return "안전픽 · 이미 보유·당일 매매한 종목"
+    if not r:
+        return "안전픽 · 매수 안 됨"
+    return "안전픽 · 매수 안 됨 — " + journal.miss_label(r)
+
+
 def _roll_day(now):
     """날짜가 바뀌면 일일 실현손익·오늘 진입 목록을 새로 시작한다."""
     st = _state()
@@ -2282,7 +2314,8 @@ def _buy_pass(now=None):
             if price <= 0:
                 price = _quote(code, market) or 0
             if price <= 0:
-                _scan_feed_add(code, name, "skip", "현재가를 못 받음")
+                _scan_feed_add(code, name, "skip", "안전픽 · 📡 현재가 미수신")
+                _missed_note(code, name, {"reason": "price_missing"}, cand=c, j=j, src="scan")
                 continue
             # ⚖️ 555 깊이 차등 사이징 — 신호 짝의 직하위 555선 거리로 금액 배율을 정한다
             sig_info = _signal_info(res, j)
@@ -2290,17 +2323,25 @@ def _buy_pass(now=None):
             cap = sized_budget(pair_budget(s, j), size["mult"])
             qty = int(int(cap) // price)
             if qty < 1:
-                _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
+                _scan_feed_add(code, name, "skip", "안전픽 · 💰 1주 가격 초과")
                 _log("skip", code=code, name=name, price=round(price, 2),
                      why=f"1주 값({int(price):,}원)이 1종목 금액({int(cap):,}원)보다 커요")
+                _missed_note(code, name,
+                             {"reason": "unit_over_cap",
+                              "detail": f"1주 {int(price):,}원 > 1종목 {int(cap):,}원"},
+                             cand=c, j=j, price=price, size=size, sig=sig_info, src="scan")
                 continue
-            act = _enter(now, c, price, qty, j, budget=cap, sig=sig_info, size=size)
+            miss = {}
+            act = _enter(now, c, price, qty, j, budget=cap, sig=sig_info, size=size,
+                         miss=miss)
             if act:
                 _scan_feed_add(code, name, "pass",
                                f"⚡ 안전픽{_daily_suffix(j)}{_size_suffix(size)} · {int(act['qty'])}주 매수")
                 acts.append(act)
             else:
-                _scan_feed_add(code, name, "skip", "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
+                _missed_note(code, name, miss, cand=c, j=j, price=price, size=size,
+                             sig=sig_info, src="scan")
+                _scan_feed_add(code, name, "skip", _miss_feed_text(miss))
             if not _state()["enabled"]:
                 break
         # 커서를 이번에 살펴본 만큼 앞으로
@@ -2560,7 +2601,7 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
             "slip_pct": pos.get("slip_pct"), "fill_state": pos.get("fill_state")}
 
 
-def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None):
+def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None, miss=None):
     """한 종목 매수(가상=장부, 실전=현재 시간대·종목에 맞는 거래소로 주문).
 
     중복 매수는 잠금 안에서 다시 확인하고, **실전은 주문 뒤 실제 체결을 확인**한다.
@@ -2574,6 +2615,7 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None):
     ⚖️ 555 깊이 배율(1.5·1.0·0.7)을 곱한 값이다. 안 주면 `budget_per_stock`(현행).
     `sig` 는 신호 근거(`_signal_info`) — 로그의 pair·n·ma_h·bar_start·signal_at.
     `size` 는 ⚖️ 차등 사이징 근거(`size555_info`) — 장부·로그·푸시에 dist555·배율로 남는다.
+    `miss` 는 호출자가 넘기는 빈 딕셔너리 — **못 산 사유 코드/상세**를 채워 준다(`_missed_note`).
 
     · 정규장(09:00~15:18)          → KRX 시장가
     · 프리(08:05~08:48)·애프터 초반(15:42~15:59) → NXT 최유리지정가 · NXT 미상장 종목은 제외
@@ -2586,25 +2628,39 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None):
     exch, after = _route(sess, cand.get("nxt"), now)
     sig = dict(sig or {})
     order_px = round(float(price), 2)
+    mid_block = _midday_blocked(now, s)
+    out = miss if isinstance(miss, dict) else {}
+
+    def _no(reason, detail=""):
+        """매수하지 않은 사유를 남기고 None — 매매 흐름은 예전과 똑같이 끝난다."""
+        out["reason"] = str(reason or "")
+        out["detail"] = str(detail or "")[:140]
+        return None
+
     with _exec_lock:
         st = _state()
         if any(p.get("code") == code for p in st["positions"]):
-            return None
+            return _no("already_holding")
         # 체결 확인 중인 종목도 다시 사지 않는다(장부 등록 전 중복 주문 방지)
         if code in set(st.get("entered") or []) or code in _pending:
-            return None
+            return _no("already_entered")
         if len(st["positions"]) >= int(s["max_positions"]):
-            return None
+            return _no("max_positions",
+                       f"보유 {len(st['positions'])}종목 / 최대 {int(s['max_positions'])}종목")
         cost = float(price) * qty
         if cost > cap + 1e-6:
-            return None                  # 1종목 금액 상한 넘김 — 안전상 매수 안 함
+            return _no("over_cap", f"{int(cost):,}원 > 1종목 {int(cap):,}원")
+        if not st.get("enabled") and "손실한도" in str(st.get("off_reason") or ""):
+            return _no("daily_loss_limit", str(st.get("off_reason") or "")[:100])
+        if mid_block:
+            return _no("lunch_blocked", "12:30~15:41 신규 진입 차단(skip_midday)")
         mode = st.get("mode") or "paper"
         if sess and exch is None:
             # NXT 단독 시간대(프리·애프터 초반)에는 NXT 미상장 종목을 사지 않는다 — 🧪 가상도 같은 규칙
             when = "프리마켓" if sess == "pre" else "애프터마켓 초반(NXT 단독)"
             _log("skip", code=code, name=cand.get("name"), price=order_px,
                  why=f"NXT 미상장 종목 — {when} 매수 제외", mode=mode)
-            return None
+            return _no("nxt_unlisted", f"{when} · NXT 미상장")
         if mode == "live" and qty > 1 and (exch == "NXT" or after):
             # 최유리호가로 체결돼 판정가보다 조금 높을 수 있어 2% 여유(NXT · KRX 애프터마켓)
             qty = max(1, int(cap // (float(price) * 1.02)))
@@ -2614,7 +2670,7 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None):
             if cash < cost:
                 _log("skip", code=code, name=cand.get("name"), price=order_px,
                      why=f"가상 예수금 부족 ({int(cash):,}원 < {int(cost):,}원)")
-                return None
+                return _no("paper_no_cash", f"{int(cash):,}원 < {int(cost):,}원")
             st["paper_cash"] = cash - cost
             pos = _new_pos(now, cand, code, qty, order_px, order_px, sess, exch, after,
                            mode, j, cap, "", "paper", sig, size=size)
@@ -2632,7 +2688,7 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None):
         _log("error", code=code, name=cand.get("name"), qty=int(qty), price=order_px,
              why=f"매수 주문 실패({ex}): {str(e)[:80]}", mode=mode)
         _off(f"실전 매수 주문 오류 — {str(e)[:60]}")
-        return None
+        return _no("order_error", f"{ex} 주문 실패: {str(e)[:100]}")
 
     # ------------------------------------------------ 실전: 실제 체결 확인 (kt00007 짧은 폴링)
     fill = _confirm_fill(code, ord_no, int(qty), "buy")
@@ -2664,7 +2720,7 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None):
                  qty=int(qty), price=order_px, mode=mode,
                  why=f"미체결 취소 — {state} (체결 {filled}주 · 잔량 {remain}주)",
                  waited_s=fill.get("waited_s"))
-            return None
+            return _no("unfilled", f"{state} · 체결 {filled}주 · 잔량 {remain}주")
 
     pos = _new_pos(now, cand, code, filled, order_px, fill_px, sess, exch, after,
                    mode, j, cap, ord_no, (state if state != "unknown" else "unknown"),
@@ -3280,7 +3336,9 @@ def _ws_try_buy(code, now=None, src=None):
     price = float(res.get("price") or 0)
     if price <= 0:
         _ws_diag_skip(code, name, GATE_ETC, "현재가를 못 받음")
-        _scan_feed_add(code, name, "skip", "현재가를 못 받음")
+        _scan_feed_add(code, name, "skip", "안전픽 · 📡 현재가 미수신")
+        _missed_note(code, name, {"reason": "price_missing"},
+                     cand={"name": name, "market": meta.get("market")}, j=j, src="ws")
         return None
     cand = {"code": code, "name": name, "market": meta.get("market") or "KOSPI",
             "nxt": meta.get("nxt"), "rank": meta.get("rank")}
@@ -3291,18 +3349,26 @@ def _ws_try_buy(code, now=None, src=None):
     qty = int(int(cap) // price)
     if qty < 1:
         _ws_diag_skip(code, name, GATE_ETC, "안전픽 · 1주 값이 1종목 금액보다 커요")
-        _scan_feed_add(code, name, "skip", "안전픽 · 1주 값이 1종목 금액보다 커요")
+        _scan_feed_add(code, name, "skip", "안전픽 · 💰 1주 가격 초과")
         _log("skip", code=code, name=name, price=round(price, 2),
              why=f"1주 값({int(price):,}원)이 1종목 금액({int(cap):,}원)보다 커요")
+        _missed_note(code, name,
+                     {"reason": "unit_over_cap",
+                      "detail": f"1주 {int(price):,}원 > 1종목 {int(cap):,}원"},
+                     cand=cand, j=j, price=price, size=size, sig=sig_info, src="ws")
         return None
-    act = _enter(now or _now(), cand, price, qty, j, budget=cap, sig=sig_info, size=size)
+    miss = {}
+    act = _enter(now or _now(), cand, price, qty, j, budget=cap, sig=sig_info, size=size,
+                 miss=miss)
     if act:
         _ws_diag_pass()
         _scan_feed_add(code, name, "pass",
                        f"⚡ 실시간 안전픽{_size_suffix(size)} · {int(act['qty'])}주 매수")
     else:
-        _ws_diag_skip(code, name, GATE_ETC, "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
-        _scan_feed_add(code, name, "skip", "안전픽 · 매수 안 됨 (예수금·중복·미체결)")
+        _missed_note(code, name, miss, cand=cand, j=j, price=price, size=size,
+                     sig=sig_info, src="ws")
+        _ws_diag_skip(code, name, GATE_ETC, _miss_feed_text(miss))
+        _scan_feed_add(code, name, "skip", _miss_feed_text(miss))
     return act
 
 

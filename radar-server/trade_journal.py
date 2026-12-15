@@ -116,6 +116,39 @@ FILTER_LABELS = {"pc_upper": "PC 상한선 +1", "day_support": "일봉 바닥지
 PAIR_LABELS = {"3_1": "3↔1", "5_3": "5↔3", "10_5": "10↔5", "15_10": "15↔10",
                "30_15": "30↔15", "60_30": "60↔30", "120_60": "120↔60"}
 
+# 🚫 포착(⚡ 안전픽 통과) 후 **미매수** 사유 — 화면 배지·문구의 공통 기준
+MISS_LABELS = {
+    "price_missing": "📡 현재가 미수신",
+    "unit_over_cap": "💰 1주 가격 초과",
+    "max_positions": "🔒 최대 보유 종목",
+    "over_cap": "🚧 1종목 상한 초과",
+    "nxt_unlisted": "🌙 NXT 미상장",
+    "paper_no_cash": "💸 예수금 부족(가상)",
+    "live_no_cash": "💸 예수금 부족",
+    "order_error": "⚠️ 주문 오류",
+    "unfilled": "⏳ 미체결",
+    "lunch_blocked": "🕚 점심 차단",
+    "daily_loss_limit": "🛑 일일 손실한도",
+}
+MISS_TEXT = {
+    "price_missing": "현재가를 못 받아 수량을 계산하지 못했어요",
+    "unit_over_cap": "1주 가격이 1종목 금액보다 커서 한 주도 못 샀어요",
+    "max_positions": "이미 최대 보유 종목 수에 닿아 자리가 없었어요",
+    "over_cap": "주문 금액이 1종목 상한을 넘어 주문하지 않았어요",
+    "nxt_unlisted": "NXT 미상장 — 프리·애프터 초반(NXT 단독) 시간대라 살 수 없었어요",
+    "paper_no_cash": "가상 예수금이 모자랐어요",
+    "live_no_cash": "예수금이 모자랐어요",
+    "order_error": "실전 매수 주문 API 가 오류를 냈어요",
+    "unfilled": "실전 주문이 체결되지 않아 취소했어요",
+    "lunch_blocked": "점심 차단(12:30~15:41) 구간이라 신규 진입을 보류했어요",
+    "daily_loss_limit": "일일 손실한도에 닿아 자동매매가 멈춘 상태였어요",
+}
+# 이미 보유·당일 매매한 종목은 정상 중복 방지이므로 **미매수로 남기지 않는다**
+MISS_SKIP = frozenset({"already_holding", "already_entered", "pending", "engine_off"})
+# 같은 종목·사유의 반복은 이 간격(초) 안에서 파일에 다시 쓰지 않는다(틱마다 쓰기 폭주 방지)
+MISS_GAP_S = float(os.environ.get("JOURNAL_MISS_GAP_S") or 25.0)
+_miss_mem = {}                     # (day, mode, code, reason) -> {n, written, ...}
+
 # 점수판 그룹 — (dim, 그룹명)
 ENTRY_DIMS = (("pair", "짝선"), ("dist", "555 깊이"), ("sess", "시간대"),
               ("rank", "순위"), ("chg", "당일 등락"), ("dom", "도미노"),
@@ -210,6 +243,18 @@ def pair_label(pair):
     return PAIR_LABELS.get(p) or p.replace("_", "↔")
 
 
+def miss_label(reason):
+    """미매수 사유 코드 → 배지 문구(예: `order_error` → `⚠️ 주문 오류`)."""
+    r = str(reason or "")
+    return MISS_LABELS.get(r) or (r or "사유 미상")
+
+
+def miss_text(reason):
+    """미매수 사유 코드 → 한 줄 설명(달력 상세용)."""
+    r = str(reason or "")
+    return MISS_TEXT.get(r) or ""
+
+
 # ============================================================== 월별 읽기/쓰기
 def _read_month(month):
     p = _month_path(month)
@@ -219,12 +264,15 @@ def _read_month(month):
         if isinstance(doc, dict):
             doc.setdefault("month", month)
             doc.setdefault("trades", [])
+            doc.setdefault("missed", [])
             doc.setdefault("version", 1)
+            if not isinstance(doc.get("missed"), list):
+                doc["missed"] = []
             if isinstance(doc.get("trades"), list):
                 return doc
     except Exception:                          # noqa: BLE001
         pass
-    return {"month": month, "trades": [], "version": 1}
+    return {"month": month, "trades": [], "missed": [], "version": 1}
 
 
 def _write_month(month, doc):
@@ -256,6 +304,20 @@ def _all_records(mode=None, month=None):
                 continue
             out.append(rec)
     out.sort(key=lambda r: str((r.get("entry") or {}).get("at") or ""))
+    return out
+
+
+def _all_missed(mode=None, month=None):
+    """그 달(또는 전월)의 🚫 미매수 기록 — 최초 포착 시각 순."""
+    out = []
+    for m in ([month] if month else _months()):
+        for rec in _read_month(m).get("missed") or []:
+            if not isinstance(rec, dict):
+                continue
+            if mode and rec.get("mode") != mode:
+                continue
+            out.append(rec)
+    out.sort(key=lambda r: (str(r.get("at") or ""), str(r.get("code") or "")))
     return out
 
 
@@ -378,6 +440,15 @@ def record_entry(pos, cand=None, j=None, s=None, size=None, now=None):
             if r.get("id") == rid:
                 return None
         doc["trades"].append(rec)
+        # 같은 종목을 결국 샀다면 그날 그 종목의 '🚫 미매수'는 지운다(달력이 사실과 어긋나지 않게)
+        try:
+            rows = doc.get("missed") or []
+            left = [x for x in rows
+                    if not (str(x.get("code")) == code and str(x.get("mode")) == rec["mode"])]
+            if len(left) != len(rows):
+                doc["missed"] = left
+        except Exception:                      # noqa: BLE001 — 기록이 매매를 막지 않는다
+            pass
         _write_month(day[:7], doc)
     return rec
 
@@ -452,6 +523,131 @@ def record_exit(pos, qty, price, why, pnl=None, now=None):
         rec["status"] = "closed" if (qty_in and sold >= qty_in) else "open"
         _write_month(day[:7], doc)
         return rec
+
+
+# ============================================== 🚫 포착 후 미매수 (missed)
+#  `ultra`(⚡ 안전픽) 판정을 통과했는데 실제 매수로 이어지지 못한 종목을 사유와 함께 남긴다.
+#  가격·짝·555 깊이까지 같이 적어 두어 "왜 못 샀고 그 뒤 어떻게 움직였는지"를 복기할 수 있게 한다.
+#  실시간 틱은 같은 종목을 수 초마다 다시 판정하므로 `(날짜·모드·종목·사유)` 로 접고
+#  `count`·`last_at` 만 갱신한다(파일·달력 상세가 도배되지 않게).
+def record_missed(mode, code, reason, cand=None, j=None, price=None, size=None,
+                  sig=None, detail="", at=None, src="", bump=True):
+    """⚡ 안전픽 통과 후 **미매수** 1건 — 하루·종목·사유당 1건(반복은 count 로).
+
+    `bump=False` 는 백필용 — 이미 있으면 세지 않고 빈 칸만 채운다.
+    무슨 일이 있어도 예외를 밖으로 던지지 않는다(기록이 매매를 절대 막지 않게).
+    """
+    try:
+        import time                                   # noqa: PLC0415
+        code = str(code or "")
+        reason = str(reason or "")
+        if not code or not reason or reason in MISS_SKIP:
+            return None
+        wall = time.time()
+        stamp = at if isinstance(at, dt.datetime) else (_parse_ts(at) if at else _now())
+        stamp = stamp or _now()
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=KST)
+        ts = stamp.isoformat(timespec="seconds")
+        day = ts[:10]
+        m = "live" if str(mode or "").lower() in ("live", "실전") else "sim"
+        cand = cand or {}
+        size = size or {}
+        sig = sig or {}
+        j = j or {}
+        meta = _meta_of(code)
+        name = str(cand.get("name") or meta["name"] or code)
+        market = str(cand.get("market") or meta["market"] or "")
+        px = _num(price if price is not None else cand.get("price"))
+        dist = _num(size.get("dist555"))
+        mult = _num(size.get("mult"))
+        pair = str(sig.get("pair") or _first_pair(j))
+        tfs = str(j.get("tfs_str") or "")
+        det = str(detail or "")[:160]
+        rid = f"{day}|{m}|{code}|{reason}"
+        key = (day, m, code, reason)
+        gap = float(MISS_GAP_S or 0)
+        with _lock:
+            mem = _miss_mem.get(key)
+            if mem and gap > 0 and abs(wall - float(mem.get("written") or 0.0)) < gap:
+                # 아직 쓸 때가 아니다 — 메모리에만 쌓아 두고 다음에 반영한다
+                mem["n"] = int(mem.get("n") or 0) + (1 if bump else 0)
+                mem["last_at"] = ts
+                if det:
+                    mem["detail"] = det
+                if px is not None:
+                    mem["price_last"] = _r(px)
+                _miss_mem[key] = mem
+                return None
+            doc = _read_month(day[:7])
+            rows = doc.get("missed")
+            if not isinstance(rows, list):
+                rows = doc["missed"] = []
+            hit = None
+            for r in rows:
+                if str(r.get("id")) == rid:
+                    hit = r
+                    break
+            count = (int((mem or {}).get("n") or 0) + 1) if bump else 1
+            if hit is None:
+                hit = {"id": rid, "day": day, "mode": m,
+                       "code": code, "name": name, "market": market,
+                       "reason": reason, "label": miss_label(reason),
+                       "text": miss_text(reason), "detail": det,
+                       "pair": pair, "tfs": tfs,
+                       "dist555": _r(dist), "size_mult": (_r(mult, 3) if mult is not None else None),
+                       "price": _r(px), "price_last": _r(px),
+                       "at": ts, "last_at": ts, "count": count, "src": str(src or "")}
+                rows.append(hit)
+            else:
+                changed = False
+                if bump:
+                    hit["count"] = int(hit.get("count") or 1) + count
+                    hit["last_at"] = ts
+                    hit["price_last"] = _r(px)
+                    changed = True
+                for k2, v2 in (("name", name), ("market", market),
+                               ("pair", pair), ("tfs", tfs)):
+                    if v2 and not hit.get(k2):
+                        hit[k2] = v2
+                        changed = True
+                if dist is not None and hit.get("dist555") is None:
+                    hit["dist555"] = _r(dist)
+                    changed = True
+                if det and not hit.get("detail"):
+                    hit["detail"] = det
+                    changed = True
+                if not changed:
+                    _miss_mem[key] = {"n": 0, "written": wall}
+                    return hit
+            rows.sort(key=lambda r: (str(r.get("at") or ""), str(r.get("code") or "")))
+            _write_month(day[:7], doc)
+            _miss_mem[key] = {"n": 0, "written": wall, "last_at": ts}
+            if len(_miss_mem) > 4000:              # 메모리 상한 — 오래된 키는 버린다
+                cut = wall - 3600.0
+                for k2, v2 in list(_miss_mem.items()):
+                    if str(k2[0]) != day and float(v2.get("written") or 0.0) < cut:
+                        _miss_mem.pop(k2, None)
+            return hit
+    except Exception as e:                         # noqa: BLE001
+        print(f"[journal] 미매수 기록 실패: {str(e)[:120]}", flush=True)
+        return None
+
+
+def _first_pair(j):
+    """판정 요약(`judge`)에서 신호 짝 하나 — `tfs` 목록의 첫 항목."""
+    try:
+        tfs = (j or {}).get("tfs") or []
+        return str(tfs[0]) if tfs else ""
+    except Exception:                              # noqa: BLE001
+        return ""
+
+
+def missed_of_day(day, mode="live"):
+    """그날의 🚫 미매수 목록 — 달력 상세·점검용."""
+    day = str(day or "")[:10]
+    mode = "sim" if str(mode or "").lower() in ("sim", "paper", "가상") else "live"
+    return [r for r in _all_missed(mode=mode, month=day[:7]) if str(r.get("day")) == day]
 
 
 # ================================================== trader 장부 → 복기 보정(백필)
@@ -544,9 +740,15 @@ def sync_from_trader(force=False):
             docs[month]["_dirty"] = True
 
         buys = {}                                     # code -> [매수 로그 …] (청산 대기)
+        misses = []                                   # (로그, 사유) — 오늘 포착 후 미매수 백필
         for e in logs:
             side = str(e.get("side") or "")
             code = str(e.get("code") or "")
+            if side in ("skip", "error", "unfilled"):
+                why_r = _miss_reason_from_log(e)
+                if why_r and code and str(e.get("day") or "") == today:
+                    misses.append((e, why_r))
+                continue
             if not code or side not in ("buy", "sell"):
                 continue
             day = str(e.get("day") or "")
@@ -614,7 +816,39 @@ def sync_from_trader(force=False):
         for m, doc in docs.items():
             if doc.pop("_dirty", False):
                 _write_month(m, doc)
-    return {"ok": True, "added": added, "updated": updated}
+        # ④ 오늘 로그의 skip·error·unfilled 중 **포착 후 미매수**도 채운다(이미 있으면 세지 않는다)
+        for e, reason in misses:
+            record_missed(e.get("mode") or "paper", e.get("code"), reason,
+                          cand={"name": e.get("name"), "market": e.get("market")},
+                          price=e.get("price"), detail=str(e.get("why") or ""),
+                          at=f"{e.get('day')}T{e.get('t') or '00:00:00'}",
+                          src="backfill", bump=False)
+    return {"ok": True, "added": added, "updated": updated, "missed": len(misses)}
+
+
+def _miss_reason_from_log(e):
+    """trader 로그 한 건(skip·error·unfilled) → 미매수 사유 코드(모르면 "").
+
+    trader 가 이미 남기는 로그 문구를 그대로 읽어 **오늘 것을 백필**한다 —
+    새 기록이 없던 시점의 로그도 달력에 살리기 위해서다.
+    """
+    why = str((e or {}).get("why") or "")
+    side = str((e or {}).get("side") or "")
+    if not why:
+        return ""
+    if side == "unfilled" or "미체결" in why:
+        return "unfilled"
+    if "1주 값" in why or "1주 가격" in why:
+        return "unit_over_cap"
+    if "NXT 미상장" in why:
+        return "nxt_unlisted"
+    if "예수금" in why and "부족" in why:
+        return "live_no_cash" if str((e or {}).get("mode")) == "live" else "paper_no_cash"
+    if "매수 주문" in why and ("실패" in why or "오류" in why):
+        return "order_error"
+    if "현재가" in why:
+        return "price_missing"
+    return ""
 
 
 def _same_exit(exits, ex_ts, qty, price):
@@ -701,6 +935,7 @@ def calendar(month=None, mode="live", day=None):
     except Exception:                              # noqa: BLE001 — 화면은 기록만으로도 뜬다
         pass
     recs = _all_records(mode=mode, month=month)
+    missed = _all_missed(mode=mode, month=month)
     days = {}
     for rec in recs:
         e = rec.get("entry") or {}
@@ -724,6 +959,12 @@ def calendar(month=None, mode="live", day=None):
             c["pnl_krw"] = int(c["pnl_krw"]) + int(_num(x.get("pnl_krw")) or 0)
             c["pnl_sum"] = round(float(c["pnl_sum"]) + (pnl or 0.0), 2)
             c["pnl_n"] = int(c["pnl_n"]) + (1 if pnl is not None else 0)
+    for mrec in missed:                            # 🚫 포착 후 미매수 — 칸에 "미N" 배지
+        d3 = str(mrec.get("day") or "")
+        if not d3.startswith(month):
+            continue
+        c = days.setdefault(d3, _blank_cell(d3))
+        c["missed_count"] = int(c.get("missed_count") or 0) + 1
     for c in days.values():
         c["names"] = c["names"][:6]
         c["pnl_avg"] = (round(c["pnl_sum"] / c["pnl_n"], 2) if c["pnl_n"] else None)
@@ -735,7 +976,8 @@ def calendar(month=None, mode="live", day=None):
     out = {"ok": True, "month": month, "mode": mode, "days": days,
            "prev": prev_m, "next": next_m,
            "today": _now().strftime("%Y-%m-%d"),
-           "summary": _summary(recs), "total_open": sum(1 for r in recs if r.get("status") != "closed")}
+           "summary": _summary(recs), "total_open": sum(1 for r in recs if r.get("status") != "closed"),
+           "missed_total": len(missed)}
     other = "sim" if mode == "live" else "live"
     n_other = len(_all_records(mode=other, month=month))
     out["counts"] = {mode: len(recs), other: n_other}      # 화면 안내용(다른 모드에 기록이 있나)
@@ -746,7 +988,8 @@ def calendar(month=None, mode="live", day=None):
 
 def _blank_cell(day):
     return {"day": day, "buys": 0, "sells": 0, "w": 0, "l": 0, "open": 0,
-            "pnl_krw": 0, "pnl_avg": None, "pnl_sum": 0.0, "pnl_n": 0, "names": []}
+            "missed_count": 0, "pnl_krw": 0, "pnl_avg": None, "pnl_sum": 0.0,
+            "pnl_n": 0, "names": []}
 
 
 def day_detail(day, mode="live"):
@@ -762,7 +1005,8 @@ def day_detail(day, mode="live"):
     recs = [r for r in _all_records(mode=mode, month=day[:7])
             if str((r.get("entry") or {}).get("day")) == day
             or str((r.get("exit") or {}).get("day")) == day]
-    if not recs:
+    missed = missed_of_day(day, mode=mode)
+    if not recs and not missed:
         return {"ok": False, "day": day, "error": "그날 기록이 없어요"}
     for r in recs:
         # 카드 안 조건 칩 — 점수판과 **같은 키·라벨**을 쓰도록 여기서 만들어 준다
@@ -771,6 +1015,7 @@ def day_detail(day, mode="live"):
         r["exit_chips"] = [{"key": f"{d}:{v}", "label": _label(d, v)}
                            for d, v in _exit_keys(r) if r.get("status") == "closed"]
     return {"ok": True, "day": day, "mode": mode, "trades": recs,
+            "missed": missed, "missed_count": len(missed),
             "summary": _summary(recs)}
 
 

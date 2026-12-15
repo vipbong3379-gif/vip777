@@ -686,12 +686,13 @@
 
   /* ---------- 📅 매매 복기 ---------- */
   .jbar{display:flex; gap:6px; align-items:center; margin:10px 0 9px; flex-wrap:wrap}
-  .jsum{display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin:0 0 10px}
+  .jsum{display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin:0 0 10px}
   .jsum .k{background:var(--panel); border:1px solid var(--line); border-radius:11px;
     padding:7px 8px; min-width:0}
   .jsum .k b{display:block; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:14px;
     font-weight:800; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .jsum .k b.up{color:var(--up)} .jsum .k b.down{color:var(--down)}
+  .jsum .k b.miss{color:#f59e0b}
   .jsum .k span{display:block; font-size:9px; color:var(--muted); margin-top:1px}
   .jcal{display:grid; grid-template-columns:repeat(7,1fr); gap:3px}
   .jcal .wd{text-align:center; font-size:9.5px; font-weight:800; color:var(--dim); padding:1px 0 2px}
@@ -709,6 +710,7 @@
     text-overflow:ellipsis; color:var(--accent); background:var(--accent-soft); letter-spacing:-.03em}
   .jcal .jb.w{color:var(--up); background:rgba(239,68,68,.14)}
   .jcal .jb.l{color:var(--down); background:rgba(59,130,246,.16)}
+  .jcal .jb.miss{color:#f59e0b; background:rgba(245,158,11,.16)}
   .jcal .jp{display:block; font-size:7.5px; line-height:1.35; font-weight:900; text-align:center;
     font-family:"JetBrains Mono",ui-monospace,monospace; margin-top:1px; white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis; letter-spacing:-.04em}
@@ -731,6 +733,17 @@
   .jtrade .ln{font-size:10.5px; color:var(--muted); margin-top:3px; line-height:1.45}
   .jtrade .ln b{color:var(--text); font-weight:800; font-family:"JetBrains Mono",ui-monospace,monospace}
   .jtrade .ln .w{color:var(--up)} .jtrade .ln .l{color:var(--down)}
+  /* 🚫 포착됐지만 미매수 */
+  .jmisshead{font-size:11px; font-weight:900; color:#f59e0b; margin:12px 0 6px;
+    letter-spacing:-.02em; display:flex; align-items:baseline; gap:5px}
+  .jmisshead .n{font-family:"JetBrains Mono",ui-monospace,monospace; font-size:9.5px; color:var(--dim)}
+  .jtrade.jmiss{border-color:rgba(245,158,11,.32); background:rgba(245,158,11,.05)}
+  .jtrade.jmiss .mbadge{font-size:9.5px; font-weight:900; padding:1px 5px; border-radius:6px;
+    color:#f59e0b; background:rgba(245,158,11,.14); border:1px solid rgba(245,158,11,.35);
+    white-space:nowrap}
+  .jtrade.jmiss .cnt{font-family:"JetBrains Mono",ui-monospace,monospace; font-size:9.5px;
+    color:var(--dim); margin-left:auto; white-space:nowrap}
+  .jtrade.jmiss .ln .mt{color:#f59e0b; font-weight:800}
   .jchips{display:flex; gap:4px; flex-wrap:wrap; margin-top:7px}
   .jc{font-size:9.5px; font-weight:800; padding:1px 5px; border-radius:6px;
     border:1px solid var(--line2); color:var(--muted); white-space:nowrap;
@@ -1811,7 +1824,8 @@
           <button id="jcalnext" type="button" aria-label="다음 달">▶</button>
         </div>
         <div class="jcal" id="jcalgrid"></div>
-        <div class="jlegend">칸 = 그날 <b>매수 건수</b> · <span class="jw">익절</span> / <span class="jl">손절</span> · 맨 아래 = 그날 실현 손익</div>
+        <div class="jlegend">칸 = 그날 <b>매수 건수</b> · <span class="jw">익절</span> / <span class="jl">손절</span> ·
+          <span style="color:#f59e0b;font-weight:800">미N</span> = 포착 후 미매수 · 맨 아래 = 그날 실현 손익</div>
       </div>
       <div id="jday"></div>
       <div class="tcard" id="jsbcard">
@@ -6890,6 +6904,27 @@
   function jHm(iso){ return String(iso || "").slice(11, 16); }
   function jCls(v){ return (v == null || isNaN(v)) ? "flat" : (v > 0 ? "up" : (v < 0 ? "down" : "flat")); }
   function jNet(n){ return (n > 0 ? "+" : "") + n; }
+  /* 짝수 키(5_3) → 표시(5↔3) */
+  function jPair(p){ return String(p || "").replace(/_/g, "↔"); }
+  /* 🚫 포착 후 미매수 카드 — 클릭하면 짝선 분봉 차트(jtrade 공통 처리) */
+  function jMissCard(m){
+    var h = '<div class="jtrade jmiss" data-code="' + esc(m.code) + '" data-market="' +
+            esc(m.market || "") + '" data-tfs="' + esc(m.pair || "") + '">';
+    h += '<div class="jh"><span class="nm">' + esc(m.name || m.code) + '</span>';
+    if (m.market) h += '<span class="mk">' + esc(m.market === "KOSDAQ" ? "코스닥" : "코스피") + '</span>';
+    h += '<span class="mbadge">' + esc(m.label || m.reason || "사유 미상") + '</span>';
+    if (m.count > 1) h += '<span class="cnt">반복 ' + num(m.count) + '회</span>';
+    h += '</div>';
+    h += '<div class="ln">🕐 포착 <b>' + esc(jHm(m.at)) + '</b>' +
+         (m.count > 1 && m.last_at ? ' <span class="dim">(최근 ' + esc(jHm(m.last_at)) + ')</span>' : '') +
+         (m.price !== null && m.price !== undefined ? ' · <b>' + num(m.price, 0) + '원</b>' : '') +
+         (m.pair ? ' · 짝 ' + esc(jPair(m.pair)) : '') + '</div>';
+    if (m.dist555 !== null && m.dist555 !== undefined)
+      h += '<div class="ln">555 <b>' + pctTxt(m.dist555) + '</b>' +
+           (m.size_mult ? ' · ⚖️' + num(m.size_mult, 1) + 'x' : '') + '</div>';
+    if (m.detail || m.text) h += '<div class="ln mt">' + esc(m.detail || m.text) + '</div>';
+    return h + '</div>';
+  }
 
   /* 서브탭 — 📡 실시간 제어 ↔ 📅 매매 복기 */
   function jSetSub(v, save){
@@ -6950,6 +6985,7 @@
     h += '<div class="k"><b class="down">' + num(s.l || 0) + '</b><span>손절</span></div>';
     h += '<div class="k"><b class="' + jCls(s.avg_pct) + '">' + (s.avg_pct == null ? "—" : pctTxt(s.avg_pct)) +
          '</b><span>평균 수익률</span></div>';
+    h += '<div class="k"><b class="miss">' + num(J.cal.missed_total || 0) + '</b><span>🚫 포착 후 미매수</span></div>';
     box.innerHTML = h;
     /* 이 모드엔 기록이 없는데 다른 모드엔 있을 때만 안내 — 조용할 때는 숨긴다 */
     var hint = $("jhint");
@@ -6985,6 +7021,7 @@
         if (c.w || c.l)
           h += '<span class="jb ' + (c.w >= c.l ? "w" : "l") + '">' +
             (c.w ? "익" + c.w : "") + (c.w && c.l ? "·" : "") + (c.l ? "손" + c.l : "") + '</span>';
+        if (c.missed_count) h += '<span class="jb miss">미' + c.missed_count + '</span>';
         if (c.pnl_avg !== null && c.pnl_avg !== undefined)
           h += '<span class="jp ' + jCls(c.pnl_avg) + '">' + pctTxt(c.pnl_avg, 1) + '</span>';
         else if (c.open) h += '<span class="jp dim">보유 ' + c.open + '</span>';
@@ -7022,8 +7059,10 @@
     if (!box) return;
     if (!J.dd || !J.dd.day){ box.innerHTML = ""; return; }
     var d = J.dd;
+    var ms = d.missed || [];
     var h = '<div class="jdayhead"><b>' + esc(d.day) + '</b> (' + weekdayLabel(d.day) + ') 매매 ' +
-            (d.trades || []).length + '건</div>';
+            (d.trades || []).length + '건' +
+            (ms.length ? ' · 🚫 미매수 ' + ms.length + '건' : '') + '</div>';
     (d.trades || []).forEach(function(t){
       var e = t.entry || {}, x = t.exit || {};
       var closed = (t.status === "closed") && x && x.pnl_pct !== null && x.pnl_pct !== undefined;
@@ -7049,6 +7088,11 @@
       if (chips.length) h += '<div class="jchips">' + chips.map(jChipHTML).join("") + '</div>';
       h += '</div>';
     });
+    /* 🚫 포착(⚡ 안전픽 통과)했지만 사지 못한 종목 — 매수·청산 카드 아래에 모아 보여 준다 */
+    if (ms.length){
+      h += '<div class="jmisshead">🚫 포착됐지만 미매수 <span class="n">(' + ms.length + '건)</span></div>';
+      h += ms.map(jMissCard).join("");
+    }
     box.innerHTML = h;
   }
 
