@@ -22,6 +22,7 @@ import math
 import os
 import threading
 import time
+from array import array as _array
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -204,6 +205,69 @@ def completed_bars(bars, tf_min, now_ts=None):
     if tf <= 0 or tf >= DAY_MIN:
         return rows
     return [b for b in rows if bar_completed((b or {}).get("t"), tf, now_ts)]
+
+
+# ------------------------------------------- 51종 점수용 5분봉 보관
+#  스캔(키움·야후)이 이미 받아 둔 5분봉을 종목별로 짧게 남겨 둔다 — 진입 게이트가
+#  **네트워크를 다시 부르지 않고** 점수를 계산하도록. 봉은 array('d') 로 압축해 둔다
+#  (200종목 · 600봉 ≈ 6MB). 값을 새로 받으면 이전 것을 덮어쓴다.
+BARS5_MAX = 600                       # ws_feed 5분봉 보관 수와 맞춘다
+_BARS5 = {}                           # key -> (last_t, ([t],[o],[h],[l],[c],[v]))
+_BARS5_LOCK = threading.Lock()
+
+
+def _pack_bars(bars):
+    rows = list(bars or [])[-BARS5_MAX:]
+    arrs = tuple(_array("d") for _ in range(6))
+    for b in rows:
+        vals = (int(b.get("t") or 0), float(b.get("o") or 0.0), float(b.get("h") or 0.0),
+                float(b.get("l") or 0.0), float(b.get("c") or 0.0), float(b.get("v") or 0.0))
+        for i, val in enumerate(vals):
+            arrs[i].append(float(val))
+    return (int(rows[-1].get("t") or 0), arrs) if rows else (0, arrs)
+
+
+def _stash_bars5(key, bars, completed_only=False, now_ts=None):
+    """방금 받은 5분봉을 종목별로 남긴다(자동매매 판정이면 마감봉만)."""
+    try:
+        if not key or not bars:
+            return
+        rows = completed_bars(bars, 5, now_ts) if completed_only else bars
+        if not rows:
+            return
+        packed = _pack_bars(rows)
+        keys = [str(key)]
+        s = str(key)
+        if len(s) > 6 and s[:6].isdigit():      # "005930.KS" → "005930" 도 같이
+            keys.append(s[:6])
+        with _BARS5_LOCK:
+            if len(_BARS5) > 800:
+                _BARS5.clear()                  # 메모리 상한 — 비우고 다시 쌓는다
+            for k in keys:
+                _BARS5[k] = packed
+    except Exception:                            # noqa: BLE001 — 보관 실패가 스캔을 막지 않는다
+        pass
+
+
+def bars5_cached(code):
+    """보관해 둔 5분봉 → [{t,o,h,l,c,v}] (없으면 []). 네트워크 호출 없음."""
+    with _BARS5_LOCK:
+        got = _BARS5.get(str(code or ""))
+    if not got or not got[1][0]:
+        return []
+    t, o, h, l, c, v = got[1]
+    return [{"t": int(t[i]), "o": o[i], "h": h[i], "l": l[i], "c": c[i], "v": v[i]}
+            for i in range(len(t))]
+
+
+def bars5_from_cache(code):
+    """REST 재조회 없이 디스크 캐시(키움 통합차트 5분봉)만 읽는다 — 없으면 []."""
+    try:
+        got = _kc_cache_get(str(code or ""), "5", ttl=None, min_pages=1)
+    except Exception:                            # noqa: BLE001
+        return []
+    b = (got or [None])[0] if isinstance(got, tuple) else None
+    return list(b or [])
 
 
 def _day(ts: int) -> _dt.date:
@@ -2165,6 +2229,7 @@ def scan_symbol(symbol, market, timeout=4.5, chart_points=0, deadline=None,
     out.update(daily_align(bars["1d"]))
     out.update(daily_support(bars["1d"]))      # 🛡️ 일봉 60봉 바닥지지(-1.5%)
     _prices(out, bars)
+    _stash_bars5(code or symbol, bars.get("5m"), completed_only, now_ts)
     return _run_plan(out, bars, chart_points, chart_if_hits, mode="yahoo",
                      completed_only=completed_only, now_ts=now_ts)
 
@@ -2199,6 +2264,7 @@ def scan_kiwoom(code, market, timeout=4.5, chart_points=0, deadline=None,
     out.update(daily_align(bars["1d"]))
     out.update(daily_support(bars["1d"]))      # 🛡️ 일봉 60봉 바닥지지(-1.5%)
     _prices(out, bars)
+    _stash_bars5(code, bars.get("5m"), completed_only, now_ts)
     return _run_plan(out, bars, chart_points, chart_if_hits, mode="kiwoom",
                      completed_only=completed_only, now_ts=now_ts)
 

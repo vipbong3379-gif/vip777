@@ -70,6 +70,7 @@ import time
 import traceback
 
 import engine
+import ind51                          # 🛡️ 51종 과열 차단 — 5분봉 마감봉 점수(표준 라이브러리만)
 import kiwoom
 import trade_journal as journal      # 📅 매매 복기 — 매수·청산 조건 스냅샷(기록 실패는 매매를 막지 않는다)
 import ws_feed
@@ -105,6 +106,9 @@ DEFAULTS = {
     "lower_long5_filter": True,     # 🧱 직하위 장기 5선(111~555) 역배열 — 안전픽 필수 조건(기본 ON)
     # ⚖️ 555 깊이 차등 사이징 — 직하위 555선 거리로 1.5배/1.0배/0.7배 (기본 ON · 2026-12-15)
     "size_555": True,
+    # 🛡️ 51종 과열 차단 — 5분봉 마지막 마감봉의 51종 점수 ≤ 상한일 때만 매수 (2026-12-16)
+    "score51_on": True,
+    "score51_max": 22,
     # 🚀 C12 업그레이드(2+3+4) — 기본 OFF(현행 8가중 원형 그대로). 🚀 C12 프리셋이 셋 다 켠다.
     "use_pc1": False,               # 2번 — PC 상한선(직전 20봉 최고가) 돌파 봉에 가중치 +1점
     "use_team_rev": False,          # 3번 — 1번팀(10·5)·0번팀(5·3) **둘 다** 8가중 3선 역배열
@@ -183,6 +187,7 @@ LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건�
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
              "require_daily_support", "lower_long5_filter", "size_555", "skip_midday",
+             "score51_on",
              "use_pc1", "use_team_rev", "use_team_h_rev")
 # 🚀 C12 업그레이드(2+3+4) 스위치 — 값이 바뀌면 엔진의 PC 가중치도 같이 바뀌어야 한다
 C12_PLUS_KEYS = ("use_pc1", "use_team_rev", "use_team_h_rev")
@@ -203,6 +208,10 @@ SIZE555_DEEP_MULT = 1.5
 SIZE555_MID_MULT = 1.0
 SIZE555_SHALLOW_MULT = 0.7
 SIZE555_MAX = 1.5                   # 가장 큰 배수 — 1종목 주문 상한도 이만큼 넓힌다
+# 🛡️ 51종 과열 차단 — 5분봉 마지막 마감봉의 51종 점수 상한(0~51)
+#   2026-12-16 김규봉님 결정 — 4개월 240종목 검증: 점수 ≤ 22 만 남기면
+#   계좌 +12.60% → +15.46%, MDD -366,702 → -209,749원(43% 감소)
+SCORE51_MIN, SCORE51_MAX = 0, 51
 # 1종목 주문 상한: 기본 50만원(설정 상한) × 최대 1.5배 = 75만원. 배수는 이 안에서만 커진다.
 HARD_MAX_ORDER = int(HARD_MAX_BUDGET * SIZE555_MAX)
 # 🕚 점심 게이트 — 이 시간대에는 **신규 매수만** 막는다(청산·손절·익절은 계속)
@@ -456,6 +465,10 @@ def normalize_settings(raw):
                                               DEFAULTS["lower_long5_filter"]))
     # ⚖️ 555 깊이 차등 사이징 스위치 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
     out["size_555"] = _bool(raw.get("size_555", DEFAULTS["size_555"]))
+    # 🛡️ 51종 과열 차단 — 기본 ON · 상한 22점 (4개월 240종목: MDD -14.67% → -8.39%)
+    out["score51_on"] = _bool(raw.get("score51_on", DEFAULTS["score51_on"]))
+    out["score51_max"] = _clampi(raw.get("score51_max", DEFAULTS["score51_max"]),
+                                  SCORE51_MIN, SCORE51_MAX, DEFAULTS["score51_max"])
     # 🚀 C12 업그레이드(2+3+4) — 2번 PC 1점 · 3번 1·0번팀 역배열 · 4번 하팀 역배열 (기본 OFF)
     for k in C12_PLUS_KEYS:
         out[k] = _bool(raw.get(k, DEFAULTS[k]))
@@ -547,12 +560,14 @@ GATE_TEAM = "1·0번팀·하팀 역배열"
 GATE_HTF = "15·30·60분 역배열"
 GATE_DAILY_ALIGN = "일봉 정배열"
 GATE_DAILY_SUP = "일봉 바닥지지"
+GATE_SCORE51 = "51종 과열 차단"      # 🛡️ 5분봉 51종 점수 > 상한(기본 22점)
 GATE_CHG = "등락 +3% 이상"
 GATE_TV = "거래대금 3.6억 미만"
 GATE_NONE = "판정 불가"
 GATE_ETC = "기타"
 GATE_ORDER = (GATE_NO_PAIR, GATE_NO_TRIG, GATE_LOW, GATE_TEAM, GATE_HTF,
-              GATE_DAILY_ALIGN, GATE_DAILY_SUP, GATE_CHG, GATE_TV, GATE_NONE, GATE_ETC)
+              GATE_DAILY_ALIGN, GATE_DAILY_SUP, GATE_SCORE51, GATE_CHG, GATE_TV,
+              GATE_NONE, GATE_ETC)
 NEAR_GATES = frozenset({GATE_LOW, GATE_TEAM, GATE_HTF, GATE_DAILY_ALIGN, GATE_DAILY_SUP})
 NEAR_MAX = 5                # 근접 탈락(아까운 종목) 최대 5종목
 
@@ -1406,6 +1421,9 @@ def _pos_view(p, fresh=False):
         "dist555": p.get("dist555"),
         "size_mult": p.get("size_mult"),
         "size_label": p.get("size_label") or "",
+        # 🛡️ 51종 과열 차단 — 진입 당시 5분봉 점수(보유 화면 배지 `🛡️ 18점`)
+        "score51": p.get("score51"),
+        "score51_max": p.get("score51_max"),
         "peak_pct": peak,
         "rolling_active": rolling,
         "rolling_trigger_pct": trig,
@@ -1456,7 +1474,9 @@ def trades_for(code, days=TRADE_DAYS):
                             "tfs": str(e.get("tfs") or ""),
                             # ⚖️ 차등 사이징 근거(배지·사후 추적)
                             "dist555": _num(e.get("dist555")),
-                            "size_label": str(e.get("size_label") or "")})
+                            "size_label": str(e.get("size_label") or ""),
+                            # 🛡️ 51종 과열 차단 — 진입 당시 점수(차트·복기 대조)
+                            "score51": _int(e.get("score51")) if e.get("score51") is not None else None})
         elif side == "sell":
             if pending:
                 tr = pending.pop(0)
@@ -1483,7 +1503,9 @@ def trades_for(code, days=TRADE_DAYS):
                     "qty": _int(p.get("qty")) or 0, "mode": p.get("mode") or "paper",
                     "tfs": str(p.get("tfs") or ""),
                     "dist555": _num(p.get("dist555")),
-                    "size_label": str(p.get("size_label") or ""), "open": True})
+                    "size_label": str(p.get("size_label") or ""),
+                    "score51": (_int(p.get("score51")) if p.get("score51") is not None else None),
+                    "open": True})
     out.sort(key=lambda t: str(t.get("buy_ts") or ""))
     return out[-8:]
 
@@ -2132,6 +2154,90 @@ def size555_info(res, j=None, sig=None, s=None):
             "on": size555_on(s)}
 
 
+# =============================================== 🛡️ 51종 과열 차단(점수 게이트)
+def score51_on(s=None):
+    """🛡️ 51종 과열 차단 스위치(기본 ON)."""
+    return bool((s or settings()).get("score51_on", True))
+
+
+def score51_max(s=None):
+    """지금 설정의 51종 점수 상한(기본 22)."""
+    s = s or settings()
+    try:
+        return int(round(float(s.get("score51_max", 22))))
+    except (TypeError, ValueError):
+        return 22
+
+
+def bars5_for_score(code, s=None):
+    """51종 점수를 계산할 5분봉(마감봉) — 메모리·디스크 캐시만 보고 **네트워크는 부르지 않는다**.
+
+    순서: ① WebSocket book(200종목 감시 중이면 대부분 여기서 끝난다) →
+           ② 방금 스캔이 받아 둔 5분봉(engine 보관) → ③ 키움 5분봉 디스크 캐시(5분 이내).
+    어느 것도 없으면 [] — 이때는 점수를 모르므로 **매수를 막지 않는다**(기존 동작 유지).
+    """
+    code = str(code or "")
+    if not code:
+        return []
+    try:
+        f = _ws_feed_obj
+        if f is not None:
+            rows = f.bars5(code)
+            if len(rows) >= 60:
+                return rows
+    except Exception:                       # noqa: BLE001 — 점수 계산이 매매를 막지 않는다
+        pass
+    try:
+        rows = engine.bars5_cached(code)
+        if len(rows) >= 60:
+            return engine.completed_bars(rows, 5)
+    except Exception:                       # noqa: BLE001
+        pass
+    try:
+        rows = engine.completed_bars(engine.bars5_from_cache(code), 5)
+        if len(rows) >= 60:
+            return rows
+    except Exception:                       # noqa: BLE001
+        pass
+    return []
+
+
+def score51_gate(code, s=None, bars=None):
+    """🛡️ **51종 과열 차단** 판정 한 건.
+
+    5분봉 **마지막 마감봉**의 51종 보조지표 점수(ind51.py, 0~51)가 상한(`score51_max`, 기본 22)을
+    넘으면 매수를 막는다. 4개월 240종목 검증(2026-12-16)에서 ≤ 22 만 남기면
+    계좌 +12.60% → +15.46%, MDD 43% 감소였다.
+
+    반환: {on, max, score(모르면 None), pass(bool), bar_ts, src, cached}
+      · 스위치 OFF → pass True, score None
+      · 봉이 모자라 점수를 모를 때 → **pass True(막지 않는다)** · `src`에 이유
+    """
+    s = s or settings()
+    mx = score51_max(s)
+    out = {"on": score51_on(s), "max": mx, "score": None, "pass": True,
+           "bar_ts": 0, "src": "off" if not score51_on(s) else "none", "cached": False}
+    if not out["on"]:
+        return out
+    rows = list(bars or []) if bars else bars5_for_score(code, s)
+    if not rows or len(rows) < 60:
+        out["src"] = "no_bars"
+        return out
+    try:
+        got = ind51.score_for(code, rows)
+    except Exception as e:                  # noqa: BLE001 — 계산 실패도 매매를 막지 않는다
+        out["src"] = "error:" + str(e)[:40]
+        return out
+    sc = got.get("score")
+    out.update({"score": sc, "bar_ts": got.get("bar_ts") or 0,
+                "cached": bool(got.get("cached")), "src": "bars"})
+    if sc is None:
+        out["src"] = "score_none"
+        return out
+    out["pass"] = int(sc) <= int(mx)
+    return out
+
+
 def judge(res):
     """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값).
 
@@ -2548,6 +2654,9 @@ def _new_pos(now, cand, code, qty, order_px, fill_px, sess, exch, after, mode, j
         "dist555": _num(size.get("dist555")),
         "size_mult": (float(size.get("mult")) if _num(size.get("mult")) is not None else 1.0),
         "size_label": str(size.get("label") or size555_label(size.get("mult"))),
+        # 🛡️ 51종 과열 차단 — 진입 당시 5분봉 점수(몰랐으면 None) · 상한
+        "score51": (int(j["score51"]) if isinstance(j.get("score51"), (int, float)) else None),
+        "score51_max": (int(j["score51_max"]) if isinstance(j.get("score51_max"), (int, float)) else None),
     }
 
 
@@ -2578,8 +2687,11 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
              # ⚖️ 555 깊이 차등 사이징 — 사후 대조용(거리%·배율·적용 금액)
              dist555=pos.get("dist555"), size_mult=pos.get("size_mult"),
              size_label=pos.get("size_label") or "", budget=int(pos.get("budget") or 0),
+             # 🛡️ 51종 과열 차단 — 진입 당시 5분봉 점수(사후 대조용)
+             score51=pos.get("score51"), score51_max=pos.get("score51_max"),
              why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})" +
-                 (f" · ⚖️{pos['size_label']}" if pos.get("size_label") else ""))
+                 (f" · ⚖️{pos['size_label']}" if pos.get("size_label") else "") +
+                 ((f" · 🛡️51종 {pos['score51']}점") if pos.get("score51") is not None else ""))
         _save()
         if not st.get("enabled"):
             # 체결 확인(최대 몇 초) 중에 OFF·긴급 청산이 들어온 경우 — 보유에는 실되 감시는 멈춤
@@ -2655,6 +2767,18 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None, miss=None
             return _no("daily_loss_limit", str(st.get("off_reason") or "")[:100])
         if mid_block:
             return _no("lunch_blocked", "12:30~15:41 신규 진입 차단(skip_midday)")
+        # 🛡️ 51종 과열 차단 — 5분봉 마지막 마감봉 점수가 상한을 넘으면 사지 않는다
+        #    (2026-12-16 · 기본 ON · 상한 22점 · 스위치 OFF면 아예 건너뛴다)
+        if score51_on(s):
+            g51 = score51_gate(code, s)
+            j["score51"] = g51.get("score")
+            j["score51_max"] = g51.get("max")
+            j["score51_ok"] = bool(g51.get("pass"))
+            if g51.get("score") is not None and not g51.get("pass"):
+                _log("skip", code=code, name=cand.get("name"), price=order_px,
+                     why=f"🛡️ 51종 {g51['score']}점 > 상한 {g51['max']}점 — 과열 차단")
+                return _no("score51_hot",
+                           f"51종 {g51['score']}점 > 상한 {g51['max']}점")
         mode = st.get("mode") or "paper"
         if sess and exch is None:
             # NXT 단독 시간대(프리·애프터 초반)에는 NXT 미상장 종목을 사지 않는다 — 🧪 가상도 같은 규칙
@@ -3445,7 +3569,9 @@ def _ws_try_buy(code, now=None, src=None):
     else:
         _missed_note(code, name, miss, cand=cand, j=j, price=price, size=size,
                      sig=sig_info, src="ws")
-        _ws_diag_skip(code, name, GATE_ETC, _miss_feed_text(miss))
+        _ws_diag_skip(code, name,
+                      GATE_SCORE51 if str(miss.get("reason")) == "score51_hot" else GATE_ETC,
+                      _miss_feed_text(miss))
         _scan_feed_add(code, name, "skip", _miss_feed_text(miss))
     return act
 

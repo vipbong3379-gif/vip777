@@ -792,6 +792,23 @@ class Feed:
                         "last_high": r["last_high"], "last_low": r["last_low"]}
         return res
 
+    def bars5(self, code, completed_only=True, now_ts=None):
+        """🛡️ 51종 점수용 **5분봉**(기본 마감봉만) — 메모리만 쓰고 네트워크를 부르지 않는다.
+
+        `judge()` 가 돌려준 결과에는 봉이 들어 있지 않으므로, 진입 직전 점수 계산은
+        이 함수로 book 에 쌓인 5분봉(최대 600봉)을 받아 쓴다.
+        """
+        code = kiwoom.clean_code(code)
+        now_ts = int(now_ts if now_ts is not None else time.time())
+        with self._lock:
+            b = self._books.get(code)
+            if b is None or len(b.series[5]) < 60:
+                return []
+            rows = b.series[5].rows()
+        if completed_only:
+            rows = engine.completed_bars(rows, 5, now_ts)
+        return rows
+
     def _stale_skip(self, code, why="frozen"):
         """봉이 불완전한 종목의 판정을 보류하고 REST 재적재를 요청한다 → 항상 None.
 

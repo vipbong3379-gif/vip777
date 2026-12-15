@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-15.10"         # 👑 대장주 — 당일 +4% 이상 · 마이너스 섹터 제외 · 기대감 재료 배지
+APP_VERSION = "2026-12-16.1"          # 🛡️ 51종 과열 차단(5분봉 점수 ≤ 22점) — C12+ 진입 게이트
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

@@ -113,7 +113,7 @@ REASON_LABELS = {"tp": "🎯 익절", "sl": "🛑 손절", "eod": "🌙 장마�
                  "rolling": "📈 롤링 익절", "manual": "🚨 긴급 청산", "etc": "기타 청산"}
 FILTER_LABELS = {"pc_upper": "PC 상한선 +1", "day_support": "일봉 바닥지지",
                  "long5_rev": "직하위 장기5 역배열", "team_rev": "1·0번팀 역배열",
-                 "sub_team_rev": "하팀 역배열"}
+                 "sub_team_rev": "하팀 역배열", "score51": "51종 과열 차단"}
 PAIR_LABELS = {"3_1": "3↔1", "5_3": "5↔3", "10_5": "10↔5", "15_10": "15↔10",
                "30_15": "30↔15", "60_30": "60↔30", "120_60": "120↔60"}
 
@@ -130,6 +130,7 @@ MISS_LABELS = {
     "unfilled": "⏳ 미체결",
     "lunch_blocked": "🕚 점심 차단",
     "daily_loss_limit": "🛑 일일 손실한도",
+    "score51_hot": "🛡️ 51종 과열",
 }
 MISS_TEXT = {
     "price_missing": "현재가를 못 받아 수량을 계산하지 못했어요",
@@ -143,6 +144,7 @@ MISS_TEXT = {
     "unfilled": "실전 주문이 체결되지 않아 취소했어요",
     "lunch_blocked": "점심 차단(12:30~15:41) 구간이라 신규 진입을 보류했어요",
     "daily_loss_limit": "일일 손실한도에 닿아 자동매매가 멈춘 상태였어요",
+    "score51_hot": "5분봉 51종 지표 점수가 상한을 넘은 과열 자리라 사지 않았어요",
 }
 # 이미 보유·당일 매매한 종목은 정상 중복 방지이므로 **미매수로 남기지 않는다**
 MISS_SKIP = frozenset({"already_holding", "already_entered", "pending", "engine_off"})
@@ -522,6 +524,11 @@ def _filters_of(j, s):
                                 if team else None)}
     out["sub_team_rev"] = {"on": bool(s.get("use_team_h_rev", False)),
                            "pass": (bool(team.get("H")) if team else None)}
+    # 🛡️ 51종 과열 차단 — 진입 때 5분봉 점수(모를 수 있다) · 상한 · 통과 여부
+    sc51 = j.get("score51")
+    out["score51"] = {"on": bool(s.get("score51_on", True)),
+                      "pass": (None if sc51 is None else bool(j.get("score51_ok", True))),
+                      "score": sc51, "max": j.get("score51_max")}
     for v in out.values():
         if v.get("pass") is not None:
             v["pass"] = bool(v["pass"])
@@ -556,6 +563,13 @@ def record_entry(pos, cand=None, j=None, s=None, size=None, now=None):
     mult = _num(pos.get("size_mult"))
     if mult is None:
         mult = _num(size.get("mult"))
+    # 🛡️ 51종 과열 차단 — 진입 당시 점수는 pos·j 어느 쪽에 있어도 받는다
+    sc51 = _num(pos.get("score51"))
+    if sc51 is None:
+        sc51 = _num((j or {}).get("score51"))
+    sc51_max = _num((j or {}).get("score51_max"))
+    if sc51_max is None:
+        sc51_max = _num(pos.get("score51_max"))
     rec = {
         "id": rid,
         "mode": "live" if str(pos.get("mode") or "") == "live" else "sim",
@@ -583,6 +597,8 @@ def record_entry(pos, cand=None, j=None, s=None, size=None, now=None):
             "day_chg_pct": _r(_num((cand or {}).get("chg"))),
             "day_chg_bucket": chg_bucket((cand or {}).get("chg")),
             "filters": _filters_of(j, s),
+            "score51": (int(sc51) if sc51 is not None else None),
+            "score51_max": (int(sc51_max) if sc51_max is not None else None),
             "domino_cnt": int(pos.get("domino") or 0),
             "exchange": str(pos.get("exchange") or ""),
             "tfs": str(pos.get("tfs") or ""),

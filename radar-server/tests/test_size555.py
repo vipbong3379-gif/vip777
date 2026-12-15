@@ -280,8 +280,8 @@ def test_ui_switch_and_badge_wiring():
     assert '$("tS555").checked = s.size_555 !== false;' in html
     assert 'size_555: !!$("tS555").checked' in html
     assert "function s555Badge(p)" in html
-    assert "s555Badge(p) + roll" in html, "보유 행에 배지가 붙는다"
-    assert "function logS555(e)" in html and "logS555(e) + am" in html, "매수 기록에도 칩"
+    assert "s555Badge(p) + s51Badge(p) + roll" in html, "보유 행에 배지가 붙는다(🛡️ 51종 배지 뒤)"
+    assert "function logS555(e)" in html and "logS555(e) + logS51(e) + am" in html, "매수 기록에도 칩"
     assert "· ⚖️ 차등 OFF" in html, "요약에 OFF 표시"
     with open(os.path.join(os.path.dirname(HERE), "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
