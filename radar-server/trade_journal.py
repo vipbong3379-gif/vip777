@@ -531,6 +531,18 @@ def sync_from_trader(force=False):
     today = _now().strftime("%Y-%m-%d")
     added = updated = 0
     with _lock:
+        # 월별 파일은 이 번 한 번만 읽고, 바뀔 때만 표시해 두었다가 끝에 한 번 저장한다
+        docs = {}
+
+        def _doc(month):
+            if month not in docs:
+                docs[month] = _read_month(month)
+            return docs[month]
+
+        def _touch(month, doc):
+            docs[month] = doc
+            docs[month]["_dirty"] = True
+
         buys = {}                                     # code -> [매수 로그 …] (청산 대기)
         for e in logs:
             side = str(e.get("side") or "")
@@ -541,7 +553,7 @@ def sync_from_trader(force=False):
             if not day or day > today:
                 continue
             month = day[:7]
-            doc = _read_month(month)
+            doc = _doc(month)
             if side == "buy":
                 ts = f"{day}T{e.get('t') or '00:00:00'}"
                 meta = _meta_of(code)
@@ -549,7 +561,7 @@ def sync_from_trader(force=False):
                 if _best_record_index(doc, code, ts) < 0:
                     rec = _from_log(e, None, meta, _theme_of(name, meta.get("sector") or ""))
                     doc["trades"].append(rec)
-                    _write_month(month, doc)
+                    _touch(month, doc)
                     added += 1
                 buys.setdefault(code, []).append(e)
                 continue
@@ -560,7 +572,8 @@ def sync_from_trader(force=False):
                 continue
             ts = f"{str(buy.get('day'))[:10]}T{buy.get('t') or '00:00:00'}"
             ex_ts = f"{day}T{e.get('t') or '00:00:00'}"
-            doc = _read_month(str(buy.get("day"))[:7])
+            bmonth = str(buy.get("day"))[:7]
+            doc = _doc(bmonth)
             idx = _best_record_index(doc, code, ts)
             if idx < 0:
                 continue
@@ -569,9 +582,8 @@ def sync_from_trader(force=False):
                 continue                      # 이미 끝난 매매 — 같은 매도를 두 번 세지 않는다
             if _same_exit(rec.get("exits") or [], ex_ts, e.get("qty"), e.get("price")):
                 continue
-            html_doc = doc
-            _apply_log_exit(html_doc["trades"][idx], e, buy, ex_ts)
-            _write_month(str(buy.get("day"))[:7], html_doc)
+            _apply_log_exit(doc["trades"][idx], e, buy, ex_ts)
+            _touch(bmonth, doc)
             updated += 1
         # ③ 지금 보유 — 매수 로그가 지워졌어도 기록은 남긴다
         for p in st.get("positions") or []:
@@ -582,7 +594,7 @@ def sync_from_trader(force=False):
             if not ts:
                 continue
             day = ts[:10]
-            doc = _read_month(day[:7])
+            doc = _doc(day[:7])
             if _best_record_index(doc, code, ts) >= 0:
                 continue
             meta = _meta_of(code)
@@ -597,8 +609,11 @@ def sync_from_trader(force=False):
                                            _theme_of(name, meta.get("sector") or "")))
             doc["trades"][-1]["entry"]["session"] = session_bucket(ts, p.get("sess"))
             doc["trades"][-1]["entry"]["domino_cnt"] = int(p.get("domino") or 0)
-            _write_month(day[:7], doc)
+            _touch(day[:7], doc)
             added += 1
+        for m, doc in docs.items():
+            if doc.pop("_dirty", False):
+                _write_month(m, doc)
     return {"ok": True, "added": added, "updated": updated}
 
 
