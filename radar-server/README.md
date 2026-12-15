@@ -26,7 +26,8 @@ GitHub Pages(HTTPS)에서 `http://3.36.244.138`(HTTP)로 API를 부르면 브라
 ## 설치 (한 줄)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-server/install.sh | sudo bash
+# 🔁 캐시 우회 — `?v=타임스탬프` 로 이번에 받는 스크립트임을 알린다(raw CDN 이 옛 파일을 돌려주지 않게)
+curl -fsSL -H 'Cache-Control: no-cache' "https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-server/install.sh?v=$(date +%s)" | sudo bash
 ```
 
 스크립트가 하는 일:
