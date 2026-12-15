@@ -2686,6 +2686,29 @@ def api_journal_scoreboard():
     return jsonify(out), 200
 
 
+@app.post("/api/journal/delete")
+def api_journal_delete():
+    """🗑️ 복기 기록 지우기 — `{month:"YYYY-MM", trade_ids:[...], missed_ids:[...]}`.
+
+    앱 잠금(비밀번호·지문) 세션이 필요하다 — `/api/*` 는 `_auth_gate` 가 이미 막는다.
+    지운 항목의 키를 그 달 JSON(`deleted`)에 남기므로 `sync_from_trader()` 백필·`record_missed()`
+    반복이 같은 매매를 **다시 살려 내지 않는다**(삭제가 몇 초 만에 되돌아가지 않게).
+    `month` 에 없으면 다른 달 파일에서도 찾는다(매수한 달과 청산한 달이 다를 수 있다).
+    """
+    body = request.get_json(silent=True) or {}
+    try:
+        out = journal.delete_items(body.get("month"),
+                                   body.get("trade_ids") or [],
+                                   body.get("missed_ids") or [])
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("journal delete 실패: %s", e)
+        return jsonify(ok=False, error=f"기록을 지우지 못했어요: {str(e)[:160]}"), 200
+    if out.get("ok"):
+        app.logger.info("journal delete %s — trade %s · missed %s",
+                        out.get("month"), out.get("trade"), out.get("missed"))
+    return jsonify(out), (200 if out.get("ok") else 400)
+
+
 # ================================================================= 🔐 입장 잠금 (비밀번호 + 지문)
 #  잠금이 켜져 있으면(기본값) 세션 쿠키가 없는 /api/* 는 모두 401 이다.
 #  잠금 화면에서는 앱 HTML·계좌 잔고·종목 목록이 응답에 전혀 담기지 않는다.

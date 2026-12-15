@@ -594,12 +594,18 @@ def test_ui_has_journal_subtab_and_version_bumped():
     assert "surge_cnt" in html and "surge_top" in html and "surge_rate" in html
     assert 'b class="surge"' in html and "fu_pending" in html
     assert ".jtrade .jfu .chip.up" in html and ".jtrade .jfu .chip.down" in html
+    # 🗑️ 삭제 버튼 — 매매·미매수 카드 + 확인 + API 호출 + 달력·점수판 같이 새로고침
+    assert 'data-jdel="trade"' in html and 'data-jdel="missed"' in html
+    assert '.jtrade .jdel' in html and "🗑️ 삭제" in html
+    assert "function jDelete(" in html and "journal/delete" in html
+    assert "jReload" in html and "jJournalTouch" in html
+    assert "J.cal = null; J.sb = null; J.dd = null" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert "radar-shell-v28" in sw, sw.splitlines()[2][:80]
+    assert "radar-shell-v29" in sw, sw.splitlines()[2][:80]
     import monitor
-    assert monitor.APP_VERSION.startswith("2026-12-15.8"), monitor.APP_VERSION
-    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v28 · APP_VERSION 2026-12-15.8")
+    assert monitor.APP_VERSION.startswith("2026-12-15.9"), monitor.APP_VERSION
+    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소·🗑️ 삭제 · sw v29 · APP_VERSION 2026-12-15.9")
 
 
 # ---------------------- 10) 🏆 보유 중(open) 진입 조건 즉시 표시
@@ -822,6 +828,172 @@ def test_scoreboard_surge_cnt_rate_and_top():
     assert card["surge20"] is True and len(card["fu"]["days"]) == 4, card.get("fu")
     assert dd["fu_pending"] == 0, dd.get("fu_pending")
     print("  ✓ 점수판 surge_cnt/rate · 🚀 급등 TOP · 달력 카드 fu 칩·surge20")
+
+
+# ============================== 12) 🗑️ 복기 기록 삭제 + 재백필 방지
+def test_delete_trade_removes_from_calendar_and_scoreboard():
+    """한 매매를 지우면 달력·점수판에서 즉시 빠지고, 그 달 JSON 에 삭제 키가 남는다."""
+    fresh()
+    pa, base = closed_trade("000201", 10000, 10700, days_ago=1)
+    pb, base2 = closed_trade("000202", 10000, 9400, days_ago=1)
+    doc = read_month()
+    assert len(doc["trades"]) == 2 and doc.get("deleted") == [], doc
+    target = [r for r in doc["trades"] if r["code"] == "000202"][0]
+    out = J.delete_items(TODAY.strftime("%Y-%m"), trade_ids=[target["id"]])
+    assert out["ok"] and out["trade"] == 1 and out["missed"] == 0 and out["deleted"] == 1, out
+    assert out["not_found"] == [], out
+    doc = read_month()
+    assert [r["code"] for r in doc["trades"]] == ["000201"], doc["trades"]
+    assert doc["deleted"] == ["trade:" + target["id"]], doc["deleted"]
+    sb = J.scoreboard(mode="sim")
+    assert sb["summary"]["trades"] == 1 and sb["summary"]["closed"] == 1, sb["summary"]
+    assert sb["summary"]["w"] == 1 and sb["summary"]["l"] == 0, sb["summary"]
+    cal = J.calendar(month=TODAY.strftime("%Y-%m"), mode="sim")
+    assert cal["summary"]["trades"] == 1, cal["summary"]
+    dd = J.day_detail(base.isoformat(), mode="sim")
+    assert [t["code"] for t in dd["trades"]] == ["000201"], dd["trades"]
+    print("  ✓ 🗑️ 매매 삭제 — 달력·점수판에서 빠지고 `deleted` 키가 남는다")
+
+
+def test_delete_prevents_backfill_from_trader_log():
+    """지운 매매는 `sync_from_trader()` 백필로 **다시 살아나지 않는다**(같은 매수·매도 로그가 있어도)."""
+    fresh()
+    # 오늘 trader 로그에만 있는 매매 — 복기 장부엔 없으니 백필로 생긴다
+    day = TODAY.isoformat()
+    trader._log("buy", code="000301", name="백필종목", qty=10, price=10000, mode="paper",
+                t="09:31:00", pair="5_3", tfs="5_3")
+    trader._log("sell", code="000301", name="백필종목", qty=10, price=10700, entry=10000,
+                pnl=7000, ret=7.0, why="🎯 +7% 고정 전량 익절", mode="paper", t="10:05:00")
+    J._last_sync = 0.0
+    out = J.sync_from_trader(force=True)
+    assert out["added"] >= 1, out
+    doc = read_month()
+    rec = [r for r in doc["trades"] if r["code"] == "000301"][0]
+    assert rec["status"] == "closed", rec
+    rid = rec["id"]
+    # 사용자가 잘못 잡힌 이 매매를 지운다
+    assert J.delete_items(day[:7], trade_ids=[rid])["trade"] == 1
+    # 그 뒤 달력·점수판을 열 때마다 도는 백필이 다시 만들지 않아야 한다
+    for _ in range(2):
+        J._last_sync = 0.0
+        out2 = J.sync_from_trader(force=True)
+        assert out2["added"] == 0, out2
+        assert [r for r in read_month()["trades"] if r["code"] == "000301"] == []
+    assert J.scoreboard(mode="sim")["summary"]["trades"] == 0
+    # 보유 장부 경로(③)도 같은 키를 막는다 — 로그가 잘려도 되살아나지 않는다
+    J._last_sync = 0.0
+    trader._state()["log"] = []
+    trader._state()["positions"] = [{"code": "000301", "name": "백필종목", "qty": 10,
+                                     "entry_price": 10000, "entry_at": rid.split("|")[0],
+                                     "mode": "paper", "pair": "5_3", "tfs": "5_3"}]
+    J.sync_from_trader(force=True)
+    assert [r for r in read_month()["trades"] if r["code"] == "000301"] == []
+    print("  ✓ 지운 매매는 로그·보유 장부 백필로 되살아나지 않는다")
+
+
+def test_delete_missed_prevents_rerecord():
+    """지운 🚫 미매수 1건은 `record_missed` 반복·로그 백필로 다시 생기지 않는다."""
+    fresh()
+    J.record_missed("paper", "000401", "paper_no_cash", cand={"name": "못산종목"},
+                    price=50000, at=dt.datetime.combine(TODAY, dt.time(9, 40), tzinfo=KST))
+    rows = J.missed_of_day(TODAY.isoformat(), mode="sim")
+    assert len(rows) == 1, rows
+    mid = rows[0]["id"]
+    assert J.delete_items(TODAY.strftime("%Y-%m"), missed_ids=[mid])["missed"] == 1
+    assert J.missed_of_day(TODAY.isoformat(), mode="sim") == []
+    assert read_month()["deleted"] == ["missed:" + mid], read_month()["deleted"]
+    # 같은 종목·사유가 다시 잡혀도 되살아나지 않는다
+    J.record_missed("paper", "000401", "paper_no_cash", cand={"name": "못산종목"},
+                    price=50000, at=dt.datetime.combine(TODAY, dt.time(10, 10), tzinfo=KST))
+    assert J.missed_of_day(TODAY.isoformat(), mode="sim") == []
+    trader._log("skip", code="000401", name="못산종목", qty=0, price=50000,
+                why="예수금 부족", mode="paper", t="10:20:00")
+    J._last_sync = 0.0
+    J.sync_from_trader(force=True)
+    assert J.missed_of_day(TODAY.isoformat(), mode="sim") == []
+    assert J.calendar(month=TODAY.strftime("%Y-%m"), mode="sim")["missed_total"] == 0
+    # 지우지 않은 미매수는 그대로 남는다(삭제가 다른 기록을 건드리지 않는다)
+    J.record_missed("paper", "000402", "unit_over_cap", cand={"name": "비싼종목"}, price=900000)
+    assert [r["code"] for r in J.missed_of_day(TODAY.isoformat(), mode="sim")] == ["000402"]
+    print("  ✓ 🗑️ 미매수 삭제 — 반복 기록·로그 백필 모두 막고, 다른 기록은 그대로")
+
+
+def test_delete_other_month_and_not_found():
+    """다른 달에 있는 기록도 id 로 지운다 — 화면 달과 진입한 달이 달라도 된다. 없는 id 는 not_found."""
+    fresh()
+    pos, base = closed_trade("000501", 10000, 10700, days_ago=32)      # 지난달 매수
+    month = base.strftime("%Y-%m")
+    assert month != TODAY.strftime("%Y-%m"), (month, TODAY)
+    rid = [r for r in _month_doc(month)["trades"] if r["code"] == "000501"][0]["id"]
+    out = J.delete_items(TODAY.strftime("%Y-%m"), trade_ids=[rid, "없는|id"])
+    assert out["ok"] is True and out["trade"] == 1, out
+    assert out["not_found"] == ["trade:없는|id"], out
+    assert _month_doc(month)["trades"] == []
+    assert _month_doc(month)["deleted"] == ["trade:" + rid]
+    assert J.delete_items("2026-13")["ok"] is False
+    assert J.delete_items(TODAY.strftime("%Y-%m"))["ok"] is False
+    print("  ✓ 다른 달 파일에서도 삭제 · 없는 id 는 not_found · 형식 오류는 거절")
+
+
+def _month_doc(month):
+    p = os.path.join(os.environ["DATA_DIR"], "trade_journal", month + ".json")
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ==================== 13) 🐞 긴급 청산 뒤 점수판 `보유 1` 잔존 — 보유/청산 동기화
+def test_emergency_flatten_closes_scoreboard():
+    """🚨 긴급 전체 청산(14:49 실서버 재현) → 점수판도 `청산 1 · 보유 0`·익절·승률로 바로 바뀐다."""
+    fresh(budget_per_stock=100000, max_positions=2)
+    c = cand(code="000601", name="한진칼", chg=1.5)
+    c["rank"] = 5
+    hooks(cands=[c], res=ultra_res(price=61200, prev_close=60000), price=61200)
+    trader.set_enabled(True)
+    assert len(trader._buy_pass(at(9, 30))) == 1
+    sb = J.scoreboard(mode="sim")
+    assert sb["summary"]["open"] == 1 and sb["summary"]["closed"] == 0, sb["summary"]
+    trader._price_fn = lambda code, market=None: 65484          # +7% 매도 체결
+    out = trader.flatten(reason="🚨 긴급 전체 청산")
+    assert out["ok"] and out["left"] == 0 and len(out["sold"]) == 1, out
+    J._last_sync = 0.0
+    sb = J.scoreboard(mode="sim")
+    s = sb["summary"]
+    assert s["open"] == 0 and s["closed"] == 1 and s["trades"] == 1, s
+    assert s["w"] == 1 and s["l"] == 0 and s["win_rate"] == 100.0, s
+    assert s["avg_pct"] == 7.0, s
+    pair_row = [r for r in sb["entry"] if r["dim"] == "pair"][0]
+    assert pair_row["open_cnt"] == 0 and pair_row["n"] == 1, pair_row
+    assert pair_row["w"] == 1 and pair_row["total_entries"] == 1, pair_row
+    assert pair_row["win_rate"] == 100.0 and pair_row["avg_pct"] == 7.0, pair_row
+    ex = {r["key"]: r for r in sb["exit"]}
+    assert ex["reason:manual"]["n"] == 1, ex                 # 🚨 긴급 청산 사유로 잡힌다
+    cal = J.calendar(month=TODAY.strftime("%Y-%m"), mode="sim")
+    assert cal["summary"]["open"] == 0 and cal["summary"]["closed"] == 1, cal["summary"]
+    dd = J.day_detail(TODAY.isoformat(), mode="sim")
+    assert dd["trades"][0]["status"] == "closed" and dd["trades"][0]["exit_chips"], dd["trades"][0]
+    print("  ✓ 🚨 긴급 청산 → 점수판 `진입 1 · 보유 0 · 청산 1 · 익절 1` · 달력·카드도 청산")
+
+
+def test_scoreboard_heals_stuck_open_status():
+    """파일에 `status:"open"` 으로 어긋나 저장돼 있어도(전량 청산 이벤트) 화면·점수판은 청산으로 센다."""
+    fresh()
+    pos, base = closed_trade("000701", 10000, 10700, days_ago=0)
+    p = os.path.join(os.environ["DATA_DIR"], "trade_journal", TODAY.strftime("%Y-%m") + ".json")
+    doc = _month_doc(TODAY.strftime("%Y-%m"))
+    assert doc["trades"][0]["status"] == "closed"
+    doc["trades"][0]["status"] = "open"                      # 예전 코드가 남긴 어긋난 상태
+    doc["trades"][0]["exit"]["qty"] = 10
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False)
+    J._last_sync = 0.0
+    sb = J.scoreboard(mode="sim")
+    assert sb["summary"]["open"] == 0 and sb["summary"]["closed"] == 1, sb["summary"]
+    assert sb["summary"]["w"] == 1, sb["summary"]
+    assert J.day_detail(TODAY.isoformat(), mode="sim")["trades"][0]["status"] == "closed"
+    cal = J.calendar(month=TODAY.strftime("%Y-%m"), mode="sim")
+    assert cal["total_open"] == 0, cal
+    assert cal["days"][TODAY.isoformat()]["open"] == 0, cal["days"]
+    print("  ✓ 어긋난 `status:open` + 전량 청산 이벤트 → 보유 0 · 청산 1 로 치유")
 
 
 if __name__ == "__main__":

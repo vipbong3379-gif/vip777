@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-15.8"          # 🛡️ 체결시간 교정·봉 정지 보호·창 대기 제거(5분봉 마감 즉석)
+APP_VERSION = "2026-12-15.9"          # 🗑️ 복기 기록 삭제 + 점수판 보유/청산 동기화
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

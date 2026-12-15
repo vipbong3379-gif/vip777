@@ -687,10 +687,12 @@
   /* ---------- 📅 매매 복기 ---------- */
   .jbar{display:flex; gap:6px; align-items:center; margin:10px 0 9px; flex-wrap:wrap}
   .jsum{display:grid; grid-template-columns:repeat(auto-fit,minmax(56px,1fr)); gap:5px; margin:0 0 10px}
+  /* 📱 폰(390px) — 6칸이 한 줄에 욱여넣어져 숫자가 잘리고 글자가 세 줄로 찢기는 것을 막는다 */
+  @media (max-width:430px){ .jsum{grid-template-columns:repeat(3,1fr)} }
   .jsum .k{background:var(--panel); border:1px solid var(--line); border-radius:11px;
     padding:7px 8px; min-width:0}
-  .jsum .k b{display:block; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:14px;
-    font-weight:800; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .jsum .k b{display:block; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:13px;
+    font-weight:800; letter-spacing:-.04em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .jsum .k b.up{color:var(--up)} .jsum .k b.down{color:var(--down)}
   .jsum .k b.miss{color:#f59e0b}
   .jsum .k span i{font-style:normal; color:#f59e0b; font-weight:800}
@@ -734,6 +736,16 @@
   .jtrade .ln{font-size:10.5px; color:var(--muted); margin-top:3px; line-height:1.45}
   .jtrade .ln b{color:var(--text); font-weight:800; font-family:"JetBrains Mono",ui-monospace,monospace}
   .jtrade .ln .w{color:var(--up)} .jtrade .ln .l{color:var(--down)}
+  /* 🗑️ 삭제 — 카드 모서리의 작은 버튼(카드 누름=차트 와 겹치지 않게 따로 처리) */
+  .jtrade .jdel{font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:6px;
+    border:1px solid var(--line2); background:transparent; color:var(--dim); cursor:pointer;
+    white-space:nowrap; line-height:1.25}
+  .jtrade .jdel:active{background:rgba(239,68,68,.14); color:var(--up); border-color:rgba(239,68,68,.45)}
+  .jtrade .jdel[disabled]{opacity:.45}
+  /* 수익률·반복수·삭제를 한 덩어리로 오른쪽에 — 좁은 화면에서 버튼만 줄바꿈되어 떨어지지 않게 */
+  .jtrade .jrt{margin-left:auto; display:inline-flex; align-items:center; gap:6px; flex-wrap:nowrap}
+  .jtrade .jrt .ret{margin-left:0}
+  .jtrade.jmiss .jrt .cnt{margin-left:0}
   /* 🚫 포착됐지만 미매수 */
   .jmisshead{font-size:11px; font-weight:900; color:#f59e0b; margin:12px 0 6px;
     letter-spacing:-.02em; display:flex; align-items:baseline; gap:5px}
@@ -6903,6 +6915,9 @@
       tNotify("⚡ 짝선 레이더 매수 체결",
               (hit.name || "") + " " + num(hit.qty) + "주 · " + num(hit.price) + "원");
     } else if (freshSell) tChime("sell");
+    /* 🆕 매수·청산이 새로 잡혔으면 📅 복기 화면도 같이 새로 받는다 —
+       달력만 바뀌고 점수판이 옛 값(`보유 1`)으로 남는 일을 막는다. */
+    if (hit || freshSell) jJournalTouch();
   }
 
   /* ================= 📅 매매 복기 =================
@@ -6934,7 +6949,13 @@
     h += '<div class="jh"><span class="nm">' + esc(m.name || m.code) + '</span>';
     if (m.market) h += '<span class="mk">' + esc(m.market === "KOSDAQ" ? "코스닥" : "코스피") + '</span>';
     h += '<span class="mbadge">' + esc(m.label || m.reason || "사유 미상") + '</span>';
+    h += '<span class="jrt">';
     if (m.count > 1) h += '<span class="cnt">반복 ' + num(m.count) + '회</span>';
+    h += '<button class="jdel" type="button" data-jdel="missed" data-jid="' + esc(m.id) +
+         '" data-jmon="' + esc(String(m.day || "").slice(0, 7)) + '" data-jname="' +
+         esc((m.name || m.code || "") + " · " + (m.label || m.reason || "")) +
+         '" aria-label="이 미매수 기록 지우기">🗑️ 삭제</button>';
+    h += '</span>';
     h += '</div>';
     h += '<div class="ln">🕐 포착 <b>' + esc(jHm(m.at)) + '</b>' +
          (m.count > 1 && m.last_at ? ' <span class="dim">(최근 ' + esc(jHm(m.last_at)) + ')</span>' : '') +
@@ -6972,9 +6993,53 @@
   function jEnter(){
     if (!J.month) J.month = jMonthNow();
     J.fuTries = 0;
-    if (!J.cal) jLoadCal();
-    else { jRenderCal(); jRenderSum(); jRenderDay(); }
-    if (!J.sb) jLoadSb();
+    /* 🆕 들어올 때마다 **둘 다 새로** 받는다 — 달력만 갱신되고 점수판이 옛 값(보유 1)으로
+       남는 일이 없게(2026-12-15 14:49 긴급 청산 뒤 `보유 1 · 청산 0` 잔존 사고). */
+    jLoadCal();
+    jLoadSb();
+  }
+
+  /* 📅 복기 화면 새로고침 — 달력·점수판을 **항상 같이** 다시 받는다 */
+  function jReload(){
+    J.fuTries = 0;
+    if (!J.month) J.month = jMonthNow();
+    jLoadCal();
+    jLoadSb();
+  }
+
+  /* 자동매매 폴링(4초)이 새 매수·청산을 잡았을 때 — 복기 화면이 열려 있으면 같이 새로 받는다 */
+  function jJournalTouch(){
+    if (J.sub !== "journal") return;
+    if ($("tJournalPane") && $("tJournalPane").hidden) return;
+    jReload();
+  }
+
+  /* 🗠️ 복기 기록 삭제 — 확인 후 `POST /api/journal/delete`(잠금 세션 필요)
+     지운 기록은 달력·점수판에서 바로 빼고, 서버가 그 달 JSON 에 삭제 키를 남겨
+     trader 로그 백필로 **다시 살아나지 않게** 한다. */
+  function jDelete(kind, id, mon, label, btn){
+    if (!id) return;
+    var what = (kind === "missed") ? "🚫 미매수 기록" : "매매 기록";
+    var msg = what + (label ? "\n" + label : "") + "\n\n지울까요?\n" +
+              "지운 기록은 달력·점수판에서 바로 빠지고, 백필로 다시 살아나지 않아요.";
+    if (!confirm(msg)) return;
+    var body = {month: mon || J.month};
+    if (kind === "missed") body.missed_ids = [id];
+    else body.trade_ids = [id];
+    if (btn) btn.disabled = true;
+    api("POST", "journal/delete", body).then(function(d){
+      if (!d || !d.ok){
+        if (btn) btn.disabled = false;
+        alert((d && d.error) || "지우지 못했어요");
+        return;
+      }
+      if (!d.deleted) alert("이미 없는 기록이에요 — 화면을 새로 고쳤어요");
+      J.cal = null; J.sb = null; J.dd = null;   /* 둘 다 새로 — 달력·점수판 숫자가 따로 놀지 않게 */
+      jReload();
+    }).catch(function(e){
+      if (btn) btn.disabled = false;
+      alert("지우지 못했어요: " + (e && e.message ? e.message : e));
+    });
   }
 
   function jLoadCal(){
@@ -6990,6 +7055,7 @@
       }
       J.cal = d;
       if (d.day_detail && d.day_detail.ok) J.dd = d.day_detail;
+      else if (J.day) J.dd = null;        /* 🗑️ 마지막 카드를 지우면 그날 상세도 비운다 */
       jRenderCal(); jRenderSum(); jRenderDay();
       /* 서버가 뒤에서 청산 후 추적을 채우는 중이면 9초 뒤 **한 번만** 더 받아 칩을 채운다 */
       if (d.fu_pending && J.fuTries < 2){
@@ -7011,7 +7077,7 @@
             num(s.closed || 0) + ' · 보유 <i>' + num(s.open || 0) + '</i></span></div>';
     h += '<div class="k"><b class="up">' + num(s.w || 0) + '</b><span>익절</span></div>';
     h += '<div class="k"><b class="down">' + num(s.l || 0) + '</b><span>손절</span></div>';
-    h += '<div class="k"><b class="' + jCls(s.avg_pct) + '">' + (s.avg_pct == null ? "—" : pctTxt(s.avg_pct)) +
+    h += '<div class="k"><b class="' + jCls(s.avg_pct) + '">' + (s.avg_pct == null ? "—" : pctTxt(s.avg_pct, 1)) +
          '</b><span>평균 수익률</span></div>';
     h += '<div class="k"><b class="miss">' + num(J.cal.missed_total || 0) + '</b><span>🚫 포착 후 미매수</span></div>';
     h += '<div class="k"><b class="surge">' + num(s.surge20 || 0) + '</b><span>🚀 3일 +20% 급등</span></div>';
@@ -7133,9 +7199,15 @@
       if (closed && t.surge20)
         h += '<span class="surg" title="청산 뒤 3거래일 안에 매수가 대비 +20% 이상 올랐어요">' +
              '🚀 3일 +20% 급등</span>';
+      h += '<span class="jrt">';
       h += closed
         ? '<span class="ret ' + jCls(x.pnl_pct) + '">' + pctTxt(x.pnl_pct) + '</span>'
         : '<span class="ret flat">보유 중</span>';
+      h += '<button class="jdel" type="button" data-jdel="trade" data-jid="' + esc(t.id) +
+           '" data-jmon="' + esc(String(e.day || "").slice(0, 7)) + '" data-jname="' +
+           esc((t.name || t.code || "") + (e.at ? " · " + String(e.at).slice(0, 16).replace("T", " ") : "")) +
+           '" aria-label="이 매매 기록 지우기">🗑️ 삭제</button>';
+      h += '</span>';
       h += '</div>';
       h += '<div class="ln">▲ 매수 <b>' + esc(jHm(e.at)) + '</b> · <b>' + num(e.buy_price, 0) + '원</b> · ' +
            num(e.qty) + '주' + (e.budget_krw ? ' · ' + num(e.budget_krw, 0) + '원' : '') + '</div>';
@@ -8118,6 +8190,14 @@
     if (k) jSelectDay(k);
   });
   if ($("jday")) $("jday").addEventListener("click", function(e){
+    var del = e.target.closest ? e.target.closest("button[data-jdel]") : null;
+    if (del){                                  /* 🗑️ 삭제 — 카드(차트) 누름으로 새지 않게 먼저 처리 */
+      e.stopPropagation();
+      e.preventDefault();
+      jDelete(del.getAttribute("data-jdel"), del.getAttribute("data-jid"),
+              del.getAttribute("data-jmon"), del.getAttribute("data-jname"), del);
+      return;
+    }
     var r = e.target.closest ? e.target.closest(".jtrade[data-code]") : null;
     if (!r) return;
     openDetail(r.getAttribute("data-code"), r.getAttribute("data-market") || "",

@@ -269,11 +269,13 @@ def _read_month(month):
             doc.setdefault("version", 1)
             if not isinstance(doc.get("missed"), list):
                 doc["missed"] = []
+            if not isinstance(doc.get("deleted"), list):
+                doc["deleted"] = []               # 🗑️ 지운 항목 키(재백필 방지)
             if isinstance(doc.get("trades"), list):
                 return doc
     except Exception:                          # noqa: BLE001
         pass
-    return {"month": month, "trades": [], "missed": [], "version": 1}
+    return {"month": month, "trades": [], "missed": [], "deleted": [], "version": 1}
 
 
 def _write_month(month, doc):
@@ -284,6 +286,109 @@ def _write_month(month, doc):
         json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, p)
     return p
+
+
+# ====================================================== 🗑️ 삭제 · 재백필 방지 표식
+#  지운 항목의 키를 그 달 JSON(`deleted`)에 남긴다 — `sync_from_trader()` 가 trader 로그·보유
+#  장부에서 같은 매매를 **다시 만들어 내지 못하게** 하는 표식이다(실수로 지운 오류 매수 1건이
+#  몇 초 뒤 백필로 살아나면 삭제가 의미가 없다). 키는 `trade:<id>` / `missed:<id>` 로 종류를 붙인다.
+DELETED_KEEP = 4000                # 한 달 파일에 남기는 삭제 키 상한(넘으면 오래된 것부터 버린다)
+
+
+def _del_key(kind, rid):
+    return f"{kind}:{rid}"
+
+
+def _deleted_set(doc):
+    rows = doc.get("deleted")
+    if not isinstance(rows, list):
+        rows = doc["deleted"] = []
+    return set(str(x) for x in rows)
+
+
+def _is_deleted(doc, kind, rid):
+    """이 항목이 🗑️ 지워진 것인가 — 백필·재기록을 막는 판정."""
+    if not rid:
+        return False
+    rows = doc.get("deleted")
+    if not isinstance(rows, list) or not rows:
+        return False
+    return _del_key(kind, rid) in rows
+
+
+def _mark_deleted(doc, kind, rid):
+    """삭제 키를 남긴다(중복 없이 · 상한 초과 시 오래된 것부터 버린다)."""
+    key = _del_key(kind, rid)
+    rows = doc.get("deleted")
+    if not isinstance(rows, list):
+        rows = doc["deleted"] = []
+    if key in rows:
+        return
+    rows.append(key)
+    if len(rows) > DELETED_KEEP:
+        del rows[:len(rows) - DELETED_KEEP]
+
+
+def delete_items(month=None, trade_ids=(), missed_ids=()):
+    """🗑️ 복기 기록 지우기 — 그 달 JSON 에서 빼고 삭제 키를 남긴다(재백필 방지).
+
+    `month`(화면이 보고 있는 달)에 없으면 **다른 달 파일에서도** 찾는다 — 매수한 달과 청산한 달이
+    다를 수 있고, 지운 뒤 `sync_from_trader()` 백필·`record_missed()` 반복이 같은 기록을 되살리면 안 된다.
+    지운 달 파일만 다시 쓰고(원자 저장), 달력·점수판은 다음 조회에서 바로 반영된다.
+    """
+    tids = [str(x) for x in (trade_ids or []) if str(x or "").strip()]
+    mids = [str(x) for x in (missed_ids or []) if str(x or "").strip()]
+    if not tids and not mids:
+        return {"ok": False, "error": "지울 항목 id 가 없어요"}
+    m0 = str(month or "")[:7]
+    if m0 and not re.fullmatch(r"\d{4}-\d{2}", m0):
+        return {"ok": False, "error": "month 는 YYYY-MM 형식이에요"}
+    order = ([m0] if re.fullmatch(r"\d{4}-\d{2}", m0 or "") else [])
+    for m in _months():
+        if m not in order:
+            order.append(m)
+    pending = {(k, i) for k, i in ([('trade', x) for x in tids] + [('missed', x) for x in mids])}
+    done = []
+    n_t = n_m = 0
+    with _lock:
+        for m in order:
+            if not pending:
+                break
+            doc = _read_month(m)
+            hit = hm = False
+            keep = []
+            for r in doc.get("trades") or []:
+                rid = str((r or {}).get("id") or "")
+                if rid and ("trade", rid) in pending:
+                    pending.discard(("trade", rid))
+                    _mark_deleted(doc, "trade", rid)
+                    done.append({"kind": "trade", "id": rid, "month": m})
+                    n_t += 1
+                    hit = True
+                    continue
+                keep.append(r)
+            if hit:
+                doc["trades"] = keep
+            keepm = []
+            for r in doc.get("missed") or []:
+                rid = str((r or {}).get("id") or "")
+                if rid and ("missed", rid) in pending:
+                    pending.discard(("missed", rid))
+                    _mark_deleted(doc, "missed", rid)
+                    done.append({"kind": "missed", "id": rid, "month": m})
+                    n_m += 1
+                    hm = True
+                    continue
+                keepm.append(r)
+            if hm:
+                doc["missed"] = keepm
+            if hit or hm:
+                _write_month(m, doc)
+    not_found = [f"{k}:{i}" for k, i in sorted(pending)]
+    return {"ok": True, "month": m0 or (order[0] if order else ""),
+            "deleted": n_t + n_m, "trade": n_t, "missed": n_m,
+            "ids": done, "not_found": not_found,
+            "note": "지운 기록은 다시 백필되지 않아요"}
 
 
 def _months():
@@ -298,9 +403,13 @@ def _months():
 def _all_records(mode=None, month=None):
     out = []
     for m in ([month] if month else _months()):
-        for rec in _read_month(m).get("trades") or []:
+        doc = _read_month(m)
+        gone = _deleted_set(doc)
+        for rec in doc.get("trades") or []:
             if not isinstance(rec, dict):
                 continue
+            if gone and _del_key("trade", str(rec.get("id") or "")) in gone:
+                continue                          # 🗑️ 지운 기록은 읽지 않는다
             if mode and rec.get("mode") != mode:
                 continue
             out.append(rec)
@@ -312,14 +421,48 @@ def _all_missed(mode=None, month=None):
     """그 달(또는 전월)의 🚫 미매수 기록 — 최초 포착 시각 순."""
     out = []
     for m in ([month] if month else _months()):
-        for rec in _read_month(m).get("missed") or []:
+        doc = _read_month(m)
+        gone = _deleted_set(doc)
+        for rec in doc.get("missed") or []:
             if not isinstance(rec, dict):
                 continue
+            if gone and _del_key("missed", str(rec.get("id") or "")) in gone:
+                continue                          # 🗑️ 지운 미매수 기록은 읽지 않는다
             if mode and rec.get("mode") != mode:
                 continue
             out.append(rec)
     out.sort(key=lambda r: (str(r.get("at") or ""), str(r.get("code") or "")))
     return out
+
+
+# ==================================================== 청산 완료 판정 (화면·점수판 공통)
+#  🐞 2026-12-15 실서버: 14:49:29 한진칼 **긴급 전량 청산** 뒤 `📅 매매 복기` 달력 상단은
+#  `진입 · 청산 1 · 보유 0` 으로 바뀌었는데, 아래 `🏆 조건별 체크 점수판` 은 `진입 1 · 보유 1 ·
+#  청산 0` 으로 남았다. 화면이 점수판을 다시 받지 않은 것(캐시)이 1차 원인이었고, 여기에 더해
+#  `status` 가 `open` 으로 어긋나 저장된 기록(옛 백필은 매수 로그에 수량이 없어 `qty_in=0` 이라
+#  영원히 `open`)이 있으면 **어떤 화면도 청산을 못 본다.** 그래서 읽는 쪽에서도 청산 이벤트
+#  수량으로 다시 판정한다 — 전량 팔렸으면 곧 청산이다.
+def _sold_qty(exits=None):
+    """청산 이벤트 수량 합계 — 부분 체결이면 다 팔릴 때까지 `open` 이다."""
+    return sum(int(e.get("qty") or 0) for e in (exits or []) if isinstance(e, dict))
+
+
+def _exit_closed(entry, exits):
+    """이벤트 수량 합계로 본 '전량 청산' 여부(수량이 비어 있던 옛 기록은 한 번이라도 팔렸으면 끝)."""
+    sold = _sold_qty(exits)
+    if sold <= 0:
+        return False
+    qty_in = int((entry or {}).get("qty") or 0)
+    return True if qty_in <= 0 else sold >= qty_in
+
+
+def _is_closed(rec):
+    """기록 하나가 **청산 완료**인가 — 저장된 `status` 보다 청산 이벤트를 우선한다."""
+    if not isinstance(rec, dict):
+        return False
+    if not (rec.get("exit") or rec.get("exits")):
+        return False
+    return _exit_closed(rec.get("entry"), rec.get("exits")) or str(rec.get("status") or "") == "closed"
 
 
 # =============================================================== 종목 메타 정보
@@ -437,6 +580,8 @@ def record_entry(pos, cand=None, j=None, s=None, size=None, now=None):
     }
     with _lock:
         doc = _read_month(day[:7])
+        if _is_deleted(doc, "trade", rid):
+            return None                       # 🗑️ 지운 매매 — 재기록으로 되살리지 않는다
         for r in doc["trades"]:
             if r.get("id") == rid:
                 return None
@@ -521,7 +666,7 @@ def record_exit(pos, qty, price, why, pnl=None, now=None):
             "exit_dist555": None,            # 청산 시점 555 거리 — 봉이 없으면 비운다(복기 참고용)
             "exit_team_rev": None,
         }
-        rec["status"] = "closed" if (qty_in and sold >= qty_in) else "open"
+        rec["status"] = "closed" if _exit_closed(entry, exits) else "open"
         _write_month(day[:7], doc)
         return rec
 
@@ -581,6 +726,8 @@ def record_missed(mode, code, reason, cand=None, j=None, price=None, size=None,
                 _miss_mem[key] = mem
                 return None
             doc = _read_month(day[:7])
+            if _is_deleted(doc, "missed", rid):
+                return None               # 🗑️ 지운 미매수 기록 — 반복 기록·백필로 되살리지 않는다
             rows = doc.get("missed")
             if not isinstance(rows, list):
                 rows = doc["missed"] = []
@@ -762,6 +909,9 @@ def sync_from_trader(force=False):
                 meta = _meta_of(code)
                 name = str(e.get("name") or meta.get("name") or code)
                 if _best_record_index(doc, code, ts) < 0:
+                    if _is_deleted(doc, "trade", f"{ts}|{code}"):
+                        buys.setdefault(code, []).append(e)   # 🗑️ 지운 매매 — 백필하지 않는다
+                        continue
                     rec = _from_log(e, None, meta, _theme_of(name, meta.get("sector") or ""))
                     doc["trades"].append(rec)
                     _touch(month, doc)
@@ -800,6 +950,8 @@ def sync_from_trader(force=False):
             doc = _doc(day[:7])
             if _best_record_index(doc, code, ts) >= 0:
                 continue
+            if _is_deleted(doc, "trade", f"{ts}|{code}"):
+                continue                      # 🗑️ 지운 매매 — 보유 장부 백필도 막는다
             meta = _meta_of(code)
             fake_buy = {"day": day, "t": ts[11:19], "code": code,
                         "name": p.get("name"), "qty": p.get("qty"),
@@ -911,7 +1063,7 @@ def _apply_log_exit(rec, sell, buy, ex_ts):
         "partial": bool(qty_in and sold < qty_in),
         "exit_dist555": None, "exit_team_rev": None,
     }
-    rec["status"] = "closed" if (qty_in and sold >= qty_in) else "open"
+    rec["status"] = "closed" if _exit_closed(entry, prev) else "open"
 
 
 # ==================================== 📈 청산 후 D+0~D+3 추적 + 🚀 3일 내 +20% 급등
@@ -1286,9 +1438,9 @@ def calendar(month=None, mode="live", day=None):
         x = rec.get("exit") or {}
         buy_day = str(e.get("day") or "")
         if buy_day.startswith(month):
-            c = days.setdefault(buy_day, _blank_cell(buy_day))
+            c = days.setdefault(str(buy_day), _blank_cell(buy_day))
             c["buys"] += 1
-            if rec.get("status") != "closed":
+            if not _is_closed(rec):
                 c["open"] += 1
             c.setdefault("names", []).append(str(rec.get("name") or ""))
         if x and str(x.get("day") or "").startswith(month):
@@ -1320,7 +1472,7 @@ def calendar(month=None, mode="live", day=None):
     out = {"ok": True, "month": month, "mode": mode, "days": days,
            "prev": prev_m, "next": next_m,
            "today": _now().strftime("%Y-%m-%d"),
-           "summary": _summary(recs), "total_open": sum(1 for r in recs if r.get("status") != "closed"),
+           "summary": _summary(recs), "total_open": sum(1 for r in recs if not _is_closed(r)),
            "missed_total": len(missed), "fu_pending": fu_pending()}
     other = "sim" if mode == "live" else "live"
     n_other = len(_all_records(mode=other, month=month))
@@ -1353,11 +1505,13 @@ def day_detail(day, mode="live"):
     if not recs and not missed:
         return {"ok": False, "day": day, "error": "그날 기록이 없어요"}
     for r in recs:
+        # 저장된 `status` 가 `open` 으로 어긋나 있어도(전량 청산 이벤트가 있으면) 화면에는 청산으로 준다
+        r["status"] = "closed" if _is_closed(r) else "open"
         # 카드 안 조건 칩 — 점수판과 **같은 키·라벨**을 쓰도록 여기서 만들어 준다
         r["chips"] = [{"key": f"{d}:{v}", "label": _label(d, v)}
                       for d, v in _entry_keys(r)]
         r["exit_chips"] = [{"key": f"{d}:{v}", "label": _label(d, v)}
-                           for d, v in _exit_keys(r) if r.get("status") == "closed"]
+                           for d, v in _exit_keys(r) if _is_closed(r)]
         # 📈 청산 후 D+0~D+3 추적 — 화면이 바로 칩을 그릴 수 있게 모양을 맞춰 준다
         r["fu"] = followup_of(r)
         r["surge20"] = bool(r["fu"].get("surge20"))
@@ -1370,11 +1524,11 @@ def day_detail(day, mode="live"):
 # =========================================================== 점수판(집계)
 def _is_open(rec):
     """아직 청산이 끝나지 않은 매매(보유 중) — 부분 청산만 한 건도 여기 들어간다."""
-    return not (rec.get("status") == "closed" and (rec.get("exit") or {}))
+    return not _is_closed(rec)
 
 
 def _summary(recs):
-    closed = [r for r in recs if r.get("status") == "closed" and (r.get("exit") or {})]
+    closed = [r for r in recs if _is_closed(r)]
     pcts = [_num((r.get("exit") or {}).get("pnl_pct")) for r in closed]
     pcts = [p for p in pcts if p is not None]
     w = sum(1 for p in pcts if p > 0)
@@ -1531,8 +1685,8 @@ def scoreboard(mode="live", min_n=1, month=None):
     except Exception:                              # noqa: BLE001
         pass
     recs = _all_records(mode=mode, month=month)
-    closed = [r for r in recs if r.get("status") == "closed" and (r.get("exit") or {})]
-    opened = [r for r in recs if _is_open(r)]
+    closed = [r for r in recs if _is_closed(r)]
+    opened = [r for r in recs if not _is_closed(r)]
     ent, ex = {}, {}
     for rec in closed:
         x = rec.get("exit") or {}

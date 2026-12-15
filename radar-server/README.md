@@ -119,7 +119,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 - **테스트**: `tests/test_size555.py` — 3구간 경계 · None/OFF 폴백 · 상한 · 신호 짝 프레임 · 매수 흐름(장부·
   로그·푸시) · 화면 배선.
 
-## 📅 매매 복기 캘린더 + 🏆 조건 체크 점수판 (2026-12-15 추가 — `vip` 피클 공동 설계 · 같은 날 보유 중 진입 조건 즉시 표시)
+## 📅 매매 복기 캘린더 + 🏆 조건 체크 점수판 (2026-12-15 추가 — `vip` 피클 공동 설계 · 같은 날 보유 중 진입 조건 즉시 표시 · 🗑️ 삭제)
 
 김규봉님 요청: *"어떤 조건에서 이기고 지는지 날짜별로 되짚어 보고 싶다"* — 매수·청산 **순간의 조건을
 그대로 저장**해 두고, 달력으로 날짜별 복기 + 조건별 점수판(W/L)을 본다. 판정·매매 로직은 **건드리지 않는다**.
@@ -157,7 +157,28 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 **API** — `GET /api/journal/calendar?month=YYYY-MM&mode=live|sim&day=YYYY-MM-DD` ·
 `GET /api/journal/scoreboard?mode=live|sim&min_n=1|5`. 매매 로직이 부르는 기록 함수는 **실패해도 삼킨다**(매매를 막지 않는다).
 
-**테스트** — `tests/test_trade_journal.py` 29개(선기록·청산 집계·부분 체결·달력·모드 분리·점수판·**보유 중 진입 조건 즉시 표시**·**청산 후 D+0~D+3·🚀 급등**·백필 멱등·월별 파일·화면 배선·🚫 미매수 사유/중복 억제).
+**테스트** — `tests/test_trade_journal.py` 35개(선기록·청산 집계·부분 체결·달력·모드 분리·점수판·**보유 중 진입 조건 즉시 표시**·**청산 후 D+0~D+3·🚀 급등**·백필 멱등·월별 파일·화면 배선·🚫 미매수 사유/중복 억제·**🗑️ 삭제/재백필 방지**·**긴급 청산 뒤 점수판 동기화**).
+
+## 🗑️ 매매 복기 기록 삭제 + 점수판 보유/청산 동기화 (2026-12-15 밤 추가)
+
+김규봉님 요청: *"잘못 잡힌 매수 기록을 복기에서 지우고 싶다"* + *"긴급 청산했는데 점수판은 계속 보유 1로 남는다"*.
+
+**삭제 (`POST /api/journal/delete` · `trade_journal.delete_items`)**
+- 날짜 상세의 **매매 카드·🚫 미매수 카드**마다 작은 `🗑️ 삭제` 버튼 → `confirm` 확인창 → `{month, trade_ids:[id]}` 또는 `{month, missed_ids:[id]}`.
+- 지운 항목의 키(`trade:<id>` / `missed:<id>`)를 그 달 JSON `deleted` 에 남긴다 → `sync_from_trader()` 백필(trader 로그·보유 장부)·`record_missed()` 반복·`record_entry()` 가 **다시 만들지 않는다**(실수로 지운 오류 매수가 몇 초 뒤 살아나는 일 없음). 키는 달마다 4,000개까지 보관.
+- `month` 에 없으면 **다른 달 파일에서도** 찾는다(매수한 달과 청산한 달이 다를 수 있다). 응답 `{ok, month, deleted, trade, missed, ids, not_found}`.
+- 앱 잠금(비밀번호·지문) 세션 필요 — `/api/*` 는 `_auth_gate` 가 이미 401 로 막는다. 파일은 기존과 같이 임시파일 → `os.replace`.
+- 화면: 삭제 성공하면 달력·점수판을 **같이** 다시 받고(그날 카드가 비면 상세도 비운다), `#jday` 클릭 핸들러가 삭제 버튼을 먼저 가로채 카드(차트) 열림으로 새지 않는다.
+
+**🐞 점수판 `보유 1` 잔존 — 14:49:29 한진칼 긴급 전량 청산**
+- **1차 원인은 화면이었다**: 달력은 날짜 탭·모드 전환·`fu_pending` 때 다시 받는데, 점수판은 서브탭에 들어올 때 한 번만 받았다(`if (!J.sb) jLoadSb()`). 그래서 청산 뒤 달력 상단은 `청산 1 · 보유 0` 인데 점수판은 옛 요약(`진입 1 · 보유 1 · 청산 0`)이 그대로 남았다.
+  - `jEnter()` — 들어올 때마다 **달력·점수판 둘 다** 새로 받는다.
+  - 자동매매 폴링(4초)이 새 매수·청산을 잡으면 `jJournalTouch()` 가 복기 화면이 열려 있을 때 둘 다 새로 받는다.
+  - `🗑️ 삭제` 뒤에도 둘 다 새로 받는다(`J.cal=null; J.sb=null`).
+- **2차 방어(서버·읽는 쪽)**: `status` 가 `open` 으로 어긋나 저장된 기록(옛 백필은 매수 로그에 수량이 없어 `qty_in=0` → 영원히 `open`)이 있어도 `_is_closed()` 가 **청산 이벤트 수량 합계**로 다시 판정한다 — 전량 팔렸으면 곧 청산. 달력 요약·`total_open`·칸의 `보유`·카드 `status`·점수판 `closed/open`·`exit_chips` 가 모두 같은 판정을 쓴다(`record_exit`·`_apply_log_exit` 의 저장 판정도 같게 통일).
+
+**테스트** — `test_delete_trade_removes_from_calendar_and_scoreboard` · `test_delete_prevents_backfill_from_trader_log` ·
+`test_delete_missed_prevents_rerecord` · `test_delete_other_month_and_not_found` · `test_emergency_flatten_closes_scoreboard`(긴급 청산 재현) · `test_scoreboard_heals_stuck_open_status`(어긋난 `status:open` 치유).
 
 ## 📈 청산 후 D+0~D+3 추적 + 🚀 3일 내 +20% 급등 (2026-12-15 추가)
 
@@ -228,7 +249,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `ws_feed.py` | ⚡ 키움 WebSocket(`0B` 주식체결) 수신 + 실시간 1분봉 빌더 — 3분 대기 없이 틱으로 즉시 판정 (아래 ⚡ 실시간 WebSocket 항목) |
 | `monitor.py` | 🔎 **읽기 전용 감시 API** — `GET /api/monitor` 한 개(토큰 전용) · 오류·체결·실시간 상태만 노출 (아래 🔎 감시 API 항목) |
 | `push.py` | 📲 **상단 웹 푸시** — VAPID 키(`data/vapid.json`)·구독(`data/push_subs.json`)·RFC 8291 `aes128gcm` 암호화·ES256 서명을 **표준 라이브러리만**으로 (추가 패키지 0 · 아래 📲 상단 웹 푸시 항목) |
-| `trade_journal.py` | 📅 **매매 복기** — 매수·청산 조건 스냅샷을 월별 JSON(`data/trade_journal/YYYY-MM.json`)으로 · 매수 즉시 `open` → 청산 `closed` · 달력·조건 점수판(W/L·승률·평균·표본) · 📈 청산 후 D+0~D+3 추적·🚀 3일 내 +20% 급등(`fill_followups`) · 🚫 포착 후 미매수(`record_missed`, 사유·중복 억제) · trader 장부 백필 (아래 📅 매매 복기·📈 청산 후 추적·🚫 포착 후 미매수 항목) |
+| `trade_journal.py` | 📅 **매매 복기** — 매수·청산 조건 스냅샷을 월별 JSON(`data/trade_journal/YYYY-MM.json`)으로 · 매수 즉시 `open` → 청산 `closed` · 달력·조건 점수판(W/L·승률·평균·표본) · 📈 청산 후 D+0~D+3 추적·🚀 3일 내 +20% 급등(`fill_followups`) · 🚫 포착 후 미매수(`record_missed`, 사유·중복 억제) · 🗑️ 삭제(`delete_items`, `deleted` 키로 재백필 방지) · trader 장부 백필 (아래 📅 매매 복기·🗑️ 삭제·📈 청산 후 추적·🚫 포착 후 미매수 항목) |
 | `leaders.py` | 👑 **대장주** — 거래대금 상위 30에서 테마(3개 이상) 대장·2·3등주 판정(4기준 점수) · 코스피/코스닥 강세 섹터 합산 · 월별 자금흐름(`data/leaders/YYYY-MM.json`) · 평일 15:35 자동 저장 · 08:40 예상체결 온도 (아래 👑 대장주 항목) |
 | `backtest.py` | 과거 날짜 판정 + 수익률 계산 + 타임프레임별 집계 |
 | `static/` | `index.html`(단독 앱 화면) · `auth.html`(🔐 잠금 화면) · `manifest.json` · `sw.js` · 아이콘 192/512 |
@@ -247,7 +268,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | `tests/test_ultra.py` | ⚡ 초단타 안전픽·🔗 도미노 연쇄·상위봉 8가중 배열·**직하위 8가중 3선 + EMA(5·20·60) 역배열**(10↔5→5분·5↔3→3분)·**`3↔1` 단독 돌파 차단** 테스트 12개 |
 | `tests/test_daily_support.py` | 🛡️ 일봉 60봉 바닥지지(-1.5%) — 갭 계산·-1.5 경계·오늘 봉 제외·스위치 ON/OFF·자동매매 게이트·WS·백테스트 테스트 9개 |
 | `tests/test_trader.py` | 🤖 자동매매 ON/OFF·소액 안전장치·**-6% 손절**·📈 롤링 익절(선택 모드)·⏸️ 매수만 정지·자동 OFF·키움 주문/계좌 mock·**NXT 최유리지정가 규격**·🔐 실전 잠금 PIN·긴급 청산 옵션·**통합장 라우팅·오버나잇/D+1 정리·동시 포착 순서** 테스트 61개 |
-| `tests/test_trade_journal.py` | 📅 **매매 복기·조건 점수판·미매수·급등 추적** — 매수 `open` 선기록(짝·555구간·배율·시간대·순위·등락·필터·테마)·청산 집계(pnl·보유시간·MFE·MAE)·부분 체결 가중평균·달력(칸·일 손익·실전/가상 분리)·점수판(W/L·승률·평균·N·5건 필터·강점/주의·보유 중 진입 조건 바로 표시)·📈 청산 후 D+0~D+3(두 기준·done 잠금·장중 대기·MFE 급등·surge_cnt/rate/TOP)·로그 백필 멱등·월별 파일·화면 배선 + 🚫 미매수(사유 11종·중복 억제·이미 보유/당일 매매 제외·주문 오류/미체결·자리 없음/상한 초과·백필·매수 시 삭제) 테스트 29개 |
+| `tests/test_trade_journal.py` | 📅 **매매 복기·조건 점수판·미매수·급등 추적** — 매수 `open` 선기록(짝·555구간·배율·시간대·순위·등락·필터·테마)·청산 집계(pnl·보유시간·MFE·MAE)·부분 체결 가중평균·달력(칸·일 손익·실전/가상 분리)·점수판(W/L·승률·평균·N·5건 필터·강점/주의·보유 중 진입 조건 바로 표시)·📈 청산 후 D+0~D+3(두 기준·done 잠금·장중 대기·MFE 급등·surge_cnt/rate/TOP)·로그 백필 멱등·월별 파일·화면 배선 + 🚫 미매수(사유 11종·중복 억제·이미 보유/당일 매매 제외·주문 오류/미체결·자리 없음/상한 초과·백필·매수 시 삭제) + 🗑️ 삭제(달력·점수판 반영·백필 재생성 차단·다른 달 파일·미매수 반복 차단) + 🐞 14:49 긴급 청산 뒤 점수판 `보유 1` 잠복(이벤트 수량으로 청산 재판정) 테스트 35개 |
 | `tests/test_size555.py` | ⚖️ **555 깊이 차등 사이징** — 3구간 경계(-7.0·-4.7) · None/OFF 폴백 · 1종목 상한(75만) · 신호 짝의 직하위 프레임 · 매수 흐름(금액·수량·장부·로그·푸시) · 화면 배선 테스트 8개 |
 | `tests/test_fixed_tp.py` | 🎯 **+7% 고정 전량 익절** — 기본·C12 프리셋 적용 · +7.0% 도달 즉시 전량(부분 익절 없음) · +6.9% 유지 · -6% 손절 유지 · `exit_mode="rolling"` 되돌리기 · 실시간 틱 즉시 청산 · 값 범위·별칭 · `/api/trader/config` 테스트 13개 |
 | `tests/test_c12_preset.py` | ⚡ **C12 구성 프리셋** — 짝별 금액(5↔3·10↔5·둘 다면 큰 금액)·`trail_*` 별칭·🕚 점심 게이트(신규 진입만 차단, 손절 감시 유지)·🕛 12:30 차단 / ☀️ 종일 매수 칩 배선·옛 `trader.json` 호환·`/api/trader/config` GET·POST 테스트 13개 |
@@ -303,6 +324,7 @@ curl -fsSL https://raw.githubusercontent.com/vipbong3379-gif/vip777/main/radar-s
 | GET | `/api/leaders/today?market=all\|KOSPI\|KOSDAQ&fresh=1` | 👑 **오늘 대장주·테마·전체 섹터** — 계산은 뒤 스레드에서, 응답은 바로(`pending`이면 2~3초 뒤 다시). 테마 카드(1·2·3등주 점수·등락·거래대금·방어·선도시각·재료 상태) · 섹터 합산 막대 · 단독 급등 · 이탈 테마 |
 | GET | `/api/journal/calendar?month=YYYY-MM&mode=live\|sim&day=YYYY-MM-DD` | 📅 **매매 복기 달력** — 칸마다 그날 매수 건수·익절/손절·일 실현손익·`missed_count`(미N) · `day` 를 주면 그날 매수·청산 카드(조건 칩·`fu`(청산 후 D+0~D+3)·`surge20` 포함) + 🚫 포착 후 미매수 목록 + `fu_pending` |
 | GET | `/api/journal/scoreboard?mode=live\|sim&min_n=1\|5` | 🏆 **조건 체크 점수판** — 진입/청산 조건별 `익절(W)·손절(L)·순점수·승률·평균수익률·진입(N)` + 보유 중(`open_cnt`, W/L 은 청산 표본만) + 🚀 `surge_cnt`·`surge_rate`·`surge_top` + 강점/주의 TOP |
+| POST | `/api/journal/delete` | 🗑️ **복기 기록 삭제** — `{month:"YYYY-MM", trade_ids:[…], missed_ids:[…]}` → 그 달 JSON 에서 빼고 `deleted`(삭제 키)를 남겨 `sync_from_trader()` 백필·`record_missed()` 반복이 **되살리지 못하게** 한다(앱 잠금 세션 필요) |
 | GET | `/api/leaders/calendar?month=YYYY-MM&day=YYYY-MM-DD` | 📅 **자금흐름 캘린더** — 달력 칸마다 그날 1·2위 테마와 합산 거래대금(테마 고정 색) · `day` 를 주면 그날 섹터별 유입·대장~3등주까지 |
 | POST | `/api/leaders/snapshot` | 💾 오늘 스냅샷을 지금 저장 — `data/leaders/YYYY-MM.json` (자동은 평일 15:35). 기록만 하므로 실전 PIN 은 묻지 않고 앱 잠금(세션)만 따른다 |
 | POST | `/api/leaders/material` `{theme, action:keep\|skip\|clear}` | 테마 **재료 유지/제외** 토글 — 월 파일 `materials` 에 남아 재계산 후에도 유지 |
