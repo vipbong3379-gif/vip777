@@ -1020,6 +1020,11 @@ def day_detail(day, mode="live"):
 
 
 # =========================================================== 점수판(집계)
+def _is_open(rec):
+    """아직 청산이 끝나지 않은 매매(보유 중) — 부분 청산만 한 건도 여기 들어간다."""
+    return not (rec.get("status") == "closed" and (rec.get("exit") or {}))
+
+
 def _summary(recs):
     closed = [r for r in recs if r.get("status") == "closed" and (r.get("exit") or {})]
     pcts = [_num((r.get("exit") or {}).get("pnl_pct")) for r in closed]
@@ -1028,6 +1033,7 @@ def _summary(recs):
     l = sum(1 for p in pcts if p < 0)
     return {
         "trades": len(recs), "closed": len(closed),
+        "open": sum(1 for r in recs if _is_open(r)),
         "w": w, "l": l, "net": w - l,
         "win_rate": round(w * 100.0 / (w + l), 1) if (w + l) else None,
         "avg_pct": round(sum(pcts) / len(pcts), 2) if pcts else None,
@@ -1094,21 +1100,27 @@ def _group(dim):
     return dim
 
 
-def _add(agg, dim, val, pnl):
+def _add(agg, dim, val, pnl, held=False):
+    """조건 한 칸 집계 — `held=True` 면 **보유 중(open)** 건수만 올린다(W/L·승률은 청산 기준)."""
     key = f"{dim}:{val}"
     row = agg.get(key)
     if row is None:
         row = agg[key] = {"key": key, "dim": dim, "value": val,
                           "label": _label(dim, val), "group": _group(dim),
-                          "w": 0, "l": 0, "n": 0, "sum_pct": 0.0, "pnl_krw": 0}
+                          "w": 0, "l": 0, "n": 0, "open": 0,
+                          "sum_pct": 0.0, "pnl_krw": 0}
+    if held:
+        row["open"] += 1
+        return row
     row["n"] += 1
     if pnl is None:
-        return
+        return row
     row["sum_pct"] += float(pnl)
     if pnl > 0:
         row["w"] += 1
     elif pnl < 0:
         row["l"] += 1
+    return row
 
 
 def _finish(rows):
@@ -1118,7 +1130,10 @@ def _finish(rows):
         out.append({
             "key": row["key"], "dim": row["dim"], "value": row["value"],
             "label": row["label"], "group": row["group"],
-            "w": row["w"], "l": row["l"], "n": n, "net": row["w"] - row["l"],
+            "w": row["w"], "l": row["l"], "n": n,
+            "closed_cnt": n, "open_cnt": row["open"],
+            "total_entries": n + row["open"],
+            "net": row["w"] - row["l"],
             "win_rate": (round(row["w"] * 100.0 / (row["w"] + row["l"]), 1)
                          if (row["w"] + row["l"]) else None),
             "avg_pct": round(row["sum_pct"] / (row["w"] + row["l"]), 2)
@@ -1126,15 +1141,21 @@ def _finish(rows):
             "pnl_krw": row["pnl_krw"],
         })
     order = {d: i for i, (d, _l) in enumerate(ENTRY_DIMS + (("filter", ""),) + EXIT_DIMS)}
-    out.sort(key=lambda r: (order.get(r["dim"], 99), -r["net"], -r["n"], r["label"]))
+    out.sort(key=lambda r: (order.get(r["dim"], 99), -r["net"], -r["total_entries"],
+                            -r["n"], r["label"]))
     return out
 
 
 def scoreboard(mode="live", min_n=1, month=None):
-    """조건 체크 점수판 — 청산이 끝난 매매만 센다.
+    """조건 체크 점수판 — **진입 조건은 매수 즉시**, 승률·평균은 청산이 끝난 매매만.
 
-    `조건명 | 익절(W) | 손절(L) | 순점수(W-L) | 승률(%) | 평균수익률(%) | 표본(N)`
-    `min_n` 으로 표본이 적은 조건을 걸러 볼 수 있다(화면 토글 `전체` / `5건 이상`).
+    `조건명 | 익절(W) | 손절(L) | 순점수(W-L) | 승률(%) | 평균수익률(%) | 진입(N)`
+
+    · `📥 진입 조건` — 청산 전 **보유 중(`open`)** 매매의 진입 조건도 바로 올린다.
+      행마다 `closed_cnt`(= `n`) · `open_cnt` · `total_entries = n + open_cnt` 를 함께 준다.
+      아직 청산 0건이어도 보유 1건이면 그 조건들이 `진입 1 · 보유 1` 로 보인다.
+    · `W`·`L`·순점수·승률·평균수익률·강점/주의 TOP 은 **청산 완료 표본만** 센다(통계 왜곡 없음).
+    · `min_n` 은 `total_entries` 기준으로 거른다 — 기본 `전체(min_n=1)` 이면 보유만 있어도 바로 보인다.
     """
     mode = "sim" if str(mode or "").lower() in ("sim", "paper", "가상") else "live"
     try:
@@ -1147,6 +1168,7 @@ def scoreboard(mode="live", min_n=1, month=None):
         pass
     recs = _all_records(mode=mode, month=month)
     closed = [r for r in recs if r.get("status") == "closed" and (r.get("exit") or {})]
+    opened = [r for r in recs if _is_open(r)]
     ent, ex = {}, {}
     for rec in closed:
         x = rec.get("exit") or {}
@@ -1162,7 +1184,11 @@ def scoreboard(mode="live", min_n=1, month=None):
             if krw:
                 row = ex[f"{dim}:{val}"]
                 row["pnl_krw"] += krw
-    entry_rows = [r for r in _finish(ent.values()) if r["n"] >= min_n]
+    # 🆕 보유 중(open) 진입 조건 — 매수 직후부터 점수판에 올라온다(청산 0건이어도 보인다)
+    for rec in opened:
+        for dim, val in _entry_keys(rec):
+            _add(ent, dim, val, None, held=True)
+    entry_rows = [r for r in _finish(ent.values()) if r["total_entries"] >= min_n]
     exit_rows = [r for r in _finish(ex.values()) if r["n"] >= min_n]
     ranked = [r for r in entry_rows if r["dim"] != "filter" and r["n"] >= 3 and r["net"] != 0]
     top = sorted([r for r in ranked if r["net"] > 0],

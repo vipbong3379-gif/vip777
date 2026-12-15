@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-15.4"          # 🚫 포착 후 미매수 추적 — 매매 복기 달력
+APP_VERSION = "2026-12-15.5"          # 🏆 점수판 보유 중 진입조건 즉시 표시
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

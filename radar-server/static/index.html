@@ -693,6 +693,7 @@
     font-weight:800; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .jsum .k b.up{color:var(--up)} .jsum .k b.down{color:var(--down)}
   .jsum .k b.miss{color:#f59e0b}
+  .jsum .k span i{font-style:normal; color:#f59e0b; font-weight:800}
   .jsum .k span{display:block; font-size:9px; color:var(--muted); margin-top:1px}
   .jcal{display:grid; grid-template-columns:repeat(7,1fr); gap:3px}
   .jcal .wd{text-align:center; font-size:9.5px; font-weight:800; color:var(--dim); padding:1px 0 2px}
@@ -770,9 +771,11 @@
   .jrow .net{flex:0 0 auto; font-family:"JetBrains Mono",ui-monospace,monospace;
     font-size:11.5px; font-weight:900; white-space:nowrap}
   .jrow .net.good{color:var(--ok)} .jrow .net.bad{color:var(--down)} .jrow .net.dim{color:var(--muted)}
+  .jrow .net.hold{color:#f59e0b; font-size:10px; font-weight:800}
   .jrow .s{font-size:9.5px; color:var(--muted); margin-top:2px;
     font-family:"JetBrains Mono",ui-monospace,monospace; letter-spacing:-.02em}
   .jrow .s .w{color:var(--up); font-weight:800} .jrow .s .l{color:var(--down); font-weight:800}
+  .jrow .s .hold{color:#f59e0b; font-weight:800}
   .jtop{display:flex; gap:5px; flex-wrap:wrap; margin:3px 0 2px}
   .jtop .b{font-size:10px; font-weight:900; padding:2px 7px; border-radius:7px;
     font-family:"JetBrains Mono",ui-monospace,monospace; white-space:nowrap}
@@ -1830,7 +1833,7 @@
       <div id="jday"></div>
       <div class="tcard" id="jsbcard">
         <div class="ct">🏆 조건별 체크 점수판 <span class="dim" id="jsbnote"></span></div>
-        <div class="thint" style="margin-top:0">청산이 끝난 매매만 셉니다 — <b>익절(W)</b> · <b>손절(L)</b> · <b>순점수(W-L)</b> · 승률 · 평균수익률 · <b>표본(N)</b></div>
+        <div class="thint" style="margin-top:0">매수하면 <b>📥 진입 조건</b>이 바로 올라옵니다 — 청산이 끝나면 <b>익절(W)</b> · <b>손절(L)</b> · <b>순점수(W-L)</b> · 승률 · 평균수익률이 채워져요(표본 N 은 청산 기준)</div>
         <div id="jsbtop"></div>
         <div id="jsbentry"></div>
         <div id="jsbexit"></div>
@@ -6980,7 +6983,8 @@
     var box = $("jsum");
     if (!box || !J.cal) return;
     var s = J.cal.summary || {};
-    var h = '<div class="k"><b>' + num(s.closed || 0) + '</b><span>청산 매매</span></div>';
+    var h = '<div class="k"><b>' + num(s.trades || 0) + '</b><span>진입 · 청산 ' +
+            num(s.closed || 0) + ' · 보유 <i>' + num(s.open || 0) + '</i></span></div>';
     h += '<div class="k"><b class="up">' + num(s.w || 0) + '</b><span>익절</span></div>';
     h += '<div class="k"><b class="down">' + num(s.l || 0) + '</b><span>손절</span></div>';
     h += '<div class="k"><b class="' + jCls(s.avg_pct) + '">' + (s.avg_pct == null ? "—" : pctTxt(s.avg_pct)) +
@@ -7049,9 +7053,13 @@
     var lk = J.look && J.look[c.key];
     var cls = "";
     if (lk && lk.n >= 2) cls = (lk.net > 0 ? " good" : (lk.net < 0 ? " bad" : ""));
-    return '<span class="jc' + cls + '" title="' +
-      esc((lk ? ("익절 " + lk.w + " · 손절 " + lk.l + " · 표본 " + lk.n) : "표본 없음")) +
-      '">' + esc(c.label) + '</span>';
+    var tip = "표본 없음";
+    if (lk && lk.n)
+      tip = "익절 " + lk.w + " · 손절 " + lk.l + " · 표본 " + lk.n +
+            (lk.open_cnt ? " (보유 " + lk.open_cnt + ")" : "");
+    else if (lk && lk.open_cnt)
+      tip = "보유 중 " + lk.open_cnt + "건 · 청산 전";
+    return '<span class="jc' + cls + '" title="' + esc(tip) + '">' + esc(c.label) + '</span>';
   }
 
   function jRenderDay(){
@@ -7116,7 +7124,7 @@
     });
   }
 
-  function jRows(rows, title, hint){
+  function jRows(rows, title, hint, isEntry){
     if (!rows || !rows.length)
       return '<div class="jgrp">' + title + '</div><div class="jempty">아직 표본이 없어요' +
         (hint ? ' — ' + hint : '') + '</div>';
@@ -7139,23 +7147,47 @@
            ' <span class="n">' + list.length + '개</span>' + tag + '</summary>';
       list.forEach(function(r){
         var cls = (r.n >= 3) ? (r.net > 0 ? "good" : (r.net < 0 ? "bad" : "dim")) : "dim";
+        /* 청산 0건 · 보유만 있는 조건은 순점수 대신 `보유` 배지 — 0 과 헷갈리지 않게 */
+        var sc = (isEntry && !Number(r.n || 0) && Number(r.open_cnt || 0))
+          ? '<span class="net hold" title="보유 중 — 청산 전">보유</span>'
+          : '<span class="net ' + cls + '" title="순점수 W-L">' + jNet(r.net) + '</span>';
         h += '<div class="jrow"><div class="h"><span class="lb">' + esc(r.label) + '</span>' +
-             '<span class="net ' + cls + '" title="순점수 W-L">' + jNet(r.net) + '</span></div>' +
-             '<div class="s">익절 <span class="w">' + r.w + '</span> · 손절 <span class="l">' + r.l + '</span>' +
-             (r.win_rate !== null && r.win_rate !== undefined ? ' · 승률 ' + num(r.win_rate, 1) + '%' : '') +
-             (r.avg_pct !== null && r.avg_pct !== undefined ? ' · 평균 ' + pctTxt(r.avg_pct) : '') +
-             ' · 표본 ' + r.n + '</div></div>';
+             sc + '</div>' +
+             '<div class="s">' + (isEntry ? jEntrySub(r) : jExitSub(r)) + '</div></div>';
       });
       h += '</details>';
     });
     return h;
   }
 
+  /* 📥 진입 조건 한 줄 — 매수 **직후**부터 `진입 1 · 보유 1` 로 뜨고,
+     청산이 끝나면 익절(W)·손절(L)·승률·평균이 그 위에 채워진다(W/L 은 청산 표본만). */
+  function jEntrySub(r){
+    var n = Number(r.n || 0), o = Number(r.open_cnt || 0);
+    var t = (r.total_entries === null || r.total_entries === undefined) ? (n + o)
+            : Number(r.total_entries);
+    if (!n)
+      return '진입 ' + num(t) + ' · <b class="hold">보유 ' + num(o) +
+             '</b> <span class="dim">(청산 전)</span>';
+    return '진입 ' + num(t) + (o ? ' <b class="hold">(보유 ' + num(o) + ')</b>' : '') +
+      ' · 익절 <span class="w">' + r.w + '</span> · 손절 <span class="l">' + r.l + '</span>' +
+      (r.win_rate !== null && r.win_rate !== undefined ? ' · 승률 ' + num(r.win_rate, 1) + '%' : '') +
+      (r.avg_pct !== null && r.avg_pct !== undefined ? ' · 평균 ' + pctTxt(r.avg_pct) : '');
+  }
+  /* 📤 청산 조건 한 줄 — 청산이 끝나야 쌓인다 */
+  function jExitSub(r){
+    return '익절 <span class="w">' + r.w + '</span> · 손절 <span class="l">' + r.l + '</span>' +
+      (r.win_rate !== null && r.win_rate !== undefined ? ' · 승률 ' + num(r.win_rate, 1) + '%' : '') +
+      (r.avg_pct !== null && r.avg_pct !== undefined ? ' · 평균 ' + pctTxt(r.avg_pct) : '') +
+      ' · 표본 ' + r.n;
+  }
+
   function jRenderSb(){
     var sb = J.sb;
     if (!sb) return;
     var s = sb.summary || {};
-    $("jsbnote").textContent = "청산 " + num(s.closed || 0) + "건 · 익절 " + num(s.w || 0) +
+    $("jsbnote").textContent = "진입 " + num(s.trades || 0) + " · 보유 " + num(s.open || 0) +
+      " · 청산 " + num(s.closed || 0) + " · 익절 " + num(s.w || 0) +
       " · 손절 " + num(s.l || 0) + (s.avg_pct == null ? "" : " · 평균 " + pctTxt(s.avg_pct));
     var top = sb.top || [], warn = sb.warn || [], h = "";
     if (top.length || warn.length){
@@ -7166,8 +7198,9 @@
     }
     $("jsbtop").innerHTML = h;
     $("jsbentry").innerHTML = jRows(sb.entry, "📥 진입 조건",
-      J.minN > 1 ? "표본 " + J.minN + "건 이상 조건이 없어요 — 전체로 보세요" : "청산이 끝나면 쌓입니다");
-    $("jsbexit").innerHTML = jRows(sb.exit, "📤 청산 조건", "청산이 끝나면 쌓입니다");
+      J.minN > 1 ? "진입 " + J.minN + "건 이상 조건이 없어요 — 전체로 보세요"
+                 : "매수하면 진입 조건이 바로 올라와요", true);
+    $("jsbexit").innerHTML = jRows(sb.exit, "📤 청산 조건", "청산이 끝나면 쌓입니다", false);
   }
 
   /* ================= 👑 대장주 ================= */

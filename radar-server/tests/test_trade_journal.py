@@ -12,9 +12,11 @@
  5) 점수판 — `조건명 | W | L | 순점수 | 승률 | 평균 | N` · `min_n` 필터 · 강점/주의 TOP
  6) 오늘 trader 로그만 있던 매매 **자동 백필**(중복 없이 · 2026-12-15 호환)
  7) 저장은 월별 파일 + 임시파일→`os.replace`(반쪽 JSON 없음)
- 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판·🚫 미매수 섹션 · sw v24 · APP_VERSION 2026-12-15.4
+ 8) 화면 — 서브탭 `📅 매매 복기` · 달력·점수판·🚫 미매수 섹션 · sw v25 · APP_VERSION 2026-12-15.5
  9) 🚫 포착 후 미매수 — 사유(1주 초과·예수금·NXT 미상장·주문 오류·미체결·자리 없음·상한 초과)·
     중복 억제(count/last_at)·이미 보유/당일 매매 제외·trader 로그 백필·달력 `미N`·결국 사면 삭제
+10) 🏆 보유 중(open) 진입 조건 즉시 표시 — 청산 0건 + 보유 1건이어도 `📥 진입 조건`에
+    조건행(`open_cnt=1`·`total_entries=1`)이 바로 뜨고, W/L·승률·평균은 청산 표본만 센다
 
 실행:  python3 tests/test_trade_journal.py      (또는 pytest tests -q)
 """
@@ -572,6 +574,10 @@ def test_ui_has_journal_subtab_and_version_bumped():
     assert 'id="jsbentry"' in html and 'id="jsbexit"' in html
     assert 'id="jmode"' in html and 'id="jmin"' in html
     assert "조건별 체크 점수판" in html
+    # 🆕 보유 중 진입 조건 즉시 표시 — 행마다 `진입 N (보유 H)` · 요약에 보유 건수
+    assert "jEntrySub" in html and "total_entries" in html and "open_cnt" in html
+    assert "보유 " in html and 'b class="hold"' in html
+    assert "진입 " in html and "청산 전" in html
     # 🚫 포착 후 미매수 — 칸 배지 · 상세 섹션 · 카드
     assert 'class="jb miss"' in html and "미N" in html
     assert "포착됐지만 미매수" in html and "jmisshead" in html
@@ -579,10 +585,104 @@ def test_ui_has_journal_subtab_and_version_bumped():
     assert "missed_total" in html and "미매수" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert "radar-shell-v24" in sw, sw.splitlines()[2][:80]
+    assert "radar-shell-v25" in sw, sw.splitlines()[2][:80]
     import monitor
-    assert monitor.APP_VERSION.startswith("2026-12-15.4"), monitor.APP_VERSION
-    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v24 · APP_VERSION 2026-12-15.4")
+    assert monitor.APP_VERSION.startswith("2026-12-15.5"), monitor.APP_VERSION
+    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소 · sw v25 · APP_VERSION 2026-12-15.5")
+
+
+# ---------------------- 10) 🏆 보유 중(open) 진입 조건 즉시 표시
+def test_scoreboard_shows_open_entry_conditions_without_closed():
+    """청산 0건 + 보유 1건(한진칼) — 매수하자마자 `📥 진입 조건`이 바로 뜼다."""
+    fresh()
+    base = dt.datetime.combine(TODAY, dt.time(9, 31), tzinfo=KST)
+    ts = base.isoformat(timespec="seconds")
+    pos = {"code": "180640", "name": "한진칼", "market": "KOSPI", "qty": 3,
+         "entry_price": 61200, "entry_at": ts, "entry_day": ts[:10],
+         "sess": "reg", "mode": "paper", "domino": 2, "budget": 183600,
+         "pair": "5_3", "dist555": -5.2, "size_mult": 1.0, "tfs": "5_3"}
+    J.record_entry(pos, cand={"code": "180640", "chg": 1.8, "rank": 7},
+                   j={"daily_ok": True, "long5_ok": True, "tfs": ["5_3"]}, s={})
+    sb = J.scoreboard(mode="sim")
+    s = sb["summary"]
+    assert s["closed"] == 0 and s["open"] == 1 and s["trades"] == 1, s
+    rows = {r["key"]: r for r in sb["entry"]}
+    assert rows, "청산 0건이어도 보유 중 진입 조건이 비어 있으면 안 된다"
+    pair = rows["pair:5_3"]
+    assert pair["open_cnt"] == 1 and pair["closed_cnt"] == 0, pair
+    assert pair["total_entries"] == 1 and pair["n"] == 0, pair
+    assert pair["w"] == 0 and pair["l"] == 0 and pair["net"] == 0, pair
+    assert pair["win_rate"] is None and pair["avg_pct"] is None, pair
+    assert pair["label"] == "5↔3", pair
+    # 브리프 예시의 조건들이 그대로 올라온다 — 555 깊이 · 시간대 · 순위 · 등락
+    assert rows["dist:mid"]["open_cnt"] == 1 and rows["dist:mid"]["label"] == "-7~-4.7% · 1.0x"
+    assert rows["sess:open"]["open_cnt"] == 1 and rows["sess:open"]["label"] == "장초반 09~10"
+    assert rows["rank:top50"]["open_cnt"] == 1 and rows["dom:2+"]["open_cnt"] == 1
+    assert rows["theme:기타/단독"]["open_cnt"] == 1 or any(
+        r["dim"] == "theme" and r["open_cnt"] == 1 for r in sb["entry"])
+    assert sb["exit"] == [], "청산 조건은 보유 중엔 비어 있다"
+    assert sb["top"] == [] and sb["warn"] == [], "강점/주의 배지는 청산 표본 기준"
+    # `5건 이상`(min_n=5) 에서는 보유 1건짜리 조건이 거칠힌다(표본 부족)
+    assert J.scoreboard(mode="sim", min_n=5)["entry"] == []
+    print("  ✓ 청산 0건 + 보유 1건 — 진입 조건이 `진입 1 · 보유 1` 로 바로 표시(open_cnt=1)")
+
+
+def test_scoreboard_open_plus_closed_keeps_stats_on_closed():
+    """청산 2건 + 보유 1건 — 진입 3 (보유 1) 이지만 W/L·승률은 청산 2건만 센다."""
+    fresh()
+    base = dt.datetime.combine(TODAY, dt.time(9, 31), tzinfo=KST)
+
+    def rec(code, i, px=None, pair="5_3"):
+        at_ = (base + dt.timedelta(minutes=i)).isoformat(timespec="seconds")
+        p = {"code": code, "name": f"종목{i}", "market": "KOSPI", "qty": 10,
+             "entry_price": 10000, "entry_at": at_, "entry_day": at_[:10],
+             "sess": "reg", "mode": "paper", "domino": 1, "budget": 100000,
+             "pair": pair, "dist555": -5.0, "size_mult": 1.0, "tfs": pair}
+        J.record_entry(p, cand={"code": code, "chg": 1.0, "rank": 5},
+                       j={"daily_ok": True, "long5_ok": True, "tfs": [pair]}, s={})
+        if px is not None:
+            J.record_exit(p, 10, px, "🎯 +7% 고정 전량 익절" if px > 10000 else "🛑 손절 -6%",
+                          (px - 10000) * 10, now=base + dt.timedelta(minutes=i, hours=1))
+        return p
+
+    rec("000001", 0, 10700)          # 익절
+    rec("000002", 1, 9400)           # 손절
+    rec("000003", 2)                 # 보유 중
+    sb = J.scoreboard(mode="sim")
+    s = sb["summary"]
+    assert s["closed"] == 2 and s["open"] == 1 and s["trades"] == 3, s
+    pair = {r["key"]: r for r in sb["entry"]}["pair:5_3"]
+    assert pair["closed_cnt"] == 2 and pair["open_cnt"] == 1, pair
+    assert pair["total_entries"] == 3, pair
+    assert pair["w"] == 1 and pair["l"] == 1 and pair["net"] == 0, pair
+    assert pair["win_rate"] == 50.0 and pair["avg_pct"] == 0.5, pair
+    assert pair["n"] == 2, "n(표본)은 청산 건수 그대로"
+    print("  ✓ 청산 2 + 보유 1 — 진입 3(보유 1) · W/L·승률·평균은 청산 2건 기준")
+
+
+def test_scoreboard_open_only_for_live_mode_and_reason_counts():
+    """실전 모드 · 부분 청산(open 유지)도 보유로 세고, 청산 조건은 아직 빈 화면."""
+    fresh()
+    base = dt.datetime.combine(TODAY, dt.time(9, 40), tzinfo=KST)
+    at_ = base.isoformat(timespec="seconds")
+    pos = {"code": "000123", "name": "한진칼", "market": "KOSPI", "qty": 10,
+           "entry_price": 40000, "entry_at": at_, "entry_day": at_[:10],
+           "sess": "reg", "mode": "live", "domino": 0, "budget": 400000,
+           "pair": "10_5", "dist555": -3.2, "size_mult": 0.7, "tfs": "10_5"}
+    J.record_entry(pos, cand={"code": "000123", "chg": 4.0, "rank": 120},
+                   j={"daily_ok": True, "long5_ok": True, "tfs": ["10_5"]}, s={})
+    J.record_exit(pos, 5, 42000, "🎯 부분 익절", 10000, now=base + dt.timedelta(minutes=20))
+    sb = J.scoreboard(mode="live")
+    assert sb["summary"]["open"] == 1 and sb["summary"]["closed"] == 0, sb["summary"]
+    rows = {r["key"]: r for r in sb["entry"]}
+    assert rows["pair:10_5"]["open_cnt"] == 1 and rows["pair:10_5"]["label"] == "10↔5"
+    assert rows["dist:shallow"]["label"] == ">-4.7% · 0.7x"
+    assert rows["sess:open"]["label"] == "장초반 09~10"
+    assert rows["chg:3%+"]["open_cnt"] == 1 and rows["rank:101-200"]["open_cnt"] == 1
+    assert sb["exit"] == [], "부분 청산만으로는 청산 조건이 쌓이지 않는다"
+    # 가상 모드에는 이 매매가 없다
+    assert J.scoreboard(mode="sim")["entry"] == []
+    print("  ✓ 실전·부분 청산 open — 보유로 집계 · 청산 조건은 청산 전까지 빈 화면")
 
 
 if __name__ == "__main__":
