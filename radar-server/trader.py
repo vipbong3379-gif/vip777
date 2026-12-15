@@ -2776,9 +2776,18 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None, miss=None
             j["score51_ok"] = bool(g51.get("pass"))
             if g51.get("score") is not None and not g51.get("pass"):
                 _log("skip", code=code, name=cand.get("name"), price=order_px,
-                     why=f"🛡️ 51종 {g51['score']}점 > 상한 {g51['max']}점 — 과열 차단")
+                     why=f"🛡️ 51종 {g51['score']}점 > 상한 {g51['max']}점 — 과열 차단·당일 포기")
+                # 🛑 당일 포기(skip) — 한 번 과열로 막힌 종목은 그날 다시 사지 않는다.
+                #    점수가 식은 다음 분봉에 다시 사던 동작(retry)은 4개월 +22.33%였고,
+                #    당일 포기(skip)는 +26.42% · MDD -387,569 → -231,997원(work/po_sim/m4_s51.py).
+                #    `_roll_day`가 날짜가 바뀌면 이 목록을 비우므로 차단은 당일 하루만 간다.
+                ent = list(st.get("entered") or [])
+                if code not in ent:
+                    ent.append(code)
+                st["entered"] = ent[-100:]
+                _save()
                 return _no("score51_hot",
-                           f"51종 {g51['score']}점 > 상한 {g51['max']}점")
+                           f"51종 {g51['score']}점 > 상한 {g51['max']}점 · 당일 포기")
         mode = st.get("mode") or "paper"
         if sess and exch is None:
             # NXT 단독 시간대(프리·애프터 초반)에는 NXT 미상장 종목을 사지 않는다 — 🧪 가상도 같은 규칙

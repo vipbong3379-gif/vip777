@@ -10,8 +10,9 @@
  c) 설정 — 기본 `score51_on=True` · `score51_max=22` · 상한 0~51 클램프 · 저장/복원
  d) `trader.score51_gate` — 점수 > 상한 → 막음 · ≤ 상한 → 통과 · OFF → 통과 · 봉 없음 → 통과(fail-open)
  e) 매수 흐름(가상) — 상한 초과면 **사지 않고** `score51_hot` 미매수 기록 · 통과하면 점수가 장부·로그에 남는다
+    · 한 번 막힌 종목은 **당일 포기**(`entered` 등록) — 점수가 식은 다음 분봉에도 다시 사지 않는다(2026-12-16.2)
  f) 복기 장부 — `entry.score51`·`filters.score51`·달력 미매수 배지(🛡️ 51종 과열) · 상세 카드 문구
- g) 화면 — 🛡️ 안전 설정 스위치·상한 입력·칩·저장 배선·보유/기록 배지 · sw v31+ · APP_VERSION 2026-12-16.1
+ g) 화면 — 🛡️ 안전 설정 스위치·상한 입력·칩·저장 배선·보유/기록 배지 · sw v32+ · APP_VERSION 2026-12-16.2
  h) install.sh `FILES` 에 `ind51.py` 포함(서버 설치 때 빠지면 자동매매가 import 오류로 멈춘다)
 
 실행:  python3 tests/test_ind51.py      (또는 pytest tests -q)
@@ -214,6 +215,57 @@ def test_buy_blocked_and_recorded():
     print(f"  ✓ (e) 상한 초과({hot_score}점) 미매수 기록 · 통과({cool_score}점) 장부·로그에 점수")
 
 
+def test_blocked_stock_skipped_for_day():
+    """한 번 `score51_hot` 으로 막힌 종목은 **같은 날** 다시 사지 않는다(당일 포기 = `entered`).
+
+    `work/po_sim/m4_s51.py --mode skip` 과 같은 동작 — 첫 후보 분이 막히면 그날 그 종목은 끝.
+    4개월 검증에서 점수가 식으면 다시 사는 쪽(retry) +22.33% · MDD -387,569원,
+    당일 포기(skip) +26.42% · MDD -231,997원이었다.
+    """
+    hot = bars5(220, drift=10.0)
+    hot_score = score_of(hot)
+    cool = bars5(220, drift=-10.0)
+    assert score_of(cool) <= 22 < hot_score, (score_of(cool), hot_score)
+    orig = trader.bars5_for_score
+    ttr.fresh(order_krw_5_3=400000, max_positions=5, paper_cash=2500000,
+              score51_on=True, score51_max=22)
+    trader._state()["paper_cash"] = 2500000.0
+    trader._save()
+    calls = []
+    ttr.hooks(cands=[ttr.cand("000888", "과열종목")], res=ttr.ultra_res(price=10000),
+              price=10000, scan_calls=calls)
+    ttr.on()
+    trader.bars5_for_score = lambda code, s=None: hot
+    try:
+        assert trader._buy_pass(ttr.at(9, 30)) == [], "과열이면 사지 않는다"
+    finally:
+        trader.bars5_for_score = orig
+    assert calls == ["000888"], calls
+    st = trader._state()
+    assert "000888" in (st.get("entered") or []), "막힌 종목이 당일 진입목록(entered)에 남는다"
+    day = ttr.TODAY.strftime("%Y-%m-%d")
+    md = journal.missed_of_day(day, mode="sim")
+    assert any(m["reason"] == "score51_hot" for m in md), md
+
+    # 5분 뒤 점수가 식어도 같은 날은 다시 안 산다 — 후보 단계에서 아예 빠진다
+    calls.clear()
+    trader.bars5_for_score = lambda code, s=None: cool
+    try:
+        assert trader._buy_pass(ttr.at(9, 35)) == [], "당일 포기 종목은 재매수 없음"
+    finally:
+        trader.bars5_for_score = orig
+    assert calls == [], "당일 포기 종목은 판정조차 하지 않는다"
+    assert trader.snapshot()["positions"] == []
+    # 다른 경로(실시간 WS 판정 등)가 직접 _enter 를 불러도 already_entered 로 막힌다
+    miss = {}
+    assert trader._enter(ttr.at(9, 40), ttr.cand("000888"), 10000, 1, {}, miss=miss) is None
+    assert miss.get("reason") == "already_entered", miss
+    # 날이 바뀌면 풀린다 — 차단은 당일 하루만
+    trader._roll_day(ttr.at(9, 0, day=ttr.TODAY + dt.timedelta(days=1)))
+    assert "000888" not in (trader._state().get("entered") or []), "다음 날엔 다시 살 수 있다"
+    print(f"  ✓ (e-1) 과열 {hot_score}점 차단 = 당일 포기 — 5분 뒤 점수가 식어도 재매수 없음 · 다음 날 해제")
+
+
 def test_switch_off_buys():
     """스위치 OFF 면 점수와 상관없이 산다(기존 동작 유지)."""
     hot = bars5(220, drift=10.0)
@@ -286,14 +338,15 @@ def test_ui_and_versions():
     assert "e.score51 !== null" in html, "복기 상세 카드에 51종 점수 줄"
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert _sw_ver(sw) >= 31, sw[:160]
+    assert _sw_ver(sw) >= 32, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
-    assert _app_ver(mon) >= ("2026-12-16", 1), _app_ver(mon)
+    assert _app_ver(mon) >= ("2026-12-16", 2), _app_ver(mon)
     # 🔒 내 전략 규칙(비번 잠금)에도 새 게이트가 들어간다
     import strategy
     txt = " ".join(i for sec in strategy.payload()["sections"] for i in sec["items"])
     assert "51종 과열 차단" in txt and "22점 이하" in txt
+    assert "당일 포기" in txt, "전략 규칙에 당일 포기(skip)까지 적힌다"
     # 서버 설치 목록에 ind51.py 가 반드시 있어야 한다(빠지면 자동매매가 import 오류)
     with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as f:
         inst = f.read()
@@ -301,7 +354,7 @@ def test_ui_and_versions():
     assert "ind51.py" in files, files
     for need in ("trader.py", "engine.py", "trade_journal.py", "static/index.html"):
         assert need in files, need
-    print("  ✓ (g) 화면 스위치·상한·칩·배지 · sw v31 · 2026-12-16.1 · install.sh FILES · 전략 규칙")
+    print("  ✓ (g) 화면 스위치·상한·칩·배지 · sw v32 · 2026-12-16.2 · install.sh FILES · 전략 규칙")
 
 
 # ------------------------------------------------------------------- h)
