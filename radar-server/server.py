@@ -1893,6 +1893,8 @@ def api_chart():
 
     입력  code(6자리) 또는 q(종목명) · tf(1·3·5·10·15·30·60·120, 기본 5)
           · limit(30~900봉, 기본 180) · fresh=1 이면 20초 캐시를 건너뛴다
+          · pair("5_3" 등)·ratio(1.6667 등) — **짝 2단 아래 패널용**. 기본 11~555 대신
+            위 봉 기간에 짝이 되는 하위 봉 기간(18.33 … 925)의 이평을 계산해 준다.
     tf=120 은 60분봉을 2시간 격자로 묶어 만든다(엔진 aggregate_grid — 스캔의 120↔60 짝과 같은 봉).
     화면: 포착 카드·보유 종목을 누르거나 검색으로 상세를 열면 이 차트가 함께 뜬다.
     """
@@ -1910,6 +1912,8 @@ def api_chart():
     tf = engine.chart_tf(arg("tf") or engine.CHART_DEFAULT_TF)
     limit = engine.chart_limit(arg("limit") or engine.CHART_LIMIT_DEFAULT)
     fresh = arg("fresh") in ("1", "true", "yes", "on")
+    pair = arg("pair")           # "5_3" — 아래 패널 이평을 위 봉의 짝배수 기간으로
+    ratio = arg("ratio")         # "1.6667" — 짝 이름 없이 배수만 올 때
     market = arg("market").upper()
     code, name = "", ""
     if len(q) == 6 and q.isdigit():
@@ -1942,7 +1946,7 @@ def api_chart():
     market = market if market in ("KOSPI", "KOSDAQ") else "KOSPI"
     try:
         out = engine.chart_payload(code, market, tf=tf, limit=limit, fresh=fresh,
-                                   deadline=time.time() + 16.0)
+                                   deadline=time.time() + 16.0, pair=pair, ratio=ratio)
     except Exception as e:  # noqa: BLE001
         app.logger.warning("chart %s(%s분) 실패: %s", code, tf, e)
         return jsonify(ok=False, code=code, name=name,

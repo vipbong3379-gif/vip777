@@ -229,8 +229,9 @@ def test_c12_preset_turns_on_2_3_4():
     assert s["use_pc1"] is True and s["use_team_rev"] is True and s["use_team_h_rev"] is True
     assert engine.pc1_enabled() is True, "2번은 이평선 계산 자체 — 엔진 스위치까지 켜져야 한다"
     # 기존 C12 값은 그대로
-    assert s["budget_per_stock"] == 250000 and s["order_krw_5_3"] == 250000
-    assert s["order_krw_10_5"] == 150000 and s["skip_midday"] is True
+    assert s["budget_per_stock"] == 400000 and s["order_krw_5_3"] == 400000
+    assert s["order_krw_10_5"] == 250000 and s["skip_midday"] is True
+    assert s["daily_loss_limit"] == -60000, "C12 = 현재 운용 금액(5↔3 40만·10↔5 25만·일일 -6만)"
     assert s["rolling_trigger_pct"] == 6.0 and s["session_mode"] == "all"
     assert trader.preset_name(s) == "c12"
 
@@ -302,8 +303,8 @@ def test_buy_passes_with_team_rev_under_c12():
     hooks(res_for(price=9900, team=(True, True, True)))
     trader.set_enabled(True)
     acts = trader._buy_pass(at(9, 30))
-    assert len(acts) == 1 and acts[0]["qty"] == 25, acts      # 5↔3 25만
-    print("  ✓ C12 + 팀 역배열 모두 충족 — 정상 매수(5↔3 25만)")
+    assert len(acts) == 1 and acts[0]["qty"] == 40, acts      # 5↔3 40만
+    print("  ✓ C12 + 팀 역배열 모두 충족 — 정상 매수(5↔3 40만)")
 
 
 def test_default_preset_ignores_team_flags():

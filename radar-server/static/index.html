@@ -498,6 +498,9 @@
   .mflegend i{display:inline-block; width:12px; height:2px; vertical-align:middle; margin-right:3px; border-radius:2px}
   .mflegend i.d{border-top:2px dashed currentColor; height:0; background:none !important}
   .mflegend i.e{border-top:1px dashed currentColor; height:0; background:none !important}
+  /* 🆕 짝 2단 아래 패널 — 위 봉 기간에 짝이 되는 하위 봉 기간(18.33 … 925) */
+  .mflegend .lghd{flex:1 0 100%; font-size:9px; font-weight:700; color:var(--dim); letter-spacing:0}
+  .mflegend2 .lg{font-weight:700}
   .mfstat{display:flex; flex-wrap:wrap; gap:2px 9px; margin:5px 2px 0; font-size:10px; color:var(--muted)}
   .mfstat b{color:var(--text); font-weight:700}
   .mfstat .up{color:var(--up)} .mfstat .dn{color:var(--down)}
@@ -1476,7 +1479,7 @@
           <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
         <button type="button" class="pbtn" id="tpresetC12" data-preset="c12" aria-pressed="false">
           <b>🚀 C12 세팅 적용 (실전 권장)</b>
-          <small>짝별 금액 · 점심 진입 차단 · 2+3+4 포함 — 자세한 내용은 <b>🔒 내 전략 규칙</b></small>
+          <small><b>5↔3 40만 · 10↔5 25만</b> · 1종목 40만 · 일일 손실한도 <b>-6만</b> · 점심 진입 차단 · 2+3+4 포함 — 자세한 내용은 <b>🔒 내 전략 규칙</b></small>
         </button>
         <div class="thint" id="tpresethint">누르면 서버에 바로 저장되고, 자동매매가 꺼져 있으면 <b>그 세팅으로 바로 켜요</b> — 💰 실전은 🔐 PIN 확인을 거칩니다.</div>
         <div class="pinerr" id="tpreseterr" hidden></div>
@@ -3172,6 +3175,7 @@
         '<span><b style="color:' + MF_MK.pick + '">┆</b> 포착</span>' +
         '<span class="rt" id="mftradehint"></span></div>' +
       '<div class="mflegend" id="mflegend">' + mfLegendHTML() + '</div>' +
+      '<div class="mflegend mflegend2" id="mflegend2" hidden></div>' +
       '<div class="mfstat num" id="mfstat"></div>' +
       '<div class="mfnote" id="mfnote"></div>' +
       '<div class="hint" id="mfhint2">차트를 <b>좌우로 끌면</b> 이동, <b>두 손가락</b>으로 확대·축소, ' +
@@ -3188,8 +3192,31 @@
     el.hidden = !text;
   }
 
-  function mfCacheGet(tf){
-    var c = MF.cache[String(tf)];
+  /* 🆕 짝 배수 — 아래 패널은 상위 '분' ÷ 하위 '분' 만큼 기간이 길어진다(5↔3 = 5/3) */
+  function mfPairRatio(hi, lo){
+    hi = Number(hi) || 0; lo = Number(lo) || 0;
+    return (hi > 0 && lo > 0 && hi !== lo) ? (hi / lo) : 0;
+  }
+  /* 배수 표기 — 2 → '2', 1.5 → '1.5', 5/3 → '5/3', 3 → '3' */
+  function mfRatioTxt(hi, lo){
+    hi = Number(hi || MF.tf); lo = Number(lo || MF.tf2);
+    if (!hi || !lo || hi === lo) return "";
+    if (hi === 5 && lo === 3) return "5/3";
+    var v = hi / lo;
+    return (Math.abs(v - Math.round(v)) < 1e-9) ? String(Math.round(v)) : String(Math.round(v * 100) / 100);
+  }
+  function mfLowPair(){
+    return (MF.mode === "pair" && MF.tf2) ? (Number(MF.tf) + "_" + Number(MF.tf2)) : "";
+  }
+  function mfPairInfo(d){ return (d && d.ma_pairs && d.ma_pairs.length) ? d.ma_pairs : null; }
+  function mfNumShort(v){
+    var x = Number(v);
+    if (isNaN(x)) return "?";
+    return String(Math.round(x * 100) / 100);
+  }
+
+  function mfCacheGet(tf, pair){
+    var c = MF.cache[String(tf) + (pair ? "@" + pair : "")];
     return (c && (Date.now() - c.at) < 30000) ? c.d : null;
   }
 
@@ -3227,15 +3254,17 @@
     return best;
   }
 
-  /* 차트 한 장 받기 — 상위(top)는 MF.data, 하위는 MF.data2 로 */
-  function mfFetch(tf, fresh, cb){
-    var hit = fresh ? null : mfCacheGet(tf);
+  /* 차트 한 장 받기 — 상위(top)는 MF.data, 하위는 MF.data2 로.
+     `pair`("5_3") 를 주면 서버가 **그 짝의 배수 기간**(18.33 … 925) 이평을 계산해 준다. */
+  function mfFetch(tf, fresh, pair, cb){
+    var hit = fresh ? null : mfCacheGet(tf, pair);
     if (hit){ cb(hit); return; }
     api("GET", "chart?code=" + encodeURIComponent(MF.code) + "&tf=" + tf +
-        "&limit=" + MF_LIMIT + "&market=" + encodeURIComponent(MF.market || ""))
+        "&limit=" + MF_LIMIT + "&market=" + encodeURIComponent(MF.market || "") +
+        (pair ? "&pair=" + encodeURIComponent(pair) : ""))
       .then(function(d){
         if (!d || !d.ok || !d.c || !d.c.length){ cb(null, (d && d.error) || "차트를 받지 못했어요"); return; }
-        MF.cache[String(tf)] = {at: Date.now(), d: d};
+        MF.cache[String(tf) + (pair ? "@" + pair : "")] = {at: Date.now(), d: d};
         cb(d);
       })
       .catch(function(e){ cb(null, (e && e.message) || "차트를 받지 못했어요"); });
@@ -3252,7 +3281,7 @@
     }
     MF.data = null;
     mfMsg('<span class="dotspin"></span>' + tf + '분봉 불러오는 중…');
-    mfFetch(tf, true, function(d, err){
+    mfFetch(tf, true, "", function(d, err){
       if (my !== MF.req || Number(MF.tf) !== tf) return;
       if (!d){
         MF.err = err || "차트를 받지 못했어요";
@@ -3270,14 +3299,15 @@
     if (!MF.code || !tf2) return;
     tf2 = Number(tf2) || 3;
     var my = ++MF.req2;
-    var hit = fresh ? null : mfCacheGet(tf2);
+    var pk = mfLowPair();                      /* "5_3" — 서버가 이 짝의 배수 기간을 계산한다 */
+    var hit = fresh ? null : mfCacheGet(tf2, pk);
     if (hit){
       if (hit.trades && hit.trades.length && !(MF.trades || []).length) MF.trades = hit.trades;
       MF.data2 = hit; mfApplyLow(); return;
     }
     MF.data2 = null;
-    mfFetch(tf2, true, function(d, err){
-      if (my !== MF.req2 || Number(MF.tf2) !== tf2 || MF.mode !== "pair") return;
+    mfFetch(tf2, true, pk, function(d, err){
+      if (my !== MF.req2 || Number(MF.tf2) !== tf2 || pk !== mfLowPair() || MF.mode !== "pair") return;
       if (!d){ MF.err = err || ""; MF.data2 = null; mfDraw(); mfStat(); return; }
       if (d.trades && d.trades.length && !(MF.trades || []).length) MF.trades = d.trades;
       MF.data2 = d;
@@ -3336,6 +3366,7 @@
     if (!MF.code) return;
     hi = Number(hi) || 5; lo = Number(lo) || 3;
     var sameTop = (Number(MF.tf) === hi && MF.data);
+    if (Number(MF.tf) !== hi || Number(MF.tf2) !== lo) MF.data2 = null;  /* 다른 짝의 배수 기간이 남지 않게 */
     MF.mode = "pair"; MF.tf = hi; MF.tf2 = lo; MF.lastPair = [hi, lo];
     mfSyncUI();
     mfShowPanels();
@@ -3419,6 +3450,13 @@
       var grp = lgs[k].getAttribute("data-g");
       if (MF.show[grp]) lgs[k].classList.remove("off"); else lgs[k].classList.add("off");
     }
+    /* 🆕 아래 패널 범례 — 짝배수 기간(18.33 … 925)과 위 봉 기간의 관계 */
+    var lg2 = $("mflegend2");
+    if (lg2){
+      var pk2 = (MF.mode === "pair" && MF.tf2) ? mfPairLegendHTML() : "";
+      lg2.innerHTML = pk2;
+      lg2.hidden = !pk2;
+    }
     var zc = $("mfzcnt"), d = MF.data;
     if (zc){
       if (d && d.c && d.c.length){
@@ -3429,7 +3467,8 @@
     var t1 = $("mftag1");
     if (t1) t1.textContent = Number(MF.tf) + "분봉" + (MF.mode === "pair" ? " · 위" : "");
     var t2 = $("mftag2");
-    if (t2) t2.textContent = (MF.mode === "pair" && MF.tf2) ? Number(MF.tf2) + "분봉 · 아래" : "";
+    if (t2) t2.textContent = (MF.mode === "pair" && MF.tf2)
+      ? (Number(MF.tf2) + "분봉 · 아래 · 짝배수 ×" + mfRatioTxt()) : "";
     var th = $("mftradehint");
     if (th){
       var n = mfCountTrades();
@@ -3454,7 +3493,8 @@
     var el = $("mfnote");
     if (!el) return;
     var p = MF.plan, pair = (MF.mode === "pair" && MF.tf2);
-    var pairTxt = pair ? ("위 <b>" + MF.tf + "분봉</b> · 아래 <b>" + MF.tf2 + "분봉</b>이 같은 시간 창을 봅니다. ") : "";
+    var pairTxt = pair ? ("위 <b>" + MF.tf + "분봉</b> · 아래 <b>" + MF.tf2 + "분봉</b>이 같은 시간 창을 봅니다. " +
+                          (MF.data2 ? mfPairMaTxt() : "")) : "";
     if (!p){
       var tp = mfTradesPair();
       el.innerHTML = pairTxt + (tp
@@ -3501,18 +3541,51 @@
 
   function mfGeom(){ return mfGeomOf($("mfcv"), mfPanelH()); }
 
-  function mfSeriesList(){
-    var out = [];
-    if (MF.show.short) MF_SHORT.forEach(function(n){
-      out.push({key: String(n), color: MF_COLOR[n], w: 1.15, dash: null, grp: "short"});
-    });
-    if (MF.show.long) MF_LONG.forEach(function(n){
-      out.push({key: String(n), color: MF_COLOR[n], w: 1.5, dash: [5, 3], grp: "long"});
-    });
+  /* 시리즈 목록 — 아래 패널은 **짝배수 기간**(서버 ma_pairs)을 쓴다.
+     색과 선 스타일은 위 패널의 짝 번호(n)를 그대로 따라가므로 '11 빨강 ↔ 18.33 빨강' 처럼 짝이 맞는다. */
+  function mfSeriesList(p){
+    var out = [], pr = (p && !p.top) ? mfPairInfo(p.data) : null;
+    function push(n, key, long){
+      out.push({key: String(key), color: MF_COLOR[Number(n)] || "#7c8ba0",
+                w: long ? 1.5 : 1.15, dash: long ? [5, 3] : null,
+                grp: long ? "long" : "short", n: Number(n)});
+    }
+    if (MF.show.short){
+      if (pr) pr.forEach(function(o){ if (Number(o.n) <= 99) push(o.n, o.key, false); });
+      else MF_SHORT.forEach(function(n){ push(n, n, false); });
+    }
+    if (MF.show.long){
+      if (pr) pr.forEach(function(o){ if (Number(o.n) >= 111) push(o.n, o.key, true); });
+      else MF_LONG.forEach(function(n){ push(n, n, true); });
+    }
     if (MF.show.ema) MF_EMAS.forEach(function(n){
-      out.push({key: String(n), color: MF_ECOLOR[n], w: 1, dash: [4, 2, 1, 2], grp: "ema"});
+      out.push({key: String(n), color: MF_ECOLOR[n], w: 1, dash: [4, 2, 1, 2], grp: "ema", n: n});
     });
     return out;
+  }
+
+  /* 아래 패널 범례 — 실제로 그린 배수 기간과 위 봉 기간의 관계 */
+  function mfPairLegendHTML(){
+    var pr = mfPairInfo(MF.data2);
+    if (!pr) return "";
+    var h = '<span class="lghd">아래 ' + Number(MF.tf2) + '분봉 이평 = 위 ' + Number(MF.tf) +
+            '분봉 기간 × ' + mfRatioTxt() + '</span>';
+    pr.forEach(function(o){
+      var long = Number(o.n) >= 111, col = MF_COLOR[Number(o.n)] || "#7c8ba0";
+      h += '<span class="lg" data-g="' + (long ? "long" : "short") + '" title="위 ' + o.n + ' × ' +
+           mfRatioTxt() + '"><i class="' + (long ? "d" : "") + '" style="' +
+           (long ? "color:" : "background:") + col + '"></i>' + mfNumShort(o.p) + '</span>';
+    });
+    return h;
+  }
+
+  function mfPairMaTxt(){
+    var pr = mfPairInfo(MF.data2);
+    if (!pr || !pr.length) return "";
+    var a = pr[0], b = pr[pr.length - 1];
+    return "아래 " + Number(MF.tf2) + "분봉 이평은 위 " + Number(MF.tf) + "분봉 기간 × " +
+           mfRatioTxt() + " — " + a.n + "→" + mfNumShort(a.p) + " … " + b.n + "→" +
+           mfNumShort(b.p) + "입니다. ";
   }
 
   function mfArr(d, s){
@@ -3552,6 +3625,21 @@
     }
     return lo;
   }
+  /* 🆕 시각 → 상위 패널의 **봉 인덱스(소수)** — 두 패널이 같은 x 를 쓰게 만드는 기준.
+     위 봉 두 개(앞·뒤) 사이를 시각 비율로 선형 보간하므로, 봉이 비는 구간(야간·프리장)이
+     두 분봉에서 달라도 같은 시각은 언제나 같은 x 에 온다(확대·축소 어느 배율에서도). */
+  function mfTimeIdx(d, key){
+    if (!d || !d.t || !d.t.length) return 0;
+    var nt = d.t.length, pmin = mfTsMin(key);
+    if (pmin == null) return 0;
+    var i = mfLowerBound(d.t, key);
+    if (i <= 0) return 0;
+    if (i >= nt) return nt - 1;
+    var pa = mfTsMin(d.t[i - 1]), pb = mfTsMin(d.t[i]);
+    if (pa == null || pb == null || pb <= pa) return i - 0.5;
+    var f = (pmin - pa) / (pb - pa);
+    return (i - 1) + Math.max(0, Math.min(1, f));
+  }
   /* 자동매매 ISO 시각 → 그 분봉의 'MM/DD HH:MM' (분은 봉 길이로 내린다) */
   function mfTradeTime(iso, tf){
     var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(iso || ""));
@@ -3562,17 +3650,20 @@
            ("0" + hh).slice(-2) + ":" + ("0" + mn).slice(-2);
   }
 
-  /* 하위 패널 — 상위 패널의 시간 창을 그대로 옮긴다(같은 시간 비교) */
+  /* 하위 패널 — 상위 패널의 시간 창을 그대로 옮긴다(같은 시간 비교).
+     x 좌표는 그리기 쪽에서 `mfTimeIdx` 로 **시각 그대로** 잡으므로, 여기서는 그릴 봉 범위만 잡는다
+     (가장자리 봉 하나씩은 더 그려 두고 클립이 잘라 낸다). */
   function mfShareWindow(d, win, dTop){
     var nt = dTop.c.length, n = d.c.length;
     if (!n) return {start: 0, count: 0, maxStart: 0};
     var a = Math.max(0, Math.min(nt - 1, Math.floor(win.start)));
     var b = Math.max(0, Math.min(nt - 1, Math.ceil(win.start + win.count) - 1));
     var t0 = dTop.t[a], t1 = dTop.t[b];
-    var i0 = Math.max(0, Math.min(n - 1, mfLowerBound(d.t, t0)));
-    var i1 = Math.min(n, mfLowerBound(d.t, t1 + "~"));      /* t1 봉까지 포함 */
+    var i0 = Math.max(0, mfLowerBound(d.t, t0) - 1);
+    var i1 = Math.min(n, mfLowerBound(d.t, t1 + "~") + 1);      /* t1 봉까지 포함 */
     if (i1 <= i0) i1 = Math.min(n, i0 + 1);
-    return {start: i0, count: i1 - i0, maxStart: Math.max(0, n - (i1 - i0))};
+    return {start: i0, count: i1 - i0, maxStart: Math.max(0, n - (i1 - i0)),
+            t0: t0, t1: t1};
   }
 
   /* ---------------- 마커 (포착 · ▲ 매수 · ▼ 청산) ---------------- */
@@ -3680,7 +3771,21 @@
     var i0 = Math.max(0, Math.floor(win.start));
     var i1 = Math.min(n, Math.ceil(win.start + win.count));
     if (i1 <= i0) i1 = Math.min(n, i0 + 1);
-    var series = mfSeriesList();
+    var series = mfSeriesList(p);
+    MF.pxOf = MF.pxOf || {};
+    MF.pxOf[p.id] = {};
+
+    /* ================= 위·아래 공통 시각 격자 =================
+       위 패널은 봉 인덱스(=시간 창), 아래 패널은 **시각을 위 패널 격자에 옮겨** x 를 잡는다.
+       야간·프리장처럼 봉이 비는 구간이 두 분봉에서 달라도, 같은 시각(`17:00`·`09:15`·`▲ 매수`)은
+       위·아래에서 언제나 같은 x 에 온다 — 확대·축소·가로 이동·`전체` 어느 배율에서도. */
+    var dTop = p.top ? p.data : (MF.data || p.data);
+    var topWin = p.top ? win : mfView(dTop.c.length);
+    var ta = Math.max(0, Math.floor(topWin.start));
+    var tb = Math.min(dTop.c.length, Math.ceil(topWin.start + topWin.count));
+    if (tb <= ta) tb = Math.min(dTop.c.length, ta + 1);
+    function xfTop(kx){ return L + pw * ((kx - topWin.start + 0.5) / topWin.count); }
+    function xAt(idx){ return p.top ? xfTop(idx) : xfTop(mfTimeIdx(dTop, d.t[idx])); }
 
     /* 마커를 먼저 구해 두고 — 있으면 위·아래에 라벨 띠를 비워 둔다 */
     var mk = mfPanelMarks(p, i0, i1);
@@ -3738,7 +3843,7 @@
       lo -= extra; hi += extra;
     }
     var span = hi - lo;
-    function xf(idx){ return L + pw * ((idx - win.start + 0.5) / win.count); }
+    function xf(idx){ return xAt(idx); }   /* 위는 봉 인덱스, 아래는 시각을 위 격자에 옮긴 x */
     function yf(val){ return T + ph * (1 - (val - lo) / span); }
     function px(vv){ return vv >= 1000 ? Math.round(vv).toLocaleString("ko-KR") : Number(vv).toFixed(2); }
 
@@ -3758,13 +3863,13 @@
       }
     }
 
-    /* 날짜가 바뀌는 자리 — 옅은 세로선 + 날짜(차트 위 띠) */
+    /* 날짜가 바뀌는 자리 — 옅은 세로선 + 날짜(차트 위 띠) — 위 패널 격자 기준(두 패널 같은 x) */
     var dayStart = [];
     var lastDay = "";
-    for (i = i0; i < i1; i++){
-      var day = String(d.t[i]).slice(0, 5);
-      if (i > i0 && day !== lastDay){
-        var dx = Math.round(xf(i - 0.5)) + 0.5;
+    for (i = ta; i < tb; i++){
+      var day = String(dTop.t[i]).slice(0, 5);
+      if (i > ta && day !== lastDay){
+        var dx = Math.round(xfTop(i - 0.5)) + 0.5;
         g.strokeStyle = "#e2e9f1"; g.lineWidth = 1;
         g.beginPath(); g.moveTo(dx, T); g.lineTo(dx, T + ph); g.stroke();
         dayStart.push({x: dx, lab: day});
@@ -3783,14 +3888,14 @@
       g.fillText(dl.lab, dl.x + 2, T - 7);
     }
 
-    /* 아래 시간 눈금 — 왼쪽·가운데·오른쪽 */
+    /* 아래 시간 눈금 — 왼쪽·가운데·오른쪽 (위 패널과 같은 시각·같은 x) */
     g.font = "8.5px 'JetBrains Mono', ui-monospace, monospace";
     g.textAlign = "center";
     g.fillStyle = "#93a1b3";
     for (k = 0; k <= 2; k++){
-      var ti = Math.max(i0, Math.min(i1 - 1, Math.round(win.start + (win.count - 1) * (k / 2))));
-      var tx = xf(ti);
-      g.fillText(String(d.t[ti]).slice(6), Math.max(L + 15, Math.min(L + pw - 15, tx)),
+      var ti = Math.max(ta, Math.min(tb - 1, Math.round(topWin.start + (topWin.count - 1) * (k / 2))));
+      var tx = xfTop(ti);
+      g.fillText(String(dTop.t[ti]).slice(6), Math.max(L + 15, Math.min(L + pw - 15, tx)),
                  T + ph + 10);
     }
 
@@ -3800,11 +3905,16 @@
     g.rect(L, T, pw, ph);
     g.clip();
     var bw = Math.max(1, Math.min(9, pw / win.count * 0.62));
+    if (!p.top && i1 - i0 > 2){
+      /* 아래 패널 — 시각 간격에서 봉 폭을 잡는다(위 5분 ↔ 아래 3분이면 3/5 폭) */
+      bw = Math.max(1, Math.min(9, Math.abs(xAt(i1 - 1) - xAt(i0)) / (i1 - i0 - 1) * 0.62));
+    }
     for (i = i0; i < i1; i++){
       var o = d.o[i], c = d.c[i], hh = d.h[i], ll = d.l[i];
       var up = c >= o;
       var col = up ? "#e0344a" : "#2b6cd4";
       var x = xf(i);
+      MF.pxOf[p.id][d.t[i]] = x;        /* 🧪 실화면 검증 — 이 패널이 그 봉을 그린 x 그대로 */
       g.strokeStyle = col;
       g.lineWidth = 1;
       g.beginPath();
@@ -3958,18 +4068,17 @@
       }
     }
 
-    /* 십자선 — 누른 봉의 가격·이평 값 (아래 패널은 같은 시각의 봉) */
+    /* 십자선 — 누른 봉의 가격·이평 값 (아래 패널은 같은 시각의 봉). 세로선은 위·아래 같은 x */
     if (MF.x != null && MF.data){
-      var xi;
+      var xi, xiTop = Math.max(0, Math.min(dTop.c.length - 1, Math.round(MF.x)));
       if (p.top){
-        xi = Math.max(i0, Math.min(i1 - 1, Math.round(MF.x)));
+        xi = Math.max(i0, Math.min(i1 - 1, xiTop));
       } else {
-        var tiTop = Math.max(0, Math.min(MF.data.c.length - 1, Math.round(MF.x)));
-        xi = mfNearestIdx(d, MF.data.t[tiTop]);
+        xi = mfNearestIdx(d, dTop.t[xiTop]);
         if (xi < i0 || xi >= i1) xi = -1;
       }
       if (xi >= 0){
-        var cx = xf(xi), cy = yf(d.c[xi]);
+        var cx = p.top ? xf(xi) : xfTop(xiTop), cy = yf(d.c[xi]);
         g.save();
         g.strokeStyle = "rgba(40,58,80,.55)";
         g.lineWidth = 1;
@@ -4048,12 +4157,7 @@
     if (!cv || !d) return null;
     var geo = mfGeomOf(cv, mfPanelH());
     if (!geo) return null;
-    if (cv.id === "mfcv2" && MF.data2 && MF.data2.c && MF.data2.c.length){
-      var w2 = mfShareWindow(MF.data2, mfView(d.c.length), d);
-      var idx2 = w2.start + ((pxX - geo.L) / geo.pw) * w2.count - 0.5;
-      idx2 = Math.max(0, Math.min(MF.data2.c.length - 1, idx2));
-      return mfNearestIdx(d, MF.data2.t[Math.round(idx2)]);
-    }
+    /* 위·아래 모두 **위 패널 격자**가 기준 — 아래 패널에서 짚어도 위 봉 시각이 그대로 잡힌다 */
     var win = mfView(d.c.length);
     var idx = win.start + ((pxX - geo.L) / geo.pw) * win.count - 0.5;
     return Math.max(0, Math.min(d.c.length - 1, idx));
@@ -4238,6 +4342,18 @@
     mfZoom(e.deltaY > 0 ? 1.18 : 0.85);
   }
 
+  /* 🧪 실화면 검증용 — 그리기가 **실제로 쓴** 봉별 x 좌표와 창만 내준다(계산은 화면 코드 그대로).
+     390px 실기기 화면에서 위·아래 세로선이 같은 시각에 같은 x 로 오는지 확인하는 데 쓴다. */
+  window.mfDebug = function(){
+    var d = MF.data;
+    if (!d) return null;
+    var win = mfView(d.c.length);
+    return {mode: MF.mode, tf: Number(MF.tf), tf2: Number(MF.tf2),
+            start: win.start, count: win.count, n: d.c.length,
+            px: {top: (MF.pxOf || {}).mfcv || {}, low: (MF.pxOf || {}).mfcv2 || {}},
+            ma2: mfPairInfo(MF.data2) ? mfPairInfo(MF.data2).map(function(o){ return o.key; }) : []};
+  };
+
   /* ---------------- 상세 시트 연결 ---------------- */
   function mfBind(){
     var tfBox = $("mftf");
@@ -4349,7 +4465,8 @@
            ? MF.lastPair : [5, 3];
       MF.pairAuto = true;
     }
-    var hit = same ? mfCacheGet(pr[0]) : null, hit2 = same ? mfCacheGet(pr[1]) : null;
+    var hit = same ? mfCacheGet(pr[0]) : null;
+    var hit2 = same ? mfCacheGet(pr[1], pr[0] + "_" + pr[1]) : null;   /* 아래 패널은 짝배수 기간 */
     MF.mode = "pair"; MF.tf = pr[0]; MF.tf2 = pr[1]; MF.lastPair = [pr[0], pr[1]];
     MF.userTf = false;
     if (hit && hit2){

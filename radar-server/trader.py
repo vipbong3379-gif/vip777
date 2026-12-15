@@ -212,10 +212,11 @@ MIDDAY_NEXT = dt.time(15, 42)        # 게이트가 풀려 다시 사는 시각(
 
 # ⚡ 원터치 구성 프리셋 — 화면의 버튼 한 번으로 저장되는 조합(서버가 단일 출처)
 PRESETS = {
-    # 2026-12-13 20거래일 시뮬(C12) — 5↔3 25만·10↔5 15만 + 오전·애프터만
+    # 2026-12-13 20거래일 시뮬(C12) — 🆕 2026-12-15 현재 운용 금액으로 정렬(5↔3 40만·10↔5 25만·일일 -6만)
     #   시뮬이 프리장(08:05)까지 포함한 08:00~20:00 통합장 기준이라 session_mode 도 함께 맞춘다.
     #   🎯 2026-12-14 사용자 확정 — 익절은 **+7% 고정 전량**(롤링 값 +6%→-2%p 는 되돌리기용으로 보존).
-    "c12": {"budget_per_stock": 250000, "order_krw_5_3": 250000, "order_krw_10_5": 150000,
+    "c12": {"budget_per_stock": 400000, "order_krw_5_3": 400000, "order_krw_10_5": 250000,
+            "daily_loss_limit": -60000,
             "exit_mode": "fixed", "fixed_tp_pct": 7.0,
             "rolling_trigger_pct": 6.0, "rolling_drop_pct": 2.0, "skip_midday": True,
             "session_mode": "all",

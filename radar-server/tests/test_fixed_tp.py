@@ -233,7 +233,7 @@ def test_both_presets_are_fixed_7():
     s = trader.apply_preset("c12")
     assert s["exit_mode"] == "fixed" and s["fixed_tp_pct"] == 7.0, s
     assert s["rolling_trigger_pct"] == 6.0 and s["rolling_drop_pct"] == 2.0, "롤링 값은 보존"
-    assert s["order_krw_5_3"] == 250000 and s["skip_midday"] is True
+    assert s["order_krw_5_3"] == 400000 and s["skip_midday"] is True
     assert trader.preset_name(s) == "c12" and trader.snapshot()["preset"] == "c12"
 
     d = trader.apply_preset("default")

@@ -2495,6 +2495,7 @@ CHART_BASE_TF = {120: 60}                      # 120분봉 = 60분봉 tic 을 �
 CHART_DEFAULT_TF = 5
 CHART_LIMIT_DEFAULT = 180                      # 한 번에 내려 주는 봉 수(화면 기본)
 CHART_LIMIT_MIN, CHART_LIMIT_MAX = 30, 900     # 너무 적으면 못 읽고, 많으면 응답·그리기 부담
+CHART_PAIR_LIMIT_MAX = 2400                    # 짝 2단 아래 패널 — 같은 기간을 보려면 배수만큼 더 필요
 CHART_NEED_BARS = 600                          # 8가중 555선 + 화면 여유
 CHART_WARM_BARS = 554                          # 워밍업 — 보여 줄 첫 봉 앞에 554봉이 더 있어야 555선이 채워진다
 CHART_MA_PERIODS = BASE_NS                     # 11·22·33·44·55·66·77·88·99 / 111·222·333·444·555
@@ -2547,6 +2548,48 @@ def chart_limit(raw):
     except (TypeError, ValueError):
         return CHART_LIMIT_DEFAULT
     return max(CHART_LIMIT_MIN, min(CHART_LIMIT_MAX, v))
+
+
+def chart_ratio(raw):
+    """짝 배수(하위 기간 = 상위 기간 × k) — 1이 아닌 0.5~12 사이 값만 받는다."""
+    try:
+        v = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    if not (0.5 <= v <= 12.0) or abs(v - 1.0) < 1e-9:
+        return None
+    return v
+
+
+def chart_pair_list(label=None, ratio=None):
+    """짝 2단 **아래 패널**의 이평 목록 — (배수 k, [(상위 n, 하위 기간 p), …]) 또는 (None, None).
+
+    `label` 은 엔진의 짝 이름("5_3" 등)이다 — 그 짝이 판정에 쓰는 `PAIRS_BY_TF` 목록을
+    **그대로** 돌려주므로 차트에 그리는 기간이 스캔·자동매매 기간과 한 자리도 어긋나지 않는다.
+    예) `5_3` → 11→18.33, 22→36.67, 55→91.67, 111→185, 555→925 (5/3배)
+    """
+    lab = str(label or "").strip()
+    if lab:
+        for _key, l, h, lo in TF_SPECS:
+            if l == lab and h > lo and h in CHART_TFS and lo in CHART_TFS:
+                return pairs_for_tf(lab), h / float(lo)
+        return None, None
+    k = chart_ratio(ratio)
+    if k is None:
+        return None, None
+    for lab2 in ("15_10", "5_3", "3_1"):       # 소수 배수 짝은 엔진 목록을 그대로
+        for _key, l, h, lo in TF_SPECS:
+            if l == lab2 and abs(k - h / float(lo)) < 1e-9:
+                return PAIRS_BY_TF[lab2], k
+    return _ratio_pairs(k), k                   # 2배수(120↔60 … 10↔5) 등
+
+
+def chart_ma_key(p):
+    """이평 기간 → 응답 키('185'·'36.67') — 화면 시리즈 이름과 같게 만든다."""
+    p = float(p)
+    if abs(p - round(p)) < 1e-9:
+        return str(int(round(p)))
+    return ("%.2f" % p).rstrip("0").rstrip(".")
 
 
 def chart_pages_for(tf, need_bars=0):
@@ -2619,22 +2662,35 @@ def fetch_chart_bars(code, market, tf, timeout=6.0, deadline=None, need_bars=0):
 
 
 def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
-                  timeout=6.0, deadline=None, fresh=False):
+                  timeout=6.0, deadline=None, fresh=False, pair=None, ratio=None):
     """📈 분봉 차트 한 장 — 캔들 + 8가중 이평 14선 + EMA(5·20·60) 시계열.
 
     반환 키
       tf=120 이면 60분봉을 2시간 격자로 집계한 봉을 쓴다.
+      `pair`("5_3" 등)·`ratio`(1.6667 등)를 주면 **짝 2단 아래 패널용** — 기본 11~555 대신
+      상위 봉 기간에 짝이 되는 하위 봉 기간(18.33 … 925)의 이평을 계산해 준다.
+      (워밍업도 가장 긴 짝 기간까지 받으므로 555↔925 같은 긴 선도 값이 찬다)
 
       t·o·h·l·c·v : 최근 limit봉(오름차순). t 는 'MM/DD HH:MM' (포착 시각과 같은 형식)
       ma          : {'11': [...], … '555': [...]} — 봉과 같은 길이, 계산 불가한 앞자리는 None
+                    (pair/ratio 를 주면 키가 하위 기간: {'18.33': [...], … '925': [...]})
+      ma_pairs    : 짝 모드에서만 — [{'n': 11, 'p': 18.33, 'key': '18.33'}, …] (색·굵기는 n 으로 맞춘다)
+      pair_ratio  : 짝 모드에서만 — 배수(1.6667)
       ema         : {'5': [...], '20': [...], '60': [...]}
       prev_close  : 직전 거래일 종가(등락률 계산용)
       total       : 계산에 쓴 전체 봉 수(555선 판정 여부를 화면이 알 수 있게)
     """
     tf = chart_tf(tf)
     limit = chart_limit(limit)
-    need = limit + CHART_WARM_BARS      # 보여 줄 limit봉 + 555선 워밍업
-    key = (str(code), tf)
+    plist, kratio = chart_pair_list(pair, ratio)
+    warm = CHART_WARM_BARS              # 보여 줄 limit봉 + 555선 워밍업
+    if plist:
+        # 아래 패널은 배수가 클수록 같은 기간에 봉이 더 많다 — 위(5분) 900봉이 덮는 기간을
+        # 아래(3분)에서도 덮으려면 900×5/3 = 1,500봉이 필요하다(아니면 왼쪽이 빈다).
+        limit = max(limit, min(int(math.ceil(limit * kratio)), CHART_PAIR_LIMIT_MAX))
+        warm = max(warm, int(math.ceil(max(p for _n, p in plist))) + 1)
+    need = limit + warm
+    key = (str(code), tf, round(kratio, 6) if plist else 0)
     hit = None
     if not fresh:
         with _chart_lock:
@@ -2655,13 +2711,18 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
     n = wm.n
     k = min(limit, n)
     ma, ema = {}, {}
-    for p in CHART_MA_PERIODS:
-        ma[str(p)] = [None if v is None else round(v, 2) for v in wm.ma_series(p, k)]
+    if plist:
+        # 아래 패널 — 위 봉 n 의 시간 폭을 하위 봉 p개로 옮긴 이평(스캔 판정과 같은 값)
+        for _n, p in plist:
+            ma[chart_ma_key(p)] = [None if v is None else round(v, 2) for v in wm.ma_series(p, k)]
+    else:
+        for p in CHART_MA_PERIODS:
+            ma[str(p)] = [None if v is None else round(v, 2) for v in wm.ma_series(p, k)]
     for p in CHART_EMA_PERIODS:
         ser = ema_series(wm.closes, p)[n - k:]
         ema[str(p)] = [None if v is None else round(v, 2) for v in ser]
     tail = bars[n - k:]
-    return {
+    out = {
         "code": str(code), "market": market, "tf": tf, "tf_label": f"{tf}분봉",
         "source": source, "errors": errors,
         "total": n, "bars": k, "need_bars": CHART_NEED_BARS,
@@ -2676,6 +2737,10 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
         "last_time": hhmm(tail[-1]["t"]),
         "last_day": _day(tail[-1]["t"]).isoformat(),
     }
+    if plist:
+        out["pair_ratio"] = round(kratio, 6)
+        out["ma_pairs"] = [{"n": _n, "p": p, "key": chart_ma_key(p)} for _n, p in plist]
+    return out
 
 
 def scan_stock(code, market, timeout=4.5, chart_points=0, deadline=None,

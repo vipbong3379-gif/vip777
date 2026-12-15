@@ -160,30 +160,30 @@ def test_pair_budget_selection():
 def test_buy_quantity_uses_pair_budget():
     fresh()
     trader.apply_preset("c12")
-    # 10↔5 만 잡히면 15만원 → 9,900원짜리 15주
+    # 10↔5 만 잡히면 25만원 → 9,900원짜리 25주
     hooks(res_for("10_5", price=9900))
     on()
     acts = trader._buy_pass(at(9, 30))
-    assert len(acts) == 1 and acts[0]["qty"] == 15, acts
+    assert len(acts) == 1 and acts[0]["qty"] == 25, acts
     pos = trader.snapshot()["positions"][0]
-    assert pos["qty"] == 15 and pos["entry_price"] == 9900
-    assert pos["budget"] == 150000, "그 매수에 적용된 1종목 금액이 남는다"
+    assert pos["qty"] == 25 and pos["entry_price"] == 9900
+    assert pos["budget"] == 250000, "그 매수에 적용된 1종목 금액이 남는다"
 
-    # 5↔3 은 25만원 → 9,900원짜리 25주
+    # 5↔3 은 40만원 → 9,900원짜리 40주
     fresh()
     trader.apply_preset("c12")
     hooks(res_for("5_3", price=9900))
     on()
-    assert trader._buy_pass(at(9, 30))[0]["qty"] == 25
-    assert trader.snapshot()["positions"][0]["budget"] == 250000
+    assert trader._buy_pass(at(9, 30))[0]["qty"] == 40
+    assert trader.snapshot()["positions"][0]["budget"] == 400000
 
-    # 두 짝 동시 = 25만원
+    # 두 짝 동시 = 더 큰 금액 40만원
     fresh()
     trader.apply_preset("c12")
     hooks(both_pairs(price=10000))
     on()
-    assert trader._buy_pass(at(9, 30))[0]["qty"] == 25
-    print("  ✓ 매수 수량이 짝별 금액으로 계산(10↔5 15주 · 5↔3 25주 · 동시 25주)")
+    assert trader._buy_pass(at(9, 30))[0]["qty"] == 40
+    print("  ✓ 매수 수량이 짝별 금액으로 계산(10↔5 25주 · 5↔3 40주 · 동시 40주)")
 
 
 def test_buy_falls_back_to_base_budget():
@@ -285,8 +285,9 @@ def test_c12_trail_six_percent_drives_exits():
 def test_c12_and_default_presets():
     fresh()
     s = trader.apply_preset("c12")
-    assert s["budget_per_stock"] == 250000
-    assert s["order_krw_5_3"] == 250000 and s["order_krw_10_5"] == 150000
+    assert s["budget_per_stock"] == 400000
+    assert s["order_krw_5_3"] == 400000 and s["order_krw_10_5"] == 250000
+    assert s["daily_loss_limit"] == -60000
     assert s["trail_start_pct"] == 6.0 and s["rolling_trigger_pct"] == 6.0
     assert s["trail_drop_pct"] == 2.0
     assert s["skip_midday"] is True
@@ -321,12 +322,12 @@ def test_apply_preset_keeps_running_and_uses_new_values():
     assert trader.snapshot()["enabled"] is True, "프리셋 저장이 매매를 꺼선 안 된다"
     trader.apply_preset("c12")
     assert trader.snapshot()["enabled"] is True
-    # 다음 종목부터는 10↔5 15만 → 그대로 15주, 5↔3 은 25주
+    # 다음 종목부터는 새 금액 — 5↔3 은 40만 = 40주
     fresh(budget_per_stock=150000)
     trader.apply_preset("c12")
     hooks(res_for("5_3", price=10000))
     trader.set_enabled(True)
-    assert trader._buy_pass(at(9, 30))[0]["qty"] == 25
+    assert trader._buy_pass(at(9, 30))[0]["qty"] == 40
     print("  ✓ 켜 둔 채로 프리셋만 바꿔도 다음 판정부터 새 금액 적용")
 
 
@@ -373,7 +374,7 @@ def test_config_api_get_and_post():
     r = cli.post("/api/trader/config", json={"preset": "c12"})
     assert r.status_code == 200, r.data[:300]
     j = r.get_json()
-    assert j["ok"] is True and j["settings"]["order_krw_5_3"] == 250000
+    assert j["ok"] is True and j["settings"]["order_krw_5_3"] == 400000
     assert j["preset"] == "c12"
 
     r = cli.post("/api/trader/config", json={"settings": {"trail_start_pct": 7.0}})

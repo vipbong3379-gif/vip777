@@ -16,7 +16,7 @@
  d) trader.dist555_of — 신호 짝 우선(5↔3 → 3분 · 10↔5 → 5분) · 라벨 정규화 · 없으면 None
  e) 매수 흐름(가상) — 적용 금액·수량·장부(`positions` 555 배지)·매수 로그·푸시 문구
  f) 토글 OFF·dist555 없음 → 1.0배 · trades(체결)에 dist555·배율이 남는다
- g) 화면 — ⚖️ 스위치(기본 ON) · 저장 배선 · 보유 배지 함수 · sw v21 · 2026-12-15.1
+ g) 화면 — ⚖️ 스위치(기본 ON) · 저장 배선 · 보유 배지 함수 · sw v22 · 2026-12-15.2
 
 실행:  python3 tests/test_size555.py      (또는 pytest tests -q)
 """
@@ -271,15 +271,15 @@ def test_ui_switch_and_badge_wiring():
     assert "· ⚖️ 차등 OFF" in html, "요약에 OFF 표시"
     with open(os.path.join(os.path.dirname(HERE), "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert '"radar-shell-v21"' in sw, sw[:160]
+    assert '"radar-shell-v22"' in sw, sw[:160]
     with open(os.path.join(os.path.dirname(HERE), "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
-    assert 'APP_VERSION = "2026-12-15.1"' in mon
+    assert 'APP_VERSION = "2026-12-15.2"' in mon
     # 잠금 전략 규칙에도 항목이 최신화된다
     import strategy
     txt = " ".join(i for sec in strategy.payload()["sections"] for i in sec["items"])
     assert "555 깊이 차등 사이징" in txt and "75만원" in txt
-    print("  ✓ (g) 화면 스위치(기본 ON) · 저장 배선 · 배지 · sw v21 · 2026-12-15.1 · 전략 규칙")
+    print("  ✓ (g) 화면 스위치(기본 ON) · 저장 배선 · 배지 · sw v22 · 2026-12-15.2 · 전략 규칙")
 
 
 if __name__ == "__main__":
