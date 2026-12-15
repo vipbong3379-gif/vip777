@@ -4,11 +4,19 @@
 있다면 구성하여 거기에 대장주 2등주 3등주까지". `vip` 피클(김규봉2 님의 개인 비서)과
 함께 정한 5단계 루틴을 그대로 옮겼다.
 
+김규봉님 기준(2026-12-15) — 마이너스 종목·마이너스 섹터가 1·2순위로 뜬 것을 보고:
+  "4프로이상 그리고 대장주는 거래대금도많지만더잘가야되고 마이너스로뒤덮인 섹터는
+   그날의섹터도아닌걸로봐야되지않을까요? … 소멸뉴스가아닌 기대뉴스가붙어야되지않을까요?"
+  ① 종목 컷 — 당일 등락률 `+4.0%` 이상만 대장주 후보(+4% 미만·마이너스는 제외)
+  ② 섹터 컷 — 테마 평균 등락률이 0% 이하거나 +4% 후보가 1개 이하면 **그날의 섹터에서 제외**
+  ③ 재료 — 오늘 헤드라인으로 ✨기대감 / ⚠️소멸·악재를 갈라 점수 가감·배지(`news.py`)
+  ④ 정렬 — 거래대금보다 **상승 탄력**(등락률·고점·방어)에 더 무게를 준다
+
   1) 거래대금 상위 30(ETF·ETN·스팩·우선주·관리·환기·정지·투자경고 제외)에서 출발
   2) 같은 섹터·테마가 3개 이상 모인 것만 테마 그룹, 혼자 오른 종목은 '단독 급등'
-  3) 4가지 기준 점수(0~100)
-       거래대금 30% + 상승률·고점 30% + 고점 대비 눌림 방어력 25% + 선도 시각 15%
-     + 1등주 하한(고점 대비 -5%p 이상 이탈 또는 +3% 미만이면 강등·표시)
+  3) 5가지 기준 점수(0~100)
+       거래대금 20 + 당일 등락률 20 + 장중 고점 등락률 25 + 고점 대비 눌림 방어 20 + 선도 시각 15
+     + 재료 가감(-12~+8, 뉴스 헤드라인) + 1등주 하한(고점 대비 -5%p 이탈 또는 +4% 미만이면 강등)
   4) 전일 15:35 스냅샷과 비교해 이틀 연속·증가(1순위) / 신규(관심) / 감소(이탈) 판별
   5) 코스피·코스닥 전체 강세 섹터(+3% 이상 풀 포함) 합산 거래대금 집계
 
@@ -17,6 +25,7 @@
     쓰고 버린다. 요약 캐시는 종목당 3분, 전체 스냅샷은 1분.
   · 일별 기록은 월별 JSON 하나(`data/leaders/YYYY-MM.json`, 하루 3~8KB)에만 남기고,
     달력 API 가 그때그때 읽는다.
+  · 뉴스는 종목당 20분 캐시 · 한 번에 12종목 · 8초까지만(`news.py`) — 실패하면 배지 없이 뜬다.
 
 매수 규칙(자동매매 `trader.py`·짝선 판정 `engine.py`)은 **건드리지 않는다** — 이 모듈은
 관찰·기록·배지용이다.
@@ -32,6 +41,7 @@ import threading
 import time
 
 import kiwoom
+import news
 
 KST = dt.timezone(dt.timedelta(hours=9))
 
@@ -41,9 +51,22 @@ TV_FETCH = 60                    # 위험 종목을 걸러 내고도 30개가 �
 UP3_MIN_RATE = 3.0               # 강세 섹터 집계에 함께 쓰는 등락률 기준
 UP3_MAX_PAGES = 3                # +3% 풀이 커도 여기까지만(512MB·유량 보호)
 MIN_THEME_COUNT = 3              # 같은 테마가 이만큼 모여야 '테마'로 인정
+
+# 👑 2026-12-15 김규봉님 기준 — "마이너스면 대장주로 보지 않아야" · "4프로이상"
+CAND_MIN_CHG = 4.0               # 대장주 후보는 당일 등락률 +4.0% 이상만
+THEME_MIN_CAND = 2               # 그날의 섹터로 남으려면 +4% 후보가 이만큼은 있어야
+THEME_MIN_AVG = 0.0              # 테마 평균 등락률이 이보다 낮으면(마이너스) 그날 섹터 아님
+
+# 점수 무게 — 거래대금 30% → 20%, 상승 탄력(등락·고점·방어) 55% → 65%
+#   "대장주는 거래대금도 많지만 더 잘 가야 된다" → 잘 가는 힘에 더 무게를 준다
+W_TV, W_CHG, W_HIGH, W_DEF, W_LEAD = 20, 20, 25, 20, 15
+
+NEWS_BUDGET_S = 8.0              # 한 번 계산에서 뉴스에 쓰는 최대 시간(초)
+FILTER_WHY = {"minus": "테마 평균 마이너스", "thin": "+4% 후보 1개 이하"}
 FLOOR_PRESS = -5.0               # 1등주 하한 — 고점 대비 이만큼 빠지면 대장 자격 없음
-FLOOR_CHG = 3.0                  # 1등주 하한 — 당일 등락률이 이보다 낮으면 대장 자격 없음
+FLOOR_CHG = CAND_MIN_CHG         # 1등주 하한 — 당일 등락률이 +4% 보다 낮으면 대장 자격 없음
 DEF_SPAN = 5.0                   # 방어력 0점이 되는 눌림 폭(%p)
+NEAR_HIGH = -1.0                 # 고점 근접(눌림 -1%p 안) — '신고/고가 근접' 표시
 LEADERS_KEPT = 4                 # 스냅샷·08:40 온도에 남길 1~4등주
 
 # 후속 등락률(D+1·D+2·D+3) — 선정일 종가 대비 3거래일까지
@@ -532,13 +555,52 @@ def _clamp(v, lo=0.0, hi=1.0):
     return max(lo, min(hi, float(v)))
 
 
-def score_members(members):
-    """4기준 가중 점수(0~100) → 점수 내림차순 정렬본.
+def leader_candidates(members):
+    """대장주 후보 — 당일 등락률 `+4.0%` 이상만 (김규봉님 2026-12-15 기준).
 
-    · 거래대금 30% — 테마 안 최대 거래대금 대비
-    · 상승률·고점 30% — 당일 등락률 15% + 고점 등락률 15%
-    · 고점 대비 눌림 방어력 25% — 눌림 0%p=만점, -5%p=0점
+    마이너스·약보합(+4% 미만)은 거래대금이 아무리 커도 대장주가 아니다.
+    """
+    out = []
+    for m in members or []:
+        try:
+            chg = float(m.get("chg"))
+        except (TypeError, ValueError):
+            continue
+        if chg >= CAND_MIN_CHG:
+            out.append(m)
+    return out
+
+
+def theme_avg_chg(members):
+    chgs = [float(m["chg"]) for m in members or [] if isinstance(m.get("chg"), (int, float))]
+    return round(sum(chgs) / len(chgs), 2) if chgs else None
+
+
+def theme_gate(members, cands=None):
+    """그날의 섹터로 남을 수 있나 → `(통과?, 사유)`.
+
+    · `minus` — 테마 평균 등락률이 0% 이하(마이너스로 덮인 섹터)
+    · `thin`  — +4% 후보가 1개 이하(대장을 세울 수 없는 테마)
+    """
+    cands = leader_candidates(members) if cands is None else list(cands)
+    avg = theme_avg_chg(members)
+    if avg is not None and avg <= THEME_MIN_AVG:
+        return False, "minus"
+    if len(cands) < THEME_MIN_CAND:
+        return False, "thin"
+    return True, ""
+
+
+def score_members(members):
+    """5기준 가중 점수(0~100) → 점수 내림차순 정렬본.
+
+    · 거래대금 20% — 테마 안 최대 거래대금 대비
+    · 당일 등락률 20% — 테마 안 최대 등락률 대비
+    · 장중 고점 등락률 25% — 장중 얼마까지 가봤나(신고/고가 근접의 힘)
+    · 고점 대비 눌림 방어력 20% — 눌림 0%p=만점, -5%p=0점
     · 선도 시각 15% — 테마에서 가장 먼저 +3%를 뚫은 종목이 만점(모르면 0.5 중립)
+
+    거래대금 30→20, 탄력(등락·고점·방어) 55→65 — "거래대금도 많지만 더 잘 가야 된다".
     """
     ms = list(members or [])
     if not ms:
@@ -551,8 +613,8 @@ def score_members(members):
     lead_hi = max(leads) if leads else None
     for m in ms:
         s_tv = _clamp((m.get("tv") or 0) / tv_max)
-        s_rate = 0.5 * _clamp(max(0.0, m.get("chg") or 0.0) / chg_max) \
-            + 0.5 * _clamp(max(0.0, m.get("high_chg") or 0.0) / high_max)
+        s_chg = _clamp(max(0.0, m.get("chg") or 0.0) / chg_max)
+        s_high = _clamp(max(0.0, m.get("high_chg") or 0.0) / high_max)
         press = m.get("press")
         s_def = 0.5 if press is None else _clamp(1.0 + float(press) / DEF_SPAN)
         if m.get("lead_min") is None or lead_lo is None or lead_hi == lead_lo:
@@ -560,23 +622,41 @@ def score_members(members):
         else:
             s_lead = _clamp(1.0 - (m["lead_min"] - lead_lo) / float(lead_hi - lead_lo))
         m["s_tv"] = round(s_tv * 100, 1)
-        m["s_rate"] = round(s_rate * 100, 1)
+        m["s_chg"] = round(s_chg * 100, 1)
+        m["s_high"] = round(s_high * 100, 1)
+        m["s_rate"] = round(0.5 * (s_chg + s_high) * 100, 1)
         m["s_def"] = round(s_def * 100, 1)
         m["s_lead"] = round(s_lead * 100, 1)
-        m["score"] = round(30 * s_tv + 30 * s_rate + 25 * s_def + 15 * s_lead, 1)
+        m["score"] = round(W_TV * s_tv + W_CHG * s_chg + W_HIGH * s_high
+                            + W_DEF * s_def + W_LEAD * s_lead, 1)
+        m["mat_adj"] = int(m.get("mat_adj") or 0)
+        m["total"] = round((m["score"] or 0) + m["mat_adj"], 1)
         m["weak"] = not leader_ok(m)
-    # 1등주 하한을 통과한 종목을 먼저 — 힘 빠진 종목이 대장으로 남지 않게
-    return sorted(ms, key=lambda x: (bool(x.get("weak")), -(x.get("score") or 0)))
+    # 1등주 하한 통과 → 재료 가감까지 넣은 총점 순 — "기대감으로 돈이 붙는 쪽"이 앞
+    return sorted(ms, key=lambda x: (bool(x.get("weak")), -(x.get("total") or 0),
+                                     -(x.get("score") or 0)))
 
 
 def leader_ok(m):
-    """1등주 하한 — 고점 대비 큰 이탈(-5%p)이나 +3% 미만이면 대장 자격 없음."""
+    """1등주 하한 — 고점 대비 큰 이탈(-5%p)이나 +4% 미만이면 대장 자격 없음."""
     press, chg = m.get("press"), m.get("chg")
     if press is not None and float(press) <= FLOOR_PRESS:
         return False
     if chg is not None and float(chg) < FLOOR_CHG:
         return False
     return True
+
+
+def _news_row(n):
+    """행에 남길 뉴스 요약 — 제목·링크·시각·성격만(본문·이미지는 버린다)."""
+    n = n or {}
+    return {"state": n.get("state") or "", "adj": int(n.get("adj") or 0),
+            "e": n.get("e") or 0, "f": n.get("f") or 0,
+            "hits": (n.get("hits") or [])[:6],
+            "label": news.STATE_LABEL.get(n.get("state") or "", ""),
+            "top": n.get("top") or None,
+            "items": (n.get("items") or [])[:2],
+            "asof": n.get("asof") or ""}
 
 
 def _leader_row(m, rank):
@@ -586,9 +666,15 @@ def _leader_row(m, rank):
         "chg": m.get("chg"), "price": m.get("price"), "tv": m.get("tv"),
         "high": m.get("high"), "high_chg": m.get("high_chg"),
         "press": m.get("press"), "lead": m.get("lead") or "",
-        "score": m.get("score"), "weak": bool(m.get("weak")),
-        "parts": {"tv": m.get("s_tv"), "rate": m.get("s_rate"),
-                  "def": m.get("s_def"), "lead": m.get("s_lead")},
+        "score": m.get("score"), "mat_adj": int(m.get("mat_adj") or 0),
+        "total": m.get("total") if m.get("total") is not None else m.get("score"),
+        "weak": bool(m.get("weak")),
+        "near_high": bool(isinstance(m.get("press"), (int, float))
+                          and float(m["press"]) >= NEAR_HIGH),
+        "news": _news_row(m.get("news")),
+        "parts": {"tv": m.get("s_tv"), "chg": m.get("s_chg"), "high": m.get("s_high"),
+                  "rate": m.get("s_rate"), "def": m.get("s_def"),
+                  "lead": m.get("s_lead")},
     }
 
 
@@ -655,13 +741,34 @@ def theme_status(theme, value, count, prev):
 STATUS_LABEL = {"up2": "이틀 연속·증가", "new": "신규", "down": "감소", "flat": "유지"}
 
 
-def build_themes(groups, prev, materials=None):
-    """테마 그룹 → 화면·저장용 카드 목록(1순위 먼저)."""
+def build_themes(groups, prev, materials=None, day=None, deadline=None):
+    """테마 그룹 → 화면·저장용 카드 목록(1순위 먼저).
+
+    김규봉님 기준(2026-12-15)을 그대로 적용한다.
+      · +4% 미만 종목은 대장주 후보에서 뺀다(`leader_candidates`)
+      · 마이너스 테마·+4% 후보 1개 이하 테마는 **그날의 섹터에서 제외** → `filtered`
+      · 붙은 뉴스로 ✨기대감/⚠️소멸 배지와 점수 가감 — `deadline` 을 넘기면 배지 없이
+    돌려주는 것은 `(카드 목록, 뺀 테마 목록)`.
+    """
     mats = materials or {}
-    out = []
+    out, filtered = [], []
     for theme, members in groups.items():
-        ranked = score_members(members)
+        cands = leader_candidates(members)
+        ok, why = theme_gate(members, cands)
+        if not ok:
+            filtered.append({"name": theme, "avg_chg": theme_avg_chg(members),
+                             "cand": len(cands), "count": len(members),
+                             "why": why, "why_label": FILTER_WHY.get(why, "")})
+            continue
+        ranked = score_members(cands)
         rows = [_leader_row(m, i + 1) for i, m in enumerate(ranked[:LEADERS_KEPT])]
+        news.attach(rows, today=day, deadline=deadline)      # ✨기대감 / ⚠️소멸
+        for r in rows:                                       # 가감까지 넣은 총점
+            r["total"] = round((r.get("score") or 0) + int(r.get("mat_adj") or 0), 1)
+        # 재료 가감까지 넣은 총점으로 다시 세운다 — 비슷하면 기대감 붙은 쪽이 앞
+        rows.sort(key=lambda r: (-(r.get("total") or 0), -(r.get("score") or 0)))
+        for i, r in enumerate(rows):
+            r["rank"] = i + 1
         value = sum(int(m.get("tv") or 0) for m in members)
         chgs = [m.get("chg") for m in members if m.get("chg") is not None]
         kospi = sum(1 for m in members if m.get("market") == "KOSPI")
@@ -673,19 +780,26 @@ def build_themes(groups, prev, materials=None):
             "status_label": STATUS_LABEL.get(status, ""),
             "value": value,
             "count": len(members),
+            "cand": len(cands),
             "kospi": kospi, "kosdaq": kosdaq,
             "avg_chg": _r(sum(chgs) / len(chgs)) if chgs else None,
             "material": mats.get(theme) or "",
+            "material_state": news.theme_state(rows),
+            "mat_adj": news.theme_adj(rows),
             "leaders": rows,
             "score_avg": _r(sum((r.get("score") or 0) for r in rows) / len(rows)) if rows else None,
         })
     tier = {"up2": 0, "new": 1, "flat": 2, "down": 3}
-    out.sort(key=lambda t: (tier.get(t["status"], 9), -(t["value"] or 0)))
+    mat_rank = {"expect": 0, "mixed": 1, "none": 1, "unknown": 1, "fade": 2}
+    # 같은 등급 안에서 ✨기대감 테마를 앞에, 그다음 거래대금
+    out.sort(key=lambda t: (tier.get(t["status"], 9),
+                            mat_rank.get(t.get("material_state") or "none", 1),
+                            -(t["value"] or 0)))
     for i, t in enumerate(out):
         t["rank"] = i + 1
         t["tier"] = "1순위" if t["status"] == "up2" else \
             ("관심" if t["status"] == "new" else ("이탈" if t["status"] == "down" else "유지"))
-    return out
+    return out, filtered
 
 
 def sector_totals(pool):
@@ -746,7 +860,9 @@ def compute(market="all", fresh=False, now=None):
 
     prev_key, prev = prev_day(day)
     doc = _read_month(day[:7])
-    themes = build_themes(groups, prev, doc.get("materials") or {})
+    deadline = time.time() + NEWS_BUDGET_S          # 뉴스 통신은 여기까지만
+    themes, filtered = build_themes(groups, prev, doc.get("materials") or {},
+                                    day=day, deadline=deadline)
     for t in themes:                       # 🎨 테마 고정 색(달력 배지와 같은 색)
         t["color"] = theme_color(t["name"])
 
@@ -775,6 +891,23 @@ def compute(market="all", fresh=False, now=None):
     dropped = [{"name": t.get("name"), "value": t.get("value"), "status": t.get("status")}
                for t in (prev.get("themes") or [])
                if t.get("name") not in {x["name"] for x in themes}]
+    # +4% 이상 오른 후보만 '단독 급등'에도 남긴다 — 약보합·마이너스는 급등이 아니다
+    solo_up = [dict(s, theme=s.get("theme") or OTHER) for s in solo
+               if isinstance(s.get("chg"), (int, float)) and float(s["chg"]) >= CAND_MIN_CHG]
+    n_minus = sum(1 for f in filtered if f.get("why") == "minus")
+    n_thin = sum(1 for f in filtered if f.get("why") == "thin")
+    empty_note = ""
+    if not themes_out:
+        bits = []
+        if n_minus:
+            bits.append(f"마이너스 테마 {n_minus}개")
+        if n_thin:
+            bits.append(f"+4% 후보 1개 이하 테마 {n_thin}개")
+        empty_note = "오늘 +4% 이상 주도 섹터가 없어요" + (
+            " — " + " · ".join(bits) + "는 뺐어요" if bits else "")
+    filter_note = (f"기준: 당일 +4% 이상 · 테마 평균 플러스 · +4% 후보 {THEME_MIN_CAND}개 이상"
+                   + (f" — 오늘 {len(themes_out)}테마 통과" if themes_out else "")
+                   + (f" / {len(filtered)}테마 제외" if filtered else ""))
     summary = {
         "valid_themes": len(themes),
         "up2": sum(1 for t in themes if t["status"] == "up2"),
@@ -785,6 +918,14 @@ def compute(market="all", fresh=False, now=None):
         "top_theme": themes[0]["name"] if themes else "",
         "prev_day": prev_key,
         "market": market,
+        "min_chg": CAND_MIN_CHG,
+        "cand_count": sum(1 for s in top
+                          if isinstance(s.get("chg"), (int, float))
+                          and float(s["chg"]) >= CAND_MIN_CHG),
+        "filtered": len(filtered), "filter_minus": n_minus, "filter_thin": n_thin,
+        "expect_themes": sum(1 for t in themes if t.get("material_state") == "expect"),
+        "fade_themes": sum(1 for t in themes if t.get("material_state") == "fade"),
+        "empty_note": empty_note, "filter_note": filter_note,
     }
     saved = (doc.get("days") or {}).get(day) or {}
     return {
@@ -792,8 +933,10 @@ def compute(market="all", fresh=False, now=None):
         "market": market,
         "summary": summary,
         "themes": themes_out,
+        "filtered": filtered,
+        "empty_note": empty_note,
         "sectors": _sector_view(sectors, market, pool),
-        "solo": [dict(s, theme=s.get("theme") or OTHER) for s in solo],
+        "solo": solo_up,
         "dropout": dropped,
         "saved_at": saved.get("saved_at") or "",
         "saved_by": saved.get("saved_by") or "",
@@ -902,6 +1045,12 @@ def today(market="all", fresh=False, wait=False):
         out["market"] = market
         out["themes"] = _market_view(cached["themes"], market)
         out["sectors"] = _sector_view(cached["sectors"], market, cached.get("_pool") or [])
+        if not out["themes"]:          # 시장 필터로도 떨어졌을 때마다 같은 안내
+            out["empty_note"] = cached.get("empty_note") or (
+                "오늘 +4% 이상 주도 섹터가 없어요" if market == "all" else
+                f"오늘 {('코스피' if market == 'KOSPI' else '코스닥')}에 +4% 이상 주도 섹터가 없어요")
+        else:
+            out["empty_note"] = ""
         out["updating"] = _worker_alive()
         out["cached_age_s"] = int(time.time() - _cache["ts"])
         out.pop("_pool", None)
@@ -924,6 +1073,7 @@ def _day_record(data, by="manual", morning=None):
         "saved_by": by,
         "summary": data.get("summary") or {},
         "themes": themes,
+        "filtered": data.get("filtered") or [],
         "sectors": (data.get("sectors") or [])[:15],
         "solo": (data.get("solo") or [])[:10],
         "dropout": data.get("dropout") or [],
@@ -1356,6 +1506,7 @@ def day_detail(day):
                   if _fu_needs(r, day, _today_str()))
     return {"ok": True, "day": day, "saved_at": rec.get("saved_at") or "",
             "saved_by": rec.get("saved_by") or "", "themes": themes,
+            "filtered": rec.get("filtered") or [],
             "sectors": rec.get("sectors") or [], "solo": rec.get("solo") or [],
             "dropout": rec.get("dropout") or [], "morning": rec.get("morning"),
             "fu_pending": pending,

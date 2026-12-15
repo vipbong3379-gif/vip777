@@ -623,6 +623,31 @@
   .tact button[data-mat="skip"][aria-pressed="true"]{background:rgba(59,130,246,.13); color:var(--down); border-color:var(--down)}
   .tact a{margin-left:auto; font-size:10.5px; font-weight:800; color:var(--ok); text-decoration:none;
     border:1px solid rgba(46,230,168,.4); background:rgba(46,230,168,.10); border-radius:8px; padding:5px 8px}
+  /* ✨ 기대감 재료 / ⚠️ 재료 소멸 주의 — 뉴스 헤드라인 판별(2026-12-15) */
+  .matx{display:inline-flex; align-items:center; gap:2px; font-size:9.5px; font-weight:800;
+    padding:1px 5px; border-radius:6px; white-space:nowrap; border:1px solid transparent;
+    flex:0 0 auto; letter-spacing:-.02em}
+  .matx b{font-family:"JetBrains Mono",ui-monospace,monospace; font-size:9px; font-weight:800}
+  .matx.expect{color:#22c55e; background:rgba(34,197,94,.13); border-color:rgba(34,197,94,.4)}
+  .matx.fade{color:#f59e0b; background:rgba(245,158,11,.13); border-color:rgba(245,158,11,.45)}
+  .matx.mixed{color:var(--muted); background:var(--panel2); border-color:var(--line2)}
+  .tmat{display:flex; gap:5px; align-items:center; flex-wrap:wrap; margin:3px 0 1px}
+  .tmtx{font-size:9.5px; color:var(--dim)}
+  .lnews{margin:2px 0 0 23px; font-size:10.5px; line-height:1.35; display:flex; gap:6px;
+    align-items:baseline; min-width:0}
+  .lnews a{color:var(--text); text-decoration:none; font-weight:700; min-width:0;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .lnews a:active{color:var(--accent)}
+  .lnews span{color:var(--dim); font-size:9.5px; flex:0 0 auto;
+    font-family:"JetBrains Mono",ui-monospace,monospace}
+  .lcrit{font-size:10.5px; color:var(--muted); margin:-2px 0 9px; line-height:1.4}
+  .lcrit b{color:var(--accent); font-weight:800}
+  .lnone{border:1px dashed var(--line2); border-radius:12px; padding:15px 13px;
+    margin:0 0 10px; background:var(--panel); text-align:center}
+  .lnone .nt{font-size:13.5px; font-weight:900; letter-spacing:-.02em; line-height:1.4;
+    margin:0 0 5px}
+  .lnone .ns{font-size:11px; color:var(--muted); line-height:1.6}
+  .lnone .ns b{color:var(--accent); font-weight:800}
   .lacc{margin:0 0 10px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:0 12px}
   .lacc summary{cursor:pointer; padding:10px 0; font-size:12.5px; font-weight:800; color:var(--text); list-style:none}
   .lacc summary::-webkit-details-marker{display:none}
@@ -1884,6 +1909,7 @@
         <span class="atx" id="lautotx">화면을 보는 동안만</span>
       </div>
       <div class="lsum" id="lsum"></div>
+      <div class="lcrit" id="lcrit"></div>
       <div class="lbar">
         <div class="lfilter" id="lfilter">
           <button data-lmkt="all" aria-pressed="true">전체</button>
@@ -1896,6 +1922,10 @@
       <div class="lmsg" id="lmsg"></div>
       <div id="ltempbox" hidden></div>
       <div id="lthemes"></div>
+      <details class="lacc" id="lfilt">
+        <summary>오늘 뺀 테마 <span class="cnt" id="lfiltcnt"></span></summary>
+        <div class="body" id="lfiltlist"></div>
+      </details>
       <details class="lacc" id="lsectors">
         <summary>전체 섹터 합산 거래대금 <span class="cnt" id="lsecnt"></span></summary>
         <div class="body" id="lseclist"></div>
@@ -1904,7 +1934,7 @@
         <summary>단독 급등 · 이탈 테마 <span class="cnt" id="lsolocnt"></span></summary>
         <div class="body" id="lsololist"></div>
       </details>
-      <div class="lmsgbar">👑 대장주는 <b>관찰·기록용</b>이에요 — 매수 규칙(C12+)은 그대로입니다. 종목을 누르면 짝선 분봉 차트가 열립니다.</div>
+      <div class="lmsgbar">👑 대장주는 <b>관찰·기록용</b>이에요 — 매수 규칙(C12+)은 그대로입니다. 기준은 <b>당일 +4% 이상</b> · 테마 평균 플러스 · +4% 후보 2개 이상이고, 헤드라인으로 <b>✨기대감 / ⚠️소멸</b>을 갈라 점수에 반영합니다. 종목을 누르면 짝선 분봉 차트가 열립니다.</div>
     </div>
 
     <div id="lCal" hidden>
@@ -7367,6 +7397,27 @@
   }
   function lRankIc(i){ return i === 1 ? "👑" : (i === 2 ? "🥈" : (i === 3 ? "🥉" : "4️⃣")); }
   function lMsg(t){ var b = $("lmsg"); if (b) b.innerHTML = t || ""; }
+  /* ✨ 기대감 재료 / ⚠️ 재료 소멸 주의 — 서버가 뉴스 헤드라인으로 갈라 준다 */
+  var LMAT = {expect: {t: "✨ 기대감", cls: "expect"},
+              fade: {t: "⚠️ 소멸 주의", cls: "fade"},
+              mixed: {t: "✨⚠️ 혼조", cls: "mixed"}};
+  function lMatChip(state, adj, title){
+    var m = LMAT[state];
+    if (!m) return "";
+    var h = '<span class="matx ' + m.cls + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + m.t;
+    if (adj) h += '<b>' + (adj > 0 ? "+" : "") + adj + '</b>';
+    return h + '</span>';
+  }
+  function lNewsLine(n){
+    if (!n || !n.top || !n.top.t) return "";
+    var u = String(n.top.url || "");
+    var t = esc(n.top.t);
+    var inner = (/^https?:/i.test(u))
+      ? '<a data-news="1" href="' + esc(u) + '" target="_blank" rel="noopener">📰 ' + t + '</a>'
+      : '<span style="color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📰 ' + t + '</span>';
+    return '<div class="lnews">' + inner +
+           (n.top.when ? '<span>' + esc(n.top.when) + '</span>' : '') + '</div>';
+  }
   /* D+1·D+2·D+3 후속 등락률 칩 — 선정일(15:35) 종가 대비 다음 1·2·3거래일 종가 */
   var LFU_LAB = {d1: "D+1", d2: "D+2", d3: "D+3"};
   function lFuChips(fu){
@@ -7384,12 +7435,16 @@
     var s = d.summary || {};
     var h = "";
     h += '<div class="k"><b>' + num(s.valid_themes || 0) + '개</b><span>유효 테마<br>1순위 ' +
-         num(s.up2 || 0) + ' · 관심 ' + num(s.new || 0) + '</span></div>';
+         num(s.up2 || 0) + ' · 관심 ' + num(s.new || 0) +
+         (s.expect_themes ? ' · ✨' + num(s.expect_themes) : '') + '</span></div>';
     h += '<div class="k"><b>' + lTv(s.strong_value) + '</b><span>강세 ' +
          num(s.strong_count || 0) + '종목 합산</span></div>';
     h += '<div class="k"><b>' + esc(lShort(s.top_theme) || "—") + '</b><span>' +
          esc(d.asof || "") + ' 기준' + (d.updating ? ' · 갱신 중' : '') + '</span></div>';
     $("lsum").innerHTML = h;
+    var c = $("lcrit");
+    if (c) c.innerHTML = s.filter_note
+      ? esc(s.filter_note).replace(/^기준:/, '<b>기준:</b>') : "";
   }
 
   function lThemeCard(t, opt){
@@ -7401,9 +7456,22 @@
     var tag = (t.tier ? t.tier + " · " : "") + (t.status_label || "");
     if (tag) h += '<span class="ttag ' + esc(t.status || "") + '">' + esc(tag) + '</span>';
     h += '<span class="tval">' + lTv(t.value) + '</span></div>';
-    h += '<div class="tmeta">' + num(t.count || 0) + '종목 · 코스피 ' + num(t.kospi || 0) +
+    h += '<div class="tmeta">' + num(t.count || 0) + '종목 · +4%↑ ' +
+         num(t.cand == null ? t.count || 0 : t.cand) + ' · 코스피 ' + num(t.kospi || 0) +
          ' · 코스닥 ' + num(t.kosdaq || 0) + ' · 평균 ' + lPct(t.avg_chg) +
          ' · 점수 ' + (t.score_avg == null ? "—" : t.score_avg) + '</div>';
+    /* ✨기대감 / ⚠️소멸 — 대장주 헤드라인 다수결(서버 material_state) */
+    var ex = 0, fd = 0;
+    (t.leaders || []).forEach(function(r){
+      var st = (r.news || {}).state;
+      if (st === "expect") ex++; else if (st === "fade") fd++;
+    });
+    if (ex || fd){
+      h += '<div class="tmat">';
+      if (ex) h += '<span class="matx expect">✨ 기대감 ' + ex + '</span>';
+      if (fd) h += '<span class="matx fade">⚠️ 소멸 주의 ' + fd + '</span>';
+      h += '<span class="tmtx">뉴스 재료</span></div>';
+    }
     if (opt.fu && t.fu && (t.fu.d1 != null || t.fu.d2 != null || t.fu.d3 != null)){
       h += '<div class="tfu"><span>후속 평균</span>' + ["d1", "d2", "d3"].map(function(k){
         var v = t.fu[k];
@@ -7417,11 +7485,18 @@
       h += '<span class="nm">' + esc(r.name) + '</span>';
       h += '<span class="mk">' + esc(r.market === "KOSDAQ" ? "코스닥" : (r.market === "KOSPI" ? "코스피" : "—")) + '</span>';
       if (r.weak) h += '<span class="mk warn">약함</span>';
+      h += lMatChip((r.news || {}).state, (r.news || {}).adj,
+                    ((r.news || {}).hits || []).join(", "));
+      if (r.near_high) h += '<span class="mk" title="당일 고점에서 -1%p 안">고점근접</span>';
       h += '<span class="chg ' + lCls(r.chg) + '">' + lPct(r.chg) + '</span>';
-      h += '<span class="sc">' + (r.score == null ? "—" : r.score) + '</span></div>';
+      var sc = (r.total == null ? r.score : r.total);
+      h += '<span class="sc" title="기본 ' + (r.score == null ? "—" : r.score) +
+           (r.mat_adj ? " · 재료 " + (r.mat_adj > 0 ? "+" : "") + r.mat_adj : "") +
+           '">' + (sc == null ? "—" : sc) + '</span></div>';
       h += '<div class="l2"><span>거래대금 <b>' + lTv(r.tv) + '</b></span><span>고점 ' + lPct(r.high_chg) +
            '</span><span>눌림 ' + (r.press == null ? "—" : Number(r.press).toFixed(1) + "%p") +
            '</span><span>선도 ' + esc(r.lead || "—") + '</span></div>';
+      h += lNewsLine(r.news);      /* 📰 오늘 헤드라인 한 줄 — 재료의 근거 */
       if (opt.fu) h += lFuChips(r.followup);   /* D+1·D+2·D+3 — 아직 안 온 날은 '-' */
       h += '</div>';
     });
@@ -7474,6 +7549,20 @@
     $("lsolocnt").textContent = "(" + num((d.solo || []).length) + ")";
   }
 
+  function lRenderFiltered(d){
+    var f = d.filtered || [], h = "";
+    f.forEach(function(x){
+      h += '<div class="solo" style="cursor:default"><span class="nm">' + esc(x.name || "") + '</span>';
+      h += '<span class="th">평균 ' + lPct(x.avg_chg) + '</span>';
+      h += '<span class="th">+4% ' + num(x.cand || 0) + '/' + num(x.count || 0) + '</span>';
+      h += '<span class="chg down" style="margin-left:auto;font-size:10.5px;font-weight:800">' +
+           esc(x.why_label || x.why || "제외") + '</span></div>';
+    });
+    if (!h) h = '<div class="note">오늘 뺄 테마가 없어요 — 모 테마가 기준을 넘었습니다.</div>';
+    $("lfiltlist").innerHTML = h;
+    $("lfiltcnt").textContent = "(" + num(f.length) + ")";
+  }
+
   function lRender(){
     var d = L.data;
     if (!d) return;
@@ -7481,9 +7570,15 @@
     var h = "";
     (d.themes || []).forEach(function(t){ h += lThemeCard(t); });
     if (!h){
-      h = '<div class="note">아직 <b>3종목 이상</b> 모인 테마가 없어요. 거래대금 상위 30에서 같은 테마가 3개 이상 모이면 카드가 생깁니다.</div>';
+      /* 오늘처럼 하락장 — 기준(+4%·마이너스 섹터 제외)에 맞는 섹터가 하나도 없을 때 */
+      var note = d.empty_note || "오늘 +4% 이상 주도 섹터가 없어요";
+      var bits = String(note).split(" — ");
+      h = '<div class="lnone"><div class="nt">' + esc(bits[0]) + '</div>' +
+          '<div class="ns">' + (bits[1] ? esc(bits[1]) + '.<br>' : '') +
+          '아래 “오늘 뺀 테마”에서 왜 빠졌는지 볼 수 있어요.</div></div>';
     }
     $("lthemes").innerHTML = h;
+    lRenderFiltered(d);
     lRenderSectors(d);
     lRenderSolo(d);
     lAutoLabel();
@@ -7775,6 +7870,7 @@
     lLoad();
   });
   $("lthemes").addEventListener("click", function(e){
+    if (e.target.closest("a[data-news]")) return;      /* 📰 뉴스 링크는 그대로 열린다 */
     var mb = e.target.closest("button[data-mat]");
     if (mb){
       var card = mb.closest(".tcard");

@@ -602,10 +602,13 @@ def test_ui_has_journal_subtab_and_version_bumped():
     assert "J.cal = null; J.sb = null; J.dd = null" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert "radar-shell-v29" in sw, sw.splitlines()[2][:80]
+    # 서비스 워커·앱 버전은 앞으로도 올라간다 — "이 버전 이상"만 본다
+    import re as _re
+    _m = _re.search(r"radar-shell-v(\d+)", sw)
+    assert _m and int(_m.group(1)) >= 29, sw.splitlines()[2][:80]
     import monitor
-    assert monitor.APP_VERSION.startswith("2026-12-15.9"), monitor.APP_VERSION
-    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소·🗑️ 삭제 · sw v29 · APP_VERSION 2026-12-15.9")
+    assert tuple(int(x) for x in _re.findall(r"\d+", monitor.APP_VERSION)) >= (2026, 12, 15, 9), monitor.APP_VERSION
+    print("  ✓ 화면 서브탭·달력·미매수 섹션·점수판 요소·🗑️ 삭제 · sw v29+ · APP_VERSION 2026-12-15.9+")
 
 
 # ---------------------- 10) 🏆 보유 중(open) 진입 조건 즉시 표시

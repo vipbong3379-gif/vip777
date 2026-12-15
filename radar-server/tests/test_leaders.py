@@ -31,6 +31,7 @@ os.environ.setdefault("RADAR_AUTH", "off")
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="radar-leaders-test-"))
 
 import leaders  # noqa: E402
+import news      # noqa: E402
 import server    # noqa: E402
 
 
@@ -80,6 +81,29 @@ BASE = [
        "기타금융", "투자경고"),
 ]
 
+# 2026-12-15 하락장 재현용 — 마이너스·약보합만 있는 두 테마(전부 제외돼야 한다)
+DOWN = [
+    mk("000660", "SK하이닉스", -3.0, 8_200_0000_0000, 250000, 0.98, "10:50", "KOSPI", "반도체"),
+    mk("042700", "한미반도체", -1.2, 2_100_0000_0000, 110000, 0.99, "10:35", "KOSPI", "반도체"),
+    mk("005930", "삼성전자", -2.4, 9_000_0000_0000, 190000, 0.98, "11:30", "KOSPI", "반도체"),
+    mk("105560", "KB금융", -7.1, 3_000_0000_0000, 90000, 0.93, "11:10", "KOSPI", "은행"),
+    mk("006800", "미래에셋증권", -6.2, 900_0000_0000, 9000, 0.94, "11:00", "KOSPI", "증권"),
+    mk("005940", "NH투자증권", -5.9, 800_0000_0000, 12000, 0.94, "11:20", "KOSPI", "증권"),
+    mk("247540", "에코프로비엠", 3.6, 1_700_0000_0000, 180000, 1.05, "13:00", "KOSDAQ", "전기제품"),
+    mk("086520", "에코프로", 3.2, 1_500_0000_0000, 90000, 1.04, "13:10", "KOSDAQ", "전기제품"),
+    mk("003670", "포스코퓨처엠", 3.9, 1_200_0000_0000, 300000, 1.05, "13:30", "KOSPI", "전기제품"),
+]
+
+# 뉴스 대역 — 실제 네이버 호출 없이 헤드라인만 갈아 끼운다
+FAKE_NEWS = {
+    "062040": [{"title": "산일전기, 500억원 규모 변압기 공급계약 체결", "url": "n1",
+                "when": "12/15 10:20"}],
+    "033100": [{"title": "제룡전기, 200억 유상증자 결정", "url": "n2", "when": "12/15 09:40"}],
+    "000660": [{"title": "SK하이닉스, HBM3E 3조원 수주 계약", "url": "n3", "when": "12/15 10:05"}],
+    "042700": [{"title": "삼성전자, 목표주가 하향…HBM 경쟁 우려", "url": "n4",
+                "when": "12/15 09:10"}],
+}
+
 
 def bars(day, prev_close, high_mult, lead_hhmm):
     """5분봉 하루치(최신순) — prev_close → lead 시각 이후 고점 근처."""
@@ -125,9 +149,9 @@ class Fake:
         for s in self.stocks:
             chg = s["chg"]
             rows.append({"stk_cd": s["code"], "stk_nm": s["name"],
-                         "cur_prc": "+%d" % int(s["prev_close"] * (1 + chg / 100.0)),
-                         "pred_pre": "+%d" % int(s["prev_close"] * chg / 100.0),
-                         "flu_rt": "+%.2f" % chg,
+                         "cur_prc": "%+d" % round(s["prev_close"] * (1 + chg / 100.0)),
+                         "pred_pre": "%+d" % round(s["prev_close"] * chg / 100.0),
+                         "flu_rt": "%+.2f" % chg,
                          "trde_prica": str(s["tv"] // 1_000_000),
                          "now_rank": str(len(rows) + 1)})
         if meta is not None:
@@ -158,8 +182,8 @@ class Fake:
         base = s["prev_close"]
         return {"base_pric": "%d" % base,
                 "exp_cntr_pric": "%d" % int(base * 1.04),
-                "cur_prc": "+%d" % int(base * (1 + s["chg"] / 100.0)),
-                "flu_rt": "+%.2f" % s["chg"]}, {}
+                "cur_prc": "%+d" % round(base * (1 + s["chg"] / 100.0)),
+                "flu_rt": "%+.2f" % s["chg"]}, {}
 
 
 def fresh(tmp=None):
@@ -173,6 +197,9 @@ def fresh(tmp=None):
     leaders._worker.update(thread=None, error="")
     leaders._fu_kick.update(ts=time.time())   # 캘린더 조회가 뒤에서 채우는 스레드를 띄우지 않게
     leaders.set_daily_fetcher(None)
+    news.clear_cache()                        # 뉴스는 대역으로 — 실제 네이버를 부르지 않는다
+    news.set_enabled(True)
+    news.set_fetcher(lambda code: [dict(x) for x in FAKE_NEWS.get(code, [])])
     return d
 
 
@@ -267,13 +294,29 @@ def test_score_weights_and_floor():
     ]
     ranked = leaders.score_members(members)
     a, b = ranked[0], ranked[1]
-    # A: 거래대금 30 + 상승·고점 30 + 방어 25 + 선도 15 = 100
+    # A: 거래대금 20 + 등락 20 + 고점 25 + 방어 20 + 선도 15 = 100
     assert a["score"] == 100.0, a["score"]
-    # B: tv 15 + rate(0.5*0.6+0.5*7/12=0.5917)*30=17.75 + def (1-0.2)*25=20 + 선도 0
-    assert abs(b["score"] - (15 + 17.75 + 20)) < 0.2, b["score"]
+    # B: tv 0.5→10 + 등락 0.6→12 + 고점 7/12→14.58 + 방어 0.8→16 + 선도 0 = 52.58
+    assert abs(b["score"] - (10 + 12 + 25 * (7 / 12.0) + 16)) < 0.2, b["score"]
     assert 0 <= b["score"] <= 100
     assert a["weak"] is False and b["weak"] is False
-    print("  ✓ 가중 30·30·25·15 = 100점 만점 · 비율대로 계산")
+    print("  ✓ 가중 20·20·25·20·15 = 100점 만점 · 비율대로 계산")
+
+
+def test_score_prefers_momentum_over_value():
+    """"거래대금도 많지만 더 잘 가야 된다" — 거래대금 1위라도 탄력이 약하면 밀린다."""
+    members = [
+        # 거래대금 1등이지만 +4% 밑이고 고점도 낮다
+        {"code": "BIG", "tv": 10_000, "chg": 4.2, "high_chg": 4.6, "press": -0.5,
+         "lead_min": 700, "theme": "t"},
+        # 거래대금은 1/5 이지만 더 세게 간다
+        {"code": "HOT", "tv": 2_000, "chg": 18.0, "high_chg": 21.0, "press": -0.3,
+         "lead_min": 560, "theme": "t"},
+    ]
+    ranked = leaders.score_members(members)
+    assert ranked[0]["code"] == "HOT", [(r["code"], r["score"]) for r in ranked]
+    assert ranked[1]["code"] == "BIG"
+    print("  ✓ 거래대금보다 상승 탄력(등락·고점·방어) 우선 정렬")
 
 
 def test_leader_floor_demotes():
@@ -288,10 +331,10 @@ def test_leader_floor_demotes():
     assert ranked[0]["code"] == "B", [r["code"] for r in ranked]
     assert next(r for r in ranked if r["code"] == "A")["weak"] is True
     low = leaders.score_members([
-        {"code": "C", "tv": 10, "chg": 2.0, "high_chg": 2.0, "press": 0.0,
+        {"code": "C", "tv": 10, "chg": 3.5, "high_chg": 3.5, "press": 0.0,
          "lead_min": None, "theme": "t"}])
-    assert low[0]["weak"] is True          # +3% 미만 → 대장 자격 없음
-    print("  ✓ 1등주 하한 — 고점 -5%p 이탈·+3% 미만이면 강등·약함 표시")
+    assert low[0]["weak"] is True          # +4% 미만 → 대장 자격 없음
+    print("  ✓ 1등주 하한 — 고점 -5%p 이탈·+4% 미만이면 강등·약함 표시")
 
 
 # ============================================================= 5) 분봉 요약
@@ -643,6 +686,145 @@ def day_of(day, back):
     return (dt.date.fromisoformat(day) + dt.timedelta(days=back)).isoformat()
 
 
+# ============================================== 10) 2026-12-15 새 기준: +4% · 섹터 컷
+def test_candidate_min_chg_4():
+    """마이너스·약보합은 대장주가 아니다 — +4.0% 이상만 후보(김규봉님 2026-12-15)."""
+    fresh()
+    fc = use()
+    d = _compute(fc)
+    rows = [r for t in d["themes"] for r in t["leaders"]]
+    assert rows, "대장주가 하나도 없어요"
+    assert all(float(r["chg"]) >= leaders.CAND_MIN_CHG for r in rows), \
+        [(r["name"], r["chg"]) for r in rows]
+    names = {r["name"] for r in rows}
+    assert "삼성전자" not in names, "+3.4% 는 대장주 후보가 아니다"      # 3.4%
+    assert "미래에셋증권" not in names, "+3.1% 도 제외"
+    assert "SK하이닉스" in names and "한미반도체" in names
+    # 단독 급등도 +4% 이상만
+    assert all(float(s["chg"]) >= 4.0 for s in d["solo"]), d["solo"]
+    assert d["summary"]["min_chg"] == 4.0
+    print(f"  ✓ 종목 컷 — 대장주 {len(rows)}개 전부 +4% 이상 · 약보합·마이너스 제외")
+
+
+def test_theme_gate_minus_and_thin():
+    """테마 평균 마이너스 · +4% 후보 1개 이하 → 그날의 섹터에서 제외."""
+    minus = [{"chg": -3.0}, {"chg": -7.1}, {"chg": -6.2}]
+    ok, why = leaders.theme_gate(minus)
+    assert not ok and why == "minus", (ok, why)
+    thin = [{"chg": 8.0}, {"chg": 3.2}, {"chg": 1.0}]
+    ok, why = leaders.theme_gate(thin)
+    assert not ok and why == "thin", (ok, why)
+    good = [{"chg": 9.0}, {"chg": 5.0}, {"chg": 0.5}]
+    ok, why = leaders.theme_gate(good)
+    assert ok and why == "", (ok, why)
+    print("  ✓ 섹터 컷 — 평균 마이너스 / +4% 후보 1개 이하 테마 제외")
+
+
+def test_all_down_market_empty_with_note():
+    """오늘(12/15) 같은 하락장 — 조건에 맞는 섹터가 없으면 빈 목록 + 안내."""
+    fresh()
+    fc = use(DOWN)
+    d = _compute(fc)
+    assert d["themes"] == [], [(t["name"], t["avg_chg"]) for t in d["themes"]]
+    assert "+4% 이상 주도 섹터가 없어요" in d["empty_note"], d["empty_note"]
+    assert d["summary"]["valid_themes"] == 0
+    names = {f["name"]: f for f in d["filtered"]}
+    assert names["반도체/HBM"]["why"] == "minus", names
+    assert names["금융/증권"]["why"] == "minus"
+    # 약보합(+3%대) 테마는 thin 으로
+    assert names["2차전지"]["why"] == "thin", names
+    assert "마이너스 테마" in d["empty_note"] and "후보 1개 이하" in d["empty_note"]
+    assert d["solo"] == [], "+4% 미만은 단독 급등도 아니다"
+    leaders._cache.update(ts=time.time(), data=d)
+    body = leaders.today(market="all")
+    assert body["themes"] == [] and body["empty_note"]
+    print(f"  ✓ 하락장 — 빈 목록 + '{d['empty_note']}' · 뺄 테마 {len(d['filtered'])}개")
+
+
+def test_theme_material_news_badge():
+    """✨기대감 / ⚠️소멸 — 헤드라인으로 배지·점수 가감, 테마 다수결."""
+    fresh()
+    fc = use()
+    d = _compute(fc)
+    power = next(t for t in d["themes"] if t["name"] == "전력/원전/변압기")
+    sanil = power["leaders"][0]
+    assert sanil["name"] == "산일전기", [r["name"] for r in power["leaders"]]
+    assert sanil["news"]["state"] == "expect", sanil["news"]
+    assert sanil["news"]["adj"] >= 5 and "공급계약" in sanil["news"]["hits"]
+    assert sanil["total"] == round(sanil["score"] + sanil["news"]["adj"], 1)
+    assert sanil["news"]["top"]["url"] == "n1"
+    jer = next(r for r in power["leaders"] if r["name"] == "제룡전기")
+    assert jer["news"]["state"] == "fade" and jer["news"]["adj"] < 0, jer["news"]
+    # 한 종목 ✨ · 한 종목 ⚠️ → 테마는 혼조(多數結)
+    assert power["material_state"] == "mixed", power["material_state"]
+    assert news.theme_state([{"news": {"state": "expect"}},
+                             {"news": {"state": "expect"}}]) == "expect"
+    assert news.theme_state([{"news": {"state": "fade"}},
+                             {"news": {"state": "fade"}}]) == "fade"
+    semi = next(t for t in d["themes"] if t["name"] == "반도체/HBM")
+    hynix = next(r for r in semi["leaders"] if r["name"] == "SK하이닉스")
+    assert hynix["news"]["state"] == "expect"
+    # 남의 종목 기사로는 배지가 붙지 않는다
+    hmi = next(r for r in semi["leaders"] if r["name"] == "한미반도체")
+    assert hmi["news"]["state"] == "neutral", hmi["news"]
+    print("  ✓ 재료 배지 — 산일전기 ✨기대감 · 제룡전기 ⚠️소멸 · 남의 종목 기사는 무시")
+
+
+def test_news_classify_keywords():
+    """키워드 분류 — 기대감(수주·신약·실적·정책) vs 소멸·악재(유증·횡령·소송)."""
+    cases = [
+        ("산일전기, 500억 변압기 공급계약 체결", "산일전기", "expect"),
+        ("A사, 신약 임상 3상 성공…FDA 허가 신청", "A사", "expect"),
+        ("B사, 사상 최대 실적…흑자전환", "B사", "expect"),
+        ("C사, 200억 유상증자 결정", "C사", "fade"),
+        ("D사 임원 횡령·배임 혐의", "D사", "fade"),
+        ("E사, 실적 부진에 목표가 하향", "E사", "fade"),
+        ("코스피 2.4% 폭락…개미들 울상", "F사", "neutral"),   # 시황 기사
+        ("G사, 3분기 실적 발표", "G사", "neutral"),           # 재료 중립
+    ]
+    for title, name, want in cases:
+        got = news.classify(title, name)["state"]
+        assert got == want, (title, got, want)
+    direct = news.classify("A사, 400억 공급계약", "A사")
+    indirect = news.classify("경쟁사 400억 공급계약", "A사")
+    assert direct["mult"] == 1.0 and indirect["mult"] == 0.5
+    print("  ✓ 뉴스 분류 — 기대감/소멸/중립 · 시황 기사 제외 · 직접 기사 1.0배")
+
+
+def test_news_failure_is_quiet():
+    """뉴스가 죽어도 대장주는 뜬다 — state 빈칸, 배지 없음, 점수 가감 0."""
+    fresh()
+
+    def boom(code):
+        raise RuntimeError("naver down")
+
+    news.set_fetcher(boom)
+    fc = use()
+    d = _compute(fc)
+    rows = [r for t in d["themes"] for r in t["leaders"]]
+    assert rows and all(r["news"]["state"] == "" for r in rows)
+    assert all(r["mat_adj"] == 0 for r in rows)
+    print("  ✓ 뉴스 실패해도 화면 그대로 — 배지만 빈다")
+
+
+def test_news_cache_no_refetch():
+    """종목당 20분 캐시 — 3분 자동 갱신이 돌아도 네이버 호출은 한 번뿐."""
+    fresh()
+    calls = []
+
+    def counter(code):
+        calls.append(code)
+        return [{"title": "산일전기, 300억 수주", "url": "x", "when": "12/15 10:00"}]
+
+    news.set_fetcher(counter)
+    news.stock_news("062040", "산일전기")
+    news.stock_news("062040", "산일전기")
+    n2 = news.stock_news("062040", "산일전기")
+    assert calls == ["062040"], calls
+    assert n2["cached"] is True and n2["state"] == "expect"
+    print("  ✓ 뉴스 캐시 — 두 번째부터는 캐시(cached=true)")
+
+
 # ================================================================ 화면 배선
 def test_ui_calendar_followup_badge_and_chips():
     """📅 달력 칸 '익일 +x%' 배지 · 하루 상세 D+1·D+2·D+3 칩 · 버전 올림."""
@@ -663,6 +845,25 @@ def test_ui_calendar_followup_badge_and_chips():
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         assert _app_ver(open(os.path.join(ROOT, "monitor.py"), encoding="utf-8").read()) >= ("2026-12-15", 2)
     print("  ✓ 달력 '익일' 배지 · D+1·D+2·D+3 칩 · sw v22+ · 2026-12-15.2")
+
+
+def test_ui_leaders_filters_and_badges():
+    """화면 배선 — +4% 기준 안내 · 빈 목록 안내 · ✨/⚠️ 배지 · 뺀 테마 · 버전."""
+    html = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
+    card = html.split("function lThemeCard(t, opt)", 1)[1][:3000]
+    assert "material_state" in card or "lMatBadge" in html, "테마 카드에 재료 배지"
+    assert "기대감" in html and "소멸" in html
+    render = html.split("function lRender()", 1)[1][:1600]
+    assert "empty_note" in render and "lRenderFiltered(d)" in render, render[:500]
+    filt = html.split("function lRenderFiltered(d)", 1)[1][:900]
+    assert "d.filtered" in filt and "why_label" in filt, filt[:300]
+    assert "오늘 +4% 이상 주도 섹터가 없어요" in html or "empty_note" in html
+    assert "lnews" in html, "헤드라인 한 줄"
+    with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
+        assert _sw_ver(f.read()) >= 30
+    with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
+        assert _app_ver(f.read()) >= ("2026-12-15", 10)
+    print("  ✓ 화면 — +4%·섹터 컷 안내 · ✨기대감/⚠️소멸 배지 · sw v30 · 2026-12-15.10")
 
 
 if __name__ == "__main__":
