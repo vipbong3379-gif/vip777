@@ -22,6 +22,9 @@ CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
 FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py monitor.py leaders.py strategy.py push.py trade_journal.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+# 🔁 캐시 우회 — raw.githubusercontent CDN 이 예전 파일을 몇 분간 돌려주는 일이 있다.
+#    파일마다 `?v=<타임스탬프>` 를 붙여 **이번 실행에서 만든 URL** 로 받는다(raw 는 쿼리를 무시).
+TS="$(date +%s)"
 
 say()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
@@ -128,7 +131,7 @@ cd "$APP_DIR" || die "$APP_DIR 로 이동 실패"
 fail=0
 for f in $FILES; do
   mkdir -p "$(dirname "$APP_DIR/$f")"
-  if curl -fsSL --retry 2 --max-time 40 "$RAW/$f" -o "$APP_DIR/$f.tmp"; then
+  if curl -fsSL --retry 2 --max-time 40 "$RAW/$f?v=$TS" -o "$APP_DIR/$f.tmp"; then
     mv "$APP_DIR/$f.tmp" "$APP_DIR/$f"
   else
     warn "내려받기 실패: $f"
