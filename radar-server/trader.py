@@ -126,7 +126,10 @@ DEFAULTS = {
     # 📡 실시간 감시 슬롯(C1) — 키움 WebSocket 한도(그룹 100 × 2 = 200종목) 안에서 고른다
     "pool_size": 200,               # 감시 종목 수: 200(기본 · 순수 일반주 200 전부) | 100(예전 방안 C)
     "pool_mode": "market",          # 200을 채우는 방식: "market" 코스피 100 + 코스닥 100 | "top" 통합 거래대금 순
-    # 🚀 3번 전략 (2026-12-17) — "c12"(현행 짝선 초단타) | "v3"(3번 전략: 2슬롯 50:50 · 익일 09:00)
+    # 🚀 3번 전략 (2026-12-17) — "v3"(주력: 2슬롯 50:50 · 익일 09:00) | "c12"(예전 짝선 초단타 · 명예의 전당)
+    #   기본값을 v3 로 바꾸지 않는 이유: `strategy` 키가 없는 옛 설정 파일을 가진 서버가 재시작만으로
+    #   엔진을 갈아타면 안 된다(돈이 걸린 동작 변경). 화면·프리셋은 3번 전략만 노출하고, 실제 전환은
+    #   사용자가 🚀 3번 전략 세팅을 눌러 저장할 때 일어난다. — HALL_OF_FAME.md 참고
     "strategy": "c12",
     "v3_capital": 2500000,          # 🚀 3번 전략 계좌 금액(원) — 2슬롯이면 슬롯당 절반
     "v3_slots": 2,                  # 🚀 3번 전략 슬롯 수(2 = 50:50)
@@ -239,7 +242,9 @@ MIDDAY_TO = dt.time(15, 41)
 MIDDAY_NEXT = dt.time(15, 42)        # 게이트가 풀려 다시 사는 시각(애프터마켓 시작)
 
 # ⚡ 원터치 구성 프리셋 — 화면의 버튼 한 번으로 저장되는 조합(서버가 단일 출처)
+#   화면에 보이는 버튼은 🚀 `v3` 하나다. `c12`·`default` 는 **되돌리기·복구용**(화면 비노출)으로만 남긴다.
 PRESETS = {
+    # 🏛️ 예전 C12+ 단독 시스템(2026-12-13 ~ 12-16 · 명예의 전당) — 화면에서 내렸고 API·테스트 호환용으로만 남긴다.
     # 2026-12-13 20거래일 시뮬(C12) — 🆕 2026-12-15 현재 운용 금액으로 정렬(5↔3 40만·10↔5 25만·일일 -6만)
     #   시뮬이 프리장(08:05)까지 포함한 08:00~20:00 통합장 기준이라 session_mode 도 함께 맞춘다.
     #   🎯 2026-12-14 사용자 확정 — 익절은 **+7% 고정 전량**(롤링 값 +6%→-2%p 는 되돌리기용으로 보존).
@@ -1589,7 +1594,7 @@ def snapshot(include_account=False, fresh_quotes=False):
         "mode": st.get("mode") or "paper",
         "pin_configured": pin_configured(),     # 이 bool 만 — 해시·평문은 절대 안 보낸다
         "settings": s,
-        "preset": preset_name(s),               # ⚡ 지금 설정이 어느 구성 프리셋과 같은지(c12·default·"")
+        "preset": preset_name(s),               # ⚡ 지금 설정이 어느 구성 프리셋과 같은지(v3·c12(예전)·default·"")
         "limits": {"max_budget": HARD_MAX_BUDGET, "max_positions": HARD_MAX_POSITIONS,
                    "max_order": HARD_MAX_ORDER,      # ⚖️ 1.5배 포함 1종목 주문 상한(50만×1.5)
                    "size555_max": SIZE555_MAX,
@@ -4165,7 +4170,7 @@ def _expand_patch(patch):
 
 
 def preset_name(s=None):
-    """지금 설정이 어느 프리셋과 똑같은지 — `c12` · `default` · ""(어중간)."""
+    """지금 설정이 어느 프리셋과 똑같은지 — `v3` · `c12`(예전 · 화면 비노출) · `default` · ""(어중간)."""
     s = s or settings()
 
     def _same(a, b):
@@ -4183,7 +4188,7 @@ def preset_name(s=None):
 
 
 def apply_preset(name, patch=None, pin=None):
-    """⚡ 원터치 구성 프리셋 저장 — `c12` · `default` (+ 같은 요청에 실린 다른 설정).
+    """⚡ 원터치 구성 프리셋 저장 — `v3`(주력) · `c12`(예전) · `default` (+ 같은 요청에 실린 다른 설정).
 
     저장만 한다(켜고 끄는 것은 호출하는 쪽이 `set_enabled` 로 따로) — 실전 PIN 원칙은 그대로.
     """

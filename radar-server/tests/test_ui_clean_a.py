@@ -1,8 +1,11 @@
-"""🧹 화면 A안 대청소 (2026-12-14) — 실전에 쓰는 것만 남기고 낡은 탭·필터·설명을 걷어낸다.
+"""🧹 화면 A안 대청소 (2026-12-14 · 2026-12-17 갱신) — 실전에 쓰는 것만 남기고 낡은 탭·필터·설명을 걷어낸다.
 
 김규봉님 요청(A안): 레이더 탭은 `전체·15↔10·10↔5·5↔3`만, 스캔 모드는 실전 풀 중심,
-필터는 `⚡ C12+ 안전픽`·시장·정렬만. 수익률 테스트는 낡은 +3% 모드 제거,
+필터는 `⚡ 짝선 안전픽`·시장·정렬만. 수익률 테스트는 낡은 +3% 모드 제거,
 자동매매는 `🛡️ 현행 기본 복원` 제거. 상세 수식·규칙 설명은 화면에서 빼고 🔒 잠금으로.
+
+2026-12-17 김규봉님 요청: 구 `C12+` 프리셋 버튼·배지·문구를 화면에서 내리고(명예의 전당 보관),
+구성 프리셋은 `🚀 3번 전략 세팅` 하나만, 안전 설정은 3번 전략 자금(자본금·슬롯) 중심으로.
 
 브라우저 없이 HTML 배선만 검사한다(실기기 화면은 390px 스크린샷으로 확인).
 
@@ -47,18 +50,19 @@ def test_scanmode_is_live_pool_only():
     assert 'data-scanmode="top200"' in box
     assert 'data-scanmode="up3"' not in box
     assert 'data-scanmode="up3_top100"' not in box
-    assert 'id="scanultra"' in box and "⚡ C12+ 안전픽 스캔" in box
+    assert 'id="scanultra"' in box and "⚡ 짝선 안전픽 스캔" in box
     # 기본은 실전 풀(거래대금 200)
     assert '<span id="scanlabel">거래대금 상위 200 스캔</span>' in html
     assert 'function loadMode(){\n    return "top200";' in html
-    print("  ✓ 스캔 모드 — 거래대금 200 + ⚡ C12+ 안전픽 스캔")
+    print("  ✓ 스캔 모드 — 거래대금 200 + ⚡ 짝선 안전픽 스캔")
 
 
 def test_filters_are_clean():
     html = _html()
     core = _seg(html, 'id="corebar"', "</div>")
-    assert 'id="ultrabtn"' in core and "⚡ C12+ 안전픽" in core
-    assert 'aria-pressed="true">⚡ C12+ 안전픽' in core          # 기본 ON
+    assert 'id="ultrabtn"' in core and "⚡ 짝선 안전픽" in core
+    assert 'aria-pressed="true">⚡ 짝선 안전픽' in core          # 기본 ON
+    assert "C12" not in core                                     # 구 C12 명칭은 화면에 없다
     for gone in ("recbtn", "revbtn", "morebtn", "dsupbtn", "l5btn", "todaybtn"):
         assert 'id="%s"' % gone not in core, gone
     for gone in ('id="morebox"', 'id="recbar"', 'id="filters"',
@@ -69,7 +73,7 @@ def test_filters_are_clean():
         assert s in html, s
     # ⚡ 안전픽 기본 ON
     assert 'ultra: sessionStorage.getItem("ultra") !== "0"' in html
-    print("  ✓ 필터 — ⚡ C12+ 안전픽(기본 ON) + 시장 + 정렬만")
+    print("  ✓ 필터 — ⚡ 짝선 안전픽(기본 ON) + 시장 + 정렬만")
 
 
 def test_backtest_modes_clean():
@@ -81,31 +85,37 @@ def test_backtest_modes_clean():
     assert 'aria-pressed="true">📡 거래대금 200' in box
     assert "data-btrec" not in html and "data-btrev" not in html
     assert ">🎯 오늘의 추천<" not in html and ">📉 역배열만<" not in html
-    assert 'localStorage.getItem("btultra") !== "0"' in html      # ⚡ C12+ 안전픽 기본 ON
+    assert 'localStorage.getItem("btultra") !== "0"' in html      # ⚡ 짝선 안전픽 기본 ON
     # 낡은 상세 로직 푸터도 정리
     assert "15:30 정규장 마감" not in html
-    print("  ✓ 수익률 테스트 — 거래대금 100/200 + ⚡ C12+ 안전픽")
+    print("  ✓ 수익률 테스트 — 거래대금 100/200 + ⚡ 짝선 안전픽")
 
 
-def test_trader_preset_only_c12():
+def test_trader_preset_only_v3():
+    """2026-12-17 — 프리셋 버튼은 🚀 3번 전략 하나. 구 C12 버튼·배지 문구는 화면에서 내렸다."""
     html = _html()
-    assert 'id="tpresetC12"' in html and "🚀 C12 세팅" in html
-    assert 'id="tpresetDef"' not in html
-    assert "현행 기본 복원" not in html
+    assert 'id="tpresetV3"' in html and "🚀 3번 전략 세팅" in html
+    for gone in ('id="tpresetC12"', "🚀 C12 세팅", 'id="tpresetDef"',
+                 "현행 기본 복원", "C12 적용 중", "C12 세팅 적용"):
+        assert gone not in html, gone
     # 상세 수식·수치 설명은 설정 카드에서 사라진다
     card = _seg(html, 'id="tpreset"', 'id="stratcard"')
     for gone in ("3.6억", "12:30~15:41", "111&lt;222", "PC 상한선 +1점",
                  "프리마켓", "최종 전략"):
         assert gone not in card, gone
     assert "🔒 내 전략 규칙" in card
-    print("  ✓ 자동매매 — 🚀 C12 세팅만 · 규칙 설명은 잠금 안내로")
+    # 예전 C12+ 입력칸은 3번 전략에서 접힌다(값 보존) + 자본금·슬롯 요약이 보인다
+    for keep in ('id="tv3box"', 'id="tv3cap"', 'id="tv3slot"',
+                 'id="tlegacybox"', 'id="tlegacymid"'):
+        assert keep in html, keep
+    print("  ✓ 자동매매 — 🚀 3번 전략 프리셋 하나 · 자금 요약 · 예전 칸은 접힘")
 
 
 def test_outer_screen_hides_rule_text():
     html = _html()
     head = _seg(html, "<header>", "</header>")
     assert "8가중 이평선 · 주↔일" not in head
-    assert "실시간 C12+ 자동매매" in head
+    assert "실시간 3번 전략 자동매매" in head and "C12" not in head
     footer = _seg(html, "<footer>", "</footer>")
     assert "포착: 당일 처음" not in footer and "9개 타임프레임" not in footer
     assert "🔒 내 전략 규칙" in footer
@@ -119,6 +129,6 @@ def test_outer_screen_hides_rule_text():
 if __name__ == "__main__":
     for fn in (test_tfbar_only_live_pairs, test_scanmode_is_live_pool_only,
                test_filters_are_clean, test_backtest_modes_clean,
-               test_trader_preset_only_c12, test_outer_screen_hides_rule_text):
+               test_trader_preset_only_v3, test_outer_screen_hides_rule_text):
         fn()
     print("\n✅ 화면 A안 대청소 테스트 전부 통과")

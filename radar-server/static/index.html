@@ -967,6 +967,13 @@
     color:var(--text); border:1px solid var(--line2); border-radius:9px; padding:8px 9px;
     font-family:"JetBrains Mono",ui-monospace,monospace; font-size:13px; font-weight:700}
   .frow .unit{flex:0 0 16px; font-size:10.5px; color:var(--dim)}
+  /* 🚀 3번 전략 자금 요약 — 입력칸과 같은 줄에 읽기 전용 값 */
+  #tpresetwarn{font-size:10.5px; line-height:1.5; color:#ffd166; font-weight:700; margin-top:8px;
+    border:1px solid rgba(255,209,102,.45); background:rgba(255,209,102,.10); border-radius:9px; padding:7px 9px}
+  #tpresetwarn b{color:#ffe3a3}
+  #tv3box .v3val{flex:0 0 auto; min-width:96px; text-align:right; font-size:12.5px; font-weight:900;
+    font-family:"JetBrains Mono",ui-monospace,monospace; color:var(--text);
+    background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:6px 10px}
   .tgrow{display:flex; align-items:flex-start; gap:8px; margin:10px 0 2px; font-size:11.5px;
     color:var(--muted); line-height:1.45}
   .tgrow input{margin-top:2px; width:16px; height:16px; flex:0 0 16px; accent-color:var(--accent)}
@@ -1039,7 +1046,7 @@
   .empty2{padding:16px 4px; text-align:center; color:var(--dim); font-size:11.5px; line-height:1.6}
   .rbtn.ghost{width:100%; margin-top:8px; margin-bottom:6px; background:var(--panel); color:var(--muted)}
   .sbtn.ghost{background:transparent; color:var(--muted)}
-  /* ⚡ 구성 프리셋 — 한 번 눌러 C12 / 현행 세팅으로 */
+  /* ⚡ 구성 프리셋 — 한 번 눌러 🚀 3번 전략 세팅으로 (예전 C12+ 버튼은 내렸다) */
   .tpreset{margin:-2px 0 12px; border:1px solid var(--line2); border-radius:12px; padding:10px;
     background:linear-gradient(180deg, rgba(255,176,32,.07), var(--panel))}
   .tpreset .ptitle{display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:900;
@@ -1221,7 +1228,7 @@
     background:rgba(46,230,168,.12)}
   .tchips button[data-mid="all"][aria-pressed="true"] span{color:var(--ok)}
 
-  /* ---------- 스캔 모드 (거래대금 200 / ⚡ C12+ 안전픽 스캔) ---------- */
+  /* ---------- 스캔 모드 (거래대금 200 / ⚡ 짝선 안전픽 스캔) ---------- */
   .scanmode{display:flex; gap:6px; margin:0 0 9px; flex-wrap:wrap}
   .scanmode button{flex:1 1 0; min-width:0; border:1px solid var(--line2); background:var(--panel2);
     color:var(--muted); font-family:inherit; font-size:12px; font-weight:800; letter-spacing:-.02em;
@@ -1230,7 +1237,7 @@
   .scanmode button[data-scanmode="up3"][aria-pressed="true"]{border-color:#ff7a45; color:#ff8a5c; background:rgba(255,122,69,.14)}
   .scanmode button[data-scanmode="up3_top100"][aria-pressed="true"]{border-color:#ff8a5c; color:#ffb08a; background:rgba(255,138,92,.16)}
   .scanmode button[data-scanmode="top200"][aria-pressed="true"]{border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
-  /* ⚡ C12+ 안전픽 스캔 — 누르면 실전 풀을 훑어 안전픽만 골라 본다 */
+  /* ⚡ 짝선 안전픽 스캔 — 누르면 실전 풀을 훑어 안전픽만 골라 본다 */
   .scanmode button#scanultra{border-color:rgba(255,209,102,.5); color:#ffd166; background:rgba(255,209,102,.10)}
   .scanmode button#scanultra:disabled{opacity:.55; cursor:default}
   @media (max-width:470px){                       /* 좁은 화면: 두 줄로 나눠 글자가 잘리지 않게 */
@@ -1391,7 +1398,7 @@
       </div>
       <div style="min-width:0">
         <h1>짝선 레이더</h1>
-        <div class="sub">실시간 C12+ 자동매매</div>
+        <div class="sub">실시간 3번 전략 자동매매</div>
       </div>
       <button class="lockbtn" id="lockbtn" type="button" title="잠그기 (로그아웃)" aria-label="잠그기">🔒</button>
     </div>
@@ -1424,10 +1431,10 @@
   </div>
 
   <section class="panel">
-    <!-- 스캔 모드 — 실전 풀(거래대금 200) + C12+ 안전픽 한 번에 -->
+    <!-- 스캔 모드 — 실전 풀(거래대금 200) + 짝선 안전픽 한 번에 -->
     <div class="scanmode" id="scanmode">
       <button data-scanmode="top200" aria-pressed="true" title="거래대금 상위 200종목(ETF·선물·스팩·관리·환기·정지 제외)">📡 거래대금 200</button>
-      <button type="button" id="scanultra" title="실전 풀을 훑어 C12+ 안전픽만 골라 봅니다">⚡ C12+ 안전픽 스캔</button>
+      <button type="button" id="scanultra" title="실전 풀을 훑어 짝선 안전픽만 골라 봅니다">⚡ 짝선 안전픽 스캔</button>
     </div>
     <div class="scanhint" id="scanhint"></div>
     <button class="scanbtn" id="scanbtn"><span class="ico">📡</span><span id="scanlabel">거래대금 상위 200 스캔</span></button>
@@ -1448,9 +1455,9 @@
     <button class="chip" data-mkt="KOSPI" aria-pressed="false">코스피 <b class="mcnt" id="mkKOSPI">0</b></button>
     <button class="chip" data-mkt="KOSDAQ" aria-pressed="false">코스닥 <b class="mcnt" id="mkKOSDAQ">0</b></button>
   </div>
-  <!-- 핵심 필터 줄 — 실전 기준(⚡ C12+ 안전픽)만 -->
+  <!-- 핵심 필터 줄 — 실전 기준(⚡ 짝선 안전픽)만 -->
   <div class="filters core" id="corebar">
-    <button class="chip ultra" id="ultrabtn" type="button" aria-pressed="true">⚡ C12+ 안전픽</button>
+    <button class="chip ultra" id="ultrabtn" type="button" aria-pressed="true">⚡ 짝선 안전픽</button>
     <div class="filters conds" id="conds">
       <button class="chip sort" data-sort="count" aria-pressed="false">📊 성립순</button>
       <button class="chip sort" data-sort="tv" aria-pressed="false">💰 거래대금순</button>
@@ -1517,7 +1524,7 @@
     <div id="tLivePane">
     <div class="thead">
       <div class="t">🤖 자동매매</div>
-      <div class="hint" id="thint">⚡ <b>C12+ 안전픽</b> 기준으로 자동매매합니다 — 조건이 맞으면 1종목씩 사고, 손절·익절·장마감 정리를 서버가 지켜요. 기본은 <b>OFF</b>·시작은 언제나 <b>🧪 가상</b>입니다.<br>
+      <div class="hint" id="thint">🚀 <b>3번 전략</b> 기준으로 자동매매합니다 — 계좌를 <b>2슬롯 50:50</b>으로 나눠 사고, <b>-6% 손절 · +7% 익절 · 익일 09:00 청산</b>을 서버가 지켜요. 기본은 <b>OFF</b>·시작은 언제나 <b>🧪 가상</b>입니다.<br>
         장중에는 키움 <b>실시간 체결(WebSocket)</b>로 몇 초 안에 판정하고, 연결이 안 되면 3분 순환(REST)으로 자동 대체됩니다.<br>
         <span class="dim">전략 수식·규칙 전문은 맨 아래 <b>🔒 내 전략 규칙</b>에서 비밀번호를 넣으면 볼 수 있어요.</span></div>
     </div>
@@ -1645,17 +1652,24 @@
       <div class="tpreset" id="tpreset">
         <div class="ptitle">⚡ 구성 프리셋
           <span class="cur" id="tpresetcur" hidden>적용 중</span></div>
-        <button type="button" class="pbtn" id="tpresetC12" data-preset="c12" aria-pressed="false">
-          <b>🚀 C12 세팅 적용 (실전 권장)</b>
-          <small><b>5↔3 40만 · 10↔5 25만</b> · 1종목 40만 · 일일 손실한도 <b>-6만</b> · 점심 진입 차단 · 2+3+4 포함 — 자세한 내용은 <b>🔒 내 전략 규칙</b></small>
-        </button>
         <button type="button" class="pbtn" id="tpresetV3" data-preset="v3" data-noenable="1" aria-pressed="false">
           <b>🚀 3번 전략 세팅 (2슬롯 50:50 · 1년 +215.64%)</b>
           <small><b>2슬롯 50:50(250만 → 슬롯 125만)</b> · 정규장만 · 51점 낮은 순 · 감사 3종 ≤35 · <b>15:25 +2% 종가 익절</b> · 익일 <b>09:00 청산(09:15 연장)</b> · +7%/-6% — 자세한 내용은 <b>🔒 내 전략 규칙</b></small>
         </button>
-        <div class="thint" id="tpresethint">누르면 서버에 바로 저장되고, 자동매매가 꺼져 있으면 <b>그 세팅으로 바로 켜요</b> — 💰 실전은 🔐 PIN 확인을 거칩니다.</div>
+        <div class="thint" id="tpresethint">누르면 서버에 <b>바로 저장</b>됩니다 — 가동은 본인이 <b>스위치</b>로 켜요. 💰 실전에서 바꿀 땐 🔐 PIN 확인을 거칩니다.</div>
         <div class="pinerr" id="tpreseterr" hidden></div>
+        <div id="tpresetwarn" hidden>🕰️ 지금 서버 설정은 <b>예전 C12+ 세팅</b>이에요 — 위 <b>🚀 3번 전략 세팅</b>을 누르면 3번 전략으로 저장됩니다.</div>
+        <div class="thint" id="tpresetold">🕰️ 예전 <b>C12+ 단독 세팅</b>은 기록으로만 <b>명예의 전당</b>(<code>HALL_OF_FAME.md</code>)에 남겼어요 — 화면에서는 내렸습니다.</div>
       </div>
+      <!-- 🚀 3번 전략 자금 — 총 운용 자본금과 슬롯당 금액(읽기 전용) -->
+      <div id="tv3box" hidden>
+        <div class="frow"><label>총 운용 자본금</label><b class="v3val" id="tv3cap">—</b></div>
+        <div class="frow"><label>슬롯 구성</label><b class="v3val" id="tv3slots">—</b></div>
+        <div class="frow"><label>슬롯당 매수 금액</label><b class="v3val" id="tv3slot">—</b></div>
+        <div class="thint" id="tv3hint">계좌를 <b>2슬롯 50:50</b>으로만 씁니다 — 슬롯당 금액이 곧 1종목 매수 금액이고, 555 깊이 차등 사이징은 쓰지 않아요. 금액은 위 <b>🚀 3번 전략 세팅</b>을 눌러 정해집니다.</div>
+      </div>
+      <!-- 🕰️ 예전 C12+ 전용 입력칸 — 3번 전략에서는 쓰지 않는다(값은 그대로 보존) -->
+      <div id="tlegacybox" hidden>
       <div class="frow"><label for="tbudget">1종목 매수 금액</label>
         <input id="tbudget" type="number" inputmode="numeric" min="10000" max="500000" step="10000"><span class="unit">원</span></div>
       <div class="frow"><label for="tbudget53">⚡ 5↔3 매수 금액 <i class="dim">(0=기본)</i></label>
@@ -1664,6 +1678,8 @@
         <input id="tbudget105" type="number" inputmode="numeric" min="0" max="500000" step="10000"><span class="unit">원</span></div>
       <div class="frow"><label for="tmaxpos">최대 동시 보유</label>
         <input id="tmaxpos" type="number" inputmode="numeric" min="1" max="10" step="1"><span class="unit">개</span></div>
+      <div class="thint">🕰️ 지금 서버 설정은 <b>예전 C12+ 세팅</b>이에요 — 위 <b>🚀 3번 전략 세팅</b>을 누르면 이 칸들이 모두 접히고 3번 전략으로 바뀝니다(값은 보존).</div>
+      </div>
       <div class="frow"><label for="tstop">손절 기준</label>
         <input id="tstop" type="number" inputmode="decimal" min="-15" max="-1" step="0.5"><span class="unit">%</span></div>
       <div class="tchips" id="tstopchips">
@@ -1721,18 +1737,20 @@
       </div>
       <div class="thint" id="tS51hint">추천 <b>22점</b> — 4개월 240종목에서 계좌 <b>+12.60% → +15.46%</b>,
         MDD <b>-36.7만 → -21.0만원</b>. 숫자를 바꾸면 <b>💾 설정 저장</b> 때 적용됩니다(0~51점).</div>
+      <div id="tlegacymid" hidden>
       <label class="tgrow" id="tSkipMidlabel"><input type="checkbox" id="tSkipMid">
         <span>🕚 <b>점심시간 신규 진입 차단</b> — 그 시간에는 새로 사지 않고, 보유 종목
           <b>손절·🎯 익절·장마감 청산</b>만 계속 감시해요.
-          <span class="domhint">(C12 권장 · 보유 감시는 끄지 않아요)</span></span></label>
+          <span class="domhint">(예전 C12+ 세팅 · 3번 전략은 쓰지 않아요)</span></span></label>
       <div class="tchips" id="tmidchips" style="margin-top:7px">
-        <button type="button" data-mid="block">🕛 점심 차단<span>점심엔 안 사고 오후장만 · C12 권장</span></button>
+        <button type="button" data-mid="block">🕛 점심 차단<span>점심엔 안 사고 오후장만 · 예전 세팅</span></button>
         <button type="button" data-mid="all">☀️ 종일 매수<span>점심·오후장도 진입 허용</span></button>
       </div>
       <div class="thint" id="tmidhint"></div>
+      </div>
       <div class="tfield">
-        <div class="flab">🚀 C12 업그레이드 <b>2+3+4</b>
-          <span class="dim">— 20거래일 검증 · 기본 OFF</span></div>
+        <div class="flab">🧩 2+3+4 게이트 — 짝선 축 보강
+          <span class="dim">— 20거래일 검증 · 3번 전략은 셋 다 ON</span></div>
         <label class="tgrow" id="tPc1label"><input type="checkbox" id="tPc1">
           <span><b>2번 · PC 상한선</b> — 상한선을 넘은 봉의 가중치를 더 줍니다.
             <span class="domhint">(모든 프레임 이평선에 반영)</span></span></label>
@@ -1742,7 +1760,7 @@
         <label class="tgrow" id="tTeamHRevlabel"><input type="checkbox" id="tTeamHRev">
           <span><b>4번 · 하팀 역배열</b> — 하팀이 역배열인 종목만
             <span class="domhint">(세 봉 이평 평균)</span></span></label>
-        <div class="thint" id="tc12phint">🚀 C12 세팅을 누르면 셋 다 자동 ON — 수치·검증 성적은 <b>🔒 내 전략 규칙</b>에 모아 두었습니다.</div>
+        <div class="thint" id="tc12phint">🚀 3번 전략 세팅에서 셋 다 ON 입니다 — 수치·검증 성적은 <b>🔒 내 전략 규칙</b>에 모아 두었습니다.</div>
       </div>
       <div class="tfield">
         <div class="flab">📡 실시간 감시 종목 <b id="tpooltext">200종목</b>
@@ -1958,7 +1976,7 @@
         <summary>단독 급등 · 이탈 테마 <span class="cnt" id="lsolocnt"></span></summary>
         <div class="body" id="lsololist"></div>
       </details>
-      <div class="lmsgbar">👑 대장주는 <b>관찰·기록용</b>이에요 — 매수 규칙(C12+)은 그대로입니다. 기준은 <b>당일 +4% 이상</b> · 테마 평균 플러스 · +4% 후보 2개 이상이고, 헤드라인으로 <b>✨기대감 / ⚠️소멸</b>을 갈라 점수에 반영합니다. 종목을 누르면 짝선 분봉 차트가 열립니다.</div>
+      <div class="lmsgbar">👑 대장주는 <b>관찰·기록용</b>이에요 — 매수 규칙(짝선 안전픽)은 그대로입니다. 기준은 <b>당일 +4% 이상</b> · 테마 평균 플러스 · +4% 후보 2개 이상이고, 헤드라인으로 <b>✨기대감 / ⚠️소멸</b>을 갈라 점수에 반영합니다. 종목을 누르면 짝선 분봉 차트가 열립니다.</div>
     </div>
 
     <div id="lCal" hidden>
@@ -1974,7 +1992,7 @@
   </div>
 
   <footer>
-    짝선 레이더 · 실시간 C12+ 자동매매<br>
+    짝선 레이더 · 실시간 3번 전략 자동매매<br>
     분봉은 키움 통합차트(KRX+NXT)에서 직접 받습니다 · 전용 전략 기준 적용 중<br>
     자세한 규칙은 🤖 자동매매 맨 아래 <b>🔒 내 전략 규칙</b>에서 비밀번호를 넣고 볼 수 있습니다 · 참고용이며 투자 판단의 책임은 본인에게 있습니다.
   </footer>
@@ -2078,7 +2096,7 @@
     sortChg: sessionStorage.getItem("sortChg") === "1",
     rec: false,                                        // 🎯 오늘의 추천 — 화면에서 뺐다
     rev: false,                                        // 📉 역배열만 — 화면에서 뺐다
-    ultra: sessionStorage.getItem("ultra") !== "0",    // ⚡ C12+ 안전픽 — 기본 ON
+    ultra: sessionStorage.getItem("ultra") !== "0",    // ⚡ 짝선 안전픽 — 기본 ON
     dsup: sessionStorage.getItem("dsup") !== "0",      // 🛡️ 일봉 바닥지지(-1.5%) — 기본 ON
     l5: sessionStorage.getItem("l5") === "1",          // 🧱 직하위 장기5(111~555) 역배열만 — 보기 필터(기본 OFF)
     more: sessionStorage.getItem("more") === "1",      // ⚙️ 세부 필터 펼침
@@ -2361,7 +2379,7 @@
   var DOMINO_TFS = ["10_5", "15_10", "30_15", "60_30"];
   var HTF_ALIGN_TXT = {rev: "역배열", fwd: "정배열", mix: "혼조"};
   /* ⚡ 초단타 안전픽 조건 — 배지 툴팁·안내 문구가 모두 이 한 곳을 쓴다 */
-  var ULTRA_COND_TXT = "C12+ 안전픽 조건 충족 — 자세한 규칙은 🔒 내 전략 규칙";
+  var ULTRA_COND_TXT = "짝선 안전픽 조건 충족 — 자세한 규칙은 🔒 내 전략 규칙";
   function dominoList(st){
     var raw = st && st.domino_tfs;
     if (raw && String(raw).length) return String(raw).split(",").filter(Boolean);
@@ -2472,8 +2490,8 @@
   }
   function ultraBadge(st, small){
     if (!ultraOfScan(st)) return "";
-    return '<span class="cbt ultra" title="⚡ C12+ 안전픽 — ' + esc(ULTRA_COND_TXT) + '"' +
-           (small ? ' style="font-size:9px"' : '') + '>⚡ C12+</span>';
+    return '<span class="cbt ultra" title="⚡ 짝선 안전픽 — ' + esc(ULTRA_COND_TXT) + '"' +
+           (small ? ' style="font-size:9px"' : '') + '>⚡ 안전픽</span>';
   }
   /* 목록 종목 1건: [code, name, market, price, prev_close, tv, avg60, ratio, hits] 또는 객체 */
   function normStock(s){
@@ -2606,7 +2624,7 @@
         return;
       }
       box.innerHTML = '<div class="empty"><b>아직 스캔 기록이 없어요</b>' +
-        '위의 <b style="display:inline">📡 거래대금 200</b>이나 <b style="display:inline">⚡ C12+ 안전픽 스캔</b>을 눌러 보세요.<br>' +
+        '위의 <b style="display:inline">📡 거래대금 200</b>이나 <b style="display:inline">⚡ 짝선 안전픽 스캔</b>을 눌러 보세요.<br>' +
         '종목명을 넣고 한 종목만 검사할 수도 있어요.</div>';
       return;
     }
@@ -2620,7 +2638,7 @@
         } else {
           why = '지금은 조건을 모두 만족하는 종목이 없어요.';
         }
-        box.innerHTML = '<div class="empty"><b>⚡ C12+ 안전픽에 맞는 종목이 없어요</b>' +
+        box.innerHTML = '<div class="empty"><b>⚡ 짝선 안전픽에 맞는 종목이 없어요</b>' +
           why + '<br>⚡ 칩을 끄면 지금 조건의 ' + src.length + '종목이 그대로 보여요.</div>';
         return;
       }
@@ -3263,7 +3281,7 @@
            tfLabel(t) + (on ? " ✓" : "") + (al ? " " + esc(HTF_ALIGN_TXT[al] || "") : '') + '</span>';
     }
     if (ultraOfScan(s)) h += '<span class="cbt ultra" style="font-size:9.5px" title="' +
-                              esc(ULTRA_COND_TXT) + '">⚡ C12+ 안전픽</span>';
+                              esc(ULTRA_COND_TXT) + '">⚡ 짝선 안전픽</span>';
     h += '</div>';
     return h;
   }
@@ -5639,6 +5657,21 @@
       v = Number(v) || 0;
       return v >= 10000 ? (Math.round(v / 1000) / 10) + "만원" : Math.round(v).toLocaleString() + "원";
     };
+    var tail =
+      "<br>기본은 <b>OFF</b>·시작은 언제나 <b>🧪 가상</b>이고, 장중에는 키움 <b>실시간 체결</b>로 몇 초 안에 판정합니다.<br>" +
+      "<span class=\"dim\">전략 수식·규칙 전문은 맨 아래 <b>🔒 내 전략 규칙</b>에서 비밀번호를 넣으면 볼 수 있어요.</span>";
+    /* 🚀 3번 전략 — 계좌를 슬롯으로 나눠 쓴다(1종목 금액 = 슬롯 금액) */
+    if (String(s.strategy || "") === "v3"){
+      var v3sl = Math.max(1, Number(s.v3_slots) || 2);
+      var v3slot = Math.round((Number(s.v3_capital) || 0) / v3sl);
+      el.innerHTML =
+        "🚀 <b>3번 전략</b> 기준 — 계좌 <b>" + esc(won(s.v3_capital)) + "</b>을 <b>" + v3sl +
+        "슬롯</b>으로 나눠 슬롯당 <b>" + esc(won(v3slot)) + "</b>씩 · 손절 <b>" +
+        (Number(s.v3_sl_pct) || -6) + "%</b> · 익절 <b>+" + (Number(s.v3_tp_pct) || 7) + "%</b> · " +
+        "당일 <b>" + (Number(s.v3_eod_tp_pct) || 2) + "%</b> 넘으면 종가 익절 · 정규장 <b>09:00~15:18</b> 매수 · 익일 <b>09:00 청산</b>" +
+        tail;
+      return;
+    }
     var budget = Number(s.budget_per_stock) || 0;
     var bTxt = budget >= 10000 ? (Math.round(budget / 1000) / 10) + "만원"
                                : budget.toLocaleString() + "원";
@@ -5658,10 +5691,8 @@
     var exitTxt = fixedEx ? "🎯 +" + tpPct + "% 익절" : "📈 롤링 익절";
     var sess = tSess() === "reg_after" ? "09:00~20:00 (프리 제외)" : "08:00~20:00 (프리 포함)";
     el.innerHTML =
-      "⚡ <b>C12+ 안전픽</b> 기준 — 1종목 <b>" + esc(bTxt) + "</b>" + pairTxt +
-      " · 손절 <b>" + esc(stopTxt) + "</b> · " + exitTxt + " · 매매 " + sess + "<br>" +
-      "기본은 <b>OFF</b>·시작은 언제나 <b>🧪 가상</b>이고, 장중에는 키움 <b>실시간 체결</b>로 몇 초 안에 판정합니다.<br>" +
-      "<span class=\"dim\">전략 수식·규칙 전문은 맨 아래 <b>🔒 내 전략 규칙</b>에서 비밀번호를 넣으면 볼 수 있어요.</span>";
+      "⚡ <b>짝선 안전픽</b> 기준 — 1종목 <b>" + esc(bTxt) + "</b>" + pairTxt +
+      " · 손절 <b>" + esc(stopTxt) + "</b> · " + exitTxt + " · 매매 " + sess + tail;
   }
   /* 손절선 추천 칩 — 지금 입력값과 같으면 눌린 모양 */
   function tStopChips(){
@@ -5690,20 +5721,21 @@
     if (h) h.hidden = !on;
   }
 
-  /* ⚡ 구성 프리셋 칩 — 지금 설정이 어느 프리셋과 똑같은지(서버 `preset`) 표시 */
+  /* ⚡ 구성 프리셋 칩 — 지금 설정이 ‘3번 전략’과 똑같은지(서버 `preset`) 표시.
+     예전 C12+ 프리셋은 화면에서 내렸다(서버에는 되돌리기용으로만 남아 있다). */
   function tPresetChips(){
     var cur = (T.data && T.data.preset) || "";
-    var ids = {c12: "tpresetC12", v3: "tpresetV3", "default": "tpresetDef"};
-    for (var k in ids){
-      var b = $(ids[k]); if (!b) continue;
-      b.setAttribute("aria-pressed", k === cur ? "true" : "false");
-    }
+    var b = $("tpresetV3");
+    if (b) b.setAttribute("aria-pressed", cur === "v3" ? "true" : "false");
     var c = $("tpresetcur");
     if (c){
-      c.hidden = !cur;
-      c.textContent = cur === "c12" ? "🚀 C12 적용 중"
-                    : (cur === "v3" ? "🚀 3번 전략 적용 중"
-                    : (cur === "default" ? "직접 설정" : ""));
+      var stg = String(((T.data || {}).settings || {}).strategy || "");
+      var txt = cur === "v3" ? "🚀 3번 전략 적용 중"
+              : (stg === "v3" ? "🚀 3번 전략 · 값 직접 조정"
+              : (cur ? "🕰️ 예전 세팅" : ""));
+      c.hidden = !txt;
+      c.textContent = txt;
+      c.title = stg !== "v3" ? "지금 설정은 3번 전략이 아니에요 — 위 🚀 3번 전략 세팅을 눌러 주세요" : "";
     }
   }
   function tPresetErr(msg){
@@ -5951,6 +5983,12 @@
             s.eod_exit + " 청산은 계속 감시 중";
       sub += (live ? " · 💰 실전" : " · 🧪 가상");
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
+    } else if (d.enabled && String(s.strategy || "") === "v3"){
+      sub = (live ? "💰 실전 · " : "🧪 가상 · ") + "3번 전략 · 정규장 09:00~15:18 매수 · 손절 " +
+            (Number(s.v3_sl_pct) || -6) + "% · +" + (Number(s.v3_tp_pct) || 7) + "% 익절 · 익일 09:00 청산";
+      if (s.v3_s1 === false) sub += " · S1 OFF";
+      if (s.v3_audit === false) sub += " · 감사 OFF";
+      if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
     } else if (d.enabled){
       var sessName = s.session_mode === "reg_after" ? "09:00~20:00(프리 제외)" : "08:00~20:00(프리 포함)";
       sub = (live ? "💰 실전 · " : "🧪 가상 · ") + sessName + " · 손절 " + s.stop_pct + "% · " +
@@ -5995,9 +6033,13 @@
     var mb = $("tmodes").querySelectorAll("button[data-mode]");
     for (var i = 0; i < mb.length; i++)
       mb[i].setAttribute("aria-pressed", mb[i].getAttribute("data-mode") === d.mode ? "true" : "false");
-    $("tlivebudget").textContent = num(s.budget_per_stock) + "원";
-    $("tlivepos").textContent = s.max_positions + "종목";
-    $("tlivecut").textContent = s.stop_pct + "%";
+    /* 🚀 3번 전략이면 ‘1종목 금액’=슬롯 금액, ‘최대 보유’=슬롯 수 */
+    var v3on = String(s.strategy || "") === "v3";
+    var v3sl = Math.max(1, Number(s.v3_slots) || 2);
+    $("tlivebudget").textContent = num(v3on ? Math.round((Number(s.v3_capital) || 0) / v3sl)
+                                            : s.budget_per_stock) + "원";
+    $("tlivepos").textContent = (v3on ? v3sl : s.max_positions) + "종목";
+    $("tlivecut").textContent = (v3on ? (Number(s.v3_sl_pct) || -6) : s.stop_pct) + "%";
     $("tlivewarn").hidden = !T.pendingLive;
 
     /* 🔐 PIN — 미설정이면 설정 폼, 설정됨이면 'PIN 설정됨 🔒' + 접히는 변경 폼 */
@@ -6021,7 +6063,8 @@
       T.pool = Number(s.pool_size) || 200;            /* 📡 실시간 감시 종목 수(C1) */
       T.poolmode = s.pool_mode || "market";           /* 📊 코스피·코스닥 100씩 | 📈 통합 순서 */
       tSet("tmaxpos", s.max_positions);
-      tSet("tstop", s.stop_pct);
+      var v3m = String(s.strategy || "") === "v3";
+      tSet("tstop", v3m ? (Number(s.v3_sl_pct) || -6) : s.stop_pct);
       tSet("trolltrig", s.rolling_trigger_pct);
       tSet("trolldrop", s.rolling_drop_pct);
       tSet("tlimit", s.daily_loss_limit);
@@ -6035,7 +6078,7 @@
                        ? 22 : s.score51_max);
       $("tSkipMid").checked = !!s.skip_midday;
       T.exmode = s.exit_mode || "fixed";
-      tSet("tfixedtp", (Number(s.fixed_tp_pct) || 7));
+      tSet("tfixedtp", v3m ? (Number(s.v3_tp_pct) || 7) : (Number(s.fixed_tp_pct) || 7));
       $("tPc1").checked = !!s.use_pc1;
       $("tTeamRev").checked = !!s.use_team_rev;
       $("tTeamHRev").checked = !!s.use_team_h_rev;
@@ -6043,6 +6086,7 @@
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
     tSessChips(); tStopChips(); tExitChips(); tPresetChips(); tMidChips(); tPoolChips(); tS51Chips();
+    tV3Box(s);
     tSafeSummary(s);
     var csum = $("seccombosum");
     if (csum) csum.textContent = (hasPin ? "PIN 설정됨" : "PIN 미설정") + " · 지문 · 감시 API";
@@ -6053,7 +6097,7 @@
     var d = T.data, ps = d.positions || [], box = $("tpos");
     $("tposn").textContent = ps.length;
     if (!ps.length){
-      box.innerHTML = '<div class="empty2">아직 보유 종목이 없어요.<br>⚡ C12+ 안전픽이 뜨면 여기에 담깁니다.</div>';
+      box.innerHTML = '<div class="empty2">아직 보유 종목이 없어요.<br>🚀 3번 전략 포착 종목이 뜨면 여기에 담깁니다.</div>';
     } else {
       box.innerHTML = ps.map(function(p){
         var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
@@ -6195,10 +6239,15 @@
       skip_midday: !!$("tSkipMid").checked,           /* 🕚 12:30~15:41 신규 진입 차단 */
       pool_size: Number(tPool()),                     /* 📡 실시간 감시 종목 수 200/100 */
       pool_mode: tPoolMode(),                         /* 📊 market(코스피·코스닥) | 📈 top(통합) */
-      use_pc1: !!$("tPc1").checked,                    /* 🚀 2번 · PC 상한선 +1점 */
-      use_team_rev: !!$("tTeamRev").checked,           /* 🚀 3번 · 1·0번팀 역배열 */
-      use_team_h_rev: !!$("tTeamHRev").checked         /* 🚀 4번 · 하팀(10·5·3) 역배열 */
+      use_pc1: !!$("tPc1").checked,                    /* 🧩 2번 · PC 상한선 +1점 */
+      use_team_rev: !!$("tTeamRev").checked,           /* 🧩 3번 · 1·0번팀 역배열 */
+      use_team_h_rev: !!$("tTeamHRev").checked         /* 🧩 4번 · 하팀(10·5·3) 역배열 */
     }};
+    /* 🚀 3번 전략은 v3_sl_pct·v3_tp_pct 를 쓴다 — 화면의 손절·고정 익절 칸을 그 값으로 저장 */
+    if (String((d.settings || {}).strategy || "") === "v3"){
+      body.settings.v3_sl_pct = Number($("tstop").value || 0);
+      body.settings.v3_tp_pct = Number($("tfixedtp").value || 0);
+    }
     var live = d.mode === "live" && d.pin_configured;
     if (live) body.pin = ($("tsavepin").value || "").trim();   /* 실전은 설정 변경에도 PIN */
     var b = $("tsave");
@@ -6236,7 +6285,6 @@
 
   /* ⚡ 구성 프리셋 적용 — 저장하고, 꺼져 있으면 그 세팅으로 바로 켠다(💰 실전은 PIN 확인) */
   var PRESET_DESC = {
-    c12: "실전 권장 세팅 — 짝별 금액 · 점심 차단 · 2+3+4",
     v3: "3번 전략 — 2슬롯 50:50 · 15:25 +2% 종가 익절 · 익일 09:00",
     "default": "기본 세팅"
   };
@@ -6244,7 +6292,7 @@
     var d = T.data || {};
     if (!d.settings) return;
     var live = d.mode === "live";
-    var nm = name === "c12" ? "🚀 C12 세팅" : (name === "v3" ? "🚀 3번 전략 세팅" : "기본 세팅");
+    var nm = name === "v3" ? "🚀 3번 전략 세팅" : "기본 세팅";
     var btn = document.querySelector('button[data-preset="' + name + '"]');
     var noEnable = !!(btn && btn.getAttribute("data-noenable"));   /* 3번 전략은 저장만 — 켜는 것은 본인이 */
     tErr(""); tSaveErr(""); tPresetErr("");
@@ -6265,9 +6313,7 @@
     } else if (!d.enabled && !noEnable){
       body.enabled = true;            /* 꺼져 있으면 저장한 그 세팅으로 바로 매매 시작 */
     }
-    var b12 = $("tpresetC12"), bdf = $("tpresetDef"), b3 = $("tpresetV3");
-    if (b12) b12.disabled = true;
-    if (bdf) bdf.disabled = true;
+    var b3 = $("tpresetV3");
     if (b3) b3.disabled = true;
     return api("POST", "trader/config", body).then(function(r){
       if (!r || !r.ok){
@@ -6292,8 +6338,6 @@
       var msg = "프리셋 저장 오류: " + (e && e.message ? e.message : e);
       tPresetErr(msg); tErr(msg);
     }).then(function(){
-      if (b12) b12.disabled = false;
-      if (bdf) bdf.disabled = false;
       if (b3) b3.disabled = false;
     });
   }
@@ -6670,6 +6714,16 @@
   }
   function tSafeSummary(s){
     var el = $("tsafesum"); if (!el || !s) return;
+    /* 🚀 3번 전략 — 슬롯 금액 · 익절/손절 · 종가 익절 · 익일 청산 한 줄 */
+    if (String(s.strategy || "") === "v3"){
+      var sl = Math.max(1, Number(s.v3_slots) || 2);
+      var slot = Math.round((Number(s.v3_capital) || 0) / sl);
+      el.textContent = "3번 전략 · " + sl + "슬롯 50:50(" + tManWon(slot) + "/슬롯) · +" +
+                       (Number(s.v3_tp_pct) || 7) + "%/" + (Number(s.v3_sl_pct) || -6) + "% · " +
+                       (Number(s.v3_eod_tp_pct) || 2) + "% 종가 익절 · 익일 09:00 청산";
+      el.title = el.textContent;
+      return;
+    }
     var base = tManWon(s.budget_per_stock);
     var a53 = tManWon(s.order_krw_5_3), a105 = tManWon(s.order_krw_10_5);
     var pair = (Number(s.order_krw_5_3) > 0 || Number(s.order_krw_10_5) > 0);
@@ -6677,9 +6731,41 @@
       ? "롤링 +" + s.rolling_trigger_pct + "→-" + s.rolling_drop_pct + "%p"
       : "+" + (Number(s.fixed_tp_pct) || 7) + "%";
     var mid = s.skip_midday ? "12:30 차단" : "종일";
-    el.textContent = (s.skip_midday ? "C12 · " : "") + base + (pair ? "/" + a53 : "") +
+    el.textContent = base + (pair ? " (5↔3 " + a53 + " · 10↔5 " + a105 + ")" : "") +
                      " · " + ex + "/" + s.stop_pct + "% · " + mid;
     el.title = el.textContent;
+  }
+
+  /* 🚀 3번 전략 자금 요약 — 총 운용 자본금·슬롯·슬롯당 금액(읽기 전용).
+     3번 전략이면 예전 C12+ 입력칸(짝별 금액·최대 보유·점심 차단)은 접어 둔다(값은 보존). */
+  function tV3Box(s){
+    s = s || {};
+    var on = String(s.strategy || "") === "v3";
+    /* 화면은 3번 전략 기준 하나로 정리 — 예전 C12+ 입력칸은 항상 접어 두고 값만 보존한다.
+       서버 설정이 아직 예전 세팅이면 위에 바꾸라는 안내(#tpresetwarn)를 띄운다. */
+    if ($("tv3box")) $("tv3box").hidden = false;
+    if ($("tlegacybox")) $("tlegacybox").hidden = true;
+    if ($("tlegacymid")) $("tlegacymid").hidden = true;
+    if ($("tpresetwarn")) $("tpresetwarn").hidden = on;
+    if (!on){
+      if ($("texitchips")) $("texitchips").hidden = false;   /* 예전 세팅이면 롤링 칩을 되돌린다 */
+      return;
+    }
+    var sl = Math.max(1, Number(s.v3_slots) || 2);
+    var slot = Math.round((Number(s.v3_capital) || 0) / sl);
+    if ($("tv3cap")) $("tv3cap").textContent = tManWon(s.v3_capital) + "원";
+    if ($("tv3slots")) $("tv3slots").textContent = sl + "슬롯 " + (sl === 2 ? "50:50" : "균등");
+    if ($("tv3slot")) $("tv3slot").textContent = tManWon(slot) + "원";
+    /* 익절은 +7% 고정 전량(롤링 칩 없음) — Top3 테마만 아침까지 홀딩 */
+    if ($("texitchips")) $("texitchips").hidden = true;
+    if ($("tfixedrow")) $("tfixedrow").hidden = false;
+    if ($("trollrows")) $("trollrows").hidden = true;
+    if ($("texittext")) $("texittext").textContent = "🎯 +" + (Number(s.v3_tp_pct) || 7) + "% 고정 전량";
+    if ($("texitdim")) $("texitdim").textContent = "— 도달 즉시 전량 매도 · 손절 " + (Number(s.v3_sl_pct) || -6) + "%";
+    if ($("texithint"))
+      $("texithint").innerHTML = "보유 수익률이 <b>+" + (Number(s.v3_tp_pct) || 7) + "%</b> 에 닿는 즉시 <b>전량</b> 시장가 매도해요 — " +
+        "손절 <b>" + (Number(s.v3_sl_pct) || -6) + "%</b> 는 그대로. 단 <b>당일 Top 3 테마</b>는 아침까지 홀딩(손절만 유지)이고, " +
+        "<b>15:25 기준 +" + (Number(s.v3_eod_tp_pct) || 2) + "% 이상</b>이면 <b>15:30 종가</b>에 먼저 팔아요.";
   }
 
   /* ================= 📲 상단 푸시 알림 (Web Push) =================
@@ -7994,7 +8080,7 @@
     if (!b) return;
     setMode(b.getAttribute("data-scanmode"));
   });
-  /* ⚡ C12+ 안전픽 스캔 — 실전 풀을 훑으면서 안전픽만 걸러 보여 준다(한 번에) */
+  /* ⚡ 짝선 안전픽 스캔 — 실전 풀을 훑으면서 안전픽만 걸러 보여 준다(한 번에) */
   if ($("scanultra")) $("scanultra").addEventListener("click", function(){
     if (S.running) return;
     S.ultra = true;
@@ -8549,11 +8635,11 @@
     c = c || {};
     var h, hasSrc = (src || []).length > 0;
     if (S.ultra){
-      h = '⚡ C12+ 안전픽 <b>' + (c.strict || 0) + '종목</b>' +
+      h = '⚡ 짝선 안전픽 <b>' + (c.strict || 0) + '종목</b>' +
           ((c.raw || 0) > (c.strict || 0)
             ? ' <span style="color:var(--dim)">(지지선 이탈 ' + ((c.raw || 0) - (c.strict || 0)) + '종목 제외)</span>' : '');
     } else {
-      h = '⚡ C12+ 안전픽 <b>OFF</b> — 전체 <b>' + (c.all || 0) + '종목</b> 보는 중 (칩을 누르면 안전픽만)';
+      h = '⚡ 짝선 안전픽 <b>OFF</b> — 전체 <b>' + (c.all || 0) + '종목</b> 보는 중 (칩을 누르면 안전픽만)';
     }
     if (S.sortCount) h += ' · 📊 성립순';
     else if (S.sortTv) h += ' · 💰 거래대금순';
@@ -8696,10 +8782,10 @@
     return (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
   }
   /* 수익률 테스트 탭의 🎯·📉·⚡ 안내 한 줄 (걸러진 수 + 조건 + 옛 결과 경고) */
-  /* ⚡ C12+ 안전픽 안내 — 백테스트 결과 전용(규칙 전문은 🔒 잠금 안에) */
+  /* ⚡ 짝선 안전픽 안내 — 백테스트 결과 전용(규칙 전문은 🔒 잠금 안에) */
   function btUltraHint(nUltra, stocks){
-    var h = B.ultra ? ('⚡ C12+ 안전픽 <b>' + (nUltra || 0) + '종목</b>만 보는 중')
-                    : ('⚡ C12+ 안전픽 — 누르면 <b>' + (nUltra || 0) + '종목</b>만');
+    var h = B.ultra ? ('⚡ 짝선 안전픽 <b>' + (nUltra || 0) + '종목</b>만 보는 중')
+                    : ('⚡ 짝선 안전픽 — 누르면 <b>' + (nUltra || 0) + '종목</b>만');
     var cond = "";
     var known = false;
     for (var i = 0; i < (stocks || []).length; i++) if (ultraKnown(stocks[i])) { known = true; break; }
@@ -9031,7 +9117,7 @@
          '</div>' +
          '<div class="whint" style="margin:0">' + (B.tf ? tfLabel(B.tf) + ' 포착 · ' : '') + BT_SORT_LABEL[B.sort] + '</div></div>' +
          '<div class="recbar" id="btrecbar">' +
-         '<button class="chip ultra" type="button" data-btultra="1" aria-pressed="' + (B.ultra ? "true" : "false") + '">⚡ C12+ 안전픽</button>' +
+         '<button class="chip ultra" type="button" data-btultra="1" aria-pressed="' + (B.ultra ? "true" : "false") + '">⚡ 짝선 안전픽</button>' +
          '<button class="chip dsup" type="button" data-btdsup="1" aria-pressed="' + (S.dsup ? "true" : "false") + '" title="일봉 바닥지지 — 켜면 지지선 위 종목만">🛡️ 일봉 바닥지지</button>' +
          '<div class="rechint">' + btUltraHint(nUltraAll, r.stocks) + '</div>' +
          '</div>' +
@@ -9058,7 +9144,7 @@
         '</div>';
     }
     if (!st.length) h += '<div class="btnote">' + ((B.ultra || B.tf)
-      ? ((B.tf ? tfLabel(B.tf) + " 포착" : "⚡ C12+ 안전픽") +
+      ? ((B.tf ? tfLabel(B.tf) + " 포착" : "⚡ 짝선 안전픽") +
         '에 맞는 종목이 없어요. ' + (B.tf ? '짝분봉 탭을 ' : '') + '⚡를 끄면 전체 ' + (r.stocks || []).length + '종목이 보입니다.')
       : '이 날짜·기준에서는 포착 종목이 없었어요.') + '</div>';
 

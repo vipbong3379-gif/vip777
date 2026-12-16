@@ -404,7 +404,7 @@ def test_midday_chips_in_ui():
     assert "function tMidSet" in html and "function tMidChips" in html
     assert 'skip_midday: !!$("tSkipMid").checked' in html
     assert 'id="tSkipMid"' in html                    # 기존 토글은 그대로
-    assert "점심 진입 차단" in html                   # C12 카드 안내(2026-12-14 A안: 상세 규칙은 🔒 잠금으로)
+    assert "점심시간 신규 진입 차단" in html          # 예전 C12+ 카드 안내(2026-12-17: 예전 칸으로 접힘)
     print("  ✓ 🕛 12:30 차단 / ☀️ 종일 매수 칩 — 토글·저장·C12 안내 연결")
 
 

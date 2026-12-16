@@ -288,13 +288,18 @@ def test_versions_and_c12_amounts():
     assert c12["fixed_tp_pct"] == 7.0 and c12["skip_midday"] is True
     assert c12["use_pc1"] and c12["use_team_rev"] and c12["use_team_h_rev"], "2+3+4 유지"
 
+    # 2026-12-17: 예전 C12+ 금액은 **명예의 전당**으로 옮겼다 — 잠금 본문 10절 + HALL_OF_FAME.md 에만 있고
+    #             화면(카드)에서는 내렸다.
     st = open(os.path.join(ROOT, "strategy.py"), encoding="utf-8").read()
-    assert "5↔3 40만원 · 10↔5 25만원" in st
+    assert "5↔3 40만 · 10↔5 25만" in st
     assert "일일 손실한도 <b>-6만원</b>" in st
     assert "25만원 · 10↔5 15만원" not in st and "-3만원</b>이면 자동 OFF" not in st
+    fame = open(os.path.join(ROOT, "HALL_OF_FAME.md"), encoding="utf-8").read()
+    assert "5↔3` 40만원" in fame and "`10↔5` 25만원" in fame, "명예의 전당에 금액 기록"
+    assert "+22.33%" in fame and "+16.77%" in fame and "+215.64%" in fame
     h = html()
-    assert "5↔3 40만 · 10↔5 25만" in h and "일일 손실한도 <b>-6만</b>" in h
-    print("  ✓ (h) sw v22+ · 2026-12-15.2 · C12 40만/25만/-6만(코드·잠금 문안·카드)")
+    assert "5↔3 40만" not in h and "일일 손실한도 <b>-6만</b>" not in h, "구 C12 금액은 화면에서 내렸다"
+    print("  ✓ (h) sw v22+ · C12 40만/25만/-6만 → 명예의 전당 기록 · 화면 비노출")
 
 
 # ============================================================ g) 실제 JS 실행

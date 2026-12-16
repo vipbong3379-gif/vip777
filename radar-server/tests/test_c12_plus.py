@@ -325,7 +325,7 @@ def test_ui_has_2_3_4_toggles():
         assert 'id="%s"' % i in html, i
     for k in ("use_pc1", "use_team_rev", "use_team_h_rev"):
         assert k in html, k
-    assert "C12 업그레이드" in html and "2+3+4" in html
+    assert "2+3+4 게이트" in html and "2+3+4" in html      # 2026-12-17: 이름을 "🧩 2+3+4 게이트"로 (구 C12 명칭 제거)
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
     import re
