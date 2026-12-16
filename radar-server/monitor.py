@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-16.2"          # 🛑 51종 과열 차단 = 당일 포기(skip) — 막힌 종목은 그날 재매수 없음
+APP_VERSION = "2026-12-17.1"          # 🚀 3번 전략(+215.64%) — 2슬롯 50:50 · 15:25 +2% 종가 익절 · 익일 09:00/09:15
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
@@ -243,6 +243,8 @@ def payload():
             "pool_size": int(s.get("pool_size") or 0),
             "pool_mode": str(s.get("pool_mode") or ""),
             "off_reason": str(st.get("off_reason") or "")[:160],
+            "strategy": str(s.get("strategy") or "c12"),
+            "v3": (trader.v3_status(s) if trader.v3_on(s) else {"on": False}),
         },
         "recent_errors": recent_errors[:RECENT_MAX],
         "recent_trades": [_trade_view(e) for e in reversed(trades[-RECENT_MAX:])],

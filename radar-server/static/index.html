@@ -1649,6 +1649,10 @@
           <b>🚀 C12 세팅 적용 (실전 권장)</b>
           <small><b>5↔3 40만 · 10↔5 25만</b> · 1종목 40만 · 일일 손실한도 <b>-6만</b> · 점심 진입 차단 · 2+3+4 포함 — 자세한 내용은 <b>🔒 내 전략 규칙</b></small>
         </button>
+        <button type="button" class="pbtn" id="tpresetV3" data-preset="v3" data-noenable="1" aria-pressed="false">
+          <b>🚀 3번 전략 세팅 (2슬롯 50:50 · 1년 +215.64%)</b>
+          <small><b>2슬롯 50:50(250만 → 슬롯 125만)</b> · 정규장만 · 51점 낮은 순 · 감사 3종 ≤35 · <b>15:25 +2% 종가 익절</b> · 익일 <b>09:00 청산(09:15 연장)</b> · +7%/-6% — 자세한 내용은 <b>🔒 내 전략 규칙</b></small>
+        </button>
         <div class="thint" id="tpresethint">누르면 서버에 바로 저장되고, 자동매매가 꺼져 있으면 <b>그 세팅으로 바로 켜요</b> — 💰 실전은 🔐 PIN 확인을 거칩니다.</div>
         <div class="pinerr" id="tpreseterr" hidden></div>
       </div>
@@ -5689,7 +5693,7 @@
   /* ⚡ 구성 프리셋 칩 — 지금 설정이 어느 프리셋과 똑같은지(서버 `preset`) 표시 */
   function tPresetChips(){
     var cur = (T.data && T.data.preset) || "";
-    var ids = {c12: "tpresetC12", "default": "tpresetDef"};
+    var ids = {c12: "tpresetC12", v3: "tpresetV3", "default": "tpresetDef"};
     for (var k in ids){
       var b = $(ids[k]); if (!b) continue;
       b.setAttribute("aria-pressed", k === cur ? "true" : "false");
@@ -5698,7 +5702,8 @@
     if (c){
       c.hidden = !cur;
       c.textContent = cur === "c12" ? "🚀 C12 적용 중"
-                    : (cur === "default" ? "직접 설정" : "");
+                    : (cur === "v3" ? "🚀 3번 전략 적용 중"
+                    : (cur === "default" ? "직접 설정" : ""));
     }
   }
   function tPresetErr(msg){
@@ -6232,13 +6237,16 @@
   /* ⚡ 구성 프리셋 적용 — 저장하고, 꺼져 있으면 그 세팅으로 바로 켠다(💰 실전은 PIN 확인) */
   var PRESET_DESC = {
     c12: "실전 권장 세팅 — 짝별 금액 · 점심 차단 · 2+3+4",
+    v3: "3번 전략 — 2슬롯 50:50 · 15:25 +2% 종가 익절 · 익일 09:00",
     "default": "기본 세팅"
   };
   function tApplyPreset(name){
     var d = T.data || {};
     if (!d.settings) return;
     var live = d.mode === "live";
-    var nm = name === "c12" ? "🚀 C12 세팅" : "기본 세팅";
+    var nm = name === "c12" ? "🚀 C12 세팅" : (name === "v3" ? "🚀 3번 전략 세팅" : "기본 세팅");
+    var btn = document.querySelector('button[data-preset="' + name + '"]');
+    var noEnable = !!(btn && btn.getAttribute("data-noenable"));   /* 3번 전략은 저장만 — 켜는 것은 본인이 */
     tErr(""); tSaveErr(""); tPresetErr("");
     var body = {preset: name};
     if (live){
@@ -6254,12 +6262,13 @@
         return;
       }
       body.pin = pin;
-    } else if (!d.enabled){
+    } else if (!d.enabled && !noEnable){
       body.enabled = true;            /* 꺼져 있으면 저장한 그 세팅으로 바로 매매 시작 */
     }
-    var b12 = $("tpresetC12"), bdf = $("tpresetDef");
+    var b12 = $("tpresetC12"), bdf = $("tpresetDef"), b3 = $("tpresetV3");
     if (b12) b12.disabled = true;
     if (bdf) bdf.disabled = true;
+    if (b3) b3.disabled = true;
     return api("POST", "trader/config", body).then(function(r){
       if (!r || !r.ok){
         var msg = (r && r.error) || "프리셋을 저장하지 못했어요";
@@ -6285,6 +6294,7 @@
     }).then(function(){
       if (b12) b12.disabled = false;
       if (bdf) bdf.disabled = false;
+      if (b3) b3.disabled = false;
     });
   }
 

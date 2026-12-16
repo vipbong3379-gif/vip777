@@ -76,7 +76,9 @@ REFRESH_SLOT_MIN = 5
 
 # 분봉별로 들고 있을 최대 봉 수 — 메모리(512MB 서버)와 8가중 이평선 깊이의 균형
 #  3·5분은 🧱 장기 5선(111~555)을 계산해야 해서 **555봉 이상**이 필요하다(상한 600봉).
-MAX_BARS = {1: 900, 3: 600, 5: 600, 10: 400, 15: 400, 30: 400, 60: 400}
+MAX_BARS = {1: 900, 3: 600, 5: 600, 10: 400, 15: 400, 30: 1200, 60: 400}
+#  30분봉 1200 — 🚀 감사 `A99S15` 가 30분 장기 4선(111·333·666·**999**)을 요구한다.
+#  (2026-12-17) 400봉으로는 999선이 없어 신호를 판정할 수 없다. 200종목 기준 약 8MB.
 #  장기 5선(111~555) 판정에 필요한 봉 수 — 프리로드는 이보다 많은 봉을 받아 와야 한다
 LONG5_MIN_BARS = engine.LONG5_MIN_BARS
 TF_OF_TIC = {"1": 1, "3": 3, "5": 5, "10": 10, "15": 15, "30": 30, "60": 60}
@@ -679,6 +681,42 @@ class Feed:
         with self._lock:
             b = self._books.get(kiwoom.clean_code(code))
             return b.series[int(tf)].rows() if b else []
+
+    def barset(self, code, tfs=(1, 3, 5, 10, 15, 30, 60), completed_only=True, now_ts=None):
+        """여러 분봉을 한 번에 — 🚀 3번 전략 신호(S1·감사 3종)가 쓴다.
+
+        `judge()` 와 같은 규칙으로 **마감된 봉만** 남긴다(반쪽 봉으로 사지 않는다).
+        """
+        code = kiwoom.clean_code(code)
+        now_ts = int(now_ts if now_ts is not None else time.time())
+        out = {}
+        with self._lock:
+            b = self._books.get(code)
+            if b is None:
+                return {int(tf): [] for tf in tfs}
+            for tf in tfs:
+                out[int(tf)] = b.series[int(tf)].rows()
+        if completed_only:
+            for tf in list(out):
+                out[tf] = engine.completed_bars(out[tf], tf, now_ts)
+        return out
+
+    def daily(self, code):
+        """일봉(최근 120~400봉) — D-1 배열·과열 판정용."""
+        with self._lock:
+            b = self._books.get(kiwoom.clean_code(code))
+            return list(b.daily) if b else []
+
+    def prev_close(self, code):
+        """전일 종가(오늘 시작 기준) — 익일 09:00 갭 계산에 쓴다."""
+        with self._lock:
+            b = self._books.get(kiwoom.clean_code(code))
+            if b is None:
+                return None
+            try:
+                return b.prev_close()
+            except Exception:           # noqa: BLE001
+                return None
 
     # ------------------------------------------------------------------ 판정
     def judge(self, code, quick=True, completed_only=True):

@@ -72,6 +72,7 @@ import traceback
 import engine
 import ind51                          # 🛡️ 51종 과열 차단 — 5분봉 마감봉 점수(표준 라이브러리만)
 import kiwoom
+import strat3                         # 🚀 3번 전략 — 진입 4축·청산 판단(순수 함수)
 import trade_journal as journal      # 📅 매매 복기 — 매수·청산 조건 스냅샷(기록 실패는 매매를 막지 않는다)
 import ws_feed
 
@@ -125,6 +126,18 @@ DEFAULTS = {
     # 📡 실시간 감시 슬롯(C1) — 키움 WebSocket 한도(그룹 100 × 2 = 200종목) 안에서 고른다
     "pool_size": 200,               # 감시 종목 수: 200(기본 · 순수 일반주 200 전부) | 100(예전 방안 C)
     "pool_mode": "market",          # 200을 채우는 방식: "market" 코스피 100 + 코스닥 100 | "top" 통합 거래대금 순
+    # 🚀 3번 전략 (2026-12-17) — "c12"(현행 짝선 초단타) | "v3"(3번 전략: 2슬롯 50:50 · 익일 09:00)
+    "strategy": "c12",
+    "v3_capital": 2500000,          # 🚀 3번 전략 계좌 금액(원) — 2슬롯이면 슬롯당 절반
+    "v3_slots": 2,                  # 🚀 3번 전략 슬롯 수(2 = 50:50)
+    "v3_tp_pct": 7.0,               # 당일 +7% 익절 (Top3 테마는 해제)
+    "v3_sl_pct": -6.0,              # -6% 손절 (당일·익일 모두)
+    "v3_eod_tp_pct": 2.0,           # 3번 전략 신규 — 15:25 판정 +2.0% 이상이면 15:30 종가 익절
+    "v3_top3_tp_off": True,         # 당일 Top 3 테마는 +7% 익절 해제(아침까지 홀딩)
+    "v3_morning_ext": True,         # 익일 갭 +1%↑ & 09:00~09:05 상승이면 09:15까지 연장
+    "v3_s1": True,                  # S1 축 (5짝 교차 · 51점 무제한)
+    "v3_audit": True,               # 감사 3종 축 (51점 ≤35)
+    "v3_a11w60": True, "v3_c2w1": True, "v3_a99s15": True,
     "settings_version": 2,          # 설정 마이그레이션 표식 — 2 = -6%·통합장·오버나잇 규칙
 }
 
@@ -188,7 +201,12 @@ TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
              "require_daily_support", "lower_long5_filter", "size_555", "skip_midday",
              "score51_on",
+             "v3_top3_tp_off", "v3_morning_ext", "v3_s1", "v3_audit",
+             "v3_a11w60", "v3_c2w1", "v3_a99s15",
              "use_pc1", "use_team_rev", "use_team_h_rev")
+# 🚀 3번 전략 — 전략 이름·슬롯·금액
+STRATEGIES = ("c12", "v3")
+V3_MIN_CAPITAL, V3_MAX_CAPITAL = 500000, 100000000
 # 🚀 C12 업그레이드(2+3+4) 스위치 — 값이 바뀌면 엔진의 PC 가중치도 같이 바뀌어야 한다
 C12_PLUS_KEYS = ("use_pc1", "use_team_rev", "use_team_h_rev")
 # `trail_*` ↔ `rolling_*` 별칭 — 저장·조회 어느 이름으로 와도 같은 값을 본다
@@ -237,6 +255,22 @@ PRESETS = {
                 "exit_mode": "fixed", "fixed_tp_pct": 7.0,
                 "rolling_trigger_pct": 5.0, "rolling_drop_pct": 2.0, "skip_midday": False,
                 "use_pc1": False, "use_team_rev": False, "use_team_h_rev": False},
+    # 🚀 3번 전략 (2026-12-17 확정 · 1년 +215.64%) — 2번 전략 + `당일 +2.0% 종가 익절`
+    #   2슬롯 50:50 · 정규장만 · 51점 낮은 순 · +7%/-6% · Top3 익절 해제 · 익일 09:00(+09:15 연장)
+    #   일봉 60봉 바닥지지(window_low_ok)는 3번 전략에서 **해제**하고, 감사 3종 51점은 ≤35 로 넓힌다.
+    "v3": {"strategy": "v3", "v3_capital": 2500000, "v3_slots": 2,
+           "v3_tp_pct": 7.0, "v3_sl_pct": -6.0, "v3_eod_tp_pct": 2.0,
+           "v3_top3_tp_off": True, "v3_morning_ext": True,
+           "v3_s1": True, "v3_audit": True,
+           "v3_a11w60": True, "v3_c2w1": True, "v3_a99s15": True,
+           "budget_per_stock": 400000, "order_krw_5_3": 0, "order_krw_10_5": 0,
+           "max_positions": 2, "daily_loss_limit": -60000,
+           "exit_mode": "fixed", "fixed_tp_pct": 7.0, "stop_pct": -6.0,
+           "skip_midday": False, "session_mode": "all",
+           "require_daily_support": False, "lower_long5_filter": True,
+           "size_555": False, "score51_on": True, "score51_max": 22,
+           "use_pc1": True, "use_team_rev": True, "use_team_h_rev": True,
+           "paper_cash": 2500000},
 }
 STOP_MIN, STOP_MAX = -15.0, -1.0     # 손절선 범위 — 화면(-15% ~ -1%)과 같다
 SETTINGS_VERSION = 2                # 2 = 최종 전략(-6% 손절 · 통합장 · 오버나잇 규칙)
@@ -281,7 +315,9 @@ WS_COOL_PER_PASS = 4        # 한 바퀴에 처리할 일반 틱 판정 수
 WS_ACTIVE_MIN = 10          # 이만큼 구독되면 REST 3분 순환 대신 실시간이 매수를 맡는다
 WS_PRELOAD_GAP_S = 0.35     # 종목 사이 대기 — ka10080(분봉) 5개×페이지를 종목마다 부르므로
 #                             키움 초당 3회 유량을 넘기지 않게 한 종목씩 천천히(백그라운드 스레드).
-WS_PRELOAD_TICS = (("1", 1), ("3", 1), ("5", 1), ("15", 1), ("60", 1))   # 10·30분봉은 5·15분봉에서 집계
+WS_PRELOAD_TICS = (("1", 1), ("3", 1), ("5", 1), ("15", 1), ("60", 1), ("30", 2))
+#  10분봉은 5분봉에서 집계. **30분봉은 직접 2페이지** 받는다 — 🚀 3번 전략의 감사 `A99S15` 가
+#  30분 장기 4선(111·333·666·999)을 보므로 999봉이 필요하다(2026-12-17).
 WS_STALE_GAP_S = 60.0       # 🕰️ 봉이 멈춘 종목의 REST 재적재는 같은 종목 60초에 한 번만
 #  3분봉을 **직접** 한 페이지(최대 900봉) 받는 이유: 🧱 직하위 장기 5선(111~555)이 555봉을 요구하는데,
 #  1분봉(900봉 ≈ 2.4일)에서 집계하면 3분봉이 300봉뿐이라 장기 5선을 못 만든다(ws_feed 는 600봉까지만 보관).
@@ -508,6 +544,23 @@ def normalize_settings(raw):
                                  30, 1800, DEFAULTS["buy_every_s"])
     out["pool_size"] = _pool_size(raw.get("pool_size", DEFAULTS["pool_size"]))
     out["pool_mode"] = _pool_mode(raw.get("pool_mode", DEFAULTS["pool_mode"]))
+    # 🚀 3번 전략 스위치 — 잘못된 값은 현행(c12)으로 되돌린다
+    st = str(raw.get("strategy") or DEFAULTS["strategy"]).strip().lower()
+    st = {"3": "v3", "v3": "v3", "c12": "c12", "c12+": "c12", "현행": "c12"}.get(st, st)
+    out["strategy"] = st if st in STRATEGIES else DEFAULTS["strategy"]
+    out["v3_capital"] = _clampi(raw.get("v3_capital", DEFAULTS["v3_capital"]),
+                                 V3_MIN_CAPITAL, V3_MAX_CAPITAL, DEFAULTS["v3_capital"])
+    out["v3_slots"] = _clampi(raw.get("v3_slots", DEFAULTS["v3_slots"]), 1, 4,
+                              DEFAULTS["v3_slots"])
+    out["v3_tp_pct"] = round(_clampf(_num(raw.get("v3_tp_pct", DEFAULTS["v3_tp_pct"])),
+                                     1.0, 30.0, DEFAULTS["v3_tp_pct"]), 2)
+    out["v3_sl_pct"] = round(_clampf(_num(raw.get("v3_sl_pct", DEFAULTS["v3_sl_pct"])),
+                                     STOP_MIN, STOP_MAX, DEFAULTS["v3_sl_pct"]), 2)
+    out["v3_eod_tp_pct"] = round(_clampf(_num(raw.get("v3_eod_tp_pct", DEFAULTS["v3_eod_tp_pct"])),
+                                         0.0, 10.0, DEFAULTS["v3_eod_tp_pct"]), 2)
+    for k in ("v3_top3_tp_off", "v3_morning_ext", "v3_s1", "v3_audit",
+              "v3_a11w60", "v3_c2w1", "v3_a99s15"):
+        out[k] = _bool(raw.get(k, DEFAULTS[k]))
     out["scan_per_cycle"] = _clampi(raw.get("scan_per_cycle", DEFAULTS["scan_per_cycle"]),
                                     1, 40, DEFAULTS["scan_per_cycle"])
     out["cycle_budget_s"] = _clampi(raw.get("cycle_budget_s", DEFAULTS["cycle_budget_s"]),
@@ -923,6 +976,10 @@ def _roll_day(now):
             _scan["today_scanned"] = 0
             _scan["cycle_no"] = 0
         _diag_roll_locked()
+    try:
+        _v3_roll(now)          # 🚀 3번 전략 하루짜리 캐시(당일 포기·Top3·15:25 표시)도 날마다 새로
+    except Exception:          # noqa: BLE001
+        pass
 
 
 # ================================================================= 📡 실시간 탐색 현황
@@ -1434,6 +1491,14 @@ def _pos_view(p, fresh=False):
         "fixed_tp_pct": tp,
         "tp_line": round(tp, 2) if (fixed and tp > 0) else None,
         "budget": int(p.get("budget") or 0),      # ⚡ 그 매수에 적용된 1종목 금액(짝별)
+        # 🚀 3번 전략 — 어느 축으로 샀는지 · 👑 당일 Top3 여부 · 익일 청산 단계
+        "v3": bool(p.get("v3")),
+        "sleeve": p.get("sleeve") or ("C12B" if p.get("pair") else ""),
+        "sleeve_label": strat3.RANK_LABEL.get(p.get("sleeve") or "", ""),
+        "top3": bool(p.get("top3")),
+        "v3_phase": p.get("v3_phase") or "",
+        "v3_gap": p.get("v3_gap"),
+        "v3_eod_ret": p.get("v3_eod_ret"),
     }
 
 
@@ -1784,7 +1849,10 @@ def _exit_check(pos, price, now, s):
     """보유 종목 하나의 손절·🎯 익절·장마감 청산 판정 — 30초 폴링과 실시간 틱이 함께 쓴다.
 
     현재가·고점(peak)·롤링 청산선을 갱신하고, 조건을 넘으면 `_exit` 로 청산한다.
+    🚀 3번 전략으로 산 종목(`pos["v3"]`)은 3번 규칙(`_v3_exit_check`)으로 판정한다.
     """
+    if pos.get("v3"):
+        return _v3_exit_check(pos, price, now, s)
     ret = _ret(pos, price)
     ret_r = round(ret, 2)
     pos["price"] = round(float(price), 2)
@@ -1830,6 +1898,116 @@ def _exit_check(pos, price, now, s):
         return None
     live = (pos.get("mode") or "paper") == "live"
     return _exit(pos, price, why, exchange=(_order_route(now, pos) if live else None))
+
+
+def _v3_exit_route(now, pos=None):
+    """3번 전략 청산 주문이 나갈 (거래소, after).
+
+    정규장 **09:00~15:30** 을 연다 — 15:20~15:30 은 장마감 동시호가(종가)라 KRX 주문이 받아진다.
+    09:00 시가·09:15 연장 청산도 이 창 안이다. 그 밖은 기존 규칙(`_order_route`)을 따른다.
+    """
+    t = now.time()
+    if dt.time(9, 0) <= t <= dt.time(15, 30):
+        return ("KRX", False)
+    return _order_route(now, pos)
+
+
+def _v3_exit_check(pos, price, now, s):
+    """🚀 3번 전략 청산 판정 — 손절 -6% · 익절 +7%(Top3 해제) · 15:25 +2% 종가 · 익일 09:00/09:15.
+
+    `_exit_check` 와 같은 모양(청산하면 액션, 아니면 None)으로 돌려준다.
+    """
+    ret = _ret(pos, price)
+    ret_r = round(ret, 2)
+    pos["price"] = round(float(price), 2)
+    pos["ret_pct"] = ret_r
+    try:
+        peak = float(pos.get("peak_pct") or 0.0)
+    except (TypeError, ValueError):
+        peak = 0.0
+    pos["peak_pct"] = round(max(peak, ret_r, 0.0), 2)
+    try:
+        trough = float(pos.get("trough_pct") or 0.0)
+    except (TypeError, ValueError):
+        trough = 0.0
+    pos["trough_pct"] = round(min(trough, ret_r, 0.0), 2)
+
+    t = now.time()
+    today = now.strftime("%Y-%m-%d")
+    entry_day = str(pos.get("entry_day") or "")
+    if entry_day == today and t >= dt.time(15, 20) and not pos.get("v3_prev_close"):
+        _f = ws_feed_client()
+        try:
+            pos["v3_prev_close"] = _f.prev_close(pos.get("code")) if _f is not None else None
+        except Exception:      # noqa: BLE001
+            pos["v3_prev_close"] = None
+    sl = float(s.get("v3_sl_pct") if s.get("v3_sl_pct") is not None else -6.0)
+    tp = float(s.get("v3_tp_pct") if s.get("v3_tp_pct") is not None else 7.0)
+    eod_tp = float(s.get("v3_eod_tp_pct") if s.get("v3_eod_tp_pct") is not None else 2.0)
+    top3_off = bool(pos.get("top3")) and bool(s.get("v3_top3_tp_off", True))
+    why = ""
+
+    # ① 손절 — 당일·익일·프리장 모두
+    if ret_r <= sl:
+        why = f"손절 {sl:+.1f}% (수익률 {ret_r:+.2f}%)"
+    # ② 익절 +7% — 👑 당일 Top3 테마는 해제(아침까지 홀딩)
+    elif (not top3_off) and ret_r >= tp:
+        why = f"🎯 +{tp:.1f}% 고정 전량 익절 (수익률 {ret_r:+.2f}%)"
+    # ③ 🆕 3번 전략 — 당일 15:25 에 +2.0% 넘었으면 15:30 종가 익절(밤새 넘기지 않는다)
+    elif (entry_day == today and strat3.in_eod_window(t) and not top3_off
+          and strat3.eod_close_hit(ret_r, eod_tp)
+          and not V3["eod_done"].get(str(pos.get("code")))):
+        pos["v3_eod_ret"] = ret_r
+        V3["eod_done"][str(pos.get("code"))] = 1
+        why = f"🌅 당일 +{eod_tp:.1f}% 종가 익절 (15:25 {ret_r:+.2f}% → 15:30 종가)"
+    # ④ 익일 09:00 시가 청산 (+ 아침 탄력 09:15)
+    elif entry_day and entry_day < today:
+        phase = str(pos.get("v3_phase") or "")
+        pc = None
+        f = ws_feed_client()
+        if f is not None:
+            try:
+                pc = f.prev_close(pos.get("code"))
+            except Exception:      # noqa: BLE001
+                pc = None
+        pc = pc or pos.get("v3_prev_close")
+        if t < dt.time(9, 0):
+            pass                                  # 프리장 — 손절·익절만
+        elif phase in ("", "held") and t <= dt.time(9, 4, 59):
+            gap = ((float(price) / float(pc) - 1.0) * 100.0) if pc else None
+            pos["v3_open09"] = round(float(price), 2)
+            pos["v3_gap"] = (round(gap, 2) if gap is not None else None)
+            if strat3.morning_plan(gap, None, False) == "open":
+                why = (f"🌅 익일 09:00 시가 청산 (갭 {gap:+.2f}%)" if gap is not None
+                       else "🌅 익일 09:00 시가 청산")
+            else:
+                pos["v3_phase"] = "wait05"          # 갭 +1%↑ — 09:05 까지 본다
+        elif phase == "wait05" and t >= dt.time(9, 5):
+            o = float(pos.get("v3_open09") or price)
+            up5 = float(price) >= o
+            pos["v3_up5"] = bool(up5)
+            if up5 and bool(s.get("v3_morning_ext", True)):
+                pos["v3_phase"] = "ext15"
+                pos["v3_ext"] = True
+            else:
+                why = f"🌅 익일 09:05 청산 (아침 상승 실패 · 수익률 {ret_r:+.2f}%)"
+        if not why and str(pos.get("v3_phase")) == "ext15" and t >= dt.time(9, 15):
+            why = (f"🌅 익일 09:15 연장 청산 (갭 {pos.get('v3_gap')}% · 수익률 {ret_r:+.2f}%)"
+                   if pos.get("v3_gap") is not None else
+                   f"🌅 익일 09:15 연장 청산 (수익률 {ret_r:+.2f}%)")
+        # 09:00 판정을 놓친 채 시간이 지났다(서버가 늦게 켜짐) — 미루지 않고 판다
+        if not why and str(pos.get("v3_phase")) in ("", "held", "wait05") and t >= dt.time(9, 16):
+            why = f"🌅 익일 시가 청산(지연) (수익률 {ret_r:+.2f}%)"
+    if not why:
+        return None
+    live = (pos.get("mode") or "paper") == "live"
+    act = _exit(pos, price, why, exchange=(_v3_exit_route(now, pos) if live else None))
+    if act is None:
+        # 주문이 안 나갔거나(시간 밖) 미체결 — 표시를 되돌려 다음 감시에서 다시 시도한다
+        V3["eod_done"].pop(str(pos.get("code")), None)
+        if str(pos.get("v3_phase")) == "ext15":
+            pos["v3_phase"] = "ext15"          # 연장 청산은 유지(다음 틱에 다시)
+    return act
 
 
 def _push_title_for(why):
@@ -2238,6 +2416,180 @@ def score51_gate(code, s=None, bars=None):
     return out
 
 
+# =============================================================== 🚀 3번 전략 (v3)
+#  2026-12-17 김규봉님 확정 — 1년 245거래일 · 단리 250만 · 2슬롯(50:50)
+#    320건 · +539.1만(+215.64%) · 일평균 +0.482% · 고점대비 MDD -6.65% · 13/13달 흑자
+#  판단은 `strat3.py`(순수 함수)가 하고, 여기서는 **실서버 봉·상태와 이어 붙이는 일**만 한다.
+V3 = {
+    "day": "",            # 이 캐시가 속한 날짜
+    "blocked": [],         # 🛑 C12 축이 51점에 막힌 종목(그날 재진입 금지)
+    "theme_at": 0.0,       # 테마 순위를 마지막으로 계산한 epoch
+    "top3": [],            # 당일 Top 3 테마 이름
+    "theme_avg": {},       # 테마별 평균 등락
+    "eod_done": {},        # code -> 1 (15:25 종가 익절 판정을 마쳤다)
+    "open09": {},          # code -> 09:00 시가 (아침 탄력 판정용)
+    "top3_of": {},         # code -> True/False (진입 시점 Top3 여부 고정)
+}
+
+
+def v3_on(s=None):
+    """지금 전략이 3번(2슬롯 · 익일 09:00)인가."""
+    s = s or settings()
+    return str(s.get("strategy") or "c12") == "v3"
+
+
+def v3_slots(s=None):
+    return max(1, int((s or settings()).get("v3_slots") or 2))
+
+
+def v3_slot_krw(s=None):
+    """슬롯 하나의 금액 — 계좌 ÷ 슬롯 수(250만·2슬롯 = 125만)."""
+    s = s or settings()
+    cap = float(s.get("v3_capital") or DEFAULTS["v3_capital"])
+    return max(float(MIN_BUDGET), cap / float(v3_slots(s)))
+
+
+def _v3_roll(now=None):
+    """날이 바뀌면 3번 전략의 하루짜리 캐시를 비운다."""
+    now = now or _now()
+    day = now.strftime("%Y-%m-%d")
+    if V3["day"] != day:
+        V3.update({"day": day, "blocked": [], "theme_at": 0.0, "top3": [],
+                   "theme_avg": {}, "eod_done": {}, "open09": {}, "top3_of": {}})
+        strat3.clear_cache()
+
+
+def _v3_theme_of(name):
+    """종목명 → 테마(👑 대장주 탭과 같은 사전). 실패하면 기타."""
+    try:
+        import leaders
+        return leaders.theme_of(name)
+    except Exception:      # noqa: BLE001
+        return "기타"
+
+
+def v3_top3(now=None, force=False):
+    """당일 Top 3 테마 — 감시 풀의 테마 평균 등락 순위(5분마다 갱신)."""
+    now = now or _now()
+    _v3_roll(now)
+    if not force and V3["top3"] and (time.time() - float(V3["theme_at"] or 0)) < 300:
+        return list(V3["top3"])
+    with _ws_lock:
+        items = list(_ws_meta.items())
+    pool = [(code, str((m or {}).get("name") or code), _num((m or {}).get("chg")))
+            for code, m in items]
+    top3, avg = strat3.theme_top3(pool, _v3_theme_of)
+    V3["top3"] = sorted(top3)
+    V3["theme_avg"] = {k: round(v, 2) for k, v in avg.items()}
+    V3["theme_at"] = time.time()
+    return list(V3["top3"])
+
+
+def v3_is_top3(code, name=None):
+    """그 종목이 당일 Top 3 테마인가 — 진입 시점에 한 번 정해 고정한다."""
+    code = str(code or "")
+    got = V3["top3_of"].get(code)
+    if got is not None:
+        return bool(got)
+    if name is None:
+        name = str((_ws_meta.get(code) or {}).get("name") or code)
+    theme = _v3_theme_of(name)
+    val = bool(theme != "기타" and theme in (V3["top3"] or []))
+    V3["top3_of"][code] = val
+    return val
+
+
+def v3_mkt_rt():
+    """장중 동일가중 지수 — 감시 풀 종목 등락률 평균(직전 완료분 기준)."""
+    with _ws_lock:
+        vals = [_num((m or {}).get("chg")) for m in _ws_meta.values()]
+    return strat3.mkt_rt([v for v in vals if v is not None])
+
+
+def _v3_book(code):
+    f = ws_feed_client()
+    if f is None or not f.loaded(code):
+        return None
+    return f
+
+
+def v3_evaluate(code, now=None, want_c12=True):
+    """한 종목의 4축을 모두 본다 → (hits, res, j, ctx).
+
+    C12 축은 실서버 정본 판정(`judge`)을 그대로 쓰고, window_low_ok 만 해제한다(3번 전략).
+    """
+    now = now or _now()
+    f = _v3_book(code)
+    if f is None:
+        return [], None, None, {}
+    s = settings()
+    res = f.judge(code, quick=False)
+    j = judge(res) if res else None
+    bars = f.barset(code, now_ts=int(now.timestamp()))
+    daily = f.daily(code)
+    ctx = {"chg": (j or {}).get("chg"),
+           "d555": strat3.d555(bars.get(5) or []),
+           "mkt_rt": v3_mkt_rt(),
+           "hot": strat3.slash_flags(daily),
+           "rev_daily": strat3.daily_rev_mid(daily),
+           "in_pool": True}
+    on = {"s1": bool(s.get("v3_s1", True)),
+          "audit": bool(s.get("v3_audit", True)),
+          "a11w60": bool(s.get("v3_a11w60", True)),
+          "c2w1": bool(s.get("v3_c2w1", True)),
+          "a99s15": bool(s.get("v3_a99s15", True))}
+    hs = strat3.hits(bars, ctx, on, code=code)
+    if want_c12 and j and j.get("ultra"):
+        sig = _signal_info(res, j)
+        hs.append({"sleeve": strat3.SLEEVE_C12, "pair": sig.get("pair") or "",
+                   "n": sig.get("n"), "bar_start": sig.get("bar_start"),
+                   "bar_time": sig.get("bar_time") or "",
+                   "why": "짝선 C12+ 안전픽"})
+    chg = ctx.get("chg")
+    for h in hs:
+        h["code"] = code
+        h["chg"] = chg
+    return hs, res, j, ctx
+
+
+def _v3_score51(code, s=None):
+    """5분봉 51종 점수(한 번 계산해 축별 상한에 같이 쓴다)."""
+    g = score51_gate(code, s)
+    sc = g.get("score")
+    return int(sc) if isinstance(sc, (int, float)) else None
+
+
+def v3_entry_window(now):
+    """3번 전략은 **정규장(09:00~15:18)** 에만 산다."""
+    return strat3.in_reg_entry(now.time()) if hasattr(now, "time") else False
+
+
+def _v3_open_slots(s=None):
+    st = _state()
+    held_v3 = [p for p in st["positions"] if p.get("v3")]
+    return max(0, v3_slots(s) - len(held_v3))
+
+
+def v3_status(s=None):
+    """화면·모니터에 내려 줄 3번 전략 상태."""
+    s = s or settings()
+    if not v3_on(s):
+        return {"on": False}
+    st = _state()
+    return {"on": True, "capital": int(s.get("v3_capital") or 0),
+            "slots": v3_slots(s), "slot_krw": int(v3_slot_krw(s)),
+            "free_slots": _v3_open_slots(s),
+            "held": [{"code": p.get("code"), "name": p.get("name"),
+                      "sleeve": p.get("sleeve"), "top3": bool(p.get("top3"))}
+                     for p in st["positions"] if p.get("v3")],
+            "top3": list(V3["top3"]), "theme_avg": dict(V3["theme_avg"]),
+            "blocked": list(V3["blocked"]),
+            "tp": float(s.get("v3_tp_pct") or 7.0),
+            "sl": float(s.get("v3_sl_pct") or -6.0),
+            "eod_tp": float(s.get("v3_eod_tp_pct") or 2.0),
+            "window": "09:00~15:18 매수 · 15:25 종가 익절 · 익일 09:00/09:15 청산"}
+
+
 def judge(res):
     """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값).
 
@@ -2262,7 +2614,8 @@ def judge(res):
                                     lower_long5_filter=long5_on,
                                     use_team_rev=use_team, use_team_h_rev=use_team_h,
                                     team_rev=team)
-    need = bool(s.get("require_daily_support", True))
+    # 🚀 3번 전략은 window_low_ok(일봉 60봉 바닥지지)를 **해제**한 C12B 축을 쓴다(검증안 그대로)
+    need = bool(s.get("require_daily_support", True)) and not v3_on(s)
     l5 = engine.ultra_long5_state(tfs, htf)
     return {"ultra": bool(strict if need else raw), "ultra_raw": bool(raw),
             "daily_ok": (None if gap is None else engine.daily_gap_ok(gap)),
@@ -2318,6 +2671,10 @@ def _buy_pass(now=None):
     if not st["enabled"]:
         return acts
     _roll_day(now)
+    if v3_on(s):
+        # 🚀 3번 전략은 실시간(WS) 봉으로만 판정한다 — REST 3분 순환(C12 규칙)으로 사면 안 된다
+        _note("🚀 3번 전략 — 실시간(WS) 감시가 붙으면 매수를 시작해요")
+        return acts
     if s["pause_new_buys"]:
         return acts          # ⏸️ 신규 매수만 정지 — 보유 감시(_sell_pass)는 계속 돈다
     if not _in_entry_window(now):
@@ -2637,6 +2994,10 @@ def _new_pos(now, cand, code, qty, order_px, fill_px, sess, exch, after, mode, j
         "qty": int(qty), "entry_price": fill_px,
         "entry_at": now.isoformat(timespec="seconds"),
         "entry_day": now.strftime("%Y-%m-%d"),
+        # 🚀 3번 전략 — 축·Top3 여부·익일 09:00/09:15 청산 상태
+        "v3": bool(j.get("v3")), "sleeve": str(j.get("sleeve") or ""),
+        "top3": bool(j.get("top3")), "v3_phase": "held" if j.get("v3") else "",
+        "v3_open09": None, "v3_ext": False, "v3_eod_ret": None,
         "sess": sess, "exchange": (exch or "KRX") if mode == "live" else "paper",
         "after": bool(after), "nxt": cand.get("nxt"),
         "mode": mode, "domino": int(j.get("domino") or 0),
@@ -2689,9 +3050,13 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
              size_label=pos.get("size_label") or "", budget=int(pos.get("budget") or 0),
              # 🛡️ 51종 과열 차단 — 진입 당시 5분봉 점수(사후 대조용)
              score51=pos.get("score51"), score51_max=pos.get("score51_max"),
-             why=f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})" +
-                 (f" · ⚖️{pos['size_label']}" if pos.get("size_label") else "") +
-                 ((f" · 🛡️51종 {pos['score51']}점") if pos.get("score51") is not None else ""))
+             why=(f"🚀 3번 전략 · {strat3.RANK_LABEL.get(pos.get('sleeve'), pos.get('sleeve') or '')}"
+                  + (" · 👑Top3 익절해제" if pos.get("top3") else "")
+                  + (f" · 🛡️51종 {pos['score51']}점" if pos.get("score51") is not None else "")
+                  + " · 익일 09:00 청산" if pos.get("v3") else
+                  f"⚡ 초단타 안전픽 (도미노 {pos['domino']}/4{_daily_suffix(j)})")
+                 + (f" · ⚖️{pos['size_label']}" if pos.get("size_label") else "")
+                 + ((f" · 🛡️51종 {pos['score51']}점") if (pos.get("score51") is not None and not pos.get("v3")) else ""))
         _save()
         if not st.get("enabled"):
             # 체결 확인(최대 몇 초) 중에 OFF·긴급 청산이 들어온 경우 — 보유에는 실되 감시는 멈춤
@@ -2708,7 +3073,9 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
                 tag="radar-buy-" + code)
     _journal_entry(pos, cand, j)
     return {"code": code, "name": pos["name"], "qty": int(pos["qty"]),
-            "price": pos["entry_price"], "why": "⚡ 초단타 안전픽",
+            "price": pos["entry_price"],
+            "why": (f"🚀 3번 전략 · {strat3.RANK_LABEL.get(pos.get('sleeve'), '')}"
+                    if pos.get("v3") else "⚡ 초단타 안전픽"),
             "mode": pos["mode"], "ord_no": ord_no,
             "fill_px": pos.get("fill_px"), "order_px": pos.get("order_px"),
             "slip_pct": pos.get("slip_pct"), "fill_state": pos.get("fill_state")}
@@ -2757,7 +3124,12 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None, miss=None
         # 체결 확인 중인 종목도 다시 사지 않는다(장부 등록 전 중복 주문 방지)
         if code in set(st.get("entered") or []) or code in _pending:
             return _no("already_entered")
-        if len(st["positions"]) >= int(s["max_positions"]):
+        if v3_on(s):
+            # 🚀 3번 전략 — 최대 보유는 **슬롯 수**(2)이고, 그 밖의 종목(현행 전략 보유)은 슬롯을 먹지 않는다
+            if _v3_open_slots(s) <= 0:
+                return _no("max_positions",
+                           f"3번 전략 슬롯이 다 찾어요 ({v3_slots(s)}슬롯)")
+        elif len(st["positions"]) >= int(s["max_positions"]):
             return _no("max_positions",
                        f"보유 {len(st['positions'])}종목 / 최대 {int(s['max_positions'])}종목")
         cost = float(price) * qty
@@ -2769,7 +3141,23 @@ def _enter(now, cand, price, qty, j, budget=None, sig=None, size=None, miss=None
             return _no("lunch_blocked", "12:30~15:41 신규 진입 차단(skip_midday)")
         # 🛡️ 51종 과열 차단 — 5분봉 마지막 마감봉 점수가 상한을 넘으면 사지 않는다
         #    (2026-12-16 · 기본 ON · 상한 22점 · 스위치 OFF면 아예 건너뛴다)
-        if score51_on(s):
+        #    🚀 3번 전략은 **축별 상한**이다 — C12 ≤22 · 감사 3종 ≤35 · S1 무제한(`j["v3_score51_max"]`).
+        if j.get("v3"):
+            lim = j.get("v3_score51_max")
+            j["score51"] = j.get("score51")
+            j["score51_max"] = lim
+            if score51_on(s) and lim is not None:
+                sc = j.get("score51")
+                if sc is None:
+                    g51 = score51_gate(code, s)
+                    sc = g51.get("score")
+                    j["score51"] = sc
+                if sc is not None and int(sc) > int(lim):
+                    _log("skip", code=code, name=cand.get("name"), price=order_px,
+                         why=f"🚀 3번 · {j.get('sleeve')} 51종 {int(sc)}점 > 상한 {int(lim)}점")
+                    return _no("score51_hot",
+                               f"{j.get('sleeve')} 51종 {int(sc)}점 > 상한 {int(lim)}점")
+        elif score51_on(s):
             g51 = score51_gate(code, s)
             j["score51"] = g51.get("score")
             j["score51_max"] = g51.get("max")
@@ -3478,6 +3866,8 @@ def _ws_buy_scan(now=None):
     """대기열에서 이번 바퀴에 판정할 종목을 골라 매수 판정(⚡ 초단타 안전픽)."""
     s = settings()
     st = _state()
+    if v3_on(s):
+        return _v3_buy_scan(now)
     if not st["enabled"] or s["pause_new_buys"]:
         return []
     now = now or _now()
@@ -3512,6 +3902,126 @@ def _ws_buy_scan(now=None):
             acts.append(act)
     _ws_note(batch)
     return acts
+
+
+def _v3_buy_scan(now=None):
+    """🚀 3번 전략 매수 한 버퀴 — 4축을 모두 보고 **51점 낮은 순**으로 2슬롯을 채운다.
+
+    정규장(09:00~15:18)에만 산다. 이미 보유·오늘 매수한 종목은 다시 사지 않는다.
+    """
+    s = settings()
+    st = _state()
+    now = now or _now()
+    if not st["enabled"] or s["pause_new_buys"]:
+        return []
+    if not v3_entry_window(now):
+        return []
+    if (st.get("mode") or "paper") == "live" and not _order_exchange(now):
+        return []
+    if _v3_open_slots(s) <= 0:
+        return []
+    _v3_roll(now)
+    v3_top3(now)
+    t = time.time()
+    with _ws_lock:
+        hot = [c for c in _ws_hot if t - _ws_judged.get(c, 0.0) >= WS_HOT_GAP_S]
+        cool = [c for c in _ws_cool if t - _ws_judged.get(c, 0.0) >= WS_JUDGE_GAP_S]
+        hot.sort(key=lambda c: _ws_judged.get(c, 0.0))
+        cool.sort(key=lambda c: _ws_judged.get(c, 0.0))
+        hot_pick = hot[:WS_HOT_PER_PASS]
+        batch = hot_pick + cool[:WS_COOL_PER_PASS]
+        for c in hot_pick:
+            _ws_hot.pop(c, None)
+        for c in batch:
+            _ws_cool.pop(c, None)
+    held = {p.get("code") for p in st["positions"]}
+    entered = set(st.get("entered") or [])
+    blocked = set(V3.get("blocked") or [])
+    cands = []
+    for code in batch:
+        if code in held or code in entered or code in blocked:
+            _ws_judged[code] = time.time()
+            continue
+        try:
+            hs, res, j, ctx = v3_evaluate(code, now)
+        except Exception as e:      # noqa: BLE001 — 한 종목 오류가 판정 전체를 막지 않는다
+            _note(f"3번 전략 판정 실패({code}): {str(e)[:60]}")
+            _ws_judged[code] = time.time()
+            continue
+        _ws_judged[code] = time.time()
+        if not hs:
+            continue
+        sc = _v3_score51(code, s)
+        usable = [h for h in hs if strat3.score_ok(h["sleeve"], sc)]
+        if not usable:
+            name = str((_ws_meta.get(code) or {}).get("name") or code)
+            if any(h["sleeve"] == strat3.SLEEVE_C12 for h in hs) and sc is not None \
+                    and int(sc) > strat3.SCORE51_C12:
+                # 🛑 C12 축이 51점에 막혔다 — 그 종목은 그날 다시 보지 않는다(당일 포기)
+                V3["blocked"].append(code)
+                _log("skip", code=code, name=name, why=f"🚀 3번 · C12 51종 {int(sc)}점 > {strat3.SCORE51_C12}점 — 당일 포기")
+                _scan_feed_add(code, name, "skip", f"🚀 C12 51종 {int(sc)}점 · 당일 포기")
+            continue
+        cands.append((sc, code, res, j, usable))
+    # 51점 낮은 순 → 코드 순 (동시 후보 우선순위)
+    cands.sort(key=lambda x: (x[0] if isinstance(x[0], (int, float)) else 999, x[1]))
+    acts = []
+    for sc, code, res, j, usable in cands:
+        if _v3_open_slots(s) <= 0:
+            break
+        act = _v3_try_buy(code, now, res, j, usable, sc)
+        if act:
+            acts.append(act)
+        if not _state()["enabled"]:
+            break
+    _ws_note(batch)
+    return acts
+
+
+def _v3_try_buy(code, now, res, j, usable, score51):
+    """고른 축으로 한 종목 매수 — 슬롯 금액(계좌÷슬롯)만큼."""
+    s = settings()
+    st = _state()
+    name = str((_ws_meta.get(code) or {}).get("name") or code)
+    market = str((_ws_meta.get(code) or {}).get("market") or "KOSPI")
+    order_pref = {strat3.SLEEVE_C12: 0, strat3.SLEEVE_S1: 1}
+    usable = sorted(usable, key=lambda h: (order_pref.get(h["sleeve"], 2), h.get("n") or 0))
+    hit = usable[0]
+    price = float((res or {}).get("price") or 0) or float(_ws_price(code) or 0)
+    if price <= 0:
+        _scan_feed_add(code, name, "skip", "🚀 3번 · 현재가 미수신")
+        return None
+    slot = v3_slot_krw(s)
+    if (st.get("mode") or "paper") == "paper":
+        slot = min(slot, float(st.get("paper_cash") or 0))
+    qty = int(slot // price)
+    if qty < 1:
+        _scan_feed_add(code, name, "skip", "🚀 3번 · 1주 값이 슬롯 금액보다 커요")
+        _log("skip", code=code, name=name, price=round(price, 2),
+             why=f"🚀 3번 전략 — 1주 {int(price):,}원 > 슬롯 {int(slot):,}원")
+        return None
+    top3 = v3_is_top3(code, name)
+    jj = dict(j or {})
+    jj.update({"v3": True, "sleeve": hit["sleeve"], "top3": bool(top3),
+               "v3_score51_max": strat3.SCORE_LIMIT.get(hit["sleeve"]),
+               "score51": score51})
+    sig = {"pair": hit.get("pair") or "", "n": hit.get("n"), "n2": None,
+           "ma_h": None, "ma_l": None, "bar_start": hit.get("bar_start"),
+           "bar_time": hit.get("bar_time") or "",
+           "signal_at": now.isoformat(timespec="seconds"),
+           "sleeve": hit["sleeve"], "why": hit.get("why") or ""}
+    cand = {"code": code, "name": name, "market": market,
+            "nxt": (_ws_meta.get(code) or {}).get("nxt"),
+            "rank": (_ws_meta.get(code) or {}).get("rank")}
+    miss = {}
+    act = _enter(now, cand, price, qty, jj, budget=slot, sig=sig, size=None, miss=miss)
+    if act:
+        _scan_feed_add(code, name, "pass",
+                       f"🚀 3번 · {strat3.RANK_LABEL.get(hit['sleeve'], hit['sleeve'])}"
+                       f"{' · 👑Top3' if top3 else ''} · {int(act['qty'])}주 매수")
+    else:
+        _scan_feed_add(code, name, "skip", _miss_feed_text(miss))
+    return act
 
 
 def _ws_try_buy(code, now=None, src=None):
@@ -3682,7 +4192,22 @@ def apply_preset(name, patch=None, pin=None):
         raise ValueError("모르는 프리셋이에요: " + str(name)[:20])
     body = dict(PRESETS[key])
     body.update(patch or {})
-    return update_settings(body, pin=pin)
+    out = update_settings(body, pin=pin)
+    # 🚀 3번 전략 프리셋은 **가상 계좌도 그 계좌 크기로** 맞춘다 — 보유가 없고 아직 아무것도 안 팔았을 때만
+    #    (돈이 걸린 실전 모드·보유 중에는 절대 건드리지 않는다)
+    try:
+        st = _state()
+        s2 = settings()
+        paper_open = [p for p in st["positions"] if (p.get("mode") or "paper") == "paper"]
+        if (key == "v3" and str(st.get("mode") or "paper") == "paper"
+                and not paper_open and abs(float(st.get("realized") or 0.0)) < 1e-9):
+            want = float(s2.get("paper_cash") or 0)
+            if want > 0 and abs(float(st.get("paper_cash") or 0) - want) > 1:
+                st["paper_cash"] = want
+                _save()
+    except Exception:      # noqa: BLE001 — 프리셋 저장 자체를 막지 않는다
+        pass
+    return out
 
 
 def flatten(reason="🚨 긴급 전체 청산", keep_domino2=False, keep_monitor=False):
