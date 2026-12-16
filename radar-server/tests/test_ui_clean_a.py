@@ -111,6 +111,50 @@ def test_trader_preset_only_v3():
     print("  ✓ 자동매매 — 🚀 3번 전략 프리셋 하나 · 자금 요약 · 예전 칸은 접힘")
 
 
+def test_safe_panel_hides_legacy_c12_controls():
+    """2026-12-17 — 안전 설정에서 구 C12 규칙(오버나잇·바닥지지·555차등·롤링·매매시간대·상한)을 화면에서 내린다.
+
+    값(체크박스·입력칸)은 DOM에 그대로 두고 `v3hide` 클래스로만 가린다 — 저장할 때 기존 값을 보존한다.
+    3번 전략이 실제로 쓰는 항목(프리셋·자본금/슬롯·손절·고정 익절선·일일 손실한도·장기5·51종·2+3+4·200종목)은 남긴다.
+    """
+    html = _html()
+    body = _seg(html, 'id="tsafebody"', 'id="stratcard"')
+    # 1) 구 C12 전용 행은 값만 보존하고 화면에서 감춘다
+    for hidden_row in ('class="tgrow v3hide"><input type="checkbox" id="tOvernight"',
+                       'class="tgrow v3hide" id="tHdominolabel"',
+                       'class="tgrow v3hide" id="tDsuplabel"',
+                       'class="tgrow v3hide" id="tS555label"',
+                       'class="tfield v3hide"'):
+        assert hidden_row in body, hidden_row
+    assert '#tsafebody .v3hide{display:none !important}' in html
+    # 체크박스·입력칸 자체는 남아 있어야 저장 시 값이 보존된다
+    for keep_dom in ('id="tOvernight"', 'id="tHdomino"', 'id="tDsup"', 'id="tS555"',
+                     'id="tsesschips"', 'id="tfixedtp"', 'id="tlimit"'):
+        assert keep_dom in body, keep_dom
+    # 2) 3번 전략 한 줄 안내로 교체
+    assert "매매 시간대: <b>정규장 09:00~15:30 전용</b>" in body
+    assert "3번 전략: <b>2슬롯 50:50</b>(슬롯당 <b>125만원</b>) · 일일 손실한도 <b>-6만원</b>" in body
+    assert "상한: 1종목 기본" not in body            # 예전 C12+ 상한 문구는 화면에 없다
+    # 3) 롤링 칩은 3번 전략에서 다시 켜지지 않는다(JS)
+    assert '$("texitchips").hidden = true' in html
+    assert '$("texitchips").hidden = false' not in html
+    # 4) 유지 항목
+    for keep in ('id="tpresetV3"', 'id="tv3cap"', 'id="tv3slot"', 'id="tstopchips"',
+                 'id="tL5label"', 'id="tS51label"', 'id="tTeamHRevlabel"', 'id="tpoolchips"'):
+        assert keep in body, keep
+    print("  ✓ 안전 설정 — 구 C12 규칙(오버나잇·바닥지지·555·롤링·시간대·상한) 내림 · 3번 전략 항목만 유지")
+
+
+def test_sw_cache_v36():
+    """화면 대청소 후 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v35` → v36)."""
+    import re
+    with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
+        sw = f.read()
+    m = re.search(r"radar-shell-v(\d+)", sw)
+    assert m and int(m.group(1)) >= 36, sw[:160]
+    print("  ✓ sw.js — radar-shell-v36")
+
+
 def test_outer_screen_hides_rule_text():
     html = _html()
     head = _seg(html, "<header>", "</header>")
@@ -129,6 +173,7 @@ def test_outer_screen_hides_rule_text():
 if __name__ == "__main__":
     for fn in (test_tfbar_only_live_pairs, test_scanmode_is_live_pool_only,
                test_filters_are_clean, test_backtest_modes_clean,
-               test_trader_preset_only_v3, test_outer_screen_hides_rule_text):
+               test_trader_preset_only_v3, test_safe_panel_hides_legacy_c12_controls,
+               test_sw_cache_v36, test_outer_screen_hides_rule_text):
         fn()
     print("\n✅ 화면 A안 대청소 테스트 전부 통과")

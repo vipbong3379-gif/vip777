@@ -999,6 +999,8 @@
   #tv3box .v3val{flex:0 0 auto; min-width:96px; text-align:right; font-size:12.5px; font-weight:900;
     font-family:"JetBrains Mono",ui-monospace,monospace; color:var(--text);
     background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:6px 10px}
+  /* 🧹 3번 전략에서 쓰지 않는 구 C12 전용 스위치 — 화면에서 내린다(값은 DOM에 그대로 보존) */
+  #tsafebody .v3hide{display:none !important}
   .tgrow{display:flex; align-items:flex-start; gap:8px; margin:10px 0 2px; font-size:11.5px;
     color:var(--muted); line-height:1.45}
   .tgrow input{margin-top:2px; width:16px; height:16px; flex:0 0 16px; accent-color:var(--accent)}
@@ -1733,19 +1735,21 @@
       </div>
       <div class="frow"><label for="tlimit">일일 손실한도</label>
         <input id="tlimit" type="number" inputmode="numeric" min="-1000000" step="10000"><span class="unit">원</span></div>
-      <label class="tgrow"><input type="checkbox" id="tOvernight">
+      <!-- 🕰️ 구 C12 전용 스위치(오버나잇·도미노·바닥지지·555 차등) — 3번 전략은 쓰지 않는다.
+           화면에서만 내리고, 저장할 때 값은 DOM 그대로 보존한다. -->
+      <label class="tgrow v3hide"><input type="checkbox" id="tOvernight">
         <span>🌙 <b>오버나잇 규칙</b> — 장마감(<b id="tovn_eod">19:50</b>)에 <b>당일 마이너스</b>는 정리하고,
           <b>애프터장 포착·플러스·🔗 도미노 2+</b>만 <b>D+1</b>까지 보유 (D+2 금지)</span></label>
-      <label class="tgrow" id="tHdominolabel"><input type="checkbox" id="tHdomino">
+      <label class="tgrow v3hide" id="tHdominolabel"><input type="checkbox" id="tHdomino">
         <span>🔗 <b>도미노 2개 이상</b>이면 장마감에 팔지 않고 <b>다음 날까지 보유</b>
           <span class="domhint">(오버나잇 규칙을 끌 때만 적용)</span></span></label>
-      <label class="tgrow" id="tDsuplabel"><input type="checkbox" id="tDsup" checked>
+      <label class="tgrow v3hide" id="tDsuplabel"><input type="checkbox" id="tDsup" checked>
         <span>🛡️ <b>일봉 바닥지지</b> — 지지선 위 종목만 삽니다.
           <span class="domhint">(끄면 전저점을 깬 종목도 사는데 ⚠️ 배지로 표시 · 실전에서 바꿀 땐 PIN)</span></span></label>
       <label class="tgrow" id="tL5label"><input type="checkbox" id="tL5" checked>
         <span>🧱 <b>직하위 장기5 역배열</b> — 직하위 분봉의 장기선이 역배열인 종목만 삽니다.
           <span class="domhint">(혼조·정배열·봉 부족은 제외 · 실전에서 바꿀 땐 PIN)</span></span></label>
-      <label class="tgrow" id="tS555label"><input type="checkbox" id="tS555" checked>
+      <label class="tgrow v3hide" id="tS555label"><input type="checkbox" id="tS555" checked>
         <span>⚖️ <b>555 깊이 차등 사이징</b> — 직하위 분봉 555선보다 <b>7% 이상 깊으면 1.5배</b>,
           <b>-4.7%보다 얕으면 0.7배</b>, 그 사이는 <b>1배</b>로 삽니다.
           <span class="domhint">(≤-7% 1.5배 · &gt;-4.7% 0.7배 · 매수마다 <b>1.5x · -8.4%</b> 배지 · 실전에서 바꿀 땐 PIN)</span></span></label>
@@ -1800,7 +1804,7 @@
         </div>
         <div class="thint" id="tpoolhint">키움 실시간은 <b>그룹당 100종목·전체 200종목</b>까지예요 — 200이면 그룹 2개(1·2)로 나눠 등록합니다.</div>
       </div>
-      <div class="tfield">
+      <div class="tfield v3hide">
         <div class="flab">매매 시간대 <b id="tsesstext">08:00~20:00</b>
           <span class="dim" id="tsessdim">— 프리 08:05 포함 · 시간대별 KRX/NXT 자동 라우팅</span></div>
         <div class="tchips" id="tsesschips">
@@ -1809,6 +1813,8 @@
         </div>
         <div class="thint" id="tsesshint">프리·정규·애프터 시간대에 맞춰 주문 방식을 서버가 자동으로 고르고, <b>19:50</b>에 장마감 정리를 합니다.</div>
       </div>
+      <!-- 🚀 3번 전략 매매 시간대 — 프리·애프터 선택 없이 정규장 전용 한 줄 -->
+      <div class="thint" id="tsessv3hint">📅 매매 시간대: <b>정규장 09:00~15:30 전용</b> (아침 <b>09:00/09:15 청산</b> · 프리장 익절/손절)</div>
       <div class="pinrow" id="tsavepinrow" hidden>
         <label for="tsavepin">🔐 PIN (실전 설정 변경)</label>
         <input id="tsavepin" type="password" inputmode="text" maxlength="12"
@@ -1816,7 +1822,8 @@
       </div>
       <button class="sbtn" id="tsave" type="button">💾 설정 저장</button>
       <div class="errbox" id="tsaveerr" role="alert" aria-live="polite"></div>
-      <div class="thint">상한: 1종목 기본 <b>50만원</b> · ⚖️ 1.5배 적용 시 <b>75만원</b>까지 · 최대 <b>10종목</b> — 서버가 강제합니다(넘기면 자동으로 깎여요). 일일 손실한도 0 = 사용 안 함.</div>
+      <!-- 🚀 3번 전략 자금·한도 한 줄(예전 C12+ 상한 문구는 화면에서 내림) -->
+      <div class="thint" id="tsavev3hint">🚀 3번 전략: <b>2슬롯 50:50</b>(슬롯당 <b>125만원</b>) · 일일 손실한도 <b>-6만원</b> — 서버가 강제합니다.</div>
       </div>
     </div>
 
@@ -6767,14 +6774,21 @@
   function tV3Box(s){
     s = s || {};
     var on = String(s.strategy || "") === "v3";
+    var tp3 = Number(s.v3_tp_pct) || Number(s.fixed_tp_pct) || 7;
+    var sl3 = Number(s.v3_sl_pct) || Number(s.stop_pct) || -6;
     /* 화면은 3번 전략 기준 하나로 정리 — 예전 C12+ 입력칸은 항상 접어 두고 값만 보존한다.
        서버 설정이 아직 예전 세팅이면 위에 바꾸라는 안내(#tpresetwarn)를 띄운다. */
     if ($("tv3box")) $("tv3box").hidden = false;
     if ($("tlegacybox")) $("tlegacybox").hidden = true;
     if ($("tlegacymid")) $("tlegacymid").hidden = true;
     if ($("tpresetwarn")) $("tpresetwarn").hidden = on;
+    /* 🧹 익절 방식 선택(🎯 +7% 고정 ↔ 📈 롤링)은 화면에서 내린다 — 3번 전략은 고정 익절선 하나 */
+    if ($("texitchips")) $("texitchips").hidden = true;
     if (!on){
-      if ($("texitchips")) $("texitchips").hidden = false;   /* 예전 세팅이면 롤링 칩을 되돌린다 */
+      /* 서버가 아직 예전 C12+ 세팅 — 롤링 칩 문구 대신 3번 전략 기준 안내만 */
+      if ($("texithint"))
+        $("texithint").innerHTML = "🚀 3번 전략은 <b>고정 익절선 +" + tp3 + "%</b> 도달 즉시 <b>전량</b> 시장가 매도예요 — " +
+          "위 <b>🚀 3번 전략 세팅</b>을 누르면 서버 설정도 3번 전략으로 맞춰집니다.";
       return;
     }
     var sl = Math.max(1, Number(s.v3_slots) || 2);
@@ -6783,14 +6797,13 @@
     if ($("tv3slots")) $("tv3slots").textContent = sl + "슬롯 " + (sl === 2 ? "50:50" : "균등");
     if ($("tv3slot")) $("tv3slot").textContent = tManWon(slot) + "원";
     /* 익절은 +7% 고정 전량(롤링 칩 없음) — Top3 테마만 아침까지 홀딩 */
-    if ($("texitchips")) $("texitchips").hidden = true;
     if ($("tfixedrow")) $("tfixedrow").hidden = false;
     if ($("trollrows")) $("trollrows").hidden = true;
-    if ($("texittext")) $("texittext").textContent = "🎯 +" + (Number(s.v3_tp_pct) || 7) + "% 고정 전량";
-    if ($("texitdim")) $("texitdim").textContent = "— 도달 즉시 전량 매도 · 손절 " + (Number(s.v3_sl_pct) || -6) + "%";
+    if ($("texittext")) $("texittext").textContent = "🎯 +" + tp3 + "% 고정 전량";
+    if ($("texitdim")) $("texitdim").textContent = "— 도달 즉시 전량 매도 · 손절 " + sl3 + "%";
     if ($("texithint"))
-      $("texithint").innerHTML = "보유 수익률이 <b>+" + (Number(s.v3_tp_pct) || 7) + "%</b> 에 닿는 즉시 <b>전량</b> 시장가 매도해요 — " +
-        "손절 <b>" + (Number(s.v3_sl_pct) || -6) + "%</b> 는 그대로. 단 <b>당일 Top 3 테마</b>는 아침까지 홀딩(손절만 유지)이고, " +
+      $("texithint").innerHTML = "보유 수익률이 <b>+" + tp3 + "%</b> 에 닿는 즉시 <b>전량</b> 시장가 매도해요 — " +
+        "손절 <b>" + sl3 + "%</b> 는 그대로. 단 <b>당일 Top 3 테마</b>는 아침까지 홀딩(손절만 유지)이고, " +
         "<b>15:25 기준 +" + (Number(s.v3_eod_tp_pct) || 2) + "% 이상</b>이면 <b>15:30 종가</b>에 먼저 팔아요.";
   }
 

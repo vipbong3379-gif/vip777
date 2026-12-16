@@ -195,8 +195,11 @@ def test_max_positions_ten_allowed_eleven_clamped():
     assert 'id="tmaxpos"' in html
     seg = html.split('id="tmaxpos"', 1)[1][:400]
     assert 'max="10"' in seg, seg[:200]
-    assert "최대 <b>10종목</b>" in html
-    print("  ✓ 최대 동시 보유 10종목 저장 · 11 이상은 10으로 깎임 · 화면 input max=10")
+    # 2026-12-17 안전 설정을 3번 전략 기준으로 정리 — '최대 10종목' 상한 문구 대신 슬롯 안내 한 줄이 화면에 보인다
+    #   (입력칸 id="tmaxpos" 자체는 값 보존용으로 DOM에 남아 있고, 화면에서는 가려진다)
+    assert "상한: 1종목 기본" not in html
+    assert "3번 전략: <b>2슬롯 50:50</b>" in html
+    print("  ✓ 최대 동시 보유 10종목 저장 · 11 이상은 10으로 깎임 · 화면 input max=10(값 보존)")
 
 
 def test_session_mode_switches_windows():

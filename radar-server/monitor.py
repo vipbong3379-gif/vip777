@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-17.3"          # 📊 👑 대장주 장전 레짐 체크(코스닥 MA5 · 간밤 미 증시) · sw v35
+APP_VERSION = "2026-12-17.4"          # 🧹 안전 설정에서 구 C12 규칙(오버나잇·바닥지지·555차등·매매시간대·상한) 내림 · sw v36
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
