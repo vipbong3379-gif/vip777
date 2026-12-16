@@ -43,6 +43,11 @@ import time
 import kiwoom
 import news
 
+try:                                   # 서버에는 requests 가 있고, 테스트는 없어도 돈다
+    import requests
+except Exception:                      # noqa: BLE001
+    requests = None
+
 KST = dt.timezone(dt.timedelta(hours=9))
 
 # ---------------------------------------------------------------- 조정 값
@@ -1518,6 +1523,305 @@ def day_detail(day):
             "dropout": rec.get("dropout") or [], "morning": rec.get("morning"),
             "fu_pending": pending,
             "summary": rec.get("summary") or {}}
+
+
+# ==================================================== 📊 장전 레짐 체크
+#  오늘 15:20 종가 베팅(코스닥 MA5) 레짐을 **장 시작 전에** 한눈에.
+#   ① 전일(직전 거래일) 코스닥 종가 vs 전일까지 5거래일 평균(MA5) → ON/OFF
+#      · 오늘 날짜 봉은 날짜로 잘라낸다 — **확정 종가만** 쓴다(미래참조 0)
+#      · 종가 >= MA5 이면 ON, < MA5 이면 OFF
+#   ② 간밤 미 증시 — S&P500 · 나스닥 · 필라델피아 반도체(SOX) 전일 등락률
+#   ③ 오늘 체크 포인트 한두 줄 — ON/OFF·갭상승·여유 얇음
+#  소스: 네이버 모바일 지수 일별(코스닥) · 네이버 세계지수(미국 3대 지수).
+#        실패하면 야후 일봉으로 한 번 더 보고, 그래도 없으면 null(화면은 안 죽는다).
+#  응답은 30분 메모리 캐시(실패는 5분) — /api/leaders/today 는 건드리지 않는다.
+REGIME_TTL_S = 30 * 60
+REGIME_FAIL_TTL_S = 5 * 60
+REGIME_TIMEOUT_S = 2.0
+REGIME_DAYS = 5
+REGIME_KOSDAQ_URL = "https://m.stock.naver.com/api/index/KOSDAQ/price"
+REGIME_WORLD_URL = "https://polling.finance.naver.com/api/realtime/worldstock/index/%s"
+REGIME_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36",
+    "Referer": "https://m.stock.naver.com/",
+    "Accept": "application/json",
+}
+# (키, 네이버 코드, 화면 이름, 야후 심볼)
+US_INDEXES = (("sp500", ".INX", "S&P500", "^GSPC"),
+              ("nasdaq", ".IXIC", "나스닥", "^IXIC"),
+              ("sox", ".SOX", "필라델피아 반도체", "^SOX"))
+REGIME_GAP_SOX = 2.0             # 반도체 +2% 이상이면 갭상승 주의
+REGIME_GAP_NASDAQ = 1.0
+REGIME_GAP_SP500 = 1.0
+REGIME_THIN_PCT = 0.5            # MA5와 이만큼 가까우면 '여유가 얇다'
+
+_regime = {"ts": 0.0, "data": None}
+_regime_lock = threading.Lock()
+_regime_fetcher = None           # 테스트가 갈아 끼운다 -> {"kosdaq": [...], "us": {...}}
+
+
+def set_regime_fetcher(fn):
+    """장전 레짐 원천 조회를 바꿔 끼운다(테스트용). fn() -> {kosdaq, us}."""
+    global _regime_fetcher
+    _regime_fetcher = fn
+
+
+def parse_kosdaq_daily(payload):
+    """네이버 모바일 지수 일별 JSON -> [{'date': 'YYYY-MM-DD', 'close': float}]."""
+    out = []
+    for it in (payload if isinstance(payload, list) else []):
+        if not isinstance(it, dict):
+            continue
+        day = str(it.get("localTradedAt") or "")[:10]
+        close = kiwoom.num(it.get("closePrice"))
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and close is not None and close > 0:
+            out.append({"date": day, "close": round(float(close), 2)})
+    return out
+
+
+def parse_us_index(payload):
+    """네이버 세계지수 JSON -> {'chg': %, 'close': float, 'asof': 'YYYY-MM-DD'} | None."""
+    if not isinstance(payload, dict):
+        return None
+    datas = payload.get("datas")
+    d = datas[0] if isinstance(datas, list) and datas and isinstance(datas[0], dict) else {}
+    close = kiwoom.num(d.get("closePriceRaw") if d.get("closePriceRaw") is not None
+                       else d.get("closePrice"))
+    chg = kiwoom.num(d.get("fluctuationsRatioRaw") if d.get("fluctuationsRatioRaw") is not None
+                     else d.get("fluctuationsRatio"))
+    if close is None or chg is None:
+        return None
+    return {"chg": round(float(chg), 2), "close": round(float(close), 2),
+            "asof": str(d.get("localTradedAt") or "")[:10]}
+
+
+def kosdaq_ma5_regime(rows, today=None):
+    """일별 코스닥 종가 -> 전일 종가 vs 5거래일 MA5 레짐(순수 계산).
+
+    rows: [{'date': 'YYYY-MM-DD', 'close': float}, ...] — 순서는 상관없다.
+    `today` 날짜의 봉은 **쓰지 않는다**(확정 종가만 · 미래참조 0).
+    종가 >= MA5 이면 ON, < MA5 이면 OFF(경계값은 ON).
+    """
+    base = {"ok": False, "regime_on": None, "kosdaq_close": None, "kosdaq_ma5": None,
+            "diff_pt": None, "diff_pct": None, "closes": [], "asof": "", "error": ""}
+    t = today if today is not None else _now().date()
+    if isinstance(t, dt.datetime):
+        t = t.date()
+    if isinstance(t, str):
+        try:
+            t = dt.date.fromisoformat(t[:10])
+        except ValueError:
+            t = _now().date()
+    tstr = t.isoformat()
+    by_day = {}
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        d = str(r.get("date") or r.get("localTradedAt") or "")[:10]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) or d >= tstr:   # 오늘·미래 봉은 쓰지 않는다
+            continue
+        c = r.get("close") if r.get("close") is not None else r.get("closePrice")
+        c = kiwoom.num(c)
+        if c is None or c <= 0:
+            continue
+        by_day[d] = float(c)
+    days = sorted(by_day)[-REGIME_DAYS:]
+    if len(days) < REGIME_DAYS:
+        base["error"] = f"코스닥 일봉이 {REGIME_DAYS}거래일치 모자라요"
+        return base
+    closes = [by_day[d] for d in days]
+    close = closes[-1]
+    ma5 = sum(closes) / REGIME_DAYS
+    out = dict(base)
+    out.update({
+        "ok": True,
+        "regime_on": bool(close >= ma5 - 1e-9),     # 같으면 ON
+        "kosdaq_close": round(close, 2),
+        "kosdaq_ma5": round(ma5, 2),
+        "diff_pt": round(close - ma5, 2),
+        "diff_pct": round((close - ma5) / ma5 * 100.0, 2) if ma5 else None,
+        "closes": [{"date": d, "close": round(by_day[d], 2)} for d in days],
+        "asof": days[-1],
+    })
+    return out
+
+
+def _regime_json(url, params=None):
+    if requests is None:
+        raise RuntimeError("requests 없음")
+    r = requests.get(url, timeout=REGIME_TIMEOUT_S, headers=REGIME_HEADERS, params=params)
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code}")
+    return r.json()
+
+
+def _fetch_kosdaq_daily():
+    j = _regime_json(REGIME_KOSDAQ_URL, params={"pageSize": 20, "page": 1})
+    return parse_kosdaq_daily(j)
+
+
+def _fetch_us_naver(code):
+    return parse_us_index(_regime_json(REGIME_WORLD_URL % code))
+
+
+def _fetch_us_yahoo(sym):
+    import engine                          # noqa: PLC0415 — 순환 import 회피
+    bars = engine.fetch_bars(sym, "1d", "5d", timeout=REGIME_TIMEOUT_S, max_attempts=1)
+    if len(bars or []) < 2:
+        return None
+    a, b = bars[-2], bars[-1]
+    pa, pb = float(a.get("c") or 0), float(b.get("c") or 0)
+    if pa <= 0 or pb <= 0:
+        return None
+    nyt = dt.timezone(dt.timedelta(hours=-5))
+    return {"chg": round((pb / pa - 1.0) * 100.0, 2), "close": round(pb, 2),
+            "asof": dt.datetime.fromtimestamp(int(b["t"]), nyt).strftime("%Y-%m-%d")}
+
+
+def _fetch_us_one(code, sym):
+    """네이버 우선, 실패하면 야후 일봉 — 둘 다 실패하면 None."""
+    try:
+        x = _fetch_us_naver(code)
+        if x:
+            return x
+    except Exception:                      # noqa: BLE001
+        pass
+    try:
+        return _fetch_us_yahoo(sym)
+    except Exception:                      # noqa: BLE001
+        return None
+
+
+def _fetch_regime_source():
+    """코스닥 일봉 + 미국 3대 지수 — 대역이 있으면 그것만 쓴다. 실패는 빈 값으로."""
+    if _regime_fetcher is not None:
+        try:
+            d = _regime_fetcher() or {}
+        except Exception:                  # noqa: BLE001 — 실패해도 화면은 뜬다
+            d = {}
+        return {"kosdaq": d.get("kosdaq") or [], "us": d.get("us") or {}}
+    out = {"kosdaq": [], "us": {}}
+
+    def kos_safe():
+        try:
+            return _fetch_kosdaq_daily() or []
+        except Exception:                  # noqa: BLE001
+            return []
+
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+    except Exception:                      # noqa: BLE001
+        ThreadPoolExecutor = None
+    if ThreadPoolExecutor is None:
+        out["kosdaq"] = kos_safe()
+        for k, code, _name, sym in US_INDEXES:
+            out["us"][k] = _fetch_us_one(code, sym)
+        return out
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        fk = ex.submit(kos_safe)
+        fus = {k: ex.submit(_fetch_us_one, code, sym) for k, code, _name, sym in US_INDEXES}
+        try:
+            out["kosdaq"] = fk.result(timeout=REGIME_TIMEOUT_S + 1.5) or []
+        except Exception:                  # noqa: BLE001
+            out["kosdaq"] = []
+        for k, f in fus.items():
+            try:
+                out["us"][k] = f.result(timeout=REGIME_TIMEOUT_S + 1.5)
+            except Exception:              # noqa: BLE001
+                out["us"][k] = None
+    return out
+
+
+def _clean_us(us):
+    raw = us if isinstance(us, dict) else {}
+    out = {}
+    for k, _code, _name, _sym in US_INDEXES:
+        x = raw.get(k)
+        chg = kiwoom.num(x.get("chg")) if isinstance(x, dict) else None
+        if chg is None:
+            out[k] = None
+            continue
+        close = kiwoom.num(x.get("close"))
+        out[k] = {"chg": round(float(chg), 2),
+                  "close": round(float(close), 2) if close is not None else None,
+                  "asof": str(x.get("asof") or "")[:10]}
+    return out
+
+
+def _us_chg(us, key):
+    x = (us or {}).get(key)
+    return x.get("chg") if isinstance(x, dict) else None
+
+
+def _regime_gap_up(us):
+    """간밤 미 증시/반도체 강세 → 갭상승 조심."""
+    sox, nas, sp = _us_chg(us, "sox"), _us_chg(us, "nasdaq"), _us_chg(us, "sp500")
+    return bool((sox is not None and sox >= REGIME_GAP_SOX) or
+                (nas is not None and nas >= REGIME_GAP_NASDAQ) or
+                (sp is not None and sp >= REGIME_GAP_SP500))
+
+
+def _regime_comments(reg, us, gap_up):
+    out = []
+    if reg.get("ok"):
+        if reg.get("regime_on"):
+            out.append("종가 베팅 MA5 조건 통과")
+        else:
+            out.append("종가 베팅 MA5 대기 · 3번 전략 집중")
+    else:
+        out.append("코스닥 일봉 확인 실패 — 잠시 뒤 다시 확인해 주세요")
+    if gap_up:
+        out.append("간밤 미 증시·반도체 강세 — 장초 09:00 과열·갭 체크")
+    dp = reg.get("diff_pct")
+    if reg.get("ok") and reg.get("regime_on") and dp is not None and \
+            abs(float(dp)) <= REGIME_THIN_PCT:
+        out.append(f"MA5와 {float(dp):+.2f}% — 여유가 얇아 오늘 약세면 내일 OFF 가능")
+    return out
+
+
+def regime_check(fresh=False, now=None):
+    """📊 오늘 장전 레짐 체크 — 코스닥 MA5 · 간밤 미 증시 · 체크 포인트.
+
+    네트워크 실패는 null 로만 남기고 예외를 올리지 않는다(화면은 안 죽는다).
+    30분 메모리 캐시 — 성공·미 증시 모두 있으면 30분, 일부 실패면 5분 뒤 다시 본다.
+    """
+    now_dt = now or _now()
+    if isinstance(now_dt, (int, float)):
+        now_dt = dt.datetime.fromtimestamp(now_dt, KST)
+    with _regime_lock:
+        now_ts = time.time()
+        cached = _regime.get("data")
+        if cached and not fresh:
+            us = cached.get("us") or {}
+            full = bool(cached.get("regime_ok")) and all(us.get(k) for k, *_ in US_INDEXES)
+            ttl = REGIME_TTL_S if full else REGIME_FAIL_TTL_S
+            if now_ts - _regime["ts"] < ttl:
+                out = dict(cached)
+                out["cached"] = True
+                return out
+        src = _fetch_regime_source()
+        reg = kosdaq_ma5_regime(src.get("kosdaq") or [], today=now_dt.date())
+        us = _clean_us(src.get("us") or {})
+        gap = _regime_gap_up(us)
+        out = {
+            "ok": True,
+            "regime_ok": bool(reg.get("ok")),
+            "regime_on": reg.get("regime_on"),
+            "kosdaq_close": reg.get("kosdaq_close"),
+            "kosdaq_ma5": reg.get("kosdaq_ma5"),
+            "diff_pt": reg.get("diff_pt"),
+            "diff_pct": reg.get("diff_pct"),
+            "closes": reg.get("closes") or [],
+            "asof": reg.get("asof") or "",
+            "us": us,
+            "gap_up": gap,
+            "comments": _regime_comments(reg, us, gap),
+            "error": reg.get("error") or "",
+            "checked_at": now_dt.strftime("%m/%d %H:%M"),
+            "cached": False,
+        }
+        _regime.update(ts=now_ts, data=out)
+        return dict(out)
 
 
 # ============================================================ 08:40 온도 체크

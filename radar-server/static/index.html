@@ -588,6 +588,31 @@
   .lauto[data-state="wait"] .atx{color:var(--warn, #f59e0b)}
   @keyframes lautoblip{0%,100%{opacity:1; box-shadow:0 0 0 0 rgba(46,230,168,.35)}
     50%{opacity:.5; box-shadow:0 0 0 3px rgba(46,230,168,0)}}
+  /* 📊 오늘 장전 레짐 체크 — 코스닥 MA5 · 간밤 미 증시 · 체크 포인트 */
+  .lreg{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    padding:10px 12px; margin:2px 0 9px}
+  .lreg .lregh{display:flex; align-items:baseline; gap:6px; margin-bottom:5px}
+  .lreg .lregh b{font-size:12.5px; font-weight:900; letter-spacing:-.02em}
+  .lreg .lregh span{margin-left:auto; font-size:9.5px; color:var(--dim);
+    font-family:"JetBrains Mono",ui-monospace,monospace; white-space:nowrap}
+  .lreg .lr-row{display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin:4px 0; font-size:11px}
+  .lreg .lr-lab{font-size:10px; font-weight:800; color:var(--muted); flex:0 0 74px}
+  .lreg .lr-badge{display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:900;
+    padding:2px 7px; border-radius:7px; border:1px solid transparent; white-space:nowrap;
+    font-family:"JetBrains Mono",ui-monospace,monospace}
+  .lreg .lr-badge.on{color:var(--ok); background:rgba(46,230,168,.13); border-color:rgba(46,230,168,.42)}
+  .lreg .lr-badge.off{color:var(--down); background:rgba(59,130,246,.13); border-color:rgba(59,130,246,.42)}
+  .lreg .lr-badge.na{color:var(--muted); background:var(--panel2); border-color:var(--line2)}
+  .lreg .lr-num{font-family:"JetBrains Mono",ui-monospace,monospace; font-size:10px; color:var(--muted)}
+  .lreg .lr-chip{display:inline-flex; align-items:baseline; gap:3px; font-size:10px; font-weight:800;
+    padding:2px 6px; border-radius:6px; border:1px solid var(--line2); color:var(--muted);
+    font-family:"JetBrains Mono",ui-monospace,monospace; white-space:nowrap}
+  .lreg .lr-chip i{font-style:normal; font-size:9px; font-weight:700; color:var(--dim); font-family:inherit}
+  .lreg .lr-chip.up{color:var(--up); border-color:rgba(239,68,68,.45); background:rgba(239,68,68,.10)}
+  .lreg .lr-chip.down{color:var(--down); border-color:rgba(59,130,246,.45); background:rgba(59,130,246,.10)}
+  .lreg .lr-points{margin:5px 0 0; padding:5px 0 0; border-top:1px solid var(--line); font-size:10.5px;
+    color:var(--muted); line-height:1.5}
+  .lreg .lr-points b{color:var(--text); font-weight:800; display:block; font-size:10px; margin-bottom:1px}
   .tcard{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
     padding:11px 12px; margin:0 0 10px}
   .tch{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
@@ -1946,6 +1971,7 @@
     </div>
 
     <div id="lToday">
+      <div class="lreg" id="lreg" hidden></div>
       <div class="lauto" id="lauto" data-state="off" title="이 화면을 보고 있을 때만, 장중(평일 08:00~20:00)에만 3분마다 조용히 새로 불러옵니다">
         <span class="adot"></span>🔄 <b>3분 자동 갱신</b>
         <span class="atx" id="lautotx">화면을 보는 동안만</span>
@@ -7540,7 +7566,7 @@
   /* ================= 👑 대장주 ================= */
   var L = { sub: "today", market: "all", data: null, busy: false, poll: null, timer: null,
             month: "", cal: null, day: "", dd: null, saving: false, busyT: false, at: 0,
-            fuTimer: null };
+            fuTimer: null, reg: null, busyR: false };
 
   function lNowMonth(){
     var d = new Date();
@@ -7995,9 +8021,58 @@
     lAutoLabel();
   }
 
+  /* 📊 오늘 장전 레짐 체크 — 코스닥 5일선(MA5) · 간밤 미 증시 · 오늘 체크 포인트 */
+  var LREG_US = [["sp500", "S&P500"], ["nasdaq", "나스닥"], ["sox", "필라델피아 반도체"]];
+  function lRegPct(v){
+    if (v === null || v === undefined || isNaN(v)) return "-";
+    return (Number(v) > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+  }
+  function lRenderRegime(d){
+    var box = $("lreg");
+    if (!box) return;
+    if (!d || !d.ok || (d.regime_on === null && !d.us)){ box.hidden = true; return; }
+    var h = '<div class="lregh"><b>📊 오늘 장전 레짐 체크</b><span>' + esc(d.checked_at || "") + '</span></div>';
+    if (d.regime_on === true || d.regime_on === false){
+      var on = (d.regime_on === true);
+      h += '<div class="lr-row"><span class="lr-lab">코스닥 5일선</span>';
+      h += '<span class="lr-badge ' + (on ? "on" : "off") + '">' + (on ? "🟢 ON" : "🔴 OFF") +
+           (d.diff_pct === null || d.diff_pct === undefined ? "" : " (" + lRegPct(d.diff_pct) + ")") + '</span>';
+      h += '<span class="lr-num">전일 ' + (d.kosdaq_close == null ? "—" : Number(d.kosdaq_close).toFixed(2)) +
+           ' · MA5 ' + (d.kosdaq_ma5 == null ? "—" : Number(d.kosdaq_ma5).toFixed(2)) +
+           (d.asof ? ' · ' + esc(String(d.asof).slice(5)) : '') + '</span></div>';
+    } else {
+      h += '<div class="lr-row"><span class="lr-lab">코스닥 5일선</span><span class="lr-badge na">확인 실패</span></div>';
+    }
+    var us = d.us || {}, chips = "";
+    LREG_US.forEach(function(p){
+      var x = us[p[0]];
+      if (!x || x.chg === null || x.chg === undefined || isNaN(x.chg)) return;
+      chips += '<span class="lr-chip ' + lCls(x.chg) + '"><i>' + p[1] + '</i>' + lRegPct(x.chg) + '</span>';
+    });
+    if (chips) h += '<div class="lr-row"><span class="lr-lab">간밤 미 증시</span>' + chips + '</div>';
+    if ((d.comments || []).length){
+      h += '<div class="lr-points"><b>오늘 체크 포인트</b>' +
+           d.comments.map(function(c){ return "· " + esc(c); }).join("<br>") + '</div>';
+    }
+    box.innerHTML = h;
+    box.hidden = false;
+  }
+  function lLoadRegime(fresh){
+    if (L.busyR) return;
+    L.busyR = true;
+    api("GET", "leaders/regime" + (fresh ? "?fresh=1" : "")).then(function(d){
+      L.busyR = false;
+      if (!d || !d.ok) return;
+      L.reg = d;
+      lRenderRegime(d);
+    }).catch(function(){ L.busyR = false; });
+  }
+
   function lEnter(){
     if (!L.data){ lLoad(); }
     else lRender();
+    if (L.reg) lRenderRegime(L.reg);
+    lLoadRegime();
     lSetSub(L.sub);
     lStopTimer();
     L.timer = setInterval(lAutoTick, LAUTO_S * 1000);

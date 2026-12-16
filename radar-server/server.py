@@ -2644,6 +2644,21 @@ def api_leaders_morning():
     return jsonify(out), 200
 
 
+@app.get("/api/leaders/regime")
+def api_leaders_regime():
+    """📊 오늘 장전 레짐 체크 — 코스닥 MA5(전일 확정 종가) · 간밤 미 증시 · 체크 포인트.
+
+    30분 메모리 캐시 · 네트워크 실패는 null 폴백(앱이 죽지 않는다). fresh=1 이면 캐시를 건너뛴다.
+    """
+    fresh = (request.args.get("fresh") or "").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        out = leaders.regime_check(fresh=fresh)
+    except Exception as e:                 # noqa: BLE001
+        app.logger.warning("leaders regime 실패: %s", e)
+        return jsonify(ok=False, error=f"레짐을 읽지 못했어요: {str(e)[:160]}"), 200
+    return jsonify(out), 200
+
+
 # =============================================================== 📅 매매 복기
 #  매수·청산 **조건 스냅샷**을 달력·점수판으로 보여 준다(기록은 자동매매 체결 경로에서 남는다).
 @app.get("/api/journal/calendar")

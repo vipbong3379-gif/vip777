@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-17.1"          # 🚀 3번 전략(+215.64%) — 2슬롯 50:50 · 15:25 +2% 종가 익절 · 익일 09:00/09:15
+APP_VERSION = "2026-12-17.3"          # 📊 👑 대장주 장전 레짐 체크(코스닥 MA5 · 간밤 미 증시) · sw v35
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

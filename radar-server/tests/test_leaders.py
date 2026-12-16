@@ -194,6 +194,8 @@ def fresh(tmp=None):
     leaders._info_cache.update(ts=0.0, data={})
     leaders._intraday.clear()
     leaders._morning.update(ts=0.0, data=None)
+    leaders._regime.update(ts=0.0, data=None)
+    leaders.set_regime_fetcher(None)
     leaders._worker.update(thread=None, error="")
     leaders._fu_kick.update(ts=time.time())   # 캘린더 조회가 뒤에서 채우는 스레드를 띄우지 않게
     leaders.set_daily_fetcher(None)
@@ -864,6 +866,152 @@ def test_ui_leaders_filters_and_badges():
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         assert _app_ver(f.read()) >= ("2026-12-15", 10)
     print("  ✓ 화면 — +4%·섹터 컷 안내 · ✨기대감/⚠️소멸 배지 · sw v30 · 2026-12-15.10")
+
+
+def test_ui_leaders_premarket_regime_card():
+    """📊 장전 레짐 체크 — 👑 대장주 탭 맨 위 카드 · 코스닥 MA5 · 간밤 미 증시 · 체크 포인트 · sw v35."""
+    html = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
+    today = html.split('id="lToday"', 1)[1][:500]
+    assert 'id="lreg"' in today, today[:300]
+    assert today.index('id="lreg"') < today.index('id="lauto"') < today.index('id="lsum"'), \
+        "레짐 카드는 탭 맨 위(자동 갱신·요약보다 먼저)"
+    assert "📊 오늘 장전 레짐 체크" in html
+    assert "코스닥 5일선" in html and "간밤 미 증시" in html and "오늘 체크 포인트" in html
+    assert "S&amp;P500" in html or "S&P500" in html
+    assert "필라델피아 반도체" in html
+    assert 'leaders/regime' in html
+    assert "function lRenderRegime(d)" in html and "function lLoadRegime(fresh)" in html
+    enter = html.split("function lEnter()", 1)[1][:400]
+    assert "lLoadRegime()" in enter and "lRenderRegime(L.reg)" in enter, enter
+    assert ".lreg .lr-badge.on" in html and ".lreg .lr-badge.off" in html
+    assert ".lreg .lr-chip.up" in html and ".lreg .lr-chip.down" in html
+    with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
+        sw = f.read()
+    assert _sw_ver(sw) >= 35, sw[:160]
+    print("  ✓ 📊 장전 레짐 체크 카드 — 대장주 맨 위 · 코스닥 5일선 · 간밤 미 증시 · sw v35")
+
+
+# ================================================== 📊 장전 레짐 체크 (MA5 · 미 증시)
+KOSDAQ_ROWS = [
+    {"date": "2026-12-16", "close": 732.52},
+    {"date": "2026-12-10", "close": 733.78},
+    {"date": "2026-12-14", "close": 734.17},
+    {"date": "2026-12-11", "close": 707.88},
+    {"date": "2026-12-15", "close": 740.52},
+]
+US_RAW = {"sp500": {"chg": 1.17, "close": 6974.08, "asof": "2026-12-16"},
+          "nasdaq": {"chg": 1.48, "close": 23448.5, "asof": "2026-12-16"},
+          "sox": {"chg": 5.99, "close": 9369.93, "asof": "2026-12-16"}}
+
+
+def test_parse_regime_payloads():
+    """네이버 지수 JSON → 코스닥 일봉·미국 지수 등락률 (네트워크 없이)."""
+    rows = leaders.parse_kosdaq_daily([
+        {"localTradedAt": "2026-12-16", "closePrice": "732.52"},
+        {"localTradedAt": "2026-12-15", "closePrice": "740.52"},
+        {"localTradedAt": "bad", "closePrice": "1.00"},
+    ])
+    assert rows == [{"date": "2026-12-16", "close": 732.52},
+                    {"date": "2026-12-15", "close": 740.52}], rows
+    us = leaders.parse_us_index({"datas": [{"closePriceRaw": "6,974.08",
+                                             "fluctuationsRatioRaw": "1.17",
+                                             "localTradedAt": "2026-12-16T16:36:38-05:00"}]})
+    assert us == {"chg": 1.17, "close": 6974.08, "asof": "2026-12-16"}, us
+    assert leaders.parse_us_index({}) is None
+    assert leaders.parse_us_index({"datas": []}) is None
+    assert leaders.parse_kosdaq_daily(None) == []
+    print("  ✓ 네이버 지수 JSON 파싱 — 코스닥 일봉 · 미국 지수 등락률")
+
+
+def test_kosdaq_ma5_regime_on_off_boundary():
+    """코스닥 MA5 — >= MA5 ON · < MA5 OFF · 오늘 봉 제외(미래참조 0) · 5일치 미만 실패."""
+    on = leaders.kosdaq_ma5_regime(KOSDAQ_ROWS, today="2026-12-17")
+    assert on["ok"] and on["regime_on"] is True
+    assert on["kosdaq_close"] == 732.52 and on["kosdaq_ma5"] == 729.77
+    assert on["diff_pt"] == 2.75 and on["diff_pct"] == 0.38
+    assert [c["date"] for c in on["closes"]] == [
+        "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16"]
+    assert on["asof"] == "2026-12-16"
+    # 오늘(2026-12-17) 봉이 목록에 끼어도 쓰지 않는다 — 전일 확정 종가만
+    leaky = KOSDAQ_ROWS + [{"date": "2026-12-17", "close": 999.99}]
+    nope = leaders.kosdaq_ma5_regime(leaky, today="2026-12-17")
+    assert nope["kosdaq_close"] == 732.52 and nope["asof"] == "2026-12-16"
+    # 경계값 — 종가 == MA5 이면 ON
+    eq = leaders.kosdaq_ma5_regime([{"date": f"2026-12-1{i}", "close": 100.0}
+                                    for i in range(1, 6)], today="2026-12-17")
+    assert eq["regime_on"] is True and eq["diff_pct"] == 0.0, eq
+    # MA5 아래면 OFF (종가 99 · MA5 99.8)
+    below = [{"date": d, "close": c} for d, c in zip(
+        ("2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16"),
+        (100.0, 100.0, 100.0, 100.0, 99.0))]
+    off = leaders.kosdaq_ma5_regime(below, today="2026-12-17")
+    assert off["ok"] and off["regime_on"] is False
+    assert off["kosdaq_close"] == 99.0 and off["kosdaq_ma5"] == 99.8
+    assert off["diff_pct"] == -0.8, off
+    # 5거래일치가 안 모이면 ok=False · regime_on=None
+    short = leaders.kosdaq_ma5_regime(KOSDAQ_ROWS[:4], today="2026-12-17")
+    assert short["ok"] is False and short["regime_on"] is None and short["error"]
+    print("  ✓ 코스닥 MA5 — ON 732.52 vs 729.77(+0.38%) · 경계 ON · 아래 OFF · 오늘 봉 제외")
+
+
+def test_regime_check_cache_and_fallback():
+    """장전 레짐 — 갭상승 코멘트 · 30분 캐시 · 실패 시 null 폴백 · API 200."""
+    fresh()
+    calls = []
+
+    def good():
+        calls.append(1)
+        return {"kosdaq": KOSDAQ_ROWS, "us": US_RAW}
+
+    leaders.set_regime_fetcher(good)
+    out = leaders.regime_check(fresh=True)
+    assert out["ok"] and out["regime_ok"] and out["regime_on"] is True
+    assert out["kosdaq_close"] == 732.52 and out["kosdaq_ma5"] == 729.77
+    assert out["diff_pct"] == 0.38
+    assert out["us"]["sox"]["chg"] == 5.99 and out["us"]["sp500"]["chg"] == 1.17
+    assert out["gap_up"] is True
+    joined = " | ".join(out["comments"])
+    assert "종가 베팅 MA5 조건 통과" in joined, joined
+    assert "장초 09:00 과열·갭 체크" in joined, joined
+    assert out["cached"] is False
+    again = leaders.regime_check()
+    assert again["cached"] is True and len(calls) == 1, "30분 캐시 — 두 번째는 원천을 다시 부르지 않는다"
+    r = CLIENT.get("/api/leaders/regime")
+    body = r.get_json()
+    assert r.status_code == 200 and body["ok"] and body["regime_on"] is True
+    assert body["kosdaq_ma5"] == 729.77
+    # OFF + 미 증시 약세 → 대기 코멘트, 갭상승 코멘트 없음
+    leaders._regime.update(ts=0.0, data=None)
+    below = [{"date": d, "close": c} for d, c in zip(
+        ("2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16"),
+        (100.0, 100.0, 100.0, 100.0, 99.0))]
+    leaders.set_regime_fetcher(lambda: {"kosdaq": below,
+        "us": {"sp500": {"chg": -0.4}, "nasdaq": {"chg": -0.8}, "sox": {"chg": -1.2}}})
+    off = leaders.regime_check(fresh=True)
+    assert off["regime_on"] is False and off["gap_up"] is False
+    assert any("종가 베팅 MA5 대기 · 3번 전략 집중" in c for c in off["comments"]), off["comments"]
+    assert not any("09:00" in c for c in off["comments"])
+    # 완전 실패 → 예외 없이 null 폴백 · API 200
+    leaders._regime.update(ts=0.0, data=None)
+
+    def boom():
+        raise RuntimeError("network down")
+
+    leaders.set_regime_fetcher(boom)
+    bad = leaders.regime_check(fresh=True)
+    assert bad["ok"] is True and bad["regime_ok"] is False
+    assert bad["regime_on"] is None and bad["kosdaq_close"] is None
+    assert bad["us"] == {"sp500": None, "nasdaq": None, "sox": None}
+    assert bad["gap_up"] is False and bad["comments"]
+    r2 = CLIENT.get("/api/leaders/regime?fresh=1")
+    assert r2.status_code == 200 and r2.get_json()["ok"]
+    # 코스닥만 실패 · 미 증시만 성공 → 부분 폴백
+    leaders._regime.update(ts=0.0, data=None)
+    leaders.set_regime_fetcher(lambda: {"kosdaq": [], "us": {"sox": {"chg": 2.5}}})
+    part = leaders.regime_check(fresh=True)
+    assert part["regime_on"] is None and part["us"]["sox"]["chg"] == 2.5
+    assert part["us"]["sp500"] is None and part["gap_up"] is True
+    print("  ✓ 장전 레짐 — 갭상승 코멘트 · 30분 캐시 · 실패 null 폴백 · API 200")
 
 
 if __name__ == "__main__":
