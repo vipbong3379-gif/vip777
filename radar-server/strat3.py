@@ -29,6 +29,7 @@
 
 1. **Top3 테마 판정** — 시뮬은 그 분까지의 테마 평균 등락 순위(240종목)를 썼고,
    실서버는 감시 풀 200종목의 테마 평균 등락 순위로 매기고 진입 시점에 고정한다(`theme_top3`).
+   순위는 게이트(평균 > 0 · +4% 이상 2개)를 통과한 테마만 대상이다(2026-12-17).
 2. **장중 지수(mkt_rt)** — 시뮬은 240종목 동일가중 지수, 실서버는 **감시 풀 200종목 동일가중**.
 3. **C12B 이벤트** — 시뮬의 `C12B` 재구성과 1:1 같지 않다. 실서버 정본 판정
    (`engine.ultra_flags` + C12 프리셋)을 그대로 쓰고 window_low_ok 만 해제한다.
@@ -67,6 +68,11 @@ HOT_DMA120 = 25.0
 SCORE51_C12 = 22
 SCORE51_AUD = 35
 SCORE51_S1 = None                                # S1 은 상한 없음
+
+# Top3 테마 게이트 — 시뮬 `sec_tag.py` 의 `s_gate` 와 같은 정의(2026-12-17)
+TOP3_AVG_MIN = 0.0                               # 테마 평균 등락률 > 0.0
+TOP3_UP4_PCT = 4.0                               # 당일 등락률 +4.0% 이상
+TOP3_UP4_COUNT = 2                               # 그 종목이 2개 이상
 
 # 청산
 TP_PCT = 7.0
@@ -256,20 +262,40 @@ def mkt_rt(chgs):
 
 
 def theme_top3(pool, theme_of):
-    """당일 Top 3 테마 — (종목코드, 테마, 등락) 목록 → (상위3 테마 집합, 테마별 평균)."""
+    """당일 Top 3 테마 — (종목코드, 종목명, 등락) 목록 → (상위3 테마 집합, 테마별 평균).
+
+    `기타`는 순위에서 빼고, **게이트**를 통과한 테마만 Top 3 후보에 든다(시뮬
+    `sec_tag.py` 의 `s_gate` 와 같은 정의 — 2026-12-17 감사팀장 최종 재검증):
+      · 테마 평균 등락률 `> 0.0`
+      · 당일 등락률 `+4.0%` 이상 종목이 `2`개 이상
+    """
     acc = {}
     for code, name, chg in (pool or []):
         if chg is None:
             continue
+        try:
+            c = float(chg)
+        except (TypeError, ValueError):
+            continue
         th = theme_of(name) or "기타"
         if th == "기타":
             continue
-        a = acc.setdefault(th, [0.0, 0])
-        a[0] += float(chg)
+        a = acc.setdefault(th, [0.0, 0, 0])
+        a[0] += c
         a[1] += 1
+        if c >= TOP3_UP4_PCT:
+            a[2] += 1
     avg = {th: v[0] / v[1] for th, v in acc.items() if v[1]}
-    order = sorted(avg.items(), key=lambda x: -x[1])
+    eligible = [th for th, v in acc.items()
+                if v[1] and theme_gate_pass(avg[th], v[2])]
+    order = sorted(((th, avg[th]) for th in eligible), key=lambda x: -x[1])
     return {th for th, _ in order[:3]}, avg
+
+
+def theme_gate_pass(avg, up4_count):
+    """그날의 Top3 후보 자격 — 테마 평균 > 0.0 AND +4.0% 이상 종목 수 >= 2."""
+    return (avg is not None and float(avg) > TOP3_AVG_MIN
+            and int(up4_count or 0) >= TOP3_UP4_COUNT)
 
 
 # =============================================================== 감사 3종 신호

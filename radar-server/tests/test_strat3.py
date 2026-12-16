@@ -73,15 +73,85 @@ def test_slash_flags_hot():
 
 
 def test_theme_top3_ranks_by_average_change():
-    pool = [("000001", "반도체A", 5.0), ("000002", "반도체B", 3.0),
-            ("000003", "자동차A", 1.0), ("000004", "화장품A", -2.0),
-            ("000005", "기타종목", 9.0)]
+    # 게이트(평균 > 0 · +4% 이상 2종목)를 통과한 테마만 평균 내림차순 Top 3
+    pool = [("000001", "반도체A", 5.0), ("000002", "반도체B", 4.0),      # 4.5 · +4% 2개
+            ("000003", "자동차A", 6.0), ("000004", "자동차B", 5.0),      # 5.5 · +4% 2개
+            ("000005", "화장품A", 4.0), ("000006", "화장품B", 4.5),      # 4.25 · +4% 2개
+            ("000007", "기타종목", 9.0), ("000008", "기타종목B", 8.0)]   # 기타는 제외
     table = {"반도체A": "반도체", "반도체B": "반도체", "자동차A": "자동차",
-             "화장품A": "화장품", "기타종목": "기타"}
+             "자동차B": "자동차", "화장품A": "화장품", "화장품B": "화장품",
+             "기타종목": "기타", "기타종목B": "기타"}
     top3, avg = strat3.theme_top3(pool, lambda nm: table.get(nm, "기타"))
-    assert "반도체" in top3 and "자동차" in top3 and "화장품" in top3
+    assert top3 == {"반도체", "자동차", "화장품"}
     assert "기타" not in top3
-    assert avg["반도체"] == 4.0
+    assert avg["반도체"] == 4.5
+
+
+def _theme_fn(table):
+    return lambda nm: table.get(nm, "기타")
+
+
+def test_theme_top3_gate_requires_positive_avg_and_two_up4():
+    """2026-12-17 보완 — 시뮬 `sec_tag.py` s_gate: 평균 > 0 AND +4% 이상 >= 2."""
+    pool = [
+        ("A1", "A1", 4.0), ("A2", "A2", 4.0),                       # 평균 4.0 · +4% 2개 → 통과
+        ("B1", "B1", 4.5), ("B2", "B2", 0.4),                       # 평균 2.45 · +4% 1개 → 탈락(thin)
+        ("C1", "C1", 4.0), ("C2", "C2", 4.0), ("C3", "C3", -14.0),  # 평균 -2.0 · +4% 2개 → 탈락(minus)
+    ]
+    table = {"A1": "통과", "A2": "통과", "B1": "후보1", "B2": "후보1",
+             "C1": "음수", "C2": "음수", "C3": "음수"}
+    top3, avg = strat3.theme_top3(pool, _theme_fn(table))
+    assert top3 == {"통과"}
+    assert "후보1" not in top3 and "음수" not in top3
+    assert avg["후보1"] == 2.45 and avg["음수"] == -2.0
+    # 게이트 함수 직접 — 경계값
+    assert strat3.theme_gate_pass(0.01, 2) is True
+    assert strat3.theme_gate_pass(0.0, 2) is False          # 평균 == 0.0 은 탈락
+    assert strat3.theme_gate_pass(-1.0, 5) is False
+    assert strat3.theme_gate_pass(5.0, 1) is False          # +4% 1개는 탈락
+    assert strat3.theme_gate_pass(5.0, 2) is True
+
+
+def test_theme_top3_gate_boundary_and_top3_cap():
+    # 평균 정확히 0.0(+4·+4·-8) → 탈락
+    zero = [("Z1", "Z1", 4.0), ("Z2", "Z2", 4.0), ("Z3", "Z3", -8.0)]
+    top3, avg = strat3.theme_top3(zero, _theme_fn({n: "영" for n in ("Z1", "Z2", "Z3")}))
+    assert avg["영"] == 0.0 and "영" not in top3
+    # +4.0% 딱 걸친 종목도 센다 — 통과 테마 4개면 평균 높은 순 3개만
+    pool, table = [], {}
+    for i, ch in enumerate([10.0, 8.0, 6.0, 4.0]):
+        for s in ("a", "b"):
+            pool.append((f"T{i}{s}", f"T{i}{s}", ch))
+            table[f"T{i}{s}"] = f"테마{i}"
+    top3, _ = strat3.theme_top3(pool, _theme_fn(table))
+    assert top3 == {"테마0", "테마1", "테마2"}
+    assert "테마3" not in top3
+
+
+def test_leaders_misclassified_themes_fixed():
+    """감사팀장 지적(2026-12-17) — 업종명 때문에 새던 13종목을 이름 사전으로 바로잡음."""
+    import leaders  # noqa: PLC0415
+    want = {
+        "테스": "반도체/HBM", "GST": "반도체/HBM", "코세스": "반도체/HBM",
+        "기가비스": "반도체/HBM", "필옵틱스": "반도체/HBM", "펨트론": "반도체/HBM",
+        "태성": "반도체/HBM", "ISC": "반도체/HBM",
+        "에이피알": "화장품/미용", "마녀공장": "화장품/미용", "달바글로벌": "화장품/미용",
+        "젬백스": "바이오/제약", "명신산업": "자동차/부품",
+    }
+    # 예전 오분류를 만들던 업종명(기계·화학·유통·조선)을 줘도 이름 사전이 먼저다
+    for wrong_ind in ("", "기계", "화학", "유통", "조선"):
+        for nm, th in want.items():
+            assert leaders.theme_of(nm, wrong_ind) == th, (nm, wrong_ind)
+    # 이름 사전 중복 없음 — 한 종목은 한 테마에만
+    for theme, names in leaders.THEME_STOCKS.items():
+        for nm in want:
+            if nm in names:
+                assert theme == want[nm], (nm, theme)
+    # strat3 게이트와 연결 — 테스·펨트론(+4% 이상 2종목)이 반도체/HBM Top3 로 들어온다
+    pool = [("095610", "테스", 5.0), ("168360", "펨트론", 4.0),
+            ("000001", "가짜건설A", 3.0), ("000002", "가짜건설B", 2.0)]
+    top3, _ = strat3.theme_top3(pool, leaders.theme_of)
+    assert "반도체/HBM" in top3
 
 
 def test_mkt_rt_is_equal_weight_mean():
