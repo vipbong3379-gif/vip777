@@ -432,6 +432,44 @@ def pick(res_hits, score51):
     return sorted(res_hits, key=key)
 
 
+SMALL_GOLDEN_PENALTY = 5
+SMALL_PAIR_MAP = {
+    "5_3":   (3,  18, 55),
+    "10_5":  (5,  22, 66),
+    "15_10": (10, 16, 49),
+    "30_15": (15, 22, 66),
+    "60_30": (30, 22, 66),
+}
+SMALL_PAIR_DEFAULT = (5, 22, 66)
+
+
+def small_golden_11_33(bars, pair, code=""):
+    """작은 분봉 직전 완성봉 기준 8가중 11선 > 33선(정배열=True) 판정.
+
+    `bars` 는 `ws_feed.barset(..., completed_only=True)` 에서 온 완성봉 목록이다.
+    """
+    tf, p11, p33 = SMALL_PAIR_MAP.get(str(pair or ""), SMALL_PAIR_DEFAULT)
+    rows = (bars or {}).get(tf) or []
+    if len(rows) < p33:
+        return False
+    w = wm(code or f"sg_{tf}", tf, rows)
+    i = w.n - 1
+    v11, v33 = w.ma(p11, i), w.ma(p33, i)
+    if v11 is None or v33 is None:
+        return False
+    return bool(v11 > v33)
+
+
+def cand_sort_key(score51, small_golden=False, chg=0.0, code=""):
+    """동시 후보 우선순위 키.
+
+    보정 점수(역배열 0 / 정배열 +5) → 동점 시 역배열(0) 우선 → 등락 낮은 순 → 코드 순.
+    """
+    sc = int(score51) if isinstance(score51, (int, float)) else 999
+    pen = SMALL_GOLDEN_PENALTY if small_golden else 0
+    return (sc + pen, 1 if small_golden else 0, float(chg or 0.0), str(code or ""))
+
+
 def score_ok(sleeve, score51):
     """축별 51점 상한 — S1 은 상한 없음."""
     lim = SCORE_LIMIT.get(sleeve)

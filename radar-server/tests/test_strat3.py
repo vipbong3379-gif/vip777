@@ -266,3 +266,22 @@ def test_pick_sorts_by_score_then_chg():
     assert strat3.pick(hits, 10)[0]["code"] == "000002"
     # 점수를 모르면 맨 뒤로 밀린다
     assert strat3.pick(hits, None) == hits or strat3.pick(hits, None)[0] in hits
+
+
+def test_cand_sort_key_prefers_reverse_on_tie():
+    # 역배열 10점(10) vs 정배열 5점(5+5=10) 동점 → 역배열이 먼저, 단 정배열 4점(4+5=9)은 역배열 10점을 이긴다
+    cands = [
+        (5, True, 0.5, "000001"),    # 정배열 5점 → 보정 10
+        (10, False, 1.0, "000002"),  # 역배열 10점 → 보정 10 (동점 시 우선!)
+        (4, True, 0.5, "000003"),    # 정배열 4점 → 보정 9 (가장 신선 → 1등)
+    ]
+    ordered = sorted(cands, key=lambda x: strat3.cand_sort_key(*x))
+    assert [x[3] for x in ordered] == ["000003", "000002", "000001"]
+
+
+def test_small_golden_11_33_detects_up_vs_down():
+    up5 = bars(120, 5, start=100.0, step=0.2)
+    dn5 = bars(120, 5, start=100.0, step=-0.2)
+    assert strat3.small_golden_11_33({5: up5}, "10_5", "SG1") is True
+    assert strat3.small_golden_11_33({5: dn5}, "10_5", "SG2") is False
+    assert strat3.small_golden_11_33({5: up5[:30]}, "10_5", "SG3") is False

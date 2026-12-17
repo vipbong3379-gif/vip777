@@ -2541,6 +2541,7 @@ def v3_evaluate(code, now=None, want_c12=True):
            "mkt_rt": v3_mkt_rt(),
            "hot": strat3.slash_flags(daily),
            "rev_daily": strat3.daily_rev_mid(daily),
+           "bars": bars,
            "in_pool": True}
     on = {"s1": bool(s.get("v3_s1", True)),
           "audit": bool(s.get("v3_audit", True)),
@@ -3971,11 +3972,14 @@ def _v3_buy_scan(now=None):
                 _log("skip", code=code, name=name, why=f"🚀 3번 · C12 51종 {int(sc)}점 > {strat3.SCORE51_C12}점 — 당일 포기")
                 _scan_feed_add(code, name, "skip", f"🚀 C12 51종 {int(sc)}점 · 당일 포기")
             continue
-        cands.append((sc, code, res, j, usable))
-    # 51점 낮은 순 → 코드 순 (동시 후보 우선순위)
-    cands.sort(key=lambda x: (x[0] if isinstance(x[0], (int, float)) else 999, x[1]))
+        order_pref = {strat3.SLEEVE_C12: 0, strat3.SLEEVE_S1: 1}
+        usable_sorted = sorted(usable, key=lambda h: (order_pref.get(h["sleeve"], 2), h.get("n") or 0))
+        sg = strat3.small_golden_11_33(ctx.get("bars"), usable_sorted[0].get("pair"), code)
+        cands.append((sc, sg, ctx.get("chg") or 0.0, code, res, j, usable_sorted))
+    # 작은 분봉 11≤33(역배열) -5점 우대(동점 시 역배열 우선) → 등락률 → 코드 순
+    cands.sort(key=lambda x: strat3.cand_sort_key(x[0], x[1], x[2], x[3]))
     acts = []
-    for sc, code, res, j, usable in cands:
+    for sc, _sg, _chg, code, res, j, usable in cands:
         if _v3_open_slots(s) <= 0:
             break
         act = _v3_try_buy(code, now, res, j, usable, sc)
