@@ -1041,6 +1041,12 @@
     color:#ffd166}
   .posrow .nm small.s555.shallow{color:#9fb3c8}
   .posrow .nm small.s555.deep{color:#7ef0c0}
+  /* 🚀 3번 전략 슬롯 배지 — 어느 축(S1 5짝 · 짝선 C12+ · 감사)으로 샀는지 */
+  .posrow .nm small.s3{display:block; margin-top:3px; font-size:9.5px; font-weight:800;
+    font-family:"JetBrains Mono",ui-monospace,monospace; white-space:normal; line-height:1.35;
+    color:#c4b5fd}
+  /* 👑 Top3 테마 — +7% 익절 해제(아침까지 홀딩) */
+  .posrow .nm small.roll.t3{color:#ffd166}
   /* 🛡️ 51종 과열 차단 — 보유·체결 점수 배지(예: 🛡️ 18점) */
   .posrow .nm small.s51{display:block; margin-top:3px; font-size:9.5px; font-weight:800;
     font-family:"JetBrains Mono",ui-monospace,monospace; color:#8ecbff}
@@ -2487,10 +2493,27 @@
            (small ? ' style="font-size:9px"' : '') + '>' +
            (rev ? "🧱 장기5 역" : (st.long5 === "fwd" ? "🧱 장기5 정" : "🧱 장기5 혼")) + '</span>';
   }
+  /* 🚀 3번 전략 — 화면·설정이 3번 전략 기준인가(서버 settings.strategy) */
+  function v3Mode(s){
+    s = s || (((typeof T !== "undefined" && T.data) || {}).settings) || {};
+    return String(s.strategy || "") === "v3";
+  }
+  /* 🚀 3번 전략 슬롯 배지 — 555 차등 배지 자리에 ‘어느 축으로 샀는지’(S1 5짝 · 짝선 C12+ · 감사).
+     서버(trader._pos_view)가 sleeve · sleeve_label · top3 를 남긴다. */
+  function sV3Badge(p){
+    if (!p) return "";
+    var lab = String(p.sleeve_label || "") || String(p.sleeve || "");
+    if (!lab) return "";
+    var tip = "🚀 3번 전략 — " + lab + " 축으로 산 종목";
+    if (p.top3) tip += " · 👑 당일 Top3 테마(+7% 익절 해제)";
+    return '<small class="s3" title="' + esc(tip) + '">🚀 ' + esc(lab) + '</small>';
+  }
   /* ⚖️ 555 깊이 차등 사이징 — 보유·체결에 적용된 배율과 직하위 555선 거리(%)
      서버(trader._new_pos)가 dist555 · size_mult · size_label 을 남긴다. */
   function s555Badge(p){
     if (!p) return "";
+    /* 🚀 3번 전략은 555 깊이 차등 사이징을 쓰지 않는다 — `⚖️ 1.0x · 555선 봉부족` 은 구 C12 유물 */
+    if (p.v3 || v3Mode()) return sV3Badge(p);
     var d = p.dist555;
     var hasD = !(d === null || d === undefined || d === "" || isNaN(Number(d)));
     var lab = String(p.size_label || "");
@@ -5996,6 +6019,12 @@
     box.scrollTop = keep;
   }
 
+  /* ⏸️ 일시정지 안내의 청산 표현 — 3번 전략은 19:50 장마감 정리가 아니라 15:25 종가 익절·익일 09:00 청산 */
+  function tExitWord(s){
+    s = s || (((T.data || {}).settings) || {});
+    return String(s.strategy || "") === "v3" ? "종가·익일" : String(s.eod_exit || "19:50");
+  }
+
   function tRender(){
     var d = T.data; if (!d) return;
     var s = d.settings, live = d.mode === "live";
@@ -6013,13 +6042,15 @@
     sw.setAttribute("aria-label", d.enabled ? "자동매매 끄기" : "자동매매 켜기");
     var sub;
     if (d.enabled && paused){
+      /* 🚀 3번 전략은 19:50 장마감 정리가 없다 — 종가 익절·익일 09:00 청산 */
       sub = "⏸️ 신규 매수만 정지 — 보유 " + num(d.count) + "종목 손절·🎯 익절·" +
-            s.eod_exit + " 청산은 계속 감시 중";
+            tExitWord(s) + " 청산은 계속 감시 중";
       sub += (live ? " · 💰 실전" : " · 🧪 가상");
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
     } else if (d.enabled && String(s.strategy || "") === "v3"){
       sub = (live ? "💰 실전 · " : "🧪 가상 · ") + "3번 전략 · 정규장 09:00~15:18 매수 · 손절 " +
-            (Number(s.v3_sl_pct) || -6) + "% · +" + (Number(s.v3_tp_pct) || 7) + "% 익절 · 익일 09:00 청산";
+            (Number(s.v3_sl_pct) || -6) + "% · +" + (Number(s.v3_tp_pct) || 7) + "% 익절 · 15:25 +" +
+            (Number(s.v3_eod_tp_pct) || 2) + "% 종가익절 · 익일 09:00 청산";
       if (s.v3_s1 === false) sub += " · S1 OFF";
       if (s.v3_audit === false) sub += " · 감사 OFF";
       if (live && d.pin_configured) sub += " · 🔐 PIN 잠금";
@@ -6060,8 +6091,8 @@
                             : "⏸️ 신규 매수만 정지 (보유 감시 중)";
     $("tresumepinrow").hidden = !(paused && live);
     $("tpausehint").textContent = paused
-      ? "지금은 새 종목을 사지 않고, 남은 종목의 손절·🎯 익절·" + s.eod_exit + " 청산만 감시 중이에요."
-      : "켜면 새 종목은 안 사고, 보유 종목 손절·🎯 익절·" + s.eod_exit + " 청산만 계속 감시해요.";
+      ? "지금은 새 종목을 사지 않고, 남은 종목의 손절·🎯 익절·" + tExitWord(s) + " 청산만 감시 중이에요."
+      : "켜면 새 종목은 안 사고, 보유 종목 손절 · 🎯 익절 · " + tExitWord(s) + " 청산만 계속 감시해요.";
     if (!paused){ $("tresumepin").value = ""; tPauseErr(""); }
 
     var mb = $("tmodes").querySelectorAll("button[data-mode]");
@@ -6136,7 +6167,22 @@
       box.innerHTML = ps.map(function(p){
         var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
         var roll = "";
-        if ((p.exit_mode || "fixed") === "rolling"){
+        if (p.v3 || v3Mode()){
+          /* 🚀 3번 전략 청산 규칙(strat3.py · trader._v3_exit_check)을 그대로 적는다.
+             👑 Top3 테마는 +7% 익절·15:25 +2% 종가익절이 풀리고 -6% 손절만 남긴다(아침까지 홀딩). */
+          var s3 = ((T.data || {}).settings) || {};
+          var tp3 = Math.round((Number(s3.v3_tp_pct) || Number(p.fixed_tp_pct) || 7) * 10) / 10;
+          var sl3 = Math.round((Number(s3.v3_sl_pct) || -6) * 10) / 10;
+          var eod3 = Math.round((Number(s3.v3_eod_tp_pct) || 2) * 10) / 10;
+          var pk3 = p.peak_pct >= 1 ? ' (고점 ' + sign(p.peak_pct) + '%)' : '';
+          if (p.top3 && s3.v3_top3_tp_off !== false){
+            roll = '<small class="roll t3">👑 Top3 테마 · 익절 해제 (' + sign(sl3, 1) +
+                   '% 손절 유지 · 익일 청산)' + pk3 + '</small>';
+          } else {
+            roll = '<small class="roll">' + (p.top3 ? '👑 Top3(익절 해제 OFF) · ' : '') +
+                   '🎯 +' + tp3 + '% 익절 · 15:25 +' + eod3 + '%↑ 종가익절 · 익일 청산' + pk3 + '</small>';
+          }
+        } else if ((p.exit_mode || "fixed") === "rolling"){
           if (p.rolling_active)
             roll = '<small class="roll">📈 롤링 활성(고점 ' + sign(p.peak_pct) + '% → 청산선 ' +
                    sign(p.rolling_line) + '%)</small>';
@@ -6170,6 +6216,7 @@
   /* ⚖️ 매수 기록의 555 깊이 칩 — 문구(why)가 좁은 화면에서 잘려도 배율은 보이게 */
   function logS555(e){
     if (!e || e.side !== "buy") return "";
+    if (e.v3) return "";          /* 🚀 3번 전략은 555 차등 없음 — `⚖️1.0x` 칩도 남기지 않는다 */
     var lab = String(e.size_label || "");
     var d = e.dist555;
     var hasD = !(d === null || d === undefined || d === "" || isNaN(Number(d)));

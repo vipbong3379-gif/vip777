@@ -193,11 +193,25 @@ curl -fsSL -H 'Cache-Control: no-cache' "https://raw.githubusercontent.com/vipbo
   그 뒤에 직접 바꾼 자본금은 유지·적용되고, 프리셋 배지는 **🚀 3번 전략 · 값 직접 조정** 으로 표시된다(`preset_name` 은 `""`).
 - 서버 검증 범위: `V3_MIN_CAPITAL` **50만원 → 10만원** · `V3_MAX_CAPITAL` 1억원 그대로 · `v3_slots` 클램프 1~4 유지
   (화면은 2 고정으로 저장). 슬롯 금액 = `v3_capital ÷ v3_slots` (`trader.v3_slot_krw`), 10만원이면 슬롯 5만원부터 매수 판정.
-- `static/sw.js` 캐시 **`radar-shell-v37`** (`APP_VERSION = 2026-12-17.5`). 검사: `tests/test_ui_clean_a.py`
+- `static/sw.js` 캐시 **`radar-shell-v37`** (`APP_VERSION = 2026-12-17.5` — 이후 v38 · 2026-12-17.6). 검사: `tests/test_ui_clean_a.py`
   `test_v3_capital_direct_input_and_slot_autocalc`·`test_sw_cache_v37`, `tests/test_strat3_trader.py`
   `test_v3_capital_small_test_range_and_half_slot`·`test_v3_capital_custom_sticks_until_preset_resets`·
   `test_api_trader_config_saves_capital_and_slot_500k`(Flask `test_client` 로 `v3_capital=1,000,000` 저장 → 슬롯 500,000 확인).
   390px 브라우저 실동작 확인 스크린샷 `screens/v3cap/` (`screens/v3cap_check.py`).
+
+### 🛠️ 보유 카드 표시 — Top3 익절해제 · 구 C12 배지 숨김 (2026-12-17.6 · sw v38)
+
+실전 보유 화면과 영웅문 실계좌를 대조한 김규봉님 피드백으로 보유 현황 카드를 3번 전략 기준으로 고쳤습니다.
+
+| 보유 종목 | 예전 표시(구 C12 유물) | 지금 표시 |
+|---|---|---|
+| 👑 Top3 (`p.top3`) | `⚖️ 1.0x · 555선 봉부족` + `🎯 +7% 닿으면 전량 익절` | `🚀 S1 5짝`(산 축) + **`👑 Top3 테마 · 익절 해제 (-6.0% 손절 유지 · 익일 청산)`** |
+| 비Top3 | 같음 | `🚀 짝선 C12+` + **`🎯 +7% 익절 · 15:25 +2%↑ 종가익절 · 익일 청산`** (+ 고점 %) |
+
+- 3번 전략(`p.v3` 또는 `settings.strategy == "v3"`)이면 **555 깊이 차등 배지·매수 기록의 `⚖️1.0x` 칩을 그리지 않는다** — 대신 `sleeve_label`(`S1 5짝` · `짝선 C12+` · `감사 …`) 을 `sV3Badge()` 로 보여 준다(`s555Badge` 자리).
+- `v3_top3_tp_off` 를 끄면 Top3 도 `👑 Top3(익절 해제 OFF) · 🎯 +7% …` 로 돌아온다(서버 규칙 그대로).
+- ⏸️ **매수 일시정지 안내**의 `19:50 청산` → **`종가·익일 청산`**(`tExitWord()`, 가동 상태 줄 포함). 구 C12 세팅 화면의 19:50 문구는 `v3hide` 로 그대로 접혀 있다.
+- 검사: `tests/test_ui_clean_a.py` `test_holding_card_v3_top3_exit_and_slot_badge`·`test_pause_hint_uses_close_and_next_day_exit`·`test_sw_cache_v38`. 390px 실브라우저 `screens/pos-top3/` (`screens/pos_top3_check.py`, 콘솔 에러 0 · top3 true/false + `v3_top3_tp_off=False` 세 경우).
 
 ## 🛡️ 51종 과열 차단 — 5분봉 점수 ≤ 22점 (2026-12-16 추가 · 2026-12-16.2 당일 포기)
 

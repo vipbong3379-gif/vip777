@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-17.5"          # ✏️ 총 운용 자본금 직접 입력 · 슬롯당 금액 ÷ 2 자동계산 · sw v37
+APP_VERSION = "2026-12-17.6"          # 🛠️ 보유 카드 Top3 익절해제 · 구 C12 555 배지 숨김 · 19:50 청산 문구 · sw v38
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

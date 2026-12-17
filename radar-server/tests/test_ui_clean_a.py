@@ -145,17 +145,17 @@ def test_safe_panel_hides_legacy_c12_controls():
     print("  ✓ 안전 설정 — 구 C12 규칙(오버나잇·바닥지지·555·롤링·시간대·상한) 내림 · 3번 전략 항목만 유지")
 
 
-def test_sw_cache_v37():
-    """총 운용 자본금 입력칸 추가로 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v36` → v37)."""
+def test_sw_cache_v38():
+    """보유 카드 문구 수정으로 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v37` → v38)."""
     import re
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
     m = re.search(r"radar-shell-v(\d+)", sw)
-    assert m and int(m.group(1)) >= 37, sw[:160]
+    assert m and int(m.group(1)) >= 38, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
-    assert 'APP_VERSION = "2026-12-17.5"' in mon
-    print("  ✓ sw.js — radar-shell-v37 · APP_VERSION 2026-12-17.5")
+    assert 'APP_VERSION = "2026-12-17.6"' in mon
+    print("  ✓ sw.js — radar-shell-v38 · APP_VERSION 2026-12-17.6")
 
 
 def test_v3_capital_direct_input_and_slot_autocalc():
@@ -197,11 +197,46 @@ def test_outer_screen_hides_rule_text():
     print("  ✓ 바깥 화면 — 일반 문구만 · 실시간 상태는 유지")
 
 
+def test_holding_card_v3_top3_exit_and_slot_badge():
+    """2026-12-17 — 보유 카드: 3번 전략이면 555 배지 대신 슬롯 축(S1 5짝 · 짝선 C12+) · 👑 Top3 는 익절 해제.
+
+    김규봉님 지적(실전 보유 화면 vs 영웅문): 코미코(S1 · 👑Top3)인데도 `🎯 +7% 닿으면 전량 익절` 과
+    `⚖️ 1.0x · 555선 봉부족`(구 C12 유물)이 그대로 떠 있었다.
+    """
+    html = _html()
+    pos = _seg(html, "function tRenderPos(){", "function logS555")
+    # ① 555 배지 자리에 슬롯 축 — 3번 전략은 555 깊이 차등을 쓰지 않는다
+    assert "function v3Mode(s)" in html and "function sV3Badge(p)" in html
+    assert "if (p.v3 || v3Mode()) return sV3Badge(p);" in html
+    # ② 👑 Top3 는 익절 해제(손절 -6%만 유지 · 익일 청산)
+    assert "👑 Top3 테마 · 익절 해제 (" in pos and "% 손절 유지 · 익일 청산)" in pos
+    # ③ 비 Top3 는 +7% 익절 · 15:25 +2%↑ 종가익절 · 익일 청산
+    assert "🎯 +' + tp3 + '% 익절 · 15:25 +' + eod3 + '%↑ 종가익절 · 익일 청산'" in pos
+    # 구 C12 문구는 3번 전략 분기 밖(예전 세팅)에만 남는다
+    assert "% 닿으면 전량 익절" in pos
+    print("  ✓ 보유 카드 — 3번 전략 슬롯 배지 · 👑 Top3 익절 해제 · 15:25 종가익절 표시")
+
+
+def test_pause_hint_uses_close_and_next_day_exit():
+    """2026-12-17 — 매수 일시정지 문구의 구 `19:50 청산` 을 3번 전략에서 `종가·익일 청산` 으로."""
+    html = _html()
+    assert "function tExitWord(s)" in html
+    assert 'return String(s.strategy || "") === "v3" ? "종가·익일"' in html
+    pause = _seg(html, '$("tpausehint").textContent', "if (!paused)")
+    assert "tExitWord(s)" in pause and "s.eod_exit" not in pause, pause
+    # 가동 상태 줄의 일시정지 문구도 같은 표현을 쓴다
+    sub = _seg(html, 'sub = "⏸️ 신규 매수만 정지 — 보유 "', 'sub += (live ? " · 💰 실전"')
+    assert "tExitWord(s)" in sub and "s.eod_exit" not in sub, sub
+    print("  ✓ 일시정지 안내 — 19:50 청산 → 종가·익일 청산(3번 전략)")
+
+
 if __name__ == "__main__":
     for fn in (test_tfbar_only_live_pairs, test_scanmode_is_live_pool_only,
                test_filters_are_clean, test_backtest_modes_clean,
                test_trader_preset_only_v3, test_safe_panel_hides_legacy_c12_controls,
-               test_sw_cache_v37, test_v3_capital_direct_input_and_slot_autocalc,
+               test_sw_cache_v38, test_v3_capital_direct_input_and_slot_autocalc,
+               test_holding_card_v3_top3_exit_and_slot_badge,
+               test_pause_hint_uses_close_and_next_day_exit,
                test_outer_screen_hides_rule_text):
         fn()
     print("\n✅ 화면 A안 대청소 테스트 전부 통과")
