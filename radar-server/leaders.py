@@ -1066,6 +1066,7 @@ def today(market="all", fresh=False, wait=False):
         out["updating"] = _worker_alive()
         out["cached_age_s"] = int(time.time() - _cache["ts"])
         out.pop("_pool", None)
+        _sync_saved_today(cached)
         return out
     return {"ok": True, "pending": True, "market": market,
             "error": _worker.get("error") or "",
@@ -1073,10 +1074,34 @@ def today(market="all", fresh=False, wait=False):
 
 
 # ================================================================ 월별 기록
+def _sync_saved_today(data):
+    """오늘 날짜가 이미 월별 JSON 에 저장돼 있으면 최신 실시간 순위·거래대금으로 동기화한다."""
+    day = (data or {}).get("date")
+    if not day or day != _today_str():
+        return
+    with _month_lock:
+        doc = _read_month(day[:7])
+        prev_rec = (doc.get("days") or {}).get(day)
+        if not prev_rec:
+            return
+        # 이미 같은 순위·거래대금이면 디스크 쓰기 생략
+        cur_sig = [(t.get("name"), t.get("rank"), t.get("value")) for t in (data.get("themes") or [])[:5]]
+        old_sig = [(t.get("name"), t.get("rank"), t.get("value")) for t in sorted(
+            prev_rec.get("themes") or [], key=lambda x: int(x.get("rank") or 999))[:5]]
+        if cur_sig == old_sig:
+            return
+        doc["days"][day] = _day_record(
+            data, by=prev_rec.get("saved_by") or "auto",
+            morning=prev_rec.get("morning"))
+        _write_month(day[:7], doc)
+
+
 def _day_record(data, by="manual", morning=None):
     themes = []
-    for t in data.get("themes") or []:
-        row = {k: v for k, v in t.items() if k not in ("tier",)}
+    ordered = sorted(data.get("themes") or [], key=lambda x: int(x.get("rank") or 999))
+    for i, t in enumerate(ordered, 1):
+        row = dict(t)
+        row["rank"] = int(row.get("rank") or i)
         row["leaders"] = [dict(l, followup=dict(l.get("followup") or _fu_blank()))
                           for l in (t.get("leaders") or [])]
         themes.append(row)
@@ -1461,12 +1486,13 @@ def calendar(month=None, day=None):
     reg = _colors()
     days, theme_set = {}, set()
     for key, rec in (doc.get("days") or {}).items():
-        themes = rec.get("themes") or []
-        top2 = [{"name": t.get("name"),
+        themes = sorted(rec.get("themes") or [], key=lambda t: int(t.get("rank") or 999))
+        top2 = [{"rank": t.get("rank") or (i + 1),
+                 "name": t.get("name"),
                  "value": t.get("value") or 0,
                  "count": t.get("count") or 0,
                  "color": theme_color(t.get("name"), reg)}
-                for t in themes[:2]]
+                for i, t in enumerate(themes[:2])]
         for t in themes:
             if t.get("name"):
                 theme_set.add(t["name"])
@@ -1510,7 +1536,7 @@ def day_detail(day):
     if not rec:
         return {"ok": False, "day": day, "error": "저장된 기록이 없어요"}
     reg = _colors()
-    themes = rec.get("themes") or []
+    themes = sorted(rec.get("themes") or [], key=lambda t: int(t.get("rank") or 999))
     for t in themes:
         t["color"] = theme_color(t.get("name"), reg)
         t["fu"] = theme_followup(t)        # 1~3등주 평균 D+1·D+2·D+3

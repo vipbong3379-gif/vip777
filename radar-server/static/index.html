@@ -8045,7 +8045,9 @@
       h += '<div class="cell' + (e ? " has" : "") + (key === d.today ? " today" : "") +
            (L.day === key ? " sel" : "") + '" data-day="' + (e ? key : "") + '">';
       h += '<div class="d">' + dd + '</div>';
-      if (e) (e.themes || []).slice(0, 2).forEach(function(t){
+      if (e) (e.themes || []).slice().sort(function(a, b){
+        return (a.rank || 999) - (b.rank || 999);
+      }).slice(0, 2).forEach(function(t){
         h += '<span class="bd" style="background:' + esc(t.color || "#8ea3bd") + '" title="' +
              esc(t.name + " " + lTv(t.value)) + '"><b>' + esc(lShort(t.name)) + '</b>' + lTv(t.value) + '</span>';
       });
