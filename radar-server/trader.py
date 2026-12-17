@@ -209,7 +209,7 @@ BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
              "use_pc1", "use_team_rev", "use_team_h_rev")
 # 🚀 3번 전략 — 전략 이름·슬롯·금액
 STRATEGIES = ("c12", "v3")
-V3_MIN_CAPITAL, V3_MAX_CAPITAL = 500000, 100000000
+V3_MIN_CAPITAL, V3_MAX_CAPITAL = 100000, 100000000   # 소액 테스트 허용 — 10만원~1억원(2026-12-17)
 # 🚀 C12 업그레이드(2+3+4) 스위치 — 값이 바뀌면 엔진의 PC 가중치도 같이 바뀌어야 한다
 C12_PLUS_KEYS = ("use_pc1", "use_team_rev", "use_team_h_rev")
 # `trail_*` ↔ `rolling_*` 별칭 — 저장·조회 어느 이름으로 와도 같은 값을 본다

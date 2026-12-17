@@ -284,3 +284,57 @@ def test_v3_status_reports_slots_and_top3():
     st = trader.v3_status()
     assert st["on"] is True and st["slots"] == 2 and st["slot_krw"] == 1250000
     assert st["free_slots"] == 2 and st["eod_tp"] == 2.0
+
+
+def test_v3_capital_small_test_range_and_half_slot():
+    """✏️ 총 운용 자본금 직접 입력 — 소액 테스트를 위해 10만원부터 허용 · 슬롯은 ÷ 2."""
+    T.fresh()
+    trader.apply_preset("v3")
+    trader.update_settings({"v3_capital": 100000})
+    s = trader.settings()
+    assert int(s["v3_capital"]) == 100000
+    assert trader.v3_slot_krw(s) == 50000
+    # 범위 밖은 서버가 접는다 — 10만원 아래 → 10만원 · 1억 초과 → 1억
+    trader.update_settings({"v3_capital": 12345})
+    assert int(trader.settings()["v3_capital"]) == 100000
+    trader.update_settings({"v3_capital": 200000000})
+    assert int(trader.settings()["v3_capital"]) == 100000000
+
+
+def test_v3_capital_custom_sticks_until_preset_resets():
+    """직접 바꾼 자본금은 유지·적용되고, 🚀 3번 전략 세팅을 다시 누르면 250만원으로 초기화."""
+    T.fresh()
+    trader.apply_preset("v3")
+    trader.update_settings({"v3_capital": 1000000, "v3_slots": 2})
+    s = trader.settings()
+    assert s["strategy"] == "v3"
+    assert int(s["v3_capital"]) == 1000000 and int(s["v3_slots"]) == 2
+    assert trader.v3_slot_krw(s) == 500000
+    assert trader.v3_status(s)["slot_krw"] == 500000
+    assert trader.preset_name(s) == ""          # 프리셋 값(250만)과 달라 '값 직접 조정' 상태
+    # 다시 🚀 3번 전략 세팅 → 기본 250만원 · 슬롯 125만원으로 초기화
+    trader.apply_preset("v3")
+    assert int(trader.settings()["v3_capital"]) == 2500000
+    assert trader.v3_slot_krw() == 1250000
+
+
+def test_api_trader_config_saves_capital_and_slot_500k():
+    """Flask 실호출 — POST /api/trader/config 로 v3_capital 1,000,000 저장 → 슬롯 500,000 반영."""
+    import os
+    os.environ.setdefault("RADAR_AUTH", "off")
+    T.fresh()
+    trader.apply_preset("v3")
+    import server
+    c = server.app.test_client()
+    r = c.post("/api/trader/config", json={"settings": {"v3_capital": 1000000, "v3_slots": 2}})
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["ok"] is True
+    assert int(body["settings"]["v3_capital"]) == 1000000
+    assert int(body["settings"]["v3_slots"]) == 2
+    assert body["settings"]["strategy"] == "v3"
+    assert trader.v3_slot_krw() == 500000
+    assert trader.v3_status()["slot_krw"] == 500000
+    # GET 으로도 저장된 자본금이 그대로 내려온다
+    g = c.get("/api/trader/config").get_json()
+    assert g["ok"] and int(g["settings"]["v3_capital"]) == 1000000

@@ -145,14 +145,41 @@ def test_safe_panel_hides_legacy_c12_controls():
     print("  ✓ 안전 설정 — 구 C12 규칙(오버나잇·바닥지지·555·롤링·시간대·상한) 내림 · 3번 전략 항목만 유지")
 
 
-def test_sw_cache_v36():
-    """화면 대청소 후 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v35` → v36)."""
+def test_sw_cache_v37():
+    """총 운용 자본금 입력칸 추가로 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v36` → v37)."""
     import re
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
     m = re.search(r"radar-shell-v(\d+)", sw)
-    assert m and int(m.group(1)) >= 36, sw[:160]
-    print("  ✓ sw.js — radar-shell-v36")
+    assert m and int(m.group(1)) >= 37, sw[:160]
+    with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
+        mon = f.read()
+    assert 'APP_VERSION = "2026-12-17.5"' in mon
+    print("  ✓ sw.js — radar-shell-v37 · APP_VERSION 2026-12-17.5")
+
+
+def test_v3_capital_direct_input_and_slot_autocalc():
+    """2026-12-17 — 총 운용 자본금을 직접 입력(숫자칸)하면 슬롯당 금액이 ÷ 2 로 실시간 계산·저장된다."""
+    html = _html()
+    body = _seg(html, 'id="tsafebody"', 'id="stratcard"')
+    assert '<input id="tv3cap" type="number" inputmode="numeric" min="100000" max="100000000"' in body
+    assert 'id="tv3slots">2슬롯 50:50<' in body
+    assert 'id="tv3slot"' in body
+    # 실시간 자동 계산(2슬롯 고정 · ÷ 2) + 입력 이벤트
+    assert "var V3_SLOTS_FIXED = 2;" in html
+    assert "function tV3CapCalc(){" in html
+    assert "var slot = Math.round(n / V3_SLOTS_FIXED);" in html
+    assert '$("tv3cap").addEventListener("input"' in html
+    # 저장 = v3_capital 전송 · 슬롯 2 고정 · 빈칸이면 기존 값 유지
+    assert "if (capV > 0) body.settings.v3_capital = capV;" in html
+    assert "body.settings.v3_slots = V3_SLOTS_FIXED;" in html
+    # 🚀 3번 전략 세팅 = 250만원으로 초기화(응답 값을 입력칸에 바로 반영)
+    assert 'capIn.value = Math.round(Number(r.settings.v3_capital) || 0) || "";' in html
+    # 서버 소액 테스트 하한 = 10만원
+    with open(os.path.join(ROOT, "trader.py"), encoding="utf-8") as f:
+        tr = f.read()
+    assert "V3_MIN_CAPITAL, V3_MAX_CAPITAL = 100000, 100000000" in tr
+    print("  ✓ 총 운용 자본금 직접 입력 · 슬롯당 금액 ÷ 2 실시간 자동계산 · 저장·프리셋 연결")
 
 
 def test_outer_screen_hides_rule_text():
@@ -174,6 +201,7 @@ if __name__ == "__main__":
     for fn in (test_tfbar_only_live_pairs, test_scanmode_is_live_pool_only,
                test_filters_are_clean, test_backtest_modes_clean,
                test_trader_preset_only_v3, test_safe_panel_hides_legacy_c12_controls,
-               test_sw_cache_v36, test_outer_screen_hides_rule_text):
+               test_sw_cache_v37, test_v3_capital_direct_input_and_slot_autocalc,
+               test_outer_screen_hides_rule_text):
         fn()
     print("\n✅ 화면 A안 대청소 테스트 전부 통과")

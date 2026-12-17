@@ -182,6 +182,23 @@ curl -fsSL -H 'Cache-Control: no-cache' "https://raw.githubusercontent.com/vipbo
   `test_safe_panel_hides_legacy_c12_controls`·`test_sw_cache_v36`, `tests/test_trader.py` 의 상한 문구 단언을
   슬롯 안내로 교체. 390px 실기기 확인 스크린샷 `screens/v3safe/`.
 
+### ✏️ 총 운용 자본금 직접 입력 · 슬롯당 금액 ÷ 2 자동계산 (2026-12-17.5 · sw v37)
+- 김규봉님 요청("일단 소액으로 테스트해 봐야 될 것 같아요") — 안전 설정의 **`총 운용 자본금`** 을 읽기 전용 표시에서
+  **숫자 입력칸**(`#tv3cap`, 원 단위 · 10만원~1억원)으로 바꿨다. 예: `500000` → 슬롯당 **250,000원** · `1000000` → **500,000원**.
+- 숫자를 바꾸면 **`슬롯당 매수 금액`** 이 실시간으로 **총 운용 자본금 ÷ 2** 로 다시 계산된다(`tV3CapCalc()`, `2슬롯 50:50` 고정).
+  저장 버튼 아래 한 줄 안내도 총액·슬롯 금액을 같이 보여 준다.
+- **`💾 설정 저장`** → `body.settings.v3_capital`(+ `v3_slots: 2`)을 기존 저장 경로(`/api/trader/toggle`)로 보낸다 —
+  실전이면 **기존 🔐 PIN 흐름 그대로**. 빈칸이면 기존 값을 유지한다.
+- **`🚀 3번 전략 세팅`** → 프리셋 `v3` 가 `v3_capital = 2,500,000` 으로 초기화하고 입력칸에도 바로 250만원이 보인다.
+  그 뒤에 직접 바꾼 자본금은 유지·적용되고, 프리셋 배지는 **🚀 3번 전략 · 값 직접 조정** 으로 표시된다(`preset_name` 은 `""`).
+- 서버 검증 범위: `V3_MIN_CAPITAL` **50만원 → 10만원** · `V3_MAX_CAPITAL` 1억원 그대로 · `v3_slots` 클램프 1~4 유지
+  (화면은 2 고정으로 저장). 슬롯 금액 = `v3_capital ÷ v3_slots` (`trader.v3_slot_krw`), 10만원이면 슬롯 5만원부터 매수 판정.
+- `static/sw.js` 캐시 **`radar-shell-v37`** (`APP_VERSION = 2026-12-17.5`). 검사: `tests/test_ui_clean_a.py`
+  `test_v3_capital_direct_input_and_slot_autocalc`·`test_sw_cache_v37`, `tests/test_strat3_trader.py`
+  `test_v3_capital_small_test_range_and_half_slot`·`test_v3_capital_custom_sticks_until_preset_resets`·
+  `test_api_trader_config_saves_capital_and_slot_500k`(Flask `test_client` 로 `v3_capital=1,000,000` 저장 → 슬롯 500,000 확인).
+  390px 브라우저 실동작 확인 스크린샷 `screens/v3cap/` (`screens/v3cap_check.py`).
+
 ## 🛡️ 51종 과열 차단 — 5분봉 점수 ≤ 22점 (2026-12-16 추가 · 2026-12-16.2 당일 포기)
 
 4개월(240종목 · 83거래일 · 250만원) 검증에서 **51종 보조지표 점수 ≤ 22점**만 남기면
