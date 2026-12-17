@@ -1247,6 +1247,10 @@ def _next_window_text(now, s=None):
     t = now.time()
     if _midday_blocked(now, s):
         return f"다음 {MIDDAY_NEXT.strftime('%H:%M')} 부터 애프터마켓"
+    if v3_on(s):
+        # 🚀 3번 전략은 **정규장(09:00~15:18)에만** 산다 — 프리·애프터 창은 안내하지 않는다
+        #   (`session_mode` 는 다른 전략과 같이 쓰는 값이라 화면 문구만 3번 전략 기준으로 적는다)
+        return "익일 09:00 정규장" if t > strat3.REG_ENTRY_END else "09:00 정규장"
     allow = MODE_SESSIONS.get(s.get("session_mode") or "all", MODE_SESSIONS["all"])
     specs = [(a, b, lab) for name, a, b, _ex, lab in ENTRY_SESSIONS if name in allow]
     for a, b, lab in specs:
@@ -1288,7 +1292,7 @@ def _scan_view(s=None, st=None):
         kind = "loading"
         text = (f"⏳ 실시간 시세 준비 중 · {int(ws.get('loaded') or 0)}/"
                 f"{int(ws.get('pool') or 0)}종목")
-    elif not _in_entry_window(now):
+    elif not (v3_entry_window(now) if v3_on(s) else _in_entry_window(now)):
         kind, text = "outside", f"매수 시간 외 ({_next_window_text(now, s)}) · 보유 감시 중"
     elif live and not _order_exchange(now):
         kind, text = "outside", "주문 가능 시간 대기 중 · 보유 감시 중"

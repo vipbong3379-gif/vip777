@@ -213,6 +213,17 @@ curl -fsSL -H 'Cache-Control: no-cache' "https://raw.githubusercontent.com/vipbo
 - ⏸️ **매수 일시정지 안내**의 `19:50 청산` → **`종가·익일 청산`**(`tExitWord()`, 가동 상태 줄 포함). 구 C12 세팅 화면의 19:50 문구는 `v3hide` 로 그대로 접혀 있다.
 - 검사: `tests/test_ui_clean_a.py` `test_holding_card_v3_top3_exit_and_slot_badge`·`test_pause_hint_uses_close_and_next_day_exit`·`test_sw_cache_v38`. 390px 실브라우저 `screens/pos-top3/` (`screens/pos_top3_check.py`, 콘솔 에러 0 · top3 true/false + `v3_top3_tp_off=False` 세 경우).
 
+### 📊 보유 현황 총 평가손익(원·%) + 3번 전략 문구 마무리 (2026-12-17.7 · sw v39)
+
+김규봉님 요청(실전 보유 화면 스크린샷): `평가금액` 만 있어서 지금 얼마 벌고/잃고인지가 한눈에 안 보였다 → **`평가손익` 칩을 따로** 붙였습니다.
+
+- **`📦 보유 현황` 하단 요약** — `오늘 실현손익` · `매수·매도` · `평가금액` · **`평가손익`**. 평가손익은 보유 종목 `pnl` 합계(= 평가금 − 매입금)와 매입금 대비 **%** 를 함께 적는다(예: `평가손익 -120원 -0.01%`). 보유가 0종목이면 칩을 숨긴다(0원 칩으로 줄을 채우지 않는다).
+- **390px 폰 요약 줄** — 칩을 2열 표(라벨 위·숫자 아래)로 바꿔 `평가금액`·`평가손익` 이 같은 줄에 서고, 긴 숫자도 잘리지 않는다(`@media (max-width:430px)`, `.tsum` grid).
+- **보유 종목 행의 `🛡️ 바닥지지` 배지 제거** — 3번 전략은 일봉 지지를 쓰지 않으므로 달지 않는다(390px 에서 `🛡️ ㅂ` 로 잘려 보이던 자리). `⚠️ 전저점이탈` 도 같이 감춘다(값은 서버에 그대로, 예전 C12+ 세팅에서만 표시).
+- **🕒 상태 한 줄도 정규장 기준** — 3번 전략인데 가동 상태 줄이 `매수 시간 외 (다음 15:42 애프터마켓)` 이라고 적혀 실제 규칙(`v3_entry_window` = 정규장 09:00~15:18)과 어긋났다. 이제 **`(09:00 정규장)` / `(익일 09:00 정규장)`** 으로 적는다. 바뀐 것은 **문구뿐** — 매매·청산 게이트(`_v3_buy_scan`·`_in_entry_window`)는 그대로다.
+- **🛡️ 안전 설정 접힌 머리** — 요약이 390px 에서 `…` 로 잘리지 않게 제목·화살표 아래로 한 줄 내려 쓴다.
+- 검사: `tests/test_ui_clean_a.py` `test_holding_summary_shows_eval_pnl`·`test_holding_row_hides_daily_support_badge_in_v3`·`test_v3_status_text_is_regular_session_only`·`test_sw_cache_v39`. 390px 실브라우저 `screens/evalp/` (`screens/evalp_check.py`, 콘솔 에러 0 · 보유 2종목/0종목 + 안전 설정·탐색 로그·매매 복기).
+
 ## 🛡️ 51종 과열 차단 — 5분봉 점수 ≤ 22점 (2026-12-16 추가 · 2026-12-16.2 당일 포기)
 
 4개월(240종목 · 83거래일 · 250만원) 검증에서 **51종 보조지표 점수 ≤ 22점**만 남기면

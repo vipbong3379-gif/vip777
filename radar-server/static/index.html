@@ -1070,8 +1070,30 @@
   .tag.buy{color:#101010; background:var(--ok)} .tag.sell{color:#fff; background:var(--up)}
   .tag.sys{color:var(--dim); background:var(--panel2)}
   .tsum{display:flex; gap:8px; flex-wrap:wrap; margin-top:9px; font-size:10.5px; color:var(--muted)}
-  .tsum span{background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:4px 8px}
+  .tsum span{background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:4px 8px;
+    white-space:nowrap}
   .tsum b{color:var(--text); font-family:"JetBrains Mono",ui-monospace,monospace}
+  /* 📊 손익 색 — `.tsum b` 가 색을 덮어쓰지 않게 한 단계 더 잡는다(실현손익·평가손익) */
+  .tsum b.up{color:var(--up)} .tsum b.down{color:var(--down)}
+  /* 📊 평가손익 % — 원 단위 옆에 작게(390px 에서 한 칩 안에 들어간다) */
+  .tsum .evp .pct{font-style:normal; margin-left:4px; font-size:9.5px; font-weight:700;
+    color:var(--dim); font-family:"JetBrains Mono",ui-monospace,monospace}
+  .tsum .evp .pct.up{color:var(--up)} .tsum .evp .pct.down{color:var(--down)}
+  /* 📱 폰(390px) — 요약 칩을 2열 표로: 위에 라벨·아래에 숫자. 평가금액·평가손익이 같은 줄에 서고
+     긴 숫자(평가손익 -120원 -0.01%)도 한 칸 안에 들어간다. */
+  @media (max-width:430px){
+    .tsum{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; font-size:10px}
+    .tsum span{padding:6px 8px; line-height:1.3; overflow:hidden; text-overflow:ellipsis}
+    .tsum b{display:block; font-size:12.5px; letter-spacing:-.03em; margin-top:2px; overflow:hidden;
+      text-overflow:ellipsis}
+    .tsum .evp .pct{margin-left:3px; font-size:9px}
+    .tsum span:last-child:nth-child(odd){grid-column:1/-1}
+    /* 🛡️ 안전 설정 접힌 머리 — 요약이 `…` 로 잘리지 않게 제목·화살표 아래로 한 줄 내려 쓴다 */
+    .tcard .acchead{flex-wrap:wrap; row-gap:2px}
+    .tcard .acchead .chev{order:2}
+    .tcard .acchead .accsum{order:3; flex:1 1 100%; white-space:normal; text-align:left;
+      font-size:10px; line-height:1.45}
+  }
   .panic{width:100%; margin-top:4px; border:1px solid rgba(239,68,68,.6); background:rgba(239,68,68,.16);
     color:var(--up); font-family:inherit; font-size:13px; font-weight:900; padding:13px;
     border-radius:12px; cursor:pointer}
@@ -6199,7 +6221,10 @@
           '<small>' + esc(p.code) + ' · ' + num(p.qty) + '주 · 평단 ' + num(p.entry_price) + '원' +
           (p.entry_at ? ' · ' + esc(String(p.entry_at).slice(11, 16)) + ' 매수' : '') +
           (p.domino ? ' · 🔗' + p.domino + '/4' : '') +
-          (p.daily_ok === true ? ' · 🛡️ 바닥지지' : (p.daily_ok === false ? ' · ⚠️ 전저점이탈' : '')) +
+          /* 🛡️ 일봉 바닥지지 배지는 구 C12 유물 — 3번 전략은 일봉 지지를 안 보므로 달지 않는다
+             (390px 에서 `🛡️ ㅂ` 로 잘리던 자리). 예전 C12+ 세팅에서만 그대로 보인다. */
+          ((p.v3 || v3Mode()) ? '' :
+            (p.daily_ok === true ? ' · 🛡️ 바닥지지' : (p.daily_ok === false ? ' · ⚠️ 전저점이탈' : ''))) +
           (p.mode === "live" ? ' · 💰실전' : '') +
           (p.price_stale ? ' · 시세지연' : '') + '</small>' + s555Badge(p) + s51Badge(p) + roll + '</div>' +
           '<div class="rt ' + cls + '">' + sign(p.ret_pct) + '%' +
@@ -6207,10 +6232,24 @@
       }).join("");
     }
     var tp = d.today || {}, rcls = tp.realized > 0 ? "up" : (tp.realized < 0 ? "down" : "");
+    /* 📊 총 평가손익 — 보유 종목 손익(`pnl`) 합계 = 평가금 − 매입금, %는 매입금 대비.
+       보유가 없으면 칩을 숨긴다(0원 칩으로 줄을 채우지 않는다). */
+    var pnlSum = 0, costSum = 0;
+    ps.forEach(function(p){
+      pnlSum += Number(p.pnl) || 0;
+      costSum += (Number(p.entry_price) || 0) * (Number(p.qty) || 0);
+    });
+    pnlSum = Math.round(pnlSum);
+    var pcls = pnlSum > 0 ? "up" : (pnlSum < 0 ? "down" : "");
+    var prate = costSum > 0 ? (pnlSum / costSum) * 100 : null;
+    var evp = costSum > 0
+      ? '<span class="evp">평가손익 <b class="' + pcls + '">' + sign(pnlSum, 0) + '원</b>' +
+        '<i class="pct ' + pcls + '">' + sign(prate) + '%</i></span>'
+      : '';
     $("tsum").innerHTML =
       '<span>오늘 실현손익 <b class="' + rcls + '">' + sign(tp.realized, 0) + '원</b></span>' +
       '<span>매수·매도 <b>' + num(tp.count) + '건</b></span>' +
-      '<span>평가금액 <b>' + num(d.invested) + '원</b></span>' +
+      '<span>평가금액 <b>' + num(d.invested) + '원</b></span>' + evp +
       (d.mode === "paper" ? '<span>가상 예수금 <b>' + num(d.paper && d.paper.cash) + '원</b></span>' : '');
   }
   /* ⚖️ 매수 기록의 555 깊이 칩 — 문구(why)가 좁은 화면에서 잘려도 배율은 보이게 */

@@ -145,17 +145,81 @@ def test_safe_panel_hides_legacy_c12_controls():
     print("  ✓ 안전 설정 — 구 C12 규칙(오버나잇·바닥지지·555·롤링·시간대·상한) 내림 · 3번 전략 항목만 유지")
 
 
-def test_sw_cache_v38():
-    """보유 카드 문구 수정으로 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v37` → v38)."""
+def test_sw_cache_v39():
+    """보유 현황 평가손익 칩·바닥지지 배지 정리로 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v38` → v39)."""
     import re
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
     m = re.search(r"radar-shell-v(\d+)", sw)
-    assert m and int(m.group(1)) >= 38, sw[:160]
+    assert m and int(m.group(1)) >= 39, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
-    assert 'APP_VERSION = "2026-12-17.6"' in mon
-    print("  ✓ sw.js — radar-shell-v38 · APP_VERSION 2026-12-17.6")
+    assert 'APP_VERSION = "2026-12-17.7"' in mon
+    print("  ✓ sw.js — radar-shell-v39 · APP_VERSION 2026-12-17.7")
+
+
+def test_holding_summary_shows_eval_pnl():
+    """2026-12-17 — `📦 보유 현황` 하단에 `평가금액` 과 함께 **총 평가손익(원·%)** 칩을 보여 준다.
+
+    김규봉님 요청(실전 화면 스크린샷): 평가금액만 있어서 지금 얼마 벌고/잃고인지가 한눈에 안 보였다.
+    보유 종목 `pnl` 합계(= 평가금 − 매입금)로 계산하고, 보유 0종목이면 칩을 숨긴다.
+    """
+    html = _html()
+    pos = _seg(html, "function tRenderPos(){", "function logS555")
+    assert "pnlSum += Number(p.pnl) || 0;" in pos
+    assert "costSum += (Number(p.entry_price) || 0) * (Number(p.qty) || 0);" in pos
+    assert "var prate = costSum > 0 ? (pnlSum / costSum) * 100 : null;" in pos
+    assert '평가손익 <b class="' in pos and "'원</b>'" in pos
+    assert 'class="pct ' in pos                                  # % 는 작게 옆에
+    assert "var evp = costSum > 0" in pos                        # 보유 0종목이면 칩 없음
+    assert "평가금액 <b>" in pos and "+ evp +" in pos              # 평가금액 바로 뒤
+    # 390px 폰 — 칩을 2열 표로(라벨 위·숫자 아래), 긴 숫자가 잘리지 않게
+    assert "@media (max-width:430px){" in html
+    assert ".tsum{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; font-size:10px}" in html
+    assert ".tsum b{display:block; font-size:12.5px;" in html
+    assert ".tsum b.up{color:var(--up)} .tsum b.down{color:var(--down)}" in html
+    print("  ✓ 보유 현황 — 총 평가손익(원·%) 칩 · 390px 2열 배치 · 0종목이면 숨김")
+
+
+def test_holding_row_hides_daily_support_badge_in_v3():
+    """2026-12-17 — 3번 전략 보유 카드에서 구 C12 `🛡️ 바닥지지`(390px 에서 `🛡️ ㅂ`) 배지를 단다."""
+    html = _html()
+    pos = _seg(html, "function tRenderPos(){", "function logS555")
+    assert "((p.v3 || v3Mode()) ? '' :" in pos
+    assert "' · 🛡️ 바닥지지'" in pos and "' · ⚠️ 전저점이탈'" in pos   # 예전 C12+ 세팅에는 그대로
+    print("  ✓ 보유 카드 — 3번 전략은 바닥지지·전저점이탈 배지를 달지 않는다")
+
+
+def test_v3_status_text_is_regular_session_only():
+    """2026-12-17 — 3번 전략이면 상태 한 줄도 정규장(09:00~15:18) 기준 — `다음 15:42 애프터마켓` 이라 하지 않는다.
+
+    매매·청산 로직은 그대로다(`v3_entry_window` 게이트는 예전부터 정규장만). 화면 문구만 맞춘다.
+    """
+    import datetime as dt
+    import sys
+    sys.path.insert(0, ROOT)
+    import trader                                                    # noqa: E402
+    # 전역 설정은 건드리지 않는다(다른 테스트 파일과 같은 프로세스에서 돈다) — 설정·상태를 인자로 넘긴다
+    s3 = dict(trader.settings())
+    s3["strategy"] = "v3"
+    st = {"enabled": True, "mode": "paper", "positions": []}
+    old_now = trader._now
+    try:
+        trader._now = lambda: dt.datetime(2026, 12, 17, 15, 36)
+        assert trader._scan_view(s3, st)["state_text"] == \
+            "매수 시간 외 (익일 09:00 정규장) · 보유 감시 중"
+        trader._now = lambda: dt.datetime(2026, 12, 17, 8, 20)
+        assert trader._scan_view(s3, st)["state_text"] == \
+            "매수 시간 외 (09:00 정규장) · 보유 감시 중"
+        assert "애프터마켓" not in trader._next_window_text(trader._now(), s3)
+        # 예전 C12+ 세팅은 그대로 애프터마켓 창을 안내한다(회귀 방지)
+        sc = dict(s3)
+        sc["strategy"] = "c12"
+        trader._now = lambda: dt.datetime(2026, 12, 17, 15, 30)
+        assert trader._next_window_text(trader._now(), sc) == "다음 15:42 애프터마켓"
+    finally:
+        trader._now = old_now
+    print("  ✓ 상태 문구 — 3번 전략은 정규장 기준(프리·애프터 안내 없음) · 예전 세팅은 그대로")
 
 
 def test_v3_capital_direct_input_and_slot_autocalc():
@@ -234,7 +298,10 @@ if __name__ == "__main__":
     for fn in (test_tfbar_only_live_pairs, test_scanmode_is_live_pool_only,
                test_filters_are_clean, test_backtest_modes_clean,
                test_trader_preset_only_v3, test_safe_panel_hides_legacy_c12_controls,
-               test_sw_cache_v38, test_v3_capital_direct_input_and_slot_autocalc,
+               test_sw_cache_v39, test_holding_summary_shows_eval_pnl,
+               test_holding_row_hides_daily_support_badge_in_v3,
+               test_v3_status_text_is_regular_session_only,
+               test_v3_capital_direct_input_and_slot_autocalc,
                test_holding_card_v3_top3_exit_and_slot_badge,
                test_pause_hint_uses_close_and_next_day_exit,
                test_outer_screen_hides_rule_text):

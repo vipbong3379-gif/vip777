@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-17.6"          # 🛠️ 보유 카드 Top3 익절해제 · 구 C12 555 배지 숨김 · 19:50 청산 문구 · sw v38
+APP_VERSION = "2026-12-17.7"          # 📊 보유 현황 총 평가손익(원·%) 칩 · 3번 전략 바닥지지 배지 제거 · sw v39
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"
