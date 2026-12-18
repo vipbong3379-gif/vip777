@@ -1753,6 +1753,17 @@
         <div class="frow"><label>슬롯 구성</label><b class="v3val" id="tv3slots">2슬롯 50:50</b></div>
         <div class="frow"><label>슬롯당 매수 금액</label><b class="v3val" id="tv3slot">—</b></div>
         <div class="thint" id="tv3hint">계좌를 <b>2슬롯 50:50</b>으로만 씁니다 — 슬롯당 금액이 곧 1종목 매수 금액이고, 555 깊이 차등 사이징은 쓰지 않아요. 숫자를 바꾸면 <b>슬롯당 금액</b>이 바로 <b>÷ 2</b> 로 다시 계산되고, <b>💾 설정 저장</b>을 누르면 서버에 적용돼요.</div>
+        <!-- 🌙 종가베팅 (2026-12-18 확정 `B`) — 3번 전략 2슬롯의 **빈 칸**에만 얹는 두 번째 다리 -->
+        <label class="tgrow" id="tCblabel"><input type="checkbox" id="tCb">
+          <span>🌙 <b>종가베팅</b> — 15:20 에 <b>빈 칸</b>이 있으면 그 자리에만 삽니다.
+            <span class="domhint">15:19 판정(등락 +3~+9% · 고가 98%↑ · 거래량 1.16배 · 과열 제외 · 코스닥 5일선 위)
+              → 15:30 종가 매수 → <b>익일 08:30 장전 동시호가 매도</b> → 09:00 시가 청산 · 기본 <b>OFF</b></span></span></label>
+        <div class="tchips" id="tcbchips">
+          <button type="button" data-cbpct="0.5">빈 칸 50%<span>워밍업(추천 · 1년 +236%)</span></button>
+          <button type="button" data-cbpct="1">빈 칸 100%<span>전액(1년 +258%)</span></button>
+        </div>
+        <div class="thint" id="tcbhint">빈 칸 금액 = <b id="tcbbudget">—</b> — 슬롯(계좌÷2) × 비중이에요.
+          종가베팅은 <b>3번 전략이 안 쓰는 자리</b>만 쓰고, 산 다음 날 <b>09:00 시가</b>에 무조건 팔아요(밤새 넘기지 않음).</div>
       </div>
       <!-- 🕰️ 예전 C12+ 전용 입력칸 — 3번 전략에서는 쓰지 않는다(값은 그대로 보존) -->
       <div id="tlegacybox" hidden>
@@ -1978,6 +1989,11 @@
     <div class="tcard">
       <div class="ct">🧾 오늘 매매 로그</div>
       <div id="tlog"></div>
+      <!-- 📒 실전 로그 CSV — [3번 전략]·[종가베팅] 체결 원장 · 종가베팅 탈락 후보 그림자 -->
+      <div class="thint" id="tlogcsvhint">📒 <b>실전 로그</b> — 판정가·실제 매수가·익일 09:00 시가·실제 매도가·
+        괴리·손익과 <b>연휴직후첫날</b> 태그를 고정 컬럼 CSV로 쌓아 둡니다(엑셀에서 바로 열려요).
+        <a href="/api/live_log.csv" download="live_trade_log.csv">⬇️ 실전 체결 로그</a> ·
+        <a href="/api/closing_shadow.csv" download="closing_shadow_log.csv">⬇️ 종가베팅 그림자</a></div>
     </div>
 
     <div class="alertopts" id="talertopts">
@@ -5815,6 +5831,27 @@
       bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-stop") === v ? "true" : "false");
   }
 
+  /* 🌙 종가베팅 — 빈 칸 비중 칩(50%/100%) 상태·금액 안내 */
+  function tCbChips(){
+    var box = $("tcbchips");
+    if (!box) return;
+    var on = !!($("tCb") && $("tCb").checked);
+    var v = Number(T.cbpct || 0.5);
+    var bs = box.querySelectorAll("button[data-cbpct]");
+    for (var i = 0; i < bs.length; i++)
+      bs[i].setAttribute("aria-pressed",
+        (on && Number(bs[i].getAttribute("data-cbpct")) === v) ? "true" : "false");
+    var b = $("tcbbudget");
+    if (b){
+      var cap = Number(T.data && T.data.settings && T.data.settings.v3_capital) || 2500000;
+      b.textContent = on ? (Math.round(cap / 2 * v)).toLocaleString("ko-KR") + "원" : "스위치 OFF";
+    }
+    var h = $("tcbhint");
+    if (h) h.hidden = !on;
+    var cs = $("tcbchips");
+    if (cs) cs.hidden = !on;
+  }
+
   /* 🛡️ 51종 과열 차단 — 칩(15/22/29점) 상태·상한 숫자·안내 문구 */
   function tS51Chips(){
     var box = $("tS51chips");
@@ -6196,6 +6233,8 @@
       $("tS555").checked = s.size_555 !== false;
       $("tS51").checked = s.score51_on !== false;                 /* 🛡️ 51종 과열 차단 */
       $("tDart").checked = s.dart_filter !== false;               /* 🧾 재무·공시(DART) 위험 필터 */
+      $("tCb").checked = !!s.cb_enabled;                          /* 🌙 종가베팅(기본 OFF) */
+      T.cbpct = Number(s.cb_slot_pct) || 0.5;                      /* 🌙 빈 칸 비중 */
       tSet("tS51max", (s.score51_max === null || s.score51_max === undefined)
                        ? 22 : s.score51_max);
       $("tSkipMid").checked = !!s.skip_midday;
@@ -6207,7 +6246,7 @@
     }
     $("tovn_eod").textContent = s.eod_exit;
     $("tHdominolabel").hidden = !!$("tOvernight").checked;   /* 오버나잇 규칙이 켜져 있을 땐 도미노 토글은 접음 */
-    tSessChips(); tStopChips(); tExitChips(); tPresetChips(); tMidChips(); tPoolChips(); tS51Chips();
+    tSessChips(); tStopChips(); tExitChips(); tPresetChips(); tMidChips(); tPoolChips(); tS51Chips(); tCbChips();
     tV3Box(s);
     tSafeSummary(s);
     var csum = $("seccombosum");
@@ -6224,7 +6263,13 @@
       box.innerHTML = ps.map(function(p){
         var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
         var roll = "";
-        if (p.v3 || v3Mode()){
+        if (p.cb){
+          /* 🌙 종가베팅 — 15:19 판정가·거래량 배수를 남기고 익일 청산 규칙을 그대로 적는다 */
+          var jp = (p.cb_judge_px == null ? "" : " · 판정 " + num(p.cb_judge_px) + "원");
+          var vx = (p.cb_vol_x == null ? "" : " · 거래량 " + Number(p.cb_vol_x).toFixed(2) + "배");
+          roll = '<small class="roll t3">🌙 15:19 판정' + jp + vx +
+                 ' · 익일 08:30 장전 매도 → 09:00 시가 청산</small>';
+        } else if (p.v3 || v3Mode()){
           /* 🚀 3번 전략 청산 규칙(strat3.py · trader._v3_exit_check)을 그대로 적는다.
              👑 Top3 테마는 +7% 익절·15:25 +2% 종가익절이 풀리고 -6% 손절만 남긴다(아침까지 홀딩). */
           var s3 = ((T.data || {}).settings) || {};
@@ -6253,7 +6298,8 @@
         return '<div class="posrow" data-code="' + esc(p.code) + '" data-market="' +
           esc(p.market || "") + '" data-tfs="' + esc(p.tfs || "") + '" title="눌러서 분봉 차트 보기"><div class="nm">' +
           esc(p.name) + '<span class="cdgo">차트 ›</span>' +
-          '<small>' + esc(p.code) + ' · ' + num(p.qty) + '주 · 평단 ' + num(p.entry_price) + '원' +
+          '<small>' + (p.cb ? '[종가베팅] ' : ((p.v3 || v3Mode()) ? '[3번 전략] ' : '')) +
+          esc(p.code) + ' · ' + num(p.qty) + '주 · 평단 ' + num(p.entry_price) + '원' +
           (p.entry_at ? ' · ' + esc(String(p.entry_at).slice(11, 16)) + ' 매수' : '') +
           (p.domino ? ' · 🔗' + p.domino + '/4' : '') +
           /* 🛡️ 일봉 바닥지지 배지는 구 C12 유물 — 3번 전략은 일봉 지지를 안 보므로 달지 않는다
@@ -6337,6 +6383,7 @@
         (link ? ' data-code="' + esc(code) + '" data-market="" data-tfs="' + esc(e.tfs || "") + '"' +
                 ' title="눌러서 분봉 차트 보기"' : '') + '>' +
         '<div class="sl-l"><span class="sbadge ' + kind + '">' + badge + '</span>' +
+        (e.cb ? '<small class="dim">[종가베팅] </small>' : ((e.v3 || v3Mode()) ? '<small class="dim">[3번 전략] </small>' : '')) +
         '<b>' + esc(e.name || code) + '</b>' +
         '<small>' + num(e.qty) + '주 · ' + num(e.entry) + ' → ' + num(e.price) + '원' +
         (e.t ? ' · ' + esc(e.t) : '') + '</small>' +
@@ -6359,7 +6406,8 @@
       if (e.side === "sell" && e.pnl != null)
         am = '<span class="am ' + (e.pnl > 0 ? "up" : (e.pnl < 0 ? "down" : "")) + '">' + sign(e.pnl, 0) + '원</span>';
       else if (e.side === "buy") am = '<span class="am">' + num(e.qty) + '주</span>';
-      var bd = (e.name ? '<b>' + esc(e.name) + '</b> ' : '') + esc(e.why || "");
+      var lab = (e.cb ? "[종가베팅] " : ((e.v3 || v3Mode()) ? "[3번 전략] " : ""));
+      var bd = (e.name ? '<b>' + esc(e.name) + '</b> ' : '') + esc(lab) + esc(e.why || "");
       /* 🆕 매수·매도 기록은 종목이 있으면 눌러서 분봉 차트(▲ 매수·▼ 청산)로 간다 */
       var code = String(e.code || "");
       var link = /^\d{6}$/.test(code) && (e.side === "buy" || e.side === "sell");
@@ -6424,6 +6472,8 @@
       size_555: !!$("tS555").checked,                /* ⚖️ 555 깊이 차등 사이징(1.5x/1.0x/0.7x) */
       score51_on: !!$("tS51").checked,                /* 🛡️ 51종 과열 차단(5분봉 점수 ≤ 상한) */
       dart_filter: !!$("tDart").checked,              /* 🧾 재무·공시(DART) 위험 필터 */
+      cb_enabled: !!$("tCb").checked,                 /* 🌙 종가베팅 스위치(기본 OFF) */
+      cb_slot_pct: Number(T.cbpct || 0.5),           /* 🌙 빈 칸 비중 0.5/1.0 */
       score51_max: Number($("tS51max").value || 0),   /* 🛡️ 51종 점수 상한(기본 22 · 0~51) */
       skip_midday: !!$("tSkipMid").checked,           /* 🕚 12:30~15:41 신규 진입 차단 */
       pool_size: Number(tPool()),                     /* 📡 실시간 감시 종목 수 200/100 */
@@ -8527,6 +8577,14 @@
     tS51Chips();
   });
   $("tS51").addEventListener("change", function(){ T.dirty = true; tErr(""); tS51Chips(); });
+  /* 🌙 종가베팅 — 스위치 · 빈 칸 비중 칩 */
+  $("tCb").addEventListener("change", function(){ T.dirty = true; tErr(""); tCbChips(); });
+  $("tcbchips").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-cbpct]");
+    if (!b || !T.data) return;
+    T.cbpct = Number(b.getAttribute("data-cbpct")) || 0.5;
+    T.dirty = true; tErr(""); tCbChips();
+  });
   $("tS51max").addEventListener("input", function(){ T.dirty = true; tS51Chips(); });
   /* 🕛 12:30 차단 ↔ ☀️ 종일 매수 */
   $("tmidchips").addEventListener("click", function(e){

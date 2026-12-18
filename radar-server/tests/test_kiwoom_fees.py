@@ -223,8 +223,8 @@ def test_ui_sell_card_present():
     # 서비스 워커 캐시 한 칸 올림
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
-    assert "radar-shell-v41" in sw
-    print("  ✓ ✅ 오늘 매도 완료 카드 배치·익절/손절/본전 배지·빈 목록 문구·차트 연결 · sw v40")
+    assert "radar-shell-v42" in sw
+    print("  ✓ ✅ 오늘 매도 완료 카드 배치·익절/손절/본전 배지·빈 목록 문구·차트 연결 · sw v42")
 
 
 if __name__ == "__main__":

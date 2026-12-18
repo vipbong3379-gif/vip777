@@ -28,7 +28,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 
 import auth
 import backtest
@@ -36,6 +36,7 @@ import dart_risk
 import engine
 import kiwoom
 import leaders
+import live_log
 import monitor
 import push
 import strategy
@@ -2368,6 +2369,34 @@ def _journal_meta(code):
 
 
 journal.set_meta_fn(_journal_meta)
+
+
+# ------------------------------------------------------- 📒 실전 로그 CSV 다운로드
+def _csv_response(text, filename):
+    return Response(text, mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "no-store"})
+
+
+@app.get("/api/live_log.csv")
+def api_live_log_csv():
+    """[3번 전략]·[종가베팅] 체결 원장(고정 컬럼) — 엑셀에서 바로 열린다."""
+    try:
+        return _csv_response(live_log.csv_text(live_log.LIVE_NAME), "live_trade_log.csv")
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("live_log csv 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
+@app.get("/api/closing_shadow.csv")
+def api_closing_shadow_csv():
+    """🌙 종가베팅 탈락 후보 그림자(주문 0) — 15:30 종가·익일 09:00 시가가 뒤에서 채워진다."""
+    try:
+        return _csv_response(live_log.csv_text(live_log.SHADOW_NAME),
+                             "closing_shadow_log.csv")
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("shadow csv 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
 
 
 @app.get("/api/trader/status")

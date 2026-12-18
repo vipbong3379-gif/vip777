@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-18.2"          # 🧾 재무·공시(DART) 위험 필터 — 👑 대장주 배지 · 🚀 3번 매수 차단 · sw v41
+APP_VERSION = "2026-12-18.3"          # 🌙 종가베팅(B안) — 15:20 빈 칸·통합 1.16배·익일 08:30/09:00 청산 · 📒 실전 로그 CSV · sw v42
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

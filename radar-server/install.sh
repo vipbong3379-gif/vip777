@@ -21,7 +21,7 @@ DATA_DIR="$APP_DIR/data"
 CONF="$DATA_DIR/config.json"
 SVC=radar
 OLD_SVC=kiwoom-relay
-FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py monitor.py leaders.py news.py strategy.py push.py trade_journal.py ind51.py strat3.py dart_risk.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
+FILES="server.py auth.py engine.py backtest.py kiwoom.py ultra_bt.py trader.py ws_feed.py monitor.py leaders.py news.py strategy.py push.py trade_journal.py ind51.py strat3.py dart_risk.py closing_bet.py live_log.py static/index.html static/auth.html static/manifest.json static/sw.js static/icon-192.png static/icon-512.png"
 # 🔁 캐시 우회 — raw.githubusercontent CDN 이 예전 파일을 몇 분간 돌려주는 일이 있다.
 #    파일마다 `?v=<타임스탬프>` 를 붙여 **이번 실행에서 만든 URL** 로 받는다(raw 는 쿼리를 무시).
 TS="$(date +%s)"

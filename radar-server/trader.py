@@ -39,6 +39,12 @@
     부분 체결 → 잔량 취소 · 전량 미체결 → 취소 + 장부 미등록 · 조회 실패 → 기존 폴백(경고).
     매도도 같다 — 미체결이면 장부를 지우지 않고 다음 감시에서 다시 판다.
   · 🚨 긴급 전체 청산 = 보유 전량 시장가 매도 후 **즉시 OFF**(도미노 2+ 남기기·감시 유지 옵션).
+  · 🌙 **종가베팅**(2026-12-18 · 기본 OFF) — 🚀 3번 전략 2슬롯 중 **빈 칸**에만 얹는 두 번째 다리.
+    15:19 판정(등락 +3~+9% · 고가 98% 이상 · 통합 거래량 1.16배 · 과열 제외 · D-1 코스닥 5일선 위)
+    → **15:20~15:29 장 마감 동시호가 매수**(`kt10000` KRX 시장가) → 15:31 미체결 취소·슬롯 원복
+    → **익일 08:30~08:55 장전 동시호가 매도**(`kt10001` KRX · `trde_tp="3"`, `61` 금지)
+    → 09:00:10 `kt00007` 체결 확인 · 잔량은 취소 후 시장가 폴백. 금액 = 슬롯 × `cb_slot_pct`(0.5/1.0).
+    보유·로그에는 `[종가베팅]` 으로 표기하고 `15:19 판정가 / 15:30 실제 매수가 / 익일 09:00 실제 매도가`를 남긴다.
   · ⚖️ **매수 금액 = 짝별 금액 × 555 깊이 배율**(2026-12-15 · 기본 ON) — 직하위 분봉 555선 거리로
     `≤-7% 1.5배` · `-7~-4.7% 1.0배` · `>-4.7% 0.7배`. 555선이 없거나 스위치 OFF면 **1.0배**,
     1종목 주문 상한은 **75만원**(기본 50만×1.5). 보유·로그·체결·푸시에 `dist555`·배율을 남긴다.
@@ -70,9 +76,11 @@ import threading
 import time
 import traceback
 
+import closing_bet                    # 🌙 종가베팅 — 15:20 판정·15:30 동시호가 매수·익일 09:00 시가 청산
 import dart_risk                       # 🧾 재무·공시(DART) 위험 필터 — 네이버 증권 공식 JSON
 import engine
 import ind51                          # 🛡️ 51종 과열 차단 — 5분봉 마감봉 점수(표준 라이브러리만)
+import live_log                       # 📒 실전 로그 CSV — [3번 전략]·[종가베팅] 체결 · 탈락 후보 그림자
 import kiwoom
 import strat3                         # 🚀 3번 전략 — 진입 4축·청산 판단(순수 함수)
 import trade_journal as journal      # 📅 매매 복기 — 매수·청산 조건 스냅샷(기록 실패는 매매를 막지 않는다)
@@ -114,6 +122,9 @@ DEFAULTS = {
     "score51_max": 22,
     # 🧾 재무·공시(DART) 위험 필터 — 연속 영업적자·유상증자·CB/BW·감사위험·사업목적 공시면 안 산다(기본 ON)
     "dart_filter": True,
+    # 🌙 종가베팅 (2026-12-18 확정 `B`) — **기본 OFF**(금 12/18 에는 돌지 않는다 · 월요일부터 토글)
+    "cb_enabled": False,
+    "cb_slot_pct": 0.5,             # 빈 칸 비중 — 0.5 = 50%(워밍업) · 1.0 = 100%
     # 🚀 C12 업그레이드(2+3+4) — 기본 OFF(현행 8가중 원형 그대로). 🚀 C12 프리셋이 셋 다 켠다.
     "use_pc1": False,               # 2번 — PC 상한선(직전 20봉 최고가) 돌파 봉에 가중치 +1점
     "use_team_rev": False,          # 3번 — 1번팀(10·5)·0번팀(5·3) **둘 다** 8가중 3선 역배열
@@ -207,7 +218,7 @@ LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건�
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
              "require_daily_support", "lower_long5_filter", "size_555", "skip_midday",
-             "score51_on", "dart_filter",
+             "score51_on", "dart_filter", "cb_enabled",
              "v3_top3_tp_off", "v3_morning_ext", "v3_s1", "v3_audit",
              "v3_a11w60", "v3_c2w1", "v3_a99s15",
              "use_pc1", "use_team_rev", "use_team_h_rev")
@@ -516,6 +527,9 @@ def normalize_settings(raw):
                                   SCORE51_MIN, SCORE51_MAX, DEFAULTS["score51_max"])
     # 🧾 재무·공시(DART) 위험 필터 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
     out["dart_filter"] = _bool(raw.get("dart_filter", DEFAULTS["dart_filter"]))
+    # 🌙 종가베팅 — 기본 OFF(옛 설정 파일에도 없다) · 비중은 0.1~1.0 으로 접는다
+    out["cb_enabled"] = _bool(raw.get("cb_enabled", DEFAULTS["cb_enabled"]))
+    out["cb_slot_pct"] = closing_bet.slot_pct(raw.get("cb_slot_pct", DEFAULTS["cb_slot_pct"]))
     # 🚀 C12 업그레이드(2+3+4) — 2번 PC 1점 · 3번 1·0번팀 역배열 · 4번 하팀 역배열 (기본 OFF)
     for k in C12_PLUS_KEYS:
         out[k] = _bool(raw.get(k, DEFAULTS[k]))
@@ -670,6 +684,8 @@ def _blank_state():
         "paper_cash": None, "cursor": 0,
         "off_reason": "", "note": "",
         "last_trade_at": "",
+        # 🌙 종가베팅 — 15:20 에 낸 동시호가 매수 주문(15:31 체결 확인 전까지 주문만 떠 있는 상태)
+        "cb_pending": [],
     }
 
 
@@ -990,6 +1006,10 @@ def _roll_day(now):
         _diag_roll_locked()
     try:
         _v3_roll(now)          # 🚀 3번 전략 하루짜리 캐시(당일 포기·Top3·15:25 표시)도 날마다 새로
+    except Exception:          # noqa: BLE001
+        pass
+    try:
+        _cb_roll(now)          # 🌙 종가베팅 하루짜리 캐시(레짐·거래량·판정)도 날마다 새로
     except Exception:          # noqa: BLE001
         pass
 
@@ -1586,8 +1606,17 @@ def _pos_view(p, fresh=False):
         "budget": int(p.get("budget") or 0),      # ⚡ 그 매수에 적용된 1종목 금액(짝별)
         # 🚀 3번 전략 — 어느 축으로 샀는지 · 👑 당일 Top3 여부 · 익일 청산 단계
         "v3": bool(p.get("v3")),
+        # 🌙 종가베팅 — 보유 화면·로그에서 `[종가베팅]` 으로 구분하고 판정가·매수가·배수를 남긴다
+        "cb": bool(p.get("cb")),
+        "strategy": p.get("strategy") or ("cb" if p.get("cb") else ("v3" if p.get("v3") else "")),
+        "cb_judge_px": p.get("cb_judge_px"),
+        "cb_buy_px": p.get("cb_buy_px"),
+        "cb_vol_x": p.get("cb_vol_x"),
+        "cb_sell_day": p.get("cb_sell_day") or "",
+        "cb_sell_ord": p.get("cb_sell_ord") or "",
         "sleeve": p.get("sleeve") or ("C12B" if p.get("pair") else ""),
-        "sleeve_label": strat3.RANK_LABEL.get(p.get("sleeve") or "", ""),
+        "sleeve_label": ("종가베팅" if p.get("cb") else
+                         strat3.RANK_LABEL.get(p.get("sleeve") or "", "")),
         "top3": bool(p.get("top3")),
         "v3_phase": p.get("v3_phase") or "",
         "v3_gap": p.get("v3_gap"),
@@ -1668,6 +1697,154 @@ def trades_for(code, days=TRADE_DAYS):
     return out[-8:]
 
 
+def _regime_for_log():
+    """D-1 코스닥 5일선 이격도(%) — 매매 로그용(없으면 빈 값). 네트워크는 30분 캐시다."""
+    got = CB.get("regime")
+    if isinstance(got, dict) and got:
+        return got
+    try:
+        import leaders                  # noqa: PLC0415 — 순환 import 회피
+        reg = leaders.regime_check() or {}
+    except Exception:                   # noqa: BLE001
+        return {}
+    if reg.get("regime_ok"):
+        CB["regime"] = reg
+    return reg
+
+
+def _kospi_ma5_diff():
+    """D-1 코스피 MA5 이격도(%) — **관찰 전용**. 하루 한 번만 조회하고 실패는 None."""
+    if CB.get("kospi_set"):
+        return CB.get("kospi")
+    CB["kospi_set"] = True
+    try:
+        import leaders                  # noqa: PLC0415
+        rows = leaders.parse_kosdaq_daily(leaders._regime_json(
+            leaders.REGIME_KOSDAQ_URL.replace("KOSDAQ", "KOSPI"),
+            params={"pageSize": 20, "page": 1}))
+        reg = leaders.kosdaq_ma5_regime(rows, today=_now().date())
+        CB["kospi"] = reg.get("diff_pct") if reg.get("ok") else None
+    except Exception:                   # noqa: BLE001 — 관찰 항목이라 실패는 빈 값
+        CB["kospi"] = None
+    return CB.get("kospi")
+
+
+def _morning_temp(pos):
+    """👑 대장주 앱 08:40 온도 — 그 종목 테마가 있으면 `테마 +1.20% (뜨거움)`."""
+    if CB.get("morning_set"):
+        return CB.get("morning") or ""
+    CB["morning_set"] = True
+    try:
+        import leaders                  # noqa: PLC0415
+        m = leaders.morning_check() or {}
+        want = leaders.theme_of(str(pos.get("name") or ""))
+        for t in (m.get("themes") or []):
+            if str(t.get("name")) == str(want) and t.get("avg_chg") is not None:
+                CB["morning"] = "%s %+.2f%% (%s)" % (want, float(t["avg_chg"]),
+                                                     t.get("label") or "")
+                break
+    except Exception:                   # noqa: BLE001
+        CB["morning"] = ""
+    return CB.get("morning") or ""
+
+
+def _bd_gap(prev, today):
+    """직전 거래일 → 오늘 사이에 **건너뛴 평일 수**(주말 제외 = 공휴일·연휴 일수).
+
+    순수 계산이다 — 금→월은 0(주말), 화→금은 2(수·목), 수→월(목·금 휴장)은 2.
+    """
+    if prev is None or today is None or prev >= today:
+        return 0
+    n = 0
+    d = prev + dt.timedelta(days=1)
+    while d < today:
+        if d.weekday() < 5:
+            n += 1
+        d += dt.timedelta(days=1)
+    return n
+
+
+def _holiday_tag(pos=None, now=None):
+    """📅 연휴직후첫날 — 직전 거래일과의 **평일 공백이 2일 이상**이면 `Y(n일)`, 아니면 `N(n일)`.
+
+    **기록 전용**이다(매매 필터로 쓰지 않는다). 직전 거래일은
+    ① 코스닥 일봉(D-1 확정 · `leaders.regime_check`) ② 그 종목 일봉 ③ 실전 로그의 마지막
+    거래일 순으로 찾고, 셋 다 모르면 빈 값으로 둔다(모르는 것을 `N` 으로 적지 않는다).
+    """
+    now = now or _now()
+    today = now.date() if isinstance(now, dt.datetime) else now
+    prev = None
+    reg = _regime_for_log()
+    try:
+        closes = reg.get("closes") or []
+        if closes:
+            prev = dt.date.fromisoformat(str(closes[-1].get("date"))[:10])
+    except Exception:                   # noqa: BLE001
+        prev = None
+    if prev is None and pos is not None:
+        try:
+            f = ws_feed_client()
+            ds = [closing_bet._day_of(b.get("t")) for b in (f.daily(pos.get("code")) or [])]
+            ds = [d for d in ds if d and d < today]
+            prev = max(ds) if ds else None
+        except Exception:               # noqa: BLE001
+            prev = None
+    if prev is None:
+        try:
+            ds = [dt.date.fromisoformat(str(r.get("거래일"))[:10]) for r in live_log.rows()
+                  if str(r.get("거래일") or "")[:10] < today.isoformat()]
+            prev = max(ds) if ds else None
+        except Exception:               # noqa: BLE001
+            prev = None
+    if prev is None or prev >= today:
+        return ""
+    gap = _bd_gap(prev, today)
+    return ("Y(%d일)" % gap) if gap >= 2 else ("N(%d일)" % gap)
+
+
+def _live_meta(pos, s=None, now=None):
+    """📒 CSV 한 줄에 함께 남길 그날의 관찰값(연휴 태그·레짐 이격·온도·비중)."""
+    s = s or settings()
+    try:
+        reg = _regime_for_log()
+        return {"weight": (_cb_slot_pct(s) if pos.get("cb") else None),
+                "sleeve_label": strat3.RANK_LABEL.get(pos.get("sleeve") or "",
+                                                      pos.get("sleeve") or ""),
+                "holiday": _holiday_tag(pos, now),
+                "kosdaq_ma5_diff": reg.get("diff_pct"),
+                "kospi_ma5_diff": _kospi_ma5_diff(),
+                "morning_temp": _morning_temp(pos)}
+    except Exception:                   # noqa: BLE001 — 기록 실패가 매매를 막지 않는다
+        return {}
+
+
+def _cb_view(s=None, st=None):
+    """화면·모니터용 🌙 종가베팅 상태 — 스위치·비중·빈 칸·대기 주문·15:19 판정 요약."""
+    s = s or settings()
+    st = st or _state()
+    try:
+        on = _cb_on(s)
+        pct = _cb_slot_pct(s)
+        reg = CB.get("regime") or {}
+        return {"on": bool(on), "slot_pct": pct,
+                "slot_krw": int(closing_bet.slot_budget(v3_slot_krw(s), pct)),
+                "free_slots": _cb_free_slots(s),
+                "buy_done": CB.get("buy_done") or "",
+                "skip": CB.get("skip") or "",
+                "regime_on": reg.get("regime_on"),
+                "kosdaq_close": reg.get("kosdaq_close"),
+                "kosdaq_ma5": reg.get("kosdaq_ma5"),
+                "diff_pct": reg.get("diff_pct"),
+                "pending": [{"code": r.get("code"), "name": r.get("name"),
+                              "qty": r.get("qty"), "judge_px": r.get("judge_px"),
+                              "ord_no": r.get("ord_no") or "", "at": r.get("at")}
+                             for r in (st.get("cb_pending") or []) if isinstance(r, dict)],
+                "judge": list(CB.get("judge") or []),
+                "window": "15:19 판정 · 15:20 동시호가 매수 · 익일 08:30 장전 매도 · 09:00 시가 청산"}
+    except Exception as e:              # noqa: BLE001 — 화면이 상태 계산 때문에 죽지 않는다
+        return {"on": False, "error": str(e)[:80]}
+
+
 def snapshot(include_account=False, fresh_quotes=False):
     """화면·API 공통 상태. 보유 종목은 현재가·수익률까지 붙여 준다."""
     s = settings()
@@ -1702,6 +1879,7 @@ def snapshot(include_account=False, fresh_quotes=False):
                   "start": s["paper_cash"]},
         "off_reason": st.get("off_reason") or "",
         "note": st.get("note") or "",
+        "cb": _cb_view(s, st),
         "scan_progress": _scan_view(s, st),
         "scan_feed": _scan_feed_view(),
         "scan_diag": scan_diag_view(),
@@ -1836,6 +2014,7 @@ def _loop():
         now = _now()
         try:
             _roll_day(now)
+            _cb_watch(now)             # 🌙 종가베팅 — 15:20 매수 · 15:31 확인 · 08:30/09:00 청산
             s = settings()
             if time.time() - _last_sell_at >= float(s["sell_every_s"]):
                 _last_sell_at = time.time()
@@ -1925,6 +2104,14 @@ def _sell_pass(now=None, force=False):
         return acts
     _roll_day(now)
     for pos in list(st["positions"]):
+        # 🌙 종가베팅은 시세·판정 없이 시각만으로 움직인다(08:30 장전 매도 · 09:00 시가 확인)
+        if pos.get("cb"):
+            act = _cb_exit_check(pos, now, s)
+            if act:
+                acts.append(act)
+            if not _state()["enabled"]:
+                break
+            continue
         price = _quote(pos["code"], pos.get("market"), fresh=True)
         if not price:
             _note(f"{pos.get('name')} 시세를 못 받아 손절 감시를 건너뜀")
@@ -1944,6 +2131,8 @@ def _exit_check(pos, price, now, s):
     현재가·고점(peak)·롤링 청산선을 갱신하고, 조건을 넘으면 `_exit` 로 청산한다.
     🚀 3번 전략으로 산 종목(`pos["v3"]`)은 3번 규칙(`_v3_exit_check`)으로 판정한다.
     """
+    if pos.get("cb"):
+        return _cb_exit_check(pos, now, s if s else settings())
     if pos.get("v3"):
         return _v3_exit_check(pos, price, now, s)
     ret = _ret(pos, price)
@@ -2106,6 +2295,8 @@ def _v3_exit_check(pos, price, now, s):
 def _push_title_for(why):
     """청산 사유 → 상단 알림 제목(익절·손절·장마감 청산을 한눈에)."""
     w = str(why or "")
+    if "종가베팅" in w:
+        return "🌙 종가베팅 청산"
     if "익절" in w:
         return "🎯 익절 체결"
     if "손절" in w:
@@ -2117,7 +2308,7 @@ def _push_title_for(why):
     return "✅ 청산 체결"
 
 
-def _exit(pos, price, why, exchange=None):
+def _exit(pos, price, why, exchange=None, qty=None):
     """포지션 하나를 청산한다(가상=장부 기록, 실전=주문 + 실제 체결 확인).
 
     실전은 지금 주문이 나갈 수 있는 거래소로 보낸다 — 정규장은 KRX 시장가,
@@ -2131,7 +2322,7 @@ def _exit(pos, price, why, exchange=None):
       · 부분 체결 → 체결된 수량만 덜어 내고 나머지는 들고 다음에 다시 판다
       · 조회 실패 → 기존 방식(판정가로 정리) + 경고 로그
     """
-    qty = int(pos.get("qty") or 0)
+    qty = int(qty or pos.get("qty") or 0)      # 남은 잔량만 팔 때는 호출자가 수량을 준다
     entry = float(pos.get("entry_price") or 0)
     mode = pos.get("mode") or "paper"
     code = pos.get("code")
@@ -2189,12 +2380,31 @@ def _exit(pos, price, why, exchange=None):
                      price=round(float(price), 2), why="매도 체결 조회 실패 — 판정가로 정리(주문번호 보존)",
                      mode=mode, fill_error=str(fill.get("error") or "")[:80])
         filled = min(int(filled), qty)
-    sold = int(filled)
-    gross_pnl = int(round((float(fill_px) - entry) * sold))      # 세전 — 복기 장부(가격 등락률 기준)용
+    return _book_exit(pos, int(filled), fill_px, price=price, why=why, mode=mode,
+                      ord_no=ord_no, fill_state=fill_state)
+
+
+def _book_exit(pos, sold, fill_px, price=None, why="", mode=None, ord_no="",
+               fill_state="paper"):
+    """청산 장부 — 판 돈만큼 현금·실현손익·로그·복기·푸시를 한 번에 처리한다.
+
+    `_exit`(시장가·최유리)와 `_cb_settle`(익일 09:00 시가 확정)이 같이 쓴다.
+    **부분 체결**이면 남은 수량은 보유로 두고 다음 감시에서 다시 판다.
+    """
+    code = pos.get("code")
+    qty = int(pos.get("qty") or 0)
+    entry = float(pos.get("entry_price") or 0)
+    mode = mode or pos.get("mode") or "paper"
+    price = float(price if price is not None else (fill_px or 0))
+    sold = int(sold or 0)
+    fill_px = float(fill_px or 0)
+    if sold <= 0:
+        return None
+    gross_pnl = int(round((fill_px - entry) * sold))      # 세전 — 복기 장부(가격 등락률 기준)용
     # 🧾 실현손익·수익률은 키움 영웅문처럼 **세후**(수수료 0.015%×2 + 제세금 0.20% 차감)
     pnl, net_ret = _kiwoom_net_pnl(entry, fill_px, sold)
     net_ret = round(net_ret, 2)
-    slip = round((float(fill_px) / float(price) - 1.0) * 100.0, 3) if float(price) > 0 else 0.0
+    slip = round((fill_px / price - 1.0) * 100.0, 3) if price > 0 else 0.0
     with _exec_lock:
         st = _state()
         if mode == "paper":
@@ -2207,24 +2417,36 @@ def _exit(pos, price, why, exchange=None):
             pos["qty"] = qty - sold
             pos.pop("_selling", None)
         st["last_trade_at"] = _now().isoformat(timespec="seconds")
+        extra = {"v3": bool(pos.get("v3"))}
+        if pos.get("cb"):            # 🌙 종가베팅 — 판정가·매수가·매도가를 한 줄에 남긴다(워밍업 괴리 검증)
+            extra = {"cb": True, "v3": False, "judge_px": pos.get("cb_judge_px"),
+                     "buy_px": pos.get("cb_buy_px"), "sell_px": round(fill_px, 2),
+                     "vol_x": pos.get("cb_vol_x")}
         _log("sell", code=code, name=pos.get("name"), qty=sold,
-             price=round(float(fill_px), 2), entry=round(entry, 2), pnl=pnl,
+             price=round(fill_px, 2), entry=round(entry, 2), pnl=pnl,
              ret=net_ret, why=why, mode=mode, ord_no=ord_no,
-             order_px=round(float(price), 2), fill_px=round(float(fill_px), 2),
-             slip_pct=slip, qty_ord=int(qty), fill_state=fill_state)
+             order_px=round(price, 2), fill_px=round(fill_px, 2),
+             slip_pct=slip, qty_ord=int(qty), fill_state=fill_state, **extra)
         _save()
     _journal_exit(pos, sold, fill_px, why, gross_pnl)
+    # 📒 실전 로그 CSV — 같은 줄에 매도주문번호·매도가·괴리·손익·VI폴백 여부를 채운다
+    try:
+        live_log.record_close(pos, sold, fill_px, pnl=pnl, net_ret=net_ret,
+                              ord_no=ord_no, extra={"open0900": pos.get("cb_open_px")},
+                              now=_now())
+    except Exception as e:          # noqa: BLE001
+        print(f"[live_log] 청산 기록 실패: {str(e)[:120]}", flush=True)
     _push_trade(_push_title_for(why),
                 "%s %d주 · %s원 · 손익 %s원 (%+.2f%%) · %s" % (
                     pos.get("name") or code, sold,
-                    format(int(round(float(fill_px))), ","),
+                    format(int(round(fill_px)), ","),
                     format(pnl, "+,"), net_ret,
                     "💰 실전" if mode == "live" else "🧪 가상"),
                 tag="radar-sell-" + str(code))
     _check_daily_limit()
     return {"code": code, "name": pos.get("name"), "qty": sold,
-            "price": round(float(fill_px), 2), "pnl": pnl, "why": why, "mode": mode,
-            "ord_no": ord_no, "fill_px": round(float(fill_px), 2),
+            "price": round(fill_px, 2), "pnl": pnl, "why": why, "mode": mode,
+            "ord_no": ord_no, "fill_px": round(fill_px, 2),
             "fill_state": fill_state}
 
 
@@ -2687,6 +2909,804 @@ def v3_status(s=None):
             "window": "09:00~15:18 매수 · 15:25 종가 익절 · 익일 09:00/09:15 청산"}
 
 
+# =============================================================== 🌙 종가베팅 (cb)
+#  2026-12-18 김규봉님 확정 `B` = 신규 3번 전략 + 종가베팅 (통합 통일 1.16배 · 빈 칸 50%)
+#    3번 320건을 1건도 바꾸지 않고 15:20 빈 슬롯에만 얹는다 — 1년 `+257.96%`(빈 칸 100%)
+#    · `+236.26%`(빈 칸 50%) · MDD `-6.72%` · 13/13 · 거래량 통일 후 `+264.49%`
+#  판단은 `closing_bet.py`(순수 함수)가 하고, 여기서는 **봉·주문·장부와 이어 붙이는 일**만 한다.
+CB = {
+    "day": "",              # 이 캐시가 속한 날짜 — 날이 바뀌면 비운다
+    "buy_done": "",          # 15:20 판정을 끝낸 날짜(하루 한 번)
+    "confirm_at": 0.0,       # 15:31 미체결 확인을 마지막으로 돈 epoch
+    "regime": None,          # 코스닥 5일선 레짐(장전/캐시 확정 — 당일 장중 값 안 씀)
+    "regime_at": 0.0,
+    "vol": {},               # code -> (분자, 분모, 배수) — 하루 1회 계산
+    "daily": {},             # code -> [(날짜, 거래량)] — ka10081 통합 일봉
+    "judge": [],             # 15:19 판정 결과(화면·로그용)
+    "skip": "",              # 오늘 종가베팅을 안 한 이유
+}
+CB_LOCK = threading.RLock()
+CB_MAX_VOL_CHECKS = 24       # 15:20 에 거래량(2 TR × 종목)을 확인할 최대 종목 수(초당 3회 유량)
+CB_SHADOW_CHECKS = 3         # 빈 칸이 없어도 그림자로 남길 후보를 확인할 최대 종목 수(주문 0)
+CB_RETRY_S = 12.0            # 09:00~09:05 시장가 폴백 재시도 간격(10~15초)
+CB_RETRY_TO = dt.time(9, 5)  # 이 시각까지 안 팔리면 수동 확인 알림
+CB_LATE_RETRY_S = 60.0       # 알림 뒤에도 남아 있으면 1분 간격으로 계속(잔고 확인 후 남은 수량만)
+CB_JUDGE_KEEP = 12           # 화면에 남기는 판정 후보 수
+# 거래량 조회 훅 — 테스트는 네트워크 없이 가짜를 꽂는다
+_cb_min_fn = None            # (code) -> [{t,o,h,l,c,v}] ka10080 {code}_AL 1분봉(오름차순)
+_cb_daily_fn = None          # (code) -> [{dt,trde_qty}] ka10081 {code}_AL 일봉(최신순)
+CB_DAILY_LIST_KEY = "stk_dt_pole_chart_qry"
+
+
+def set_cb_fetchers(min_fn=None, daily_fn=None):
+    """🌙 종가베팅 거래량 원천을 바꿔 끼운다(테스트용 · 왕복 없이 돌린다)."""
+    global _cb_min_fn, _cb_daily_fn
+    if min_fn is not None:
+        _cb_min_fn = min_fn
+    if daily_fn is not None:
+        _cb_daily_fn = daily_fn
+
+
+def _cb_minute_bars(code):
+    """`ka10080 {code}_AL` 1분봉(통합) — 분자(09:00~15:19 누적)의 원천."""
+    if _cb_min_fn is not None:
+        return _cb_min_fn(code) or []
+    rows = client().chart_pages({"stk_cd": f"{code}_AL", "tic_scope": "1",
+                                 "upd_stkpc_tp": "1"}, 1)
+    return engine.kc_rows_to_bars(rows)
+
+
+def _cb_daily_bars(code, now=None):
+    """`ka10081 {code}_AL` 일봉(통합) — 분모(D-1 까지 20거래일 평균)의 원천."""
+    if _cb_daily_fn is not None:
+        return _cb_daily_fn(code) or []
+    now = now or _now()
+    return client().list_pages(kiwoom.CHART_PATH, "ka10081",
+                               {"stk_cd": f"{code}_AL",
+                                "base_dt": now.strftime("%Y%m%d"),
+                                "upd_stkpc_tp": "1"},
+                               CB_DAILY_LIST_KEY, 1)
+
+
+def _cb_on(s=None):
+    """🌙 종가베팅 스위치(기본 OFF)."""
+    try:
+        return bool((s or settings()).get("cb_enabled", False))
+    except Exception:              # noqa: BLE001
+        return False
+
+
+def _cb_slot_pct(s=None):
+    """빈 칸 비중 — 0.5(50% 워밍업) / 1.0(100%)."""
+    try:
+        return closing_bet.slot_pct((s or settings()).get("cb_slot_pct"))
+    except Exception:              # noqa: BLE001
+        return closing_bet.SLOT_PCT_DEFAULT
+
+
+def _cb_roll(now=None):
+    """날이 바뀌면 종가베팅의 하루짜기 캐시를 비운다."""
+    now = now or _now()
+    day = now.strftime("%Y-%m-%d")
+    if CB["day"] != day:
+        CB.update({"day": day, "buy_done": "", "confirm_at": 0.0,
+                   "regime": None, "regime_at": 0.0,
+                   "vol": {}, "daily": {}, "judge": [], "skip": "",
+                   "kospi_set": False, "kospi": None,
+                   "morning_set": False, "morning": "",
+                   "shadow_day": ""})
+
+
+def _cb_free_slots(s=None):
+    """지금 빈 칸 — 3번 슬롯 중 보유도 15:20 대기 주문도 없는 자리.
+
+    15:25 종가 익절은 **반영하지 않는다**(15:20 판정 시점의 빈 칸 그대로 — 브리프 확정).
+    """
+    s = s or settings()
+    st = _state()
+    held = [p for p in st["positions"] if p.get("v3")]
+    pend = len([p for p in (st.get("cb_pending") or []) if p.get("day") == _now().strftime("%Y-%m-%d")])
+    return max(0, v3_slots(s) - len(held) - pend)
+
+
+def _cb_regime():
+    """코스닥 5일선 레짐 — **D-1 확정 종가** 기준(장전/캐시). 실패면 None."""
+    now = _now()
+    got = CB.get("regime")
+    if got is not None:
+        return got
+    try:
+        import leaders                    # noqa: PLC0415 — 순환 import 회피
+        reg = leaders.regime_check() or {}
+    except Exception as e:                # noqa: BLE001 — 레짐을 몰라도 엔진은 돈다
+        CB["regime_at"] = time.time()
+        _log("cb", why=f"🌙 종가베팅 — 코스닥 5일선 확인 실패({str(e)[:60]}) · 오늘은 안 사요",
+             cb=True, skip=True)
+        return None
+    CB["regime"] = reg
+    CB["regime_at"] = time.time()
+    return reg
+
+
+def _cb_prev_close(f, code, today):
+    """전일 종가 — 틱 등락률에서 역산하고, 없으면 D-1 일봉 종가."""
+    try:
+        last = f.last(code) or {}
+        px, chg = last.get("price"), last.get("chg")
+        if px and chg is not None:
+            d = 1.0 + float(chg) / 100.0
+            if d > 0:
+                return round(float(px) / d, 2)
+    except Exception:                     # noqa: BLE001
+        pass
+    closes = closing_bet.daily_closes(f.daily(code), today)
+    return closes[-1] if closes else None
+
+
+def _cb_vol(code, now):
+    """거래량 분자·분모·배수 — **하루 1회만 조회**하고 캐시한다.
+
+    분자 = `ka10080 {code}_AL` 09:00~15:19 합(프리장·종가 동시호가 제외)
+    분모 = `ka10081 {code}_AL` **D-1 까지** 20거래일 평균
+    """
+    hit = CB["vol"].get(str(code))
+    if hit is not None:
+        return hit
+    today = now.strftime("%Y-%m-%d")
+    try:
+        bars1 = closing_bet.regular_rows(_cb_minute_bars(str(code)), today)
+        num = closing_bet.vol_numerator(bars1)
+    except Exception as e:                # noqa: BLE001 — 조회 실패는 그 종목만 건너뛴다
+        CB["vol"][str(code)] = (None, None, None)
+        _note(f"🌙 종가베팅 거래량 조회 실패 {code}: {str(e)[:60]}")
+        return CB["vol"][str(code)]
+    qtys = CB["daily"].get(str(code))
+    if qtys is None:
+        try:
+            qtys = closing_bet.daily_qtys(_cb_daily_bars(str(code), now), today)
+        except Exception as e:            # noqa: BLE001
+            qtys = []
+            _note(f"🌙 종가베팅 일봉 조회 실패 {code}: {str(e)[:60]}")
+        CB["daily"][str(code)] = qtys
+    den = closing_bet.vol_denominator(qtys)
+    out = (num, den, closing_bet.vol_ratio(num, den))
+    CB["vol"][str(code)] = out
+    return out
+
+
+def _cb_candidates(now, s, limit=None):
+    """15:19 판정 — 조건을 모두 통과한 후보(상승률 낮은 순).
+
+    ① 등락 `+3~+9%` ② 종가 ≥ 당일(09:00~15:19) 고가 × 0.98 ③ 과열 제외
+    ④ 거래량 통합/통합 `1.16배` ⑤ DART 위험 제외 · 보유·당일 진입 중복 제외
+    `limit` 은 거래량(2 TR × 종목)을 확인할 최대 종목 수 — 빈 칸이 없는 날의 그림자는 3으로 줄인다.
+    """
+    f = ws_feed_client()
+    if f is None:
+        return []
+    today = now.strftime("%Y-%m-%d")
+    st = _state()
+    held = {str(p.get("code")) for p in st["positions"]}
+    entered = {str(c) for c in (st.get("entered") or [])}
+    pend = {str(p.get("code")) for p in (st.get("cb_pending") or [])
+            if p.get("day") == today}
+    with _ws_lock:
+        codes = [str(c) for c in _ws_meta.keys()]
+    price_pass = []
+    for code in codes:
+        if code in held or code in entered or code in pend:
+            continue
+        try:
+            if not f.loaded(code):
+                continue
+            rows = closing_bet.regular_rows(f.series(code, 1), today)
+            px = closing_bet.judge_price(rows)
+            hi = closing_bet.day_high(rows)
+            prev = _cb_prev_close(f, code, today)
+            chg = closing_bet.chg_pct(px, prev)
+        except Exception:                  # noqa: BLE001 — 한 종목 오류가 판정을 막지 않는다
+            continue
+        if not closing_bet.chg_ok(chg):
+            continue
+        if not closing_bet.high_ok(px, hi):
+            continue
+        if closing_bet.hot_excluded(closing_bet.daily_closes(f.daily(code), today)):
+            continue
+        meta = _ws_meta.get(code) or {}
+        price_pass.append({"code": code, "name": str(meta.get("name") or code),
+                           "market": str(meta.get("market") or "KOSPI"),
+                           "nxt": meta.get("nxt"), "judge_px": float(px),
+                           "high": float(hi), "prev_close": (float(prev) if prev else None),
+                           "chg": float(chg)})
+    price_pass.sort(key=closing_bet.rank_key)
+    cap = int(limit or CB_MAX_VOL_CHECKS)
+    out, judged = [], []
+    for c in price_pass[:cap]:
+        if not _state()["enabled"]:
+            break
+        num, den, ratio = _cb_vol(c["code"], now)
+        ok = closing_bet.vol_ok(num, den)
+        row = dict(c, vol_x=(round(ratio, 2) if ratio is not None else None),
+                   vol_ok=bool(ok), dart=False, vol_num=num, vol_den=den)
+        if not ok:
+            judged.append(row)
+            continue
+        if dart_filter_on(s) and _dart_gate_block(c["code"], c["name"]):
+            row["dart"] = True
+            judged.append(row)
+            continue
+        judged.append(row)
+        out.append(row)
+    CB["judge"] = judged[:CB_JUDGE_KEEP]
+    return out
+
+def _cb_auction_px(code, now):
+    """15:30 종가 동시호가 체결가 — WS 1분봉 15:20 이후 봉의 종가(없으면 시세)."""
+    try:
+        f = ws_feed_client()
+        today = now.strftime("%Y-%m-%d")
+        rows = [r for r in (f.series(code, 1) or [])
+                if closing_bet._day_of(r.get("t")) == now.date()
+                and dt.datetime.fromtimestamp(int(r["t"]), KST).time() >= dt.time(15, 20)]
+        if rows and rows[-1].get("c"):
+            return float(rows[-1]["c"])
+    except Exception:                     # noqa: BLE001
+        pass
+    try:
+        return float(_quote(code, (_ws_meta.get(str(code)) or {}).get("market"), fresh=True) or 0) or None
+    except Exception:                     # noqa: BLE001
+        return None
+
+
+def _cb_buy_one(cand, now, s, budget):
+    """한 종목 15:20 동시호가 매수 주문 — 장부 등록은 15:31 체결 확인 뒤."""
+    code = str(cand["code"])
+    price = float(cand.get("judge_px") or 0)
+    qty = closing_bet.qty_for(budget, price)
+    if qty < 1:
+        _log("skip", code=code, name=cand.get("name"), price=round(price, 2),
+             why=f"🌙 종가베팅 — 1주 {int(price):,}원 > 빈 칸 금액 {int(budget):,}원", cb=True)
+        return None
+    st = _state()
+    mode = st.get("mode") or "paper"
+    ord_no, failed = "", False
+    if mode == "live":
+        try:
+            ord_no = client().buy_order(code, qty, dmst_stex_tp="KRX")
+        except Exception as e:            # noqa: BLE001 — 15:31 안전망이 미체결·유령 주문을 정리한다
+            failed = True
+            _log("error", code=code, name=cand.get("name"), qty=qty, price=round(price, 2),
+                 why=f"🌙 종가베팅 매수 주문 실패(KRX 동시호가): {str(e)[:80]}", mode=mode, cb=True)
+    row = {"code": code, "name": cand.get("name"), "market": cand.get("market"),
+           "nxt": cand.get("nxt"), "qty": int(qty), "judge_px": round(price, 2),
+           "high": cand.get("high"), "prev_close": cand.get("prev_close"),
+           "chg": cand.get("chg"), "vol_x": cand.get("vol_x"),
+           "budget": int(budget), "ord_no": ord_no, "failed": bool(failed),
+           "day": now.strftime("%Y-%m-%d"),
+           "at": now.isoformat(timespec="seconds"), "mode": mode}
+    with _exec_lock:
+        st = _state()
+        pend = [p for p in (st.get("cb_pending") or []) if isinstance(p, dict)]
+        pend.append(row)
+        st["cb_pending"] = pend[-8:]
+        _save()
+    vx = cand.get("vol_x")
+    _log("cb", code=code, name=cand.get("name"), qty=qty, price=round(price, 2),
+         why=(f"🌙 종가베팅 — 15:20 동시호가 매수 주문 ({int(budget):,}원 · 빈 칸 "
+              f"{int(round(_cb_slot_pct(s) * 100))}% · 거래량 "
+              f"{(f'{float(vx):.2f}배' if vx is not None else '-')} · "
+              f"등락 {float(cand.get('chg') or 0):+.2f}%)"),
+         mode=mode, cb=True, ord_no=ord_no, vol_x=vx,
+         judge_px=round(price, 2), chg=cand.get("chg"))
+    return row
+
+
+def _cb_buy_round(now, s):
+    """15:20 한 번 — 레짐 → 빈 칸 → 후보 → 상승률 낮은 순으로 빈 칸만큼.
+
+    빈 칸이 없거나 자리가 모자라 못 산 후보는 **그림자 로그**(`data/closing_shadow_log.csv`)에
+    상위 1~2순위만 남긴다(주문 0 · 다음 날 09:00 시가로 가정수익률 후행 기록).
+    """
+    CB["skip"] = ""
+    today = now.strftime("%Y-%m-%d")
+    if not v3_on(s):
+        CB["skip"] = "3번 전략이 아니라 종가베팅을 쓰지 않아요"
+        _log("cb", why="🌙 종가베팅 — " + CB["skip"], cb=True, skip=True)
+        return []
+    if s.get("pause_new_buys"):
+        CB["skip"] = "신규 매수 정지(⏸️)·종가베팅도 쉼"
+        _log("cb", why="🌙 종가베팅 — " + CB["skip"], cb=True, skip=True)
+        return []
+    reg = _cb_regime()
+    if not reg or reg.get("regime_ok") is not True:
+        CB["skip"] = f"코스닥 5일선 확인 실패({(reg or {}).get('error') or '자료 없음'})"
+        _log("cb", why="🌙 종가베팅 — " + CB["skip"], cb=True, skip=True)
+        return []
+    if reg.get("regime_on") is not True:
+        CB["skip"] = (f"코스닥 {reg.get('kosdaq_close')}(5일선 {reg.get('kosdaq_ma5')}) "
+                       "— 5일선 아래라 종가베팅 안 해요")
+        _log("cb", why="🌙 종가베팅 — " + CB["skip"], cb=True, skip=True)
+        return []
+    slots = _cb_free_slots(s)
+    cands = _cb_candidates(now, s, limit=(CB_MAX_VOL_CHECKS if slots > 0 else CB_SHADOW_CHECKS))
+    picks = closing_bet.pick(cands, slots)
+    _log("cb", why=(f"🌙 종가베팅 15:19 판정 — 조건 통과 {len(cands)}종목 · 빈 칸 {slots} · "
+                     f"코스닥 5일선 위({reg.get('diff_pct')}%p)"), cb=True, n=len(cands),
+         slots=slots, ok=True)
+    # 📊 그림자 — 못 산 후보 1~2순위(빈 칸 0 이거나 2순위로 밀린 자리)
+    rest = [c for c in cands if not any(p["code"] == c["code"] for p in picks)]
+    if rest:
+        why_shadow = "빈 칸 0" if slots <= 0 else "2순위 탈락"
+        try:
+            rows = []
+            for i, c in enumerate(rest[:2]):
+                if slots <= 0:
+                    reason = "빈 칸 0"
+                else:
+                    rank = len(picks) + 1 + i          # 실제 순위(빈 칸 2개면 3순위부터)
+                    reason = "2순위 탈락" if rank == 2 else f"{rank}순위 탈락"
+                rows.extend(live_log.shadow_add([c], today, now=now, reason=reason))
+            if rows:
+                _log("cb", why=(f"📊 종가베팅 그림자 — 못 산 후보 {len(rows)}종목 기록"
+                                 f"({why_shadow} · 주문 0)"), cb=True, shadow=True)
+        except Exception as e:             # noqa: BLE001 — 그림자 기록이 매매를 막지 않는다
+            _note(f"종가베팅 그림자 기록 실패: {str(e)[:80]}")
+    if slots <= 0:
+        CB["skip"] = "2슬롯이 다 찾어 빈 칸이 없어요"
+        return []
+    if not picks:
+        CB["skip"] = "조건을 모두 넘은 종목이 없어요"
+        return []
+    budget = closing_bet.slot_budget(v3_slot_krw(s), _cb_slot_pct(s))
+    rows = []
+    for c in picks:
+        if _cb_free_slots(s) <= 0:
+            break
+        row = _cb_buy_one(c, now, s, budget)
+        if row:
+            rows.append(row)
+    return rows
+
+def _cb_cancel_open(code, qty=None):
+    """안전망 — 그 종목의 오늘 미체결 매수를 찾아 취소한다(주문번호를 못 받은 경우)."""
+    try:
+        rows = client().order_detail(code=code, qry_tp="2", sell_tp="2") or []
+    except Exception as e:                # noqa: BLE001
+        _note(f"🌙 종가베팅 미체결 조회 실패 {code}: {str(e)[:60]}")
+        return False
+    done = False
+    for r in rows:
+        try:
+            if str(r.get("ord_no") or ""):
+                unfilled = kiwoom.num(r.get("unfilled_qty") if r.get("unfilled_qty") is not None
+                                      else r.get("rmnd_qty")) or 0
+                if unfilled > 0:
+                    client().cancel_order(str(r["ord_no"]), code, int(unfilled),
+                                          dmst_stex_tp="KRX")
+                    done = True
+        except Exception:                 # noqa: BLE001
+            continue
+    return done
+
+
+def _cb_register(now, row, fill_px, qty, ord_no, fill_state="filled"):
+    """15:31 체결된 종가베팅을 장부에 올린다(빈 칸 확인 · 중복 확인)."""
+    s = settings()
+    st = _state()
+    code = str(row["code"])
+    with _exec_lock:
+        st = _state()
+        if any(str(p.get("code")) == code for p in st["positions"]):
+            return None
+        if _cb_free_slots(s) <= 0:
+            _log("warn", code=code, name=row.get("name"),
+                 why="🌙 종가베팅 — 체결됐지만 빈 칸이 없어 장부에 못 넣음(계좌 확인 필요)",
+                 cb=True, ord_no=ord_no)
+            return None
+        qty = int(qty or 0)
+        px = float(fill_px or row.get("judge_px") or 0)
+        if qty <= 0 or px <= 0:
+            return None
+        mode = str(row.get("mode") or st.get("mode") or "paper")
+        cost = px * qty
+        if mode == "paper":
+            cash = float(st.get("paper_cash") or 0)
+            if cash < cost:
+                _log("skip", code=code, name=row.get("name"),
+                     why=f"🌙 종가베팅 — 가상 예수금 부족({int(cash):,} < {int(cost):,})", cb=True)
+                return None
+            st["paper_cash"] = cash - cost
+            _save()
+    cand = {"code": code, "name": row.get("name"), "market": row.get("market"),
+            "nxt": row.get("nxt")}
+    j = {"cb": True, "v3": False, "domino": 0, "daily_gap": None, "daily_ok": None,
+         "tfs_str": "", "sleeve": "CB", "top3": False}
+    pos = _new_pos(now, cand, code, qty, row.get("judge_px") or px, px, "close", "KRX",
+                   False, mode, j, row.get("budget") or cost, ord_no, fill_state,
+                   {"pair": "cb"}, size=None)
+    pos["cb"] = True
+    pos["strategy"] = "cb"
+    pos["cb_judge_px"] = row.get("judge_px")
+    pos["cb_buy_px"] = round(float(px), 2)
+    pos["cb_vol_x"] = row.get("vol_x")
+    pos["cb_chg"] = row.get("chg")
+    pos["cb_prev_close"] = row.get("prev_close")
+    pos["cb_high"] = row.get("high")
+    return _register_buy(now, cand, pos, j, row.get("budget") or cost,
+                         {"pair": "cb"}, ord_no)
+
+
+def _cb_confirm(now, s=None):
+    """15:31 — 오늘 낸 종가베팅 매수 주문의 체결을 확인한다.
+
+    전량 체결 → 장부 등록 · 미체결/부분 → `kt10003` 잔량 취소 · 거부 → 취소하고 **슬롯 원복**.
+    """
+    s = s or settings()
+    st = _state()
+    pend = [p for p in (st.get("cb_pending") or []) if isinstance(p, dict)]
+    if not pend:
+        return 0
+    today = now.strftime("%Y-%m-%d")
+    # ⚠️ 처리 중인 대기 주문은 **빈 칸으로 돌려놓고** 확인한다 — 대기 2건이 서로의 칸을 먹으면
+    #    체결된 주문을 장부에 못 넣는다(종가베팅은 15:20 에 빈 칸을 이미 확정했다).
+    with _exec_lock:
+        _state()["cb_pending"] = []
+        _save()
+    keep, done = [], 0
+    for row in pend:
+        if str(row.get("day") or "") != today:
+            continue                          # 어제 주문 — 버린다
+        code = str(row.get("code") or "")
+        qty = int(row.get("qty") or 0)
+        mode = str(row.get("mode") or "paper")
+        ord_no = str(row.get("ord_no") or "")
+        if mode == "paper":
+            px = _cb_auction_px(code, now) or float(row.get("judge_px") or 0)
+            if _cb_register(now, row, px, qty, "", "paper"):
+                done += 1
+            continue
+        if not ord_no:
+            _cb_cancel_open(code)
+            _log("warn", code=code, name=row.get("name"), qty=qty,
+                 why="🌙 종가베팅 — 주문번호 없음 · 미체결 주문 취소·슬롯 원복", cb=True)
+            continue
+        fill = _confirm_fill(code, ord_no, qty, "buy")
+        state = str(fill.get("state") or "unknown")
+        filled = int(fill.get("filled") or 0)
+        fill_px = float(fill.get("fill_px") or 0) or float(row.get("judge_px") or 0)
+        remain = max(0, qty - filled)
+        if state == "unknown":
+            keep.append(row)                  # 조회 실패 — 다음 바퀴에 다시 본다(취소하지 않는다)
+            continue
+        if remain > 0:
+            if not _cancel_rest(code, ord_no, remain, "KRX"):
+                _log("warn", code=code, name=row.get("name"), ord_no=ord_no, qty=remain,
+                     why="🌙 종가베팅 미체결 잔량 취소 실패 — 계좌 확인(kt00004) 필요", cb=True)
+        if filled <= 0:
+            _log("unfilled", code=code, name=row.get("name"), ord_no=ord_no, qty=qty,
+                 price=round(float(row.get("judge_px") or 0), 2),
+                 why=f"🌙 종가베팅 미체결 — 취소·슬롯 원복({state})", cb=True)
+            continue
+        if _cb_register(now, row, fill_px, filled, ord_no, state):
+            done += 1
+    with _exec_lock:
+        _state()["cb_pending"] = keep[-8:]
+        _save()
+    CB["confirm_at"] = time.time()
+    return done
+
+
+def _cb_price(pos):
+    """종가베팅 청산용 현재가 — 실시간 → REST 순."""
+    code = str(pos.get("code"))
+    px = _ws_price(code)
+    if px:
+        return float(px)
+    try:
+        return float(_quote(code, pos.get("market"), fresh=True) or 0) or None
+    except Exception:                     # noqa: BLE001
+        return None
+
+
+def _cb_place_sell(pos, now):
+    """익일 08:30~08:55 — KRX **장전 동시호가 매도**를 미리 넣어 09:00 시가로 전액 청산.
+
+    `kt10001` KRX + `trde_tp="3"`(시장가) — `61`(장전 시간외)은 쓰지 않는다(전일 종가 체결).
+    """
+    today = now.strftime("%Y-%m-%d")
+    code = str(pos.get("code"))
+    qty = int(pos.get("qty") or 0)
+    mode = pos.get("mode") or "paper"
+    if qty <= 0:
+        return None
+    if mode == "paper":
+        pos["cb_sell_day"] = today
+        pos["cb_sell_ord"] = ""
+        pos["cb_sell_at"] = now.isoformat(timespec="seconds")
+        _save()
+        _log("cb", code=code, name=pos.get("name"), qty=qty,
+             why="🌙 종가베팅 — 익일 08:30 장전 동시호가 매도 접수(가상 · 09:00 시가)",
+             cb=True, mode=mode)
+        return None
+    try:
+        # ⚠️ KRX · trde_tp="3"(시장가) — `61`(장전 시간외 종가)은 전일 종가에 팔린다. 절대 금지.
+        ord_no = client().sell_order(code, qty, dmst_stex_tp="KRX", price=None)
+    except Exception as e:                # noqa: BLE001 — 주문 실패는 09:00 시장가 폴백이 이어받는다
+        _log("error", code=code, name=pos.get("name"), qty=qty,
+             why=f"🌙 종가베팅 매도 주문 실패(KRX 08:30 장전 동시호가): {str(e)[:80]}",
+             cb=True, mode=mode)
+        return None                       # 엔진은 끄지 않는다 — 3번 15:25 익절을 지키기 위해
+    pos["cb_sell_day"] = today
+    pos["cb_sell_ord"] = ord_no
+    pos["cb_sell_at"] = now.isoformat(timespec="seconds")
+    _save()
+    _log("cb", code=code, name=pos.get("name"), qty=qty, ord_no=ord_no,
+         why="🌙 종가베팅 — 익일 08:30 장전 동시호가 매도 접수(KRX 시장가 → 09:00 시가)",
+         cb=True, mode=mode)
+    return None
+
+
+def _cb_settle(pos, now, s=None):
+    """익일 09:00 — 장전 동시호가 매도가 체결됐는지 확인하고 장부를 정리한다.
+
+    `pos["cb_settle"]` 에 결과를 남긴다: `filled`(전량) · `partial`(일부) ·
+    `nofill`(전량 미체결·취소) · `unknown`(조회 실패 — **팔지 않고 기다린다**).
+    """
+    s = s or settings()
+    code = str(pos.get("code"))
+    qty = int(pos.get("qty") or 0)
+    mode = pos.get("mode") or "paper"
+    ord_no = str(pos.get("cb_sell_ord") or "")
+    if qty <= 0:
+        pos["cb_settle"] = "filled"
+        return None
+    if mode == "paper":
+        px = _cb_open_price(pos, now)
+        if not px:
+            pos["cb_settle"] = "unknown"
+            return None
+        pos["cb_settle"] = "filled"
+        pos["cb_open_px"] = round(float(px), 2)
+        return _book_exit(pos, qty, px, price=px, why=closing_bet.WHY_SELL,
+                          mode=mode, ord_no="", fill_state="paper")
+    if not ord_no:
+        # 08:30 주문이 없었다(서버가 늦게 켜짐·거부) — 바로 시장가 폴백
+        pos["cb_settle"] = "nofill"
+        return None
+    fill = _confirm_fill(code, ord_no, qty, "sell")
+    state = str(fill.get("state") or "unknown")
+    filled = int(fill.get("filled") or 0)
+    fill_px = float(fill.get("fill_px") or 0)
+    remain = max(0, qty - filled)
+    if state == "unknown" or (filled <= 0 and state not in ("unfilled", "cancelled")):
+        pos["cb_settle"] = "unknown"
+        _log("warn", code=code, name=pos.get("name"), ord_no=ord_no, qty=qty,
+             why="🌙 종가베팅 — 09:00 체결 확인 실패 · 팔지 않고 다시 확인(중복 매도 금지)",
+             cb=True, mode=mode)
+        return None
+    if filled <= 0:
+        if remain > 0:
+            _cancel_rest(code, ord_no, remain, "KRX")
+        pos["cb_settle"] = "nofill"
+        _log("warn", code=code, name=pos.get("name"), ord_no=ord_no, qty=qty,
+             why=f"🌙 종가베팅 — 장전 주문 미체결({state}) · 잔량 취소 후 시장가 폴백",
+             cb=True, mode=mode)
+        return None
+    if remain > 0:
+        if not _cancel_rest(code, ord_no, remain, "KRX"):
+            _log("warn", code=code, name=pos.get("name"), ord_no=ord_no, qty=remain,
+                 why="🌙 종가베팅 잔량 취소 실패 — 계좌 확인(kt00004) 필요", cb=True, mode=mode)
+    pos["cb_settle"] = ("filled" if remain <= 0 else "partial")
+    pos["cb_open_px"] = round(float(fill_px), 2)      # 장전 동시호가 체결가 = 09:00 시가
+    pos["cb_last_fill_px"] = round(float(fill_px), 2)
+    return _book_exit(pos, filled, fill_px, price=fill_px, why=closing_bet.WHY_SELL,
+                      mode=mode, ord_no=ord_no, fill_state=state)
+
+
+def _cb_open_px(code, now):
+    """익일 **09:00 시가** — WS 09:00 1분봉의 시가, 없으면 현재가."""
+    code = str(code)
+    try:
+        f = ws_feed_client()
+        start = int(dt.datetime(now.year, now.month, now.day, 9, 0, tzinfo=KST).timestamp())
+        rows = [r for r in (f.series(code, 1) or []) if int(r.get("t") or 0) == start]
+        if rows and rows[0].get("o"):
+            return float(rows[0]["o"])
+    except Exception:                     # noqa: BLE001
+        pass
+    try:
+        px = _ws_price(code) or _quote(code, (_ws_meta.get(code) or {}).get("market"), fresh=True)
+        return float(px) if px else None
+    except Exception:                     # noqa: BLE001
+        return None
+
+
+def _cb_open_price(pos, now):
+    """포지션 기준 09:00 시가."""
+    return _cb_open_px(pos.get("code"), now)
+
+
+def _account_qty(code):
+    """실제 계좌 보유 수량(미체결 확인 포함 잔고) — 조회 실패는 None.
+
+    재시도 직전에 이 값으로 **남은 수량만** 판다(이미 체결된 물량 중복 매도 금지).
+    """
+    code = str(code or "")
+    if not code:
+        return None
+    try:
+        acct = test_account()
+    except Exception as e:                # noqa: BLE001
+        _note(f"🌙 종가베팅 잔고 조회 실패: {str(e)[:60]}")
+        return None
+    if not acct.get("ok"):
+        return None
+    for h in acct.get("holdings") or []:
+        if str(h.get("code")) == code:
+            return int(h.get("qty") or 0)
+    return 0                              # 보유 목록에 없으면 0주(이미 다 팔림)
+
+
+def _cb_shadow_close(now):
+    """15:31 — 오늘 기록한 그림자 후보에 15:30 종가(동시호가 체결가)를 채운다."""
+    today = now.strftime("%Y-%m-%d")
+    n = 0
+    for r in live_log.shadow_rows():
+        if str(r.get("거래일")) != today or r.get("15:30종가"):
+            continue
+        px = _cb_auction_px(str(r.get("종목코드")), now)
+        if px:
+            n += live_log.shadow_set_close(today, str(r.get("종목코드")), px)
+    return n
+
+
+def _cb_shadow_open(now):
+    """익일 09:00 — 어제까지 그림자 후보에 09:00 시가·가정수익률을 후행 기록한다."""
+    today = now.strftime("%Y-%m-%d")
+    n = 0
+    for r in live_log.shadow_waiting(today):
+        code = str(r.get("종목코드"))
+        px = _cb_open_px(code, now)
+        if px:
+            n += live_log.shadow_set_open(str(r.get("거래일")), code, px)
+    return n
+
+
+def _cb_alert_stuck(pos, now):
+    """09:05 까지 청산이 안 끝났다 — 수동 확인 알림(하루 한 번)."""
+    today = now.strftime("%Y-%m-%d")
+    if pos.get("cb_alert_day") == today:
+        return False
+    pos["cb_alert_day"] = today
+    code = str(pos.get("code"))
+    qty = int(pos.get("qty") or 0)
+    _log("error", code=code, name=pos.get("name"), qty=qty,
+         why=f"🚨 종가베팅 청산 미완료 — 09:05 까지 미체결(잔량 {qty}주) · 수동 확인 필요",
+         cb=True, mode=pos.get("mode") or "paper")
+    _note(f"🚨 {code} 종가베팅 청산 미완료 — 수동 확인이 필요해요")
+    _push_trade("🚨 종가베팅 청산 미완료",
+                "%s %d주 · 09:05 까지 미체결 — 키움 앱에서 직접 확인해 주세요" % (
+                    pos.get("name") or code, qty), tag="radar-cb-alert-" + code)
+    _save()
+    return True
+
+
+def _cb_market_sell(pos, now, why, qty=None):
+    """시장가 폴백 청산 — KRX 정규장(09:00~15:20) 시장가.
+
+    `qty` 를 주면 **그 수량만** 판다(계좌 잔고로 확인한 남은 잔량 · 중복 매도 금지).
+    """
+    price = _cb_price(pos) or float(pos.get("price") or 0)
+    if not price or price <= 0:
+        return None
+    return _exit(pos, price, why, exchange=("KRX", False), qty=qty)
+
+
+def _cb_exit_check(pos, now, s=None):
+    """🌙 종가베팅 청산 — 익일 08:30 장전 동시호가 접수 → 09:00 확인 → 09:00~09:05 재시도.
+
+    · 산 날(entry_day)에는 아무 것도 하지 않는다 — 3번 전략의 손절·익절·장마감 규칙을 타지 않는다.
+    · **09:00~09:05 는 10~15초 간격으로 재시도**하고, 매번 **계좌 잔고(kt00004)** 로 남은 수량을
+      확인해 **그 잔량에 대해서만** 시장가 주문을 낸다(이미 체결된 물량 중복 매도 금지).
+    · 09:05 에도 남아 있으면 **수동 확인 알림**을 보낸다.
+    """
+    s = s or settings()
+    if not pos.get("cb"):
+        return None
+    today = now.strftime("%Y-%m-%d")
+    entry_day = str(pos.get("entry_day") or "")
+    if entry_day >= today:
+        return None
+    if now.weekday() >= 5:
+        return None
+    t = now.time()
+    if closing_bet.in_premarket_sell_window(t) and pos.get("cb_sell_day") != today:
+        _cb_place_sell(pos, now)
+        return None
+    if t < dt.time(9, 0, 10):
+        return None
+    # ① 장전 동시호가 주문의 체결 확인 — 09:00 시가 매칭 직후 한 번
+    if pos.get("cb_open_checked") != today:
+        pos["cb_open_checked"] = today
+        act = _cb_settle(pos, now, s)
+        if act:
+            return act
+        if str(pos.get("cb_settle") or "") == "unknown":
+            return None                   # 확인 전에는 절대 다시 매도하지 않는다(중복 매도 방지)
+        if not any(p is pos for p in _state()["positions"]):
+            return None
+    # ② 09:00~09:05 — VI·미체결 잔량은 10~15초 간격으로 시장가 재시도
+    gap = CB_RETRY_S
+    if t > CB_RETRY_TO:
+        _cb_alert_stuck(pos, now)          # 09:05 — 수동 확인 알림(하루 한 번)
+        gap = CB_LATE_RETRY_S              # 그 뒤로도 1분 간격으로 남은 잔량만 계속 청산 시도
+    last = float(pos.get("cb_try_at") or 0.0)
+    if last and (now.timestamp() - last) < gap:
+        return None
+    pos["cb_try_at"] = now.timestamp()
+    qty = int(pos.get("qty") or 0)
+    mode = pos.get("mode") or "paper"
+    if mode != "paper":
+        live_qty = _account_qty(pos.get("code"))
+        if live_qty is None:
+            _log("warn", code=pos.get("code"), name=pos.get("name"),
+                 why="🌙 종가베팅 — 계좌 잔고 조회 실패 · 중복 매도 방지로 이번 재시도는 건너뜀",
+                 cb=True, mode=mode)
+            return None
+        if live_qty <= 0:
+            # 이미 다 팔렸다 — 장부만 정리(판 값은 마지막 체결가/현재가)
+            px = float(pos.get("cb_last_fill_px") or 0) or _cb_price(pos) or \
+                float(pos.get("entry_price") or 0)
+            pos["cb_settle"] = "filled"
+            return _book_exit(pos, qty, px, price=px, why=closing_bet.WHY_SELL, mode=mode,
+                              ord_no=str(pos.get("cb_sell_ord") or ""), fill_state="filled")
+        qty = min(qty, int(live_qty)) if qty > 0 else int(live_qty)
+    pos["cb_vi_fallback"] = True
+    why = ("🌙 종가베팅 — 익일 09:00 시장가 폴백 청산" if str(pos.get("cb_settle")) == "partial"
+           else "🌙 종가베팅 — 장전 매도 미체결 · 09:00 시장가 청산")
+    return _cb_market_sell(pos, now, why, qty=qty)
+
+
+def _cb_watch(now=None):
+    """🌙 종가베팅 스케줄러 — `_loop` 이 1초마다 부른다.
+
+    15:20 매수 판정 · 15:31 체결 확인 · 08:30 장전 매도 접수 · 09:00 체결 확인.
+    """
+    now = now or _now()
+    if not _state().get("enabled"):
+        return False
+    if now.weekday() >= 5:
+        return False
+    with CB_LOCK:
+        try:
+            s = settings()
+            _cb_roll(now)
+            t = now.time()
+            today = now.strftime("%Y-%m-%d")
+            if (_cb_on(s) and v3_on(s) and closing_bet.in_buy_window(t)
+                    and CB.get("buy_done") != today):
+                CB["buy_done"] = today
+                _cb_buy_round(now, s)
+                return True
+            if (closing_bet.in_confirm_window(t)
+                    and time.time() - float(CB.get("confirm_at") or 0.0) >= 20.0):
+                if _state().get("cb_pending") or []:
+                    _cb_confirm(now, s)
+                _cb_shadow_close(now)          # 📊 그림자 후보의 15:30 종가(주문 0)
+                CB["confirm_at"] = time.time()
+                return True
+            if closing_bet.in_premarket_sell_window(t) or t >= dt.time(9, 0, 10):
+                if t >= dt.time(9, 0, 10) and CB.get("shadow_day") != today:
+                    CB["shadow_day"] = today
+                    _cb_shadow_open(now)       # 📊 어제 그림자 후보의 09:00 시가 후행 기록
+                for pos in [p for p in list(_state()["positions"]) if p.get("cb")]:
+                    if _cb_exit_check(pos, now, s):
+                        return True
+        except Exception as e:            # noqa: BLE001 — 종가베팅 오류가 엔진을 멈추지 않는다
+            _note("🌙 종가베팅 오류: " + str(e)[:100])
+    return False
+
+
 def judge(res):
     """engine 판정 결과 → (ultra 여부, 도미노 개수, 참고값).
 
@@ -3115,6 +4135,8 @@ def _new_pos(now, cand, code, qty, order_px, fill_px, sess, exch, after, mode, j
         # 🛡️ 51종 과열 차단 — 진입 당시 5분봉 점수(몰랐으면 None) · 상한
         "score51": (int(j["score51"]) if isinstance(j.get("score51"), (int, float)) else None),
         "score51_max": (int(j["score51_max"]) if isinstance(j.get("score51_max"), (int, float)) else None),
+        # 📒 로그용 — 작은 분봉 11≤33 정배열이면 -5점 우대를 받은 자리(판정에는 이미 반영됨)
+        "small_golden": bool(j.get("small_golden")),
     }
 
 
@@ -3147,7 +4169,15 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
              size_label=pos.get("size_label") or "", budget=int(pos.get("budget") or 0),
              # 🛡️ 51종 과열 차단 — 진입 당시 5분봉 점수(사후 대조용)
              score51=pos.get("score51"), score51_max=pos.get("score51_max"),
-             why=(f"🚀 3번 전략 · {strat3.RANK_LABEL.get(pos.get('sleeve'), pos.get('sleeve') or '')}"
+             v3=bool(pos.get("v3")),
+             **({"cb": True, "judge_px": pos.get("cb_judge_px"),
+                 "buy_px": pos.get("cb_buy_px"), "vol_x": pos.get("cb_vol_x")}
+                if pos.get("cb") else {}),
+             why=(closing_bet.WHY_BUY
+                  + (f" · 거래량 {pos['cb_vol_x']}배" if pos.get("cb_vol_x") is not None else "")
+                  + (f" · 등락 {float(pos['cb_chg']):+.2f}%" if pos.get("cb_chg") is not None else "")
+                  if pos.get("cb") else
+                  f"🚀 3번 전략 · {strat3.RANK_LABEL.get(pos.get('sleeve'), pos.get('sleeve') or '')}"
                   + (" · 👑Top3 익절해제" if pos.get("top3") else "")
                   + (f" · 🛡️51종 {pos['score51']}점" if pos.get("score51") is not None else "")
                   + " · 익일 09:00 청산" if pos.get("v3") else
@@ -3161,18 +4191,25 @@ def _register_buy(now, cand, pos, j, cap, sig, ord_no):
                  price=pos["entry_price"], mode=pos["mode"],
                  why="체결 확인 중 자동매매가 OFF 됨 — 보유에 등록했지만 손절 감시는 멈춘 상태(확인 필요)")
     _push_trade(("💰 매수 체결" if pos.get("mode") == "live" else "🧪 매수 체결(가상)"),
-                "%s %d주 · %s원 · ⚡ %s%s%s" % (
+                "%s %d주 · %s원 · %s %s%s%s" % (
                     pos["name"], int(pos["qty"]), format(int(round(float(pos["entry_price"]))), ","),
-                    pos.get("tfs") or "안전픽",
+                    "🌙 종가베팅" if pos.get("cb") else "⚡",
+                    pos.get("tfs") or ("15:30 종가" if pos.get("cb") else "안전픽"),
                     (" · 도미노 %d/4" % int(pos["domino"])) if int(pos.get("domino") or 0) >= 2 else "",
                     _size_suffix({"label": pos.get("size_label"),
                                   "dist555": pos.get("dist555")})),
                 tag="radar-buy-" + code)
     _journal_entry(pos, cand, j)
+    # 📒 실전 로그 CSV — [3번 전략]·[종가베팅] 체결을 고정 컬럼으로 한 줄 연다
+    try:
+        live_log.record_open(pos, meta=_live_meta(pos, settings(), now=now), now=now)
+    except Exception as e:          # noqa: BLE001 — 기록 실패가 매매를 막지 않는다
+        print(f"[live_log] 매수 기록 실패: {str(e)[:120]}", flush=True)
     return {"code": code, "name": pos["name"], "qty": int(pos["qty"]),
             "price": pos["entry_price"],
-            "why": (f"🚀 3번 전략 · {strat3.RANK_LABEL.get(pos.get('sleeve'), '')}"
-                    if pos.get("v3") else "⚡ 초단타 안전픽"),
+            "why": (closing_bet.WHY_BUY if pos.get("cb") else
+                    (f"🚀 3번 전략 · {strat3.RANK_LABEL.get(pos.get('sleeve'), '')}"
+                     if pos.get("v3") else "⚡ 초단타 안전픽")),
             "mode": pos["mode"], "ord_no": ord_no,
             "fill_px": pos.get("fill_px"), "order_px": pos.get("order_px"),
             "slip_pct": pos.get("slip_pct"), "fill_state": pos.get("fill_state")}
@@ -4074,7 +5111,7 @@ def _v3_buy_scan(now=None):
     for sc, _sg, _chg, code, res, j, usable in cands:
         if _v3_open_slots(s) <= 0:
             break
-        act = _v3_try_buy(code, now, res, j, usable, sc)
+        act = _v3_try_buy(code, now, res, j, usable, sc, small_golden=sg)
         if act:
             acts.append(act)
         if not _state()["enabled"]:
@@ -4083,7 +5120,7 @@ def _v3_buy_scan(now=None):
     return acts
 
 
-def _v3_try_buy(code, now, res, j, usable, score51):
+def _v3_try_buy(code, now, res, j, usable, score51, small_golden=False):
     """고른 축으로 한 종목 매수 — 슬롯 금액(계좌÷슬롯)만큼."""
     s = settings()
     st = _state()
@@ -4112,7 +5149,7 @@ def _v3_try_buy(code, now, res, j, usable, score51):
     jj = dict(j or {})
     jj.update({"v3": True, "sleeve": hit["sleeve"], "top3": bool(top3),
                "v3_score51_max": strat3.SCORE_LIMIT.get(hit["sleeve"]),
-               "score51": score51})
+               "score51": score51, "small_golden": bool(small_golden)})
     sig = {"pair": hit.get("pair") or "", "n": hit.get("n"), "n2": None,
            "ma_h": None, "ma_l": None, "bar_start": hit.get("bar_start"),
            "bar_time": hit.get("bar_time") or "",

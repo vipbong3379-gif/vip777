@@ -1,6 +1,6 @@
 /* 짝선 레이더 서비스 워커 — 화면·아이콘만 캐시하고 API/중계는 절대 캐시하지 않는다.
    🔐 잠금 화면(X-Radar-Gate)은 캐시하지 않고, 캐시돼 있던 앱 화면도 지운다. */
-const CACHE = "radar-shell-v41";        // 2026-12-18 🧾 재무·공시(DART) 위험 필터 — 👑 대장주 경고 배지 · 🚀 3번 매수 차단
+const CACHE = "radar-shell-v42";        // 2026-12-18 🌙 종가베팅(B안) — 15:20 빈 칸 · 통합 거래량 1.16배 · 익일 08:30 장전 매도 / 09:00 시가
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
