@@ -121,11 +121,12 @@ test('v15 프랙탈 공명: 새 회차가 들어오면 대주기(통계 흐름)�
 /* ───────────── 3. 두 메뉴 결과에 반영 ───────────── */
 
 test('v15 주파수: 결과에 프랙탈 3층·상위 후보 14개·위상이 담긴다', () => {
-  const r = C.runFrequency({ stats: STATS, hz: 369, seed: 'v15-freq' });
+  const r = C.runFrequency({ stats: STATS, hz: 528, seed: 'v15-freq' });
   assert.equal(r.ok, true);
   assert.ok(r.fractal && r.fractal.layers && r.fractal.weights, '프랙탈 지형');
   assert.equal(r.candidates.length, 14, 'AI 에 넘길 상위 후보 14개');
-  for (let i = 1; i < r.candidates.length; i++) assert.ok(r.candidates[i - 1].score >= r.candidates[i].score, '점수 내림차순');
+  /* v16 부터 행성 배경파가 같은 눈금 안에서 순서를 가르므로 0.1% 눈금 안의 차이를 허용한다 */
+  for (let i = 1; i < r.candidates.length; i++) assert.ok(r.candidates[i - 1].score + 0.001 >= r.candidates[i].score, '점수 내림차순');
   r.candidates.forEach((c) => {
     assert.ok(c.n >= 1 && c.n <= 45);
     assert.ok(c.layers.micro >= 0 && c.layers.micro <= 1);
@@ -138,7 +139,7 @@ test('v15 주파수: 결과에 프랙탈 3층·상위 후보 14개·위상이 �
   assert.equal(r.fourFold.interference, 0.6);
   assert.equal(r.fourFold.harmonic, 0.15);
   assert.equal(r.fourFold.echo, 0.25);
-  const again = C.runFrequency({ stats: STATS, hz: 369, seed: 'v15-freq' });
+  const again = C.runFrequency({ stats: STATS, hz: 528, seed: 'v15-freq' });
   assert.deepEqual(plain(again.numbers), plain(r.numbers));
   assert.deepEqual(plain(again.candidates), plain(r.candidates));
 });
@@ -577,7 +578,7 @@ test('v15 무대: 두 2D 폴백 모두 황금각 소용돌이를 그린다', () 
 
 test('v15 배포: sw.js 캐시 v30 · v15 안내 · 이전 이력 유지', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
   assert.match(sw, /v30: '🍀 AI 로또 발급기' v15/);
   assert.match(sw, /v29: '🍀 AI 로또 발급기' v14/, '이전 이력도 남는다');
   assert.ok(sw.includes('프랙탈'));

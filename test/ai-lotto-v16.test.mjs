@@ -44,8 +44,8 @@ const is369 = (n) => { const m = n % 9; return m === 0 || m % 3 === 0; };
 
 test('v16 행성: 10개 천체의 이름·이모지·고유주파수가 정확하다', () => {
   assert.equal(C.PLANET_FREQUENCIES.length, 10, '태양 + 8행성 + 달 = 10');
-  /* v19: 주파수 줄은 3·6·9Hz 3종 — 369·639·963Hz 는 솔페지오 9음계의 제 음으로 옮겨 감 */
-  assert.equal(C.FREQUENCIES.length, 3, 'v19 주파수 줄은 3·6·9Hz 3종');
+  /* v20: 3·6·9Hz 칩이 빠져 FREQUENCIES 는 비었고, 남은 직접 선택 항목은 🌍🌌 은하×지구 + 🪐 행성 10종 */
+  assert.equal(C.FREQUENCIES.length, 0, 'v20 주파수 칩 — 3·6·9Hz 없음');
   assert.equal(C.SOLFEGGIO.length, 9, '솔페지오 9음계');
   const want = [
     ['sun', '태양', '☀️', 126.22], ['mercury', '수성', '☿️', 141.27], ['venus', '금성', '♀️', 221.23],
@@ -81,12 +81,13 @@ test('v16 행성: 주파수 프로필·결과표 키·칩 hz 가 행성을 알�
   assert.equal(C.frequencyProfile(136.1).id, 'earth', '136.1 로도 지구');
   assert.equal(C.planetProfile(21144 / 100).id, 'neptune');
   assert.equal(C.planetProfile(3), null, '기존 주파수는 행성이 아니다');
-  assert.equal(C.frequencyProfile(5).hz, 3, '없는 주파수 폴백은 그대로 3Hz');
+  assert.equal(C.frequencyProfile(5).hz, C.COSMIC_HZ, '없는 주파수 폴백은 첫 항목 🌍🌌 은하×지구');
   assert.equal(C.isPlanetHz('136.1'), true);
 
   const order = C.freqBoardOrder();
-  assert.equal(order.length, 14, 'v19 기본 4줄(3·6·9·은하×지구) + 행성 10줄');
-  assert.deepEqual(Array.from(order.slice(0, 4)), ['3', '6', '9', 'cosmic']);
+  assert.equal(order.length, 11, 'v20 결과표: 🌍🌌 은하×지구 + 행성 10줄');
+  assert.deepEqual(Array.from(order.slice(0, 2)), [C.COSMIC_HZ, '126.22']);
+  assert.ok(order.indexOf('3') < 0 && order.indexOf('6') < 0 && order.indexOf('9') < 0, 'v20: 3·6·9Hz 줄 없음');
   assert.ok(order.indexOf('369') < 0 && order.indexOf('639') < 0 && order.indexOf('963') < 0, 'v19: 369·639·963Hz 줄 없음');
   C.PLANET_FREQUENCIES.forEach((pl) => {
     assert.ok(order.indexOf(String(pl.hz)) >= 0, pl.id + ' 결과표 키');
@@ -220,24 +221,24 @@ test('v16 주파수: 10개 행성이 서로 다른 6개를 내고 3·6·9 균형
   assert.ok(sets.size >= 8, '행성마다 다른 번호 ' + sets.size + '/10');
 
   /* v13 의 3·6·9 균형 지형은 그대로 — 행성 배경파는 은은하게만 깔린다.
-     v19: 주파수 줄은 3·6·9Hz, 솔페지오는 528·639·963Hz 로 확인한다. */
+     v20: 남은 주파수(🌍🌌 은하×지구·🪐 행성·솔페지오 528·639·963Hz)로 확인한다. */
   const report = {};
-  for (const hz of [3, 6, 9, 528, 639, 963, 'cosmic']) {
+  for (const hz of [C.COSMIC_HZ, 126.22, 136.1, 528, 639, 963]) {
     let pick369 = 0, total = 0;
     const uniq = new Set(), non369 = new Set();
     for (let i = 0; i < 20; i++) {
-      const r = C.runFrequency({ stats: STATS, hz, seed: hz + '-v19-' + i });
+      const r = C.runFrequency({ stats: STATS, hz, seed: hz + '-v20-' + i });
       r.numbers.forEach((n) => { total++; uniq.add(n); if (is369(n)) pick369++; else non369.add(n); });
     }
     report[hz] = { share: pick369 / total, uniq: uniq.size, non369: non369.size };
   }
-  for (const hz of [6, 9, 639, 963]) {
+  for (const hz of [C.COSMIC_HZ, 126.22, 136.1, 528, 639, 963]) {
     assert.ok(report[hz].share <= 0.78, hz + 'Hz 3·6·9 비중 ' + Math.round(report[hz].share * 100) + '%');
     assert.ok(report[hz].non369 >= 8, hz + 'Hz 3·6·9 밖 ' + report[hz].non369 + '종');
     assert.ok(report[hz].uniq >= 17, hz + 'Hz 서로 다른 번호 ' + report[hz].uniq + '종');
   }
   assert.ok(report[963].share >= 0.45, '963Hz 개성 유지');
-  assert.ok(report[9].share >= 0.45, '9Hz 개성 유지');
+  assert.ok(report[639].share >= 0.45, '639Hz 개성 유지');
 });
 
 test('v16 소리: 행성은 실제 고유주파수 사인파, 지구는 슈만 7.83Hz 변조', () => {
@@ -447,7 +448,9 @@ test('v16 무대: WebGL 이 막히면 2D 폴백도 같은 태양계를 들고 �
   assert.equal(u2.state.hz, 963, 'v19: 솔페지오 9음계의 제 음을 무대가 받아들인다');
   assert.equal(u2.state.hz, 963);
   u2.setHz(369);
-  assert.equal(u2.state.hz, 3, 'v19: 없는 주파수 369Hz 는 3Hz 로 돌아간다');
+  assert.equal(u2.state.hz, 'cosmic', 'v20: 없는 주파수·예전 369Hz 는 첫 항목 🌍🌌 은하×지구로 돌아간다');
+  u2.setHz(3);
+  assert.equal(u2.state.hz, 'cosmic', 'v20: 예전 3Hz 도 🌍🌌 은하×지구로');
   u2.dispose();
   assert.ok(U.DRAW_BUDGET <= 96);
 });
@@ -512,7 +515,7 @@ test('v16 화면: 행성 결과는 저장돼 탭을 오가도 되살아난다', 
 
 test('v16 배포: sw.js 캐시 v31 · v16 안내 · 이전 이력 유지', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
   assert.match(sw, /v31: '🍀 AI 로또 발급기' v16/);
   assert.match(sw, /v30: '🍀 AI 로또 발급기' v15/, '이전 이력도 남는다');
   assert.ok(sw.includes('작은 태양계'));

@@ -50,7 +50,7 @@ function tenRounds() {
   ];
   rounds.forEach((numbers, i) => {
     map = C.modeHistoryPut(map, 'freq', {
-      mode: 'freq', games: [{ numbers, hz: [3, 6, 9, 369, 639, 963, C.COSMIC_HZ][i % 7] }]
+      mode: 'freq', games: [{ numbers, hz: [C.COSMIC_HZ, 126.22, 136.1, 141.27, 221.23, 210.42, 144.72][i % 7] }]
     }, 1765000000000 + i * 60000);
   });
   return map;
@@ -81,8 +81,8 @@ test('v10 코어: 보관 한도가 200회라 주파수 10회×7줄(70회)도 잘
 
 test('v10 코어: 기존 표 기준(freqBoardCommonStats)은 그대로 7줄만 세어 호환된다', () => {
   let board = {};
-  board = C.freqBoardPut(board, { hz: 3, numbers: [6, 1, 2, 3, 4, 5] });
-  board = C.freqBoardPut(board, { hz: 6, numbers: [6, 7, 8, 9, 10, 11] });
+  board = C.freqBoardPut(board, { hz: C.COSMIC_HZ, numbers: [6, 1, 2, 3, 4, 5] });
+  board = C.freqBoardPut(board, { hz: 126.22, numbers: [6, 7, 8, 9, 10, 11] });
   const rowStats = plain(C.freqBoardCommonStats(board));
   assert.deepEqual(rowStats[0], { n: 6, count: 2 }, '표 줄 기준 2회');
   const hist = plain(C.freqHistoryCommonStats(C.modeHistoryList(tenRounds(), 'freq')));
@@ -215,10 +215,10 @@ function openApp(storage, search = '?v=10') {
 test('v10 화면: 🌟 공통 번호가 최근 7줄이 아니라 전체 누적(10회 전부)으로 올라간다', () => {
   const { app, text } = openApp(makeStorage());
   app.state.modeHistory = tenRounds();
-  /* 표에는 마지막 한 바퀴(3Hz·6Hz 두 줄)만 남아 있어도 공통은 10회 전체를 센다 */
+  /* 표에는 마지막 한 바퀴(은하×지구·태양 두 줄)만 남아 있어도 공통은 10회 전체를 센다 */
   app.state.freqBoard = {
-    '3': { key: '3', hz: 3, label: '3Hz', numbers: [6, 1, 2, 3, 4, 5], count: 1, at: 1 },
-    '6': { key: '6', hz: 6, label: '6Hz', numbers: [6, 7, 8, 9, 10, 11], count: 1, at: 2 }
+    cosmic: { key: 'cosmic', hz: 'cosmic', label: '🌍🌌 은하×지구', numbers: [6, 1, 2, 3, 4, 5], count: 1, at: 1 },
+    '126.22': { key: '126.22', hz: 126.22, label: '☀️ 태양', numbers: [6, 7, 8, 9, 10, 11], count: 1, at: 2, planet: 'sun', hzLabel: '126.22Hz' }
   };
   app.switchMode('freq');
   const box = text('#freqBoardCommon');
@@ -243,7 +243,7 @@ test('v10 화면: 공통 칩을 탭하면 고정수에 담기고, 칩은 누적 
 test('v10 화면: 주파수 표 초기화는 표와 freq 누적 기록을 함께 비운다', () => {
   const { app, text, nodes } = openApp(makeStorage());
   app.state.modeHistory = tenRounds();
-  app.state.freqBoard = { '3': { key: '3', hz: 3, label: '3Hz', numbers: [6, 1, 2, 3, 4, 5], count: 10, at: 1 } };
+  app.state.freqBoard = { cosmic: { key: 'cosmic', hz: 'cosmic', label: '🌍🌌 은하×지구', numbers: [6, 1, 2, 3, 4, 5], count: 10, at: 1 } };
   app.switchMode('freq');
   assert.equal(nodes['#accumCard'].hidden, false, '누적 카드가 열려 있다');
   app.resetFreqBoard();
@@ -258,8 +258,8 @@ test('v10 화면: 누적 카드의 초기화로 주파수 기록을 비우면 �
   const { app, text } = openApp(makeStorage());
   app.state.modeHistory = tenRounds();
   app.state.freqBoard = {
-    '3': { key: '3', hz: 3, label: '3Hz', numbers: [6, 1, 2, 3, 4, 5], count: 1, at: 1 },
-    '6': { key: '6', hz: 6, label: '6Hz', numbers: [6, 7, 8, 9, 10, 11], count: 1, at: 2 }
+    cosmic: { key: 'cosmic', hz: 'cosmic', label: '🌍🌌 은하×지구', numbers: [6, 1, 2, 3, 4, 5], count: 1, at: 1 },
+    '126.22': { key: '126.22', hz: 126.22, label: '☀️ 태양', numbers: [6, 7, 8, 9, 10, 11], count: 1, at: 2, planet: 'sun', hzLabel: '126.22Hz' }
   };
   app.switchMode('freq');
   assert.ok(text('#freqBoardCommon').includes('10회'), '누적 기준으로는 10회');
@@ -297,7 +297,7 @@ test('v10 배치: 표는 최근 한 줄·공통은 전체 누적이라는 안내
 
 test('v10 배포: sw.js 캐시가 v25 로 올라가고 v10 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
   assert.match(sw, /v25: '🍀 AI 로또 발급기'가 주파수 메뉴의 '🌟 공통 번호'를 마지막 한 바퀴/);
   assert.match(sw, /v24: '🍀 AI 로또 발급기'가 Gemini 무료 한도\(quota\) 초과를 만나도 멈추지 않습니다/, '이전 버전 이력도 남는다');
 });
