@@ -159,7 +159,7 @@ def test_fixed_tp_full_exit_at_plus_7():
     assert "고정 전량 익절" in acts[0]["why"] and "+7.0%" in acts[0]["why"], acts
     snap = trader.snapshot()
     assert snap["count"] == 0, "남은 수량 없이 전량 청산"
-    assert snap["today"]["realized"] == 7000, snap["today"]      # 10주 × 700원
+    assert snap["today"]["realized"] == 6767, snap["today"]      # 🧾 세후 — 7,000 − 233(수수료·제세금)
     print("  ✓ +6.9% 유지 → +7.0% 도달 즉시 전량 청산 · 실현손익 +7,000원(10주 전량)")
 
 
@@ -169,7 +169,7 @@ def test_fixed_tp_jumps_over_line_still_full_exit():
     px(11200)                                          # 갭으로 +12% — 한 번에 넘겨도 전량
     acts = trader._sell_pass(at(10, 0))
     assert len(acts) == 1 and "고정 전량 익절" in acts[0]["why"], acts
-    assert trader.snapshot()["today"]["realized"] == 12000
+    assert trader.snapshot()["today"]["realized"] == 11757      # 🧾 세후 — 12,000 − 243
     print("  ✓ +7% 를 한 번에 넘겨도(+12%) 그 자리에서 전량 청산")
 
 
@@ -180,7 +180,7 @@ def test_stop_loss_minus_6_still_works():
     px(9390)                                           # -6.1% → 손절
     acts = trader._sell_pass(at(10, 0))
     assert len(acts) == 1 and "손절" in acts[0]["why"], acts
-    assert trader.snapshot()["today"]["realized"] == -6100
+    assert trader.snapshot()["today"]["realized"] == -6307      # 🧾 세후 — -6,100 − 207
     px(9400)                                           # 경계값 -6.0% 도 손절
     fresh()
     buy_one(10000)
@@ -212,7 +212,7 @@ def test_rolling_mode_still_available():
     px(10490)                                          # +4.9% — 청산선(+5.0%) 아래
     acts = trader._sell_pass(at(10, 1))
     assert len(acts) == 1 and "롤링" in acts[0]["why"], acts
-    assert trader.snapshot()["today"]["realized"] == 4900
+    assert trader.snapshot()["today"]["realized"] == 4671       # 🧾 세후 — 4,900 − 229
     print("  ✓ exit_mode=\"rolling\" 으로 되돌리면 기존 롤링(+7% 고점 → +5% 청산선)이 그대로")
 
 
@@ -268,8 +268,8 @@ def test_ws_tick_fixed_tp_exits_immediately():
     acts = trader._ws_exit_pass(at(10, 1))
     assert len(acts) == 1 and "고정 전량 익절" in acts[0]["why"], acts
     snap = trader.snapshot()
-    assert snap["count"] == 0 and snap["today"]["realized"] == 7000, snap["today"]
-    print("  ✓ 실시간 틱 +7.0% → 30초 폴링 없이 즉시 전량 청산(+7,000원)")
+    assert snap["count"] == 0 and snap["today"]["realized"] == 6767, snap["today"]   # 🧾 세후
+    print("  ✓ 실시간 틱 +7.0% → 30초 폴링 없이 즉시 전량 청산(세후 +6,767원)")
 
 
 def test_ws_tick_stop_loss_still_minus_6():
@@ -279,7 +279,7 @@ def test_ws_tick_stop_loss_still_minus_6():
     trader._ws_on_tick(CODE, ws_tick(9400))            # -6.0%
     acts = trader._ws_exit_pass(at(10, 0))
     assert len(acts) == 1 and "손절" in acts[0]["why"], acts
-    assert trader.snapshot()["today"]["realized"] == -6000
+    assert trader.snapshot()["today"]["realized"] == -6207      # 🧾 세후
     print("  ✓ 실시간 틱 -6.0% → 즉시 손절(고정 익절과 무관하게 유지)")
 
 

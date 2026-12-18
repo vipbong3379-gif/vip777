@@ -397,11 +397,12 @@ def test_stop_loss_minus_6pct():
     assert len(acts) == 1 and "손절" in acts[0]["why"], acts
     snap = trader.snapshot()
     assert snap["count"] == 0
-    assert snap["today"]["realized"] == -6000, snap["today"]
+    # 🧾 실현손익은 키움 영웅문과 같은 **세후** — 매수수수료 10 + 매도수수료 10 + 제세금 187 = 207 차감
+    assert snap["today"]["realized"] == -6207, snap["today"]
     assert snap["paper"]["cash"] > 0
     sell = [e for e in snap["log"] if e["side"] == "sell"][0]
-    assert sell["ret"] == -6.0 and sell["pnl"] == -6000
-    print("  ✓ -3% 는 버티고 -6% 손절 → 가상 매도 · 실현손익 -6,000원")
+    assert sell["ret"] == -6.21 and sell["pnl"] == -6207, sell
+    print("  ✓ -3% 는 버티고 -6% 손절 → 가상 매도 · 세후 실현손익 -6,207원")
 
 
 def test_no_stop_loss_above_line():
@@ -904,7 +905,8 @@ def test_flatten_sells_all_and_off():
     assert out["ok"] and len(out["sold"]) == 2 and out["left"] == 0
     snap = trader.snapshot()
     assert snap["enabled"] is False and snap["count"] == 0
-    assert snap["today"]["realized"] == 2000, snap["today"]     # (10100-10000)*10*2
+    # 🧾 세후 — 1종목당 (10100-10000)*10 − 수수료·세금 221 = 779 → 2종목 1,558
+    assert snap["today"]["realized"] == 1558, snap["today"]
     print("  ✓ 🚨 긴급 전체 청산 → 2종목 매도 후 OFF")
 
 
@@ -933,7 +935,7 @@ def test_flatten_keep_domino2():
     assert snap["enabled"] is False, "남기는 종목이 있어도 자동매매는 OFF"
     assert sorted(p["code"] for p in snap["positions"]) == ["000001", "000003"]
     assert "도미노 2+" in snap["note"], snap["note"]
-    assert snap["today"]["realized"] == 1000, snap["today"]     # (10100-10000)*10
+    assert snap["today"]["realized"] == 779, snap["today"]      # 🧾 세후 — (10100-10000)*10 − 221
 
     out2 = trader.flatten()                                   # 옵션 없이는 남은 것까지 전량
     assert sorted(a["code"] for a in out2["sold"]) == ["000001", "000003"]
@@ -1295,7 +1297,7 @@ def test_rolling_breakeven_sequence():
     assert len(acts) == 1 and "롤링" in acts[0]["why"], acts
     snap = trader.snapshot()
     assert snap["count"] == 0
-    assert snap["today"]["realized"] == 4000, snap["today"]
+    assert snap["today"]["realized"] == 3773, snap["today"]     # 🧾 세후 — 4,000 − 227
     print("  ✓ +4.9% 미활성 → +6.0% 활성(청산선 +4.0%) → +4.5% 유지 → +4.0% 롤링 익절")
 
 

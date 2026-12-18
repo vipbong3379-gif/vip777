@@ -1066,6 +1066,25 @@
     border-radius:5px; padding:1px 4px}
   .logrow .bd b{color:var(--text)}
   .logrow .am{flex:0 0 auto; font-family:"JetBrains Mono",ui-monospace,monospace; font-weight:800}
+  /* ✅ 오늘 매도 완료 — 익절(빨강)/손절(파랑)/본전 배지 + 세후 실현손익 */
+  .sellrow{display:flex; align-items:center; gap:8px; padding:9px 0; border-top:1px solid var(--line)}
+  .sellrow:first-child{border-top:0}
+  .sellrow[data-code]{cursor:pointer}
+  .sellrow[data-code]:active{background:var(--panel2)}
+  .sellrow .sl-l{flex:1 1 auto; min-width:0; overflow:hidden}
+  .sellrow .sl-l b{font-size:12.5px; font-weight:800; color:var(--text)}
+  .sellrow .sl-l small{display:block; margin-top:2px; font-size:9.5px; color:var(--dim); font-weight:600;
+    font-family:"JetBrains Mono",ui-monospace,monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .sellrow .sl-l small.why{color:var(--muted); font-family:inherit; white-space:normal; line-height:1.4}
+  .sellrow .sl-r{flex:0 0 auto; text-align:right; font-family:"JetBrains Mono",ui-monospace,monospace}
+  .sellrow .sl-r b{display:block; font-size:13px; font-weight:800}
+  .sellrow .sl-r small{display:block; margin-top:2px; font-size:10px; font-weight:700; opacity:.9}
+  .sellrow .sl-r.up{color:var(--up)} .sellrow .sl-r.down{color:var(--down)} .sellrow .sl-r.flat{color:var(--muted)}
+  .sellrow .sbadge{display:inline-block; flex:0 0 auto; margin-right:5px; padding:1px 5px; border-radius:4px;
+    font-size:9px; font-weight:800; vertical-align:middle}
+  .sellrow .sbadge.tp{color:#fff; background:var(--up)}
+  .sellrow .sbadge.sl{color:#fff; background:var(--down)}
+  .sellrow .sbadge.ev{color:var(--muted); background:var(--panel2); border:1px solid var(--line2)}
   .tag{font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px; margin-right:4px}
   .tag.buy{color:#101010; background:var(--ok)} .tag.sell{color:#fff; background:var(--up)}
   .tag.sys{color:var(--dim); background:var(--panel2)}
@@ -1688,6 +1707,11 @@
       </div>
       <div id="tpos"></div>
       <div class="tsum" id="tsum"></div>
+    </div>
+
+    <div class="tcard" id="tsellcard">
+      <div class="ct">✅ 오늘 매도 완료 <em id="tselln">0</em></div>
+      <div id="tsell"></div>
     </div>
 
     <div class="tcard">
@@ -6177,7 +6201,7 @@
     tSafeSummary(s);
     var csum = $("seccombosum");
     if (csum) csum.textContent = (hasPin ? "PIN 설정됨" : "PIN 미설정") + " · 지문 · 감시 API";
-    tRenderPos(); tRenderLog();
+    tRenderPos(); tRenderSells(); tRenderLog();
   }
 
   function tRenderPos(){
@@ -6276,6 +6300,39 @@
     var tip = "🛡️ 51종 과열 차단 — 진입 때 5분봉 점수 " + n + "점" +
               (isNaN(mx) ? "" : " / 상한 " + mx + "점");
     return '<span class="s51c" title="' + esc(tip) + '">🛡️' + n + '</span>';
+  }
+
+  /* ✅ 오늘 매도 완료 — 오늘 로그에서 side==="sell" 만 추려 최신순.
+     `pnl` 은 키움 영웅문 기준 **세후 실현손익**(trader._kiwoom_net_pnl)이라 익절/손절도 세후 부호로 가른다. */
+  function tRenderSells(){
+    var box = $("tsell");
+    if (!box) return;
+    var ls = ((T.data && T.data.log) || []).filter(function(e){ return e && e.side === "sell"; });
+    ls.sort(function(a, b){ return String(b.t || "").localeCompare(String(a.t || "")); });
+    $("tselln").textContent = ls.length;
+    if (!ls.length){
+      box.innerHTML = '<div class="empty2">오늘 아직 매도 완료된 종목이 없어요.</div>';
+      return;
+    }
+    box.innerHTML = ls.map(function(e){
+      var pnl = Number(e.pnl) || 0;
+      var kind = pnl > 0 ? "tp" : (pnl < 0 ? "sl" : "ev");
+      var badge = pnl > 0 ? "익절" : (pnl < 0 ? "손절" : "본전");
+      var cls = pnl > 0 ? "up" : (pnl < 0 ? "down" : "flat");
+      var ret = (e.ret === null || e.ret === undefined || e.ret === "") ? null : Number(e.ret);
+      var code = String(e.code || "");
+      var link = /^\d{6}$/.test(code);
+      return '<div class="sellrow' + (link ? " link" : "") + '"' +
+        (link ? ' data-code="' + esc(code) + '" data-market="" data-tfs="' + esc(e.tfs || "") + '"' +
+                ' title="눌러서 분봉 차트 보기"' : '') + '>' +
+        '<div class="sl-l"><span class="sbadge ' + kind + '">' + badge + '</span>' +
+        '<b>' + esc(e.name || code) + '</b>' +
+        '<small>' + num(e.qty) + '주 · ' + num(e.entry) + ' → ' + num(e.price) + '원' +
+        (e.t ? ' · ' + esc(e.t) : '') + '</small>' +
+        '<small class="why">' + esc(e.why || "") + '</small></div>' +
+        '<div class="sl-r ' + cls + '"><b>' + (pnl > 0 ? '+' : '') + num(pnl, 0) + '원</b>' +
+        '<small>' + (ret === null || isNaN(ret) ? "—" : sign(ret) + '%') + '</small></div></div>';
+    }).join("");
   }
 
   function tRenderLog(){
@@ -8627,6 +8684,13 @@
   // 📈 자동매매 보유 종목 — 누르면 상세 + 분봉 차트(짝 2단 + ▲ 매수)
   if ($("tpos")) $("tpos").addEventListener("click", function(e){
     var row = e.target.closest ? e.target.closest(".posrow[data-code]") : null;
+    if (!row) return;
+    openDetail(row.getAttribute("data-code"), row.getAttribute("data-market") || "",
+               row.getAttribute("data-tfs") || "");
+  });
+  // ✅ 오늘 매도 완료 — 눌러도 같은 상세 + 분봉 차트(▲ 매수 · ▼ 청산)
+  if ($("tsell")) $("tsell").addEventListener("click", function(e){
+    var row = e.target.closest ? e.target.closest(".sellrow[data-code]") : null;
     if (!row) return;
     openDetail(row.getAttribute("data-code"), row.getAttribute("data-market") || "",
                row.getAttribute("data-tfs") || "");

@@ -59,6 +59,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 import hashlib
 import hmac
 import json
@@ -1430,6 +1431,55 @@ def test_account():
     }
 
 
+# ============================================ 🧾 키움 영웅문 기준 세후 손익 (수수료·제세금)
+# 2026-12-18 사용자 캡처(키움 영웅문 평가손익)와 1원까지 맞춘 계산식 — **표시·기록·실현손익 전용**.
+#   · 매수 수수료 0.015% (10원 미만 절사)   · 매도 수수료 0.015% (10원 미만 절사)
+#   · 매도 제세금 0.20%  (매도금액 − 매도수수료 기준, 원 미만 절사)
+#   실측 대조: LIG디펜스 400,000→399,500(1주) = −1,408원 / −0.35%
+#              이뮨온시아 499,020(2,772.33×180)→505,800 = +5,629원 / +1.13%
+#   · 복기 장부(trade_journal)는 기존처럼 세전 가격 등락률 기준으로 남긴다(다른 통계 축).
+# ⚠️ 매매 판단에 쓰는 `_ret()` 은 **세전 주가 등락률 그대로** 둔다(백테스트·타점과 어긋나지 않게).
+BUY_FEE_RATE = 0.00015
+SELL_FEE_RATE = 0.00015
+SELL_TAX_RATE = 0.0020
+
+
+def _dec(v):
+    return Decimal(str(v))
+
+
+def _kiwoom_fee(amount, rate):
+    """수수료 = 금액 × 요율 → 10원 미만 절사. Decimal 로 400,000×0.00015=59.999… 오차를 막는다."""
+    raw = _dec(amount) * _dec(rate)
+    return int(raw.to_integral_value(rounding=ROUND_FLOOR)) // 10 * 10
+
+
+def _kiwoom_net_pnl(entry, exit_px, qty):
+    """키움 영웅문 기준 **세후 순손익(원)** · **세후 수익률(%)** → `(pnl, ret_pct)`.
+
+    순손익 = round((exit − entry) × qty) − (매수수수료 + 매도수수료 + 매도제세금)
+    수익률 = 순손익 ÷ (entry × qty) × 100  (키움 `평가손익 ÷ 매입금액`)
+    값이 없으면 `(0, 0.0)`.
+    """
+    try:
+        entry = float(entry or 0)
+        exit_px = float(exit_px or 0)
+        qty = int(qty or 0)
+    except (TypeError, ValueError):
+        return 0, 0.0
+    if entry <= 0 or exit_px <= 0 or qty <= 0:
+        return 0, 0.0
+    buy_amt = _dec(entry) * qty
+    sell_amt = _dec(exit_px) * qty
+    buy_fee = _kiwoom_fee(buy_amt, BUY_FEE_RATE)
+    sell_fee = _kiwoom_fee(sell_amt, SELL_FEE_RATE)
+    tax = int(((sell_amt - sell_fee) * _dec(SELL_TAX_RATE)).to_integral_value(rounding=ROUND_FLOOR))
+    gross = int((sell_amt - buy_amt).to_integral_value(rounding=ROUND_HALF_UP))
+    pnl = gross - (buy_fee + sell_fee + tax)
+    ret = float(Decimal(pnl) / buy_amt * 100) if buy_amt > 0 else 0.0
+    return int(pnl), ret
+
+
 # ================================================================= 상태
 def _ret(pos, price):
     try:
@@ -1444,10 +1494,12 @@ def _ret(pos, price):
 def _pos_view(p, fresh=False):
     s = settings()
     price = _quote(p["code"], p.get("market"), fresh=fresh)
-    ret = _ret(p, price) if price else _ret(p, p.get("price"))
     qty = int(p.get("qty") or 0)
     entry = float(p.get("entry_price") or 0)
-    use = float(price) if price else entry
+    use = float(price) if price else float(p.get("price") or entry)
+    # 🧾 보유 현황 표시는 키움 영웅문과 같은 **세후** 평가손익·수익률(수수료·제세금 차감).
+    #    매매 판단(`_exit_check` 의 `_ret`)은 세전 그대로라 타점에는 영향 없다.
+    pnl, net_ret = _kiwoom_net_pnl(entry, use, qty)
     try:
         peak = round(float(p.get("peak_pct")), 2) if p.get("peak_pct") is not None else 0.0
     except (TypeError, ValueError):
@@ -1464,8 +1516,8 @@ def _pos_view(p, fresh=False):
         "qty": qty, "entry_price": round(entry, 2),
         "price": round(use, 2) if use else None,
         "price_stale": price is None,
-        "ret_pct": round(ret, 2),
-        "pnl": int(round((use - entry) * qty)) if entry else 0,
+        "ret_pct": round(net_ret, 2),
+        "pnl": pnl,
         "value": int(round(use * qty)) if use else 0,
         "domino": int(p.get("domino") or 0),
         "daily_gap": p.get("daily_gap"), "daily_ok": p.get("daily_ok"),
@@ -2106,7 +2158,10 @@ def _exit(pos, price, why, exchange=None):
                      mode=mode, fill_error=str(fill.get("error") or "")[:80])
         filled = min(int(filled), qty)
     sold = int(filled)
-    pnl = int(round((float(fill_px) - entry) * sold))
+    gross_pnl = int(round((float(fill_px) - entry) * sold))      # 세전 — 복기 장부(가격 등락률 기준)용
+    # 🧾 실현손익·수익률은 키움 영웅문처럼 **세후**(수수료 0.015%×2 + 제세금 0.20% 차감)
+    pnl, net_ret = _kiwoom_net_pnl(entry, fill_px, sold)
+    net_ret = round(net_ret, 2)
     slip = round((float(fill_px) / float(price) - 1.0) * 100.0, 3) if float(price) > 0 else 0.0
     with _exec_lock:
         st = _state()
@@ -2122,16 +2177,16 @@ def _exit(pos, price, why, exchange=None):
         st["last_trade_at"] = _now().isoformat(timespec="seconds")
         _log("sell", code=code, name=pos.get("name"), qty=sold,
              price=round(float(fill_px), 2), entry=round(entry, 2), pnl=pnl,
-             ret=round(_ret(pos, fill_px), 2), why=why, mode=mode, ord_no=ord_no,
+             ret=net_ret, why=why, mode=mode, ord_no=ord_no,
              order_px=round(float(price), 2), fill_px=round(float(fill_px), 2),
              slip_pct=slip, qty_ord=int(qty), fill_state=fill_state)
         _save()
-    _journal_exit(pos, sold, fill_px, why, pnl)
+    _journal_exit(pos, sold, fill_px, why, gross_pnl)
     _push_trade(_push_title_for(why),
                 "%s %d주 · %s원 · 손익 %s원 (%+.2f%%) · %s" % (
                     pos.get("name") or code, sold,
                     format(int(round(float(fill_px))), ","),
-                    format(pnl, "+,"), round(_ret(pos, fill_px), 2),
+                    format(pnl, "+,"), net_ret,
                     "💰 실전" if mode == "live" else "🧪 가상"),
                 tag="radar-sell-" + str(code))
     _check_daily_limit()

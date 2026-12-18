@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-17.7"          # 📊 보유 현황 총 평가손익(원·%) 칩 · 3번 전략 바닥지지 배지 제거 · sw v39
+APP_VERSION = "2026-12-18.1"          # 🧾 키움 수수료·세금 맞춤(세후 손익) · ✅ 오늘 매도 완료(익절·손절) 창 · sw v40
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

@@ -136,8 +136,9 @@ def test_tick_stop_loss_without_waiting():
     sold = trader._ws_exit_pass(at(10, 0))
     assert len(sold) == 1 and "손절" in sold[0]["why"], sold
     snap = trader.snapshot()
-    assert snap["count"] == 0 and snap["today"]["realized"] == -600 * qty, snap["today"]
-    print("  ✓ 틱 -6% → 30초 폴링 없이 즉시 손절 · 실현손익 -6,000원")
+    # 🧾 세후 실현손익 = _kiwoom_net_pnl(10000, 9400, qty)
+    assert snap["count"] == 0 and snap["today"]["realized"] == trader._kiwoom_net_pnl(10000, 9400, qty)[0], snap["today"]
+    print("  ✓ 틱 -6% → 30초 폴링 없이 즉시 손절 · 세후 실현손익")
 
 
 def test_tick_rolling_exit():
@@ -152,8 +153,8 @@ def test_tick_rolling_exit():
     trader._ws_on_tick(CODE, ws_tick(10400))                # 고점 대비 -2.0%p
     sold = trader._ws_exit_pass(at(10, 1))
     assert len(sold) == 1 and "롤링" in sold[0]["why"], sold
-    assert trader.snapshot()["today"]["realized"] == 400 * qty, trader.snapshot()["today"]
-    print("  ✓ 틱 고점 +6.0% → +4.0% 롤링 익절 즉시 · +4,000원")
+    assert trader.snapshot()["today"]["realized"] == trader._kiwoom_net_pnl(10000, 10400, qty)[0], trader.snapshot()["today"]
+    print("  ✓ 틱 고점 +6.0% → +4.0% 롤링 익절 즉시 · 세후 실현손익")
 
 
 def test_tick_ignored_when_price_stale():

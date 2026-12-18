@@ -146,7 +146,7 @@ def test_safe_panel_hides_legacy_c12_controls():
 
 
 def test_sw_cache_v39():
-    """보유 현황 평가손익 칩·바닥지지 배지 정리로 서비스 워커 캐시 키를 한 칸 올린다(`radar-shell-v38` → v39)."""
+    """서비스 워커 캐시 키는 계속 올라간다 — 2026-12-18 수수료·세금 맞춤 + 매도 완료 창으로 `radar-shell-v40`."""
     import re
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
         sw = f.read()
@@ -154,8 +154,8 @@ def test_sw_cache_v39():
     assert m and int(m.group(1)) >= 39, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
-    assert 'APP_VERSION = "2026-12-17.7"' in mon
-    print("  ✓ sw.js — radar-shell-v39 · APP_VERSION 2026-12-17.7")
+    assert 'APP_VERSION = "2026-12-18.1"' in mon
+    print("  ✓ sw.js — radar-shell-v40 · APP_VERSION 2026-12-18.1")
 
 
 def test_holding_summary_shows_eval_pnl():

@@ -477,7 +477,7 @@ def test_live_sell_full_fill_uses_fill_price():
     trader._buy_pass(at(9, 30))
     trader._price_fn = lambda code, market=None: 9300
     acts = trader._sell_pass(at(10, 0))
-    assert len(acts) == 1 and acts[0]["pnl"] == -3500, acts
+    assert len(acts) == 1 and acts[0]["pnl"] == -3593, acts   # 🧾 세후 — -3,500 − 제세금 93(수수료 0)
     assert acts[0]["fill_px"] == 9300.0 and fake.sell[0][0] == "000001"
     assert trader.snapshot()["count"] == 0
     sell_log = [e for e in trader.snapshot()["log"] if e["side"] == "sell"][0]
