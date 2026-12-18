@@ -70,6 +70,7 @@ import threading
 import time
 import traceback
 
+import dart_risk                       # 🧾 재무·공시(DART) 위험 필터 — 네이버 증권 공식 JSON
 import engine
 import ind51                          # 🛡️ 51종 과열 차단 — 5분봉 마감봉 점수(표준 라이브러리만)
 import kiwoom
@@ -111,6 +112,8 @@ DEFAULTS = {
     # 🛡️ 51종 과열 차단 — 5분봉 마지막 마감봉의 51종 점수 ≤ 상한일 때만 매수 (2026-12-16)
     "score51_on": True,
     "score51_max": 22,
+    # 🧾 재무·공시(DART) 위험 필터 — 연속 영업적자·유상증자·CB/BW·감사위험·사업목적 공시면 안 산다(기본 ON)
+    "dart_filter": True,
     # 🚀 C12 업그레이드(2+3+4) — 기본 OFF(현행 8가중 원형 그대로). 🚀 C12 프리셋이 셋 다 켠다.
     "use_pc1": False,               # 2번 — PC 상한선(직전 20봉 최고가) 돌파 봉에 가중치 +1점
     "use_team_rev": False,          # 3번 — 1번팀(10·5)·0번팀(5·3) **둘 다** 8가중 3선 역배열
@@ -204,7 +207,7 @@ LOG_KEEP = 300                      # 메모리에 남기는 로그 최대 건�
 TIME_KEYS = ("entry_start", "entry_end", "eod_exit")
 BOOL_KEYS = ("hold_domino_overnight", "pause_new_buys", "overnight_rule",
              "require_daily_support", "lower_long5_filter", "size_555", "skip_midday",
-             "score51_on",
+             "score51_on", "dart_filter",
              "v3_top3_tp_off", "v3_morning_ext", "v3_s1", "v3_audit",
              "v3_a11w60", "v3_c2w1", "v3_a99s15",
              "use_pc1", "use_team_rev", "use_team_h_rev")
@@ -511,6 +514,8 @@ def normalize_settings(raw):
     out["score51_on"] = _bool(raw.get("score51_on", DEFAULTS["score51_on"]))
     out["score51_max"] = _clampi(raw.get("score51_max", DEFAULTS["score51_max"]),
                                   SCORE51_MIN, SCORE51_MAX, DEFAULTS["score51_max"])
+    # 🧾 재무·공시(DART) 위험 필터 — 기본 ON (옛 설정 파일에는 없으므로 True 로 채운다)
+    out["dart_filter"] = _bool(raw.get("dart_filter", DEFAULTS["dart_filter"]))
     # 🚀 C12 업그레이드(2+3+4) — 2번 PC 1점 · 3번 1·0번팀 역배열 · 4번 하팀 역배열 (기본 OFF)
     for k in C12_PLUS_KEYS:
         out[k] = _bool(raw.get(k, DEFAULTS[k]))
@@ -622,11 +627,12 @@ GATE_DAILY_SUP = "일봉 바닥지지"
 GATE_SCORE51 = "51종 과열 차단"      # 🛡️ 5분봉 51종 점수 > 상한(기본 22점)
 GATE_CHG = "등락 +3% 이상"
 GATE_TV = "거래대금 3.6억 미만"
+GATE_DART = "재무·공시 위험 제외"    # 🧾 DART 위험 필터 — 연속적자·유상증자·CB/BW·감사위험·사업목적
 GATE_NONE = "판정 불가"
 GATE_ETC = "기타"
 GATE_ORDER = (GATE_NO_PAIR, GATE_NO_TRIG, GATE_LOW, GATE_TEAM, GATE_HTF,
               GATE_DAILY_ALIGN, GATE_DAILY_SUP, GATE_SCORE51, GATE_CHG, GATE_TV,
-              GATE_NONE, GATE_ETC)
+              GATE_DART, GATE_NONE, GATE_ETC)
 NEAR_GATES = frozenset({GATE_LOW, GATE_TEAM, GATE_HTF, GATE_DAILY_ALIGN, GATE_DAILY_SUP})
 NEAR_MAX = 5                # 근접 탈락(아까운 종목) 최대 5종목
 
@@ -1080,6 +1086,32 @@ def _ws_diag_pass():
     with _lock:
         _diag_roll_locked()
         _diag["passed"] = int(_diag.get("passed") or 0) + 1
+
+
+# =============================================== 🧾 재무·공시(DART) 위험 필터
+def dart_filter_on(s=None):
+    """🧾 재무·공시 위험 필터 스위치(기본 ON)."""
+    return bool((s or settings()).get("dart_filter", True))
+
+
+def _dart_gate_block(code, name):
+    """매수 직전 DART 게이트 — 캐시 히트 0ms. risky 면 로그·진단·스캔피드에 남기고 True(막는다)."""
+    try:
+        blocked = dart_risk.is_blocked(code)
+    except Exception:              # noqa: BLE001 — 필터 오류는 매매를 막지 않는다
+        return False
+    if not blocked:
+        return False
+    try:
+        info = dart_risk.risk_summary(code) or {}
+        badges = [str(b) for b in (info.get("badges") or []) if b]
+    except Exception:              # noqa: BLE001
+        badges = []
+    why = "재무·공시 위험 제외 (" + ("·".join(badges) if badges else "재무·공시 위험") + ")"
+    _ws_diag_skip(code, name, GATE_DART, why)
+    _log("skip", code=code, name=name, why=why)
+    _scan_feed_add(code, name, "skip", why)
+    return True
 
 
 def scan_diag_view():
@@ -3573,6 +3605,11 @@ def _ws_pool():
             m = _ws_meta.setdefault(r["code"], {})
             m.update({"name": r["name"], "market": r["market"], "chg": r["chg"],
                       "nxt": r.get("nxt"), "rank": r.get("rank")})
+    # 🧾 감시 풀(최대 200종목) 재무·공시 위험을 백그라운드에서 미리 채워 둔다 — 매수 순간 0ms 히트
+    try:
+        dart_risk.warmup([r["code"] for r in out])
+    except Exception:              # noqa: BLE001 — 워밍업 실패는 매매와 무관
+        pass
     return out
 
 
@@ -4051,6 +4088,9 @@ def _v3_try_buy(code, now, res, j, usable, score51):
     s = settings()
     st = _state()
     name = str((_ws_meta.get(code) or {}).get("name") or code)
+    # 🧾 재무·공시 위험 필터 — 실제 매수 직전 마지막 게이트(캐시 히트 0ms)
+    if dart_filter_on(s) and _dart_gate_block(code, name):
+        return None
     market = str((_ws_meta.get(code) or {}).get("market") or "KOSPI")
     order_pref = {strat3.SLEEVE_C12: 0, strat3.SLEEVE_S1: 1}
     usable = sorted(usable, key=lambda h: (order_pref.get(h["sleeve"], 2), h.get("n") or 0))
@@ -4145,6 +4185,9 @@ def _ws_try_buy(code, now=None, src=None):
                      {"reason": "unit_over_cap",
                       "detail": f"1주 {int(price):,}원 > 1종목 {int(cap):,}원"},
                      cand=cand, j=j, price=price, size=size, sig=sig_info, src="ws")
+        return None
+    # 🧾 재무·공시 위험 필터 — 실제 매수 직전 마지막 게이트(캐시 히트 0ms)
+    if dart_filter_on(s) and _dart_gate_block(code, name):
         return None
     miss = {}
     act = _enter(now or _now(), cand, price, qty, j, budget=cap, sig=sig_info, size=size,

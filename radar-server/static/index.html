@@ -656,6 +656,12 @@
   .matx.expect{color:#22c55e; background:rgba(34,197,94,.13); border-color:rgba(34,197,94,.4)}
   .matx.fade{color:#f59e0b; background:rgba(245,158,11,.13); border-color:rgba(245,158,11,.45)}
   .matx.mixed{color:var(--muted); background:var(--panel2); border-color:var(--line2)}
+  /* 🧾 재무·공시(DART) 위험 배지 — 연속적자·유상증자·CB/BW·감사/정관 (2026-12-18) */
+  .rsk{display:inline-flex; align-items:center; font-size:9.5px; font-weight:800; line-height:1.5;
+    padding:1px 5px; border-radius:6px; white-space:nowrap; flex:0 0 auto; cursor:help;
+    color:#fecaca; background:rgba(220,38,38,.28); border:1px solid rgba(248,113,113,.65); letter-spacing:-.02em}
+  .rsk.red{color:#fff; background:#b91c1c; border-color:#ef4444}
+  .solo .rsk{margin-left:4px; font-size:9px; padding:0 4px}
   .tmat{display:flex; gap:5px; align-items:center; flex-wrap:wrap; margin:3px 0 1px}
   .tmtx{font-size:9.5px; color:var(--dim)}
   .lnews{margin:2px 0 0 23px; font-size:10.5px; line-height:1.35; display:flex; gap:6px;
@@ -1819,6 +1825,9 @@
       </div>
       <div class="thint" id="tS51hint">추천 <b>22점</b> — 4개월 240종목에서 계좌 <b>+12.60% → +15.46%</b>,
         MDD <b>-36.7만 → -21.0만원</b>. 숫자를 바꾸면 <b>💾 설정 저장</b> 때 적용됩니다(0~51점).</div>
+      <label class="tgrow" id="tDartlabel"><input type="checkbox" id="tDart" checked>
+        <span>🧾 <b>재무·공시 위험 제외</b> — 연속 영업적자(2년↑)·유상증자·CB/BW·감사위험·사업목적 공시 종목은 사지 않습니다.
+          <span class="domhint">(네이버 증권 공식 JSON · 12시간 캐시 · 조회 실패는 안전 통과 · 실전에서 바꿀 땐 PIN)</span></span></label>
       <div id="tlegacymid" hidden>
       <label class="tgrow" id="tSkipMidlabel"><input type="checkbox" id="tSkipMid">
         <span>🕚 <b>점심시간 신규 진입 차단</b> — 그 시간에는 새로 사지 않고, 보유 종목
@@ -6110,6 +6119,7 @@
       if (s.size_555 === false) sub += " · ⚖️ 차등 OFF";
       if (s.score51_on === false) sub += " · 🛡️ 51종 OFF";
       else if (Number(s.score51_max) !== 22) sub += " · 🛡️ 51종 " + s.score51_max + "점";
+      if (s.dart_filter === false) sub += " · 🧾 DART OFF";
       if ((s.exit_mode || "fixed") === "rolling"){
         if (Number(s.rolling_trigger_pct) > 0)
           sub += " · 📈 롤링 +" + s.rolling_trigger_pct + "%→-" + s.rolling_drop_pct + "%p";
@@ -6185,6 +6195,7 @@
       $("tL5").checked = s.lower_long5_filter !== false;
       $("tS555").checked = s.size_555 !== false;
       $("tS51").checked = s.score51_on !== false;                 /* 🛡️ 51종 과열 차단 */
+      $("tDart").checked = s.dart_filter !== false;               /* 🧾 재무·공시(DART) 위험 필터 */
       tSet("tS51max", (s.score51_max === null || s.score51_max === undefined)
                        ? 22 : s.score51_max);
       $("tSkipMid").checked = !!s.skip_midday;
@@ -6412,6 +6423,7 @@
       lower_long5_filter: !!$("tL5").checked,        /* 🧱 직하위 장기 5선(111~555) 역배열 */
       size_555: !!$("tS555").checked,                /* ⚖️ 555 깊이 차등 사이징(1.5x/1.0x/0.7x) */
       score51_on: !!$("tS51").checked,                /* 🛡️ 51종 과열 차단(5분봉 점수 ≤ 상한) */
+      dart_filter: !!$("tDart").checked,              /* 🧾 재무·공시(DART) 위험 필터 */
       score51_max: Number($("tS51max").value || 0),   /* 🛡️ 51종 점수 상한(기본 22 · 0~51) */
       skip_midday: !!$("tSkipMid").checked,           /* 🕚 12:30~15:41 신규 진입 차단 */
       pool_size: Number(tPool()),                     /* 📡 실시간 감시 종목 수 200/100 */
@@ -7788,6 +7800,21 @@
     if (adj) h += '<b>' + (adj > 0 ? "+" : "") + adj + '</b>';
     return h + '</span>';
   }
+  /* 🧾 재무·공시(DART) 위험 배지 — 서버가 캐시로 붙인 risky·risk_badges·risk_reasons */
+  var LRISK = {"연속적자": "🩸 연속적자", "유상증자": "💸 유상증자", "CB/BW": "💣 CB/BW",
+               "감사·관리": "⚠️ 감사/관리", "사업목적": "⚠️ 정관·사업목적"};
+  function lRiskBadges(r){
+    if (!r || !r.risky) return "";
+    var bs = r.risk_badges || [];
+    var tip = (r.risk_reasons || []).join(" · ") || "재무·공시 위험";
+    var h = "";
+    bs.forEach(function(k){
+      var t = LRISK[k] || ("⚠️ " + k);
+      h += '<span class="rsk red" title="' + esc(tip) + '">' + esc(t) + '</span>';
+    });
+    if (!h) h = '<span class="rsk red" title="' + esc(tip) + '">⚠️ 재무·공시 위험</span>';
+    return h;
+  }
   function lNewsLine(n){
     if (!n || !n.top || !n.top.t) return "";
     var u = String(n.top.url || "");
@@ -7867,6 +7894,7 @@
       if (r.weak) h += '<span class="mk warn">약함</span>';
       h += lMatChip((r.news || {}).state, (r.news || {}).adj,
                     ((r.news || {}).hits || []).join(", "));
+      h += lRiskBadges(r);             /* 🧾 재무·공시 위험 — 빨간 경고 배지 + 툴팁 */
       if (r.near_high) h += '<span class="mk" title="당일 고점에서 -1%p 안">고점근접</span>';
       h += '<span class="chg ' + lCls(r.chg) + '">' + lPct(r.chg) + '</span>';
       var sc = (r.total == null ? r.score : r.total);
@@ -7912,6 +7940,7 @@
     (d.solo || []).forEach(function(s){
       h += '<div class="solo" data-code="' + esc(s.code) + '" data-mkt="' + esc(s.market) + '">';
       h += '<span class="nm">' + esc(s.name) + '</span><span class="th">' + esc(s.theme || "기타") + '</span>';
+      h += lRiskBadges(s);
       h += '<span class="chg ' + lCls(s.chg) + '">' + lPct(s.chg) + '</span>';
       h += '<span class="v" style="margin-left:8px;color:var(--muted);font-family:\'JetBrains Mono\',monospace;font-size:10.5px">' + lTv(s.tv) + '</span>';
       h += '</div>';

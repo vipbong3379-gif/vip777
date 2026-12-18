@@ -40,6 +40,7 @@ import re
 import threading
 import time
 
+import dart_risk
 import kiwoom
 import news
 
@@ -877,6 +878,12 @@ def compute(market="all", fresh=False, now=None):
                                     day=day, deadline=deadline)
     for t in themes:                       # 🎨 테마 고정 색(달력 배지와 같은 색)
         t["color"] = theme_color(t["name"])
+    # 🧾 재무·공시(DART) 위험 요약 — 연속적자·유상증자·CB/BW·감사위험·사업목적.
+    #    캐시만 본다(없으면 백그라운드에서 채운 뒤 다음 갱신에 배지) — 실패해도 화면은 그대로 뜬다.
+    try:
+        dart_risk.attach([r for t in themes for r in (t.get("leaders") or [])])
+    except Exception:                      # noqa: BLE001
+        pass
 
     # 강세 섹터 집계 풀 = 거래대금 상위 30 + 등락률 +3% 이상(중복은 실거래대금 우선)
     seen = {s["code"] for s in top}
@@ -906,6 +913,10 @@ def compute(market="all", fresh=False, now=None):
     # +4% 이상 오른 후보만 '단독 급등'에도 남긴다 — 약보합·마이너스는 급등이 아니다
     solo_up = [dict(s, theme=s.get("theme") or OTHER) for s in solo
                if isinstance(s.get("chg"), (int, float)) and float(s["chg"]) >= CAND_MIN_CHG]
+    try:
+        dart_risk.attach(solo_up)
+    except Exception:                      # noqa: BLE001
+        pass
     n_minus = sum(1 for f in filtered if f.get("why") == "minus")
     n_thin = sum(1 for f in filtered if f.get("why") == "thin")
     empty_note = ""

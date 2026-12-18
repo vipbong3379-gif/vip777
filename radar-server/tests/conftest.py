@@ -7,3 +7,11 @@
 import os
 
 os.environ.setdefault("RADAR_AUTH", "off")
+
+# 🧾 재무·공시(DART) 위험 필터 — 테스트는 실제 네이버를 부르지 않는다(대역은 각 테스트가 따로 꽂는다).
+try:
+    import dart_risk
+except Exception:          # noqa: BLE001
+    dart_risk = None
+if dart_risk is not None:
+    dart_risk.set_fetcher(lambda code: ({}, []))

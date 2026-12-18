@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-18.1"          # 🧾 키움 수수료·세금 맞춤(세후 손익) · ✅ 오늘 매도 완료(익절·손절) 창 · sw v40
+APP_VERSION = "2026-12-18.2"          # 🧾 재무·공시(DART) 위험 필터 — 👑 대장주 배지 · 🚀 3번 매수 차단 · sw v41
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

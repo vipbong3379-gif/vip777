@@ -32,6 +32,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 import auth
 import backtest
+import dart_risk
 import engine
 import kiwoom
 import leaders
@@ -58,6 +59,7 @@ DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(HERE, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 auth.set_data_dir(DATA_DIR)          # 🔐 입장 잠금 상태 파일(data/auth.json) 위치
 leaders.set_data_dir(DATA_DIR)       # 👑 대장주 월별 기록(data/leaders/YYYY-MM.json)
+dart_risk.set_data_dir(DATA_DIR)      # 🧾 재무·공시 위험 캐시(data/dart_risk_cache.json)
 push.set_data_dir(DATA_DIR)          # 📲 웹 푸시 VAPID 키(data/vapid.json)·구독(data/push_subs.json)
 journal.set_data_dir(DATA_DIR)       # 📅 매매 복기 장부(data/trade_journal/YYYY-MM.json)
 leaders.set_client_factory(lambda: kiwoom_client())   # 호출 시점에 키움 클라이언트를 받는다
