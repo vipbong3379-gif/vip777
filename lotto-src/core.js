@@ -23,8 +23,8 @@ var LOTTO_DISCLAIMER =
 var MODES = [
   { id: "multi",    emoji: "🌌", name: "다중통계",  tag: "다중우주 반복 소거",
     desc: "실제 당첨 통계 → 2차 재통계 → 다중우주 수렴" },
-  { id: "freq",     emoji: "〰️", name: "주파수",    tag: "3·6·9Hz · 🎵 솔페지오 9음계",
-    desc: "3/6/9Hz 공명 + 174→963Hz 솔페지오 9음계를 순서대로 흘려보내 가장 많이 반응한 6개" },
+  { id: "freq",     emoji: "〰️", name: "주파수",    tag: "🌍🌌 은하×지구 · 🪐 행성 · 🎵 솔페지오 9음계",
+    desc: "🌍🌌 은하×지구 공명 + 🪐 행성 고유주파수 + 174→963Hz 솔페지오 9음계를 흘려보내 가장 많이 반응한 6개" },
   { id: "anomaly",  emoji: "🌪️", name: "이변번호",  tag: "최저 확률 역추적",
     desc: "통계상 가장 안 나올 것 같은 조합" },
   { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 황금 연못 디오라마",
@@ -661,7 +661,7 @@ function multiSummary(stats, set) {
   };
 }
 
-/* ═══════════════ ② 주파수 공명 (3Hz · 6Hz · 9Hz) ═══════════════ */
+/* ═══════════════ ② 주파수 공명 (🌍🌌 은하×지구 · 🪐 행성 · 🎵 솔페지오) ═══════════════ */
 
 function nodeLayout() {
   /* 1~45를 세 겹 고리(반경 0.42 / 0.7 / 0.95)에 시계방향으로 배치 — 화면 좌표 0~1 */
@@ -691,17 +691,14 @@ function naturalHarmonic(n) {
   return 3;
 }
 
-/* ═══════════════ v19 주파수 3종 ═══════════════
-   3 · 6 · 9Hz 는 사람 가청 한계(20Hz) 아래의 저음 대역으로, 136.1Hz(낮은 도) · 174Hz
-   캐리어에 그 주기의 진폭 변조를 걸어 '맥동'으로 느끼게 하는 파동이다.
-   v19 에서 369 · 639 · 963Hz 는 이 줄에서 빠졌다 — 셋은 아래 🎵 솔페지오 9음계
-   (174 · 285 · 396 · 417 · 528 · 639 · 741 · 852 · 963Hz)의 한 음으로 옮겨 가,
-   '〰️ 주파수' 탭의 🎵 솔페지오 9음계 순차 공명에서 제 음으로 울린다. */
-var FREQUENCIES = [
-  { hz: 3,   label: "3Hz",   beat: 1.00, color: "#7cc4ff", family: "물결",  digits: null },
-  { hz: 6,   label: "6Hz",   beat: 1.35, color: "#6ee7c8", family: "공명",  digits: [6, 3] },
-  { hz: 9,   label: "9Hz",   beat: 1.70, color: "#c4a7ff", family: "은하",  digits: [9] }
-];
+/* ═══════════════ v20 주파수 줄 — 3·6·9Hz 칩 제거 ═══════════════
+   v19 에서 369 · 639 · 963Hz 를 빼고 3 · 6 · 9Hz 만 남겼던 주파수 칩 줄을,
+   v20 에서는 3 · 6 · 9Hz 까지 모두 뺐다. 이제 '〰️ 주파수' 탭에서 직접 고르는 주파수는
+   첫 항목 🌍🌌 은하×지구(지구 슈만 7.83Hz × 은하 수소선 1,420.4MHz) 와
+   🪐 행성 고유주파수 10종 이며, 🎵 솔페지오 9음계(174~963Hz)는 아래 전용 란에서
+   한 음씩 순서대로 흘려보낸다. 예전에 3 · 6 · 9Hz 로 저장된 기록은 지금의 기본
+   항목인 🌍🌌 은하×지구로 조용히 이어진다. */
+var FREQUENCIES = [];
 var FREQ_BY_HZ = {};
 for (var _fi = 0; _fi < FREQUENCIES.length; _fi++) FREQ_BY_HZ[FREQUENCIES[_fi].hz] = FREQUENCIES[_fi];
 
@@ -863,7 +860,8 @@ function frequencyProfile(hz) {
   /* v19 🎵 솔페지오 9음계 — 174 · 285 · 396 · 417 · 528 · 639 · 741 · 852 · 963Hz */
   var sol = SOLFEGGIO_BY_HZ[String(num)] || (typeof hz === "string" ? SOLFEGGIO_BY_HZ[hz] : null);
   if (sol) return sol;
-  return FREQ_BY_HZ[num] || FREQ_BY_HZ[3];
+  /* v20: 3·6·9Hz 칩이 사라졌으니 모르는 값·예전 값은 첫 항목인 🌍🌌 은하×지구로 */
+  return FREQ_BY_HZ[num] || COSMIC_PROFILE;
 }
 /* 행성 주파수인지 · 행성 정보 하나 꺼내기 */
 function planetProfile(hz) {
@@ -1686,14 +1684,14 @@ function freqBoardOrder() {
   var out = [];
   for (var i = 0; i < FREQUENCIES.length; i++) out.push(String(FREQUENCIES[i].hz));
   out.push(COSMIC_HZ);
-  /* v16 🪐 행성 고유주파수 10줄 — 기본 4줄(3·6·9·은하×지구) 아래에 태양 → 해왕성 순서로 쌓인다.
-     v19: 369 · 639 · 963Hz 줄은 빠졌다(솔페지오 9음계의 제 소리로 옮겨 감). 예전 localStorage 에
-     그 세 줄이 남아 있어도 이 목록에 없으니 loadFreqBoard 가 걸러 내고 표에는 나오지 않는다. */
+  /* v20 🌍🌌 은하×지구 + 🪐 행성 고유주파수 10줄 — 3·6·9Hz 줄은 빠졌다.
+     예전 localStorage 에 369 · 639 · 963Hz 나 3 · 6 · 9Hz 줄이 남아 있어도 이 목록에
+     없으니 loadFreqBoard 가 걸러 내고 표에는 나오지 않는다. */
   for (var p = 0; p < PLANET_FREQUENCIES.length; p++) out.push(String(PLANET_FREQUENCIES[p].hz));
   return out;
 }
-/* v19: 표에 설 수 있는 주파수인가 — 지금의 주파수(3·6·9Hz) · 은하×지구(1,420.4MHz 포함) · 행성 10개.
-   예전 기록의 369 · 639 · 963Hz 나 모르는 값은 표에 섞이지 않는다(3Hz 줄로 흘러들지도 않는다). */
+/* v20: 표에 설 수 있는 주파수인가 — 🌍🌌 은하×지구(1,420.4MHz 포함) · 행성 10개.
+   예전 기록의 3 · 6 · 9Hz 나 369 · 639 · 963Hz, 모르는 값은 표에 섞이지 않는다. */
 function isBoardFrequency(hz) {
   if (hz === COSMIC_HZ) return true;
   var n = Number(hz);
@@ -1707,7 +1705,7 @@ function freqBoardPut(board, entry) {
   var next = {};
   var src = board || {};
   for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) next[k] = src[k];
-  /* v19: 표에 설 수 없는 주파수(예전 369·639·963Hz 등)는 조용히 무시한다 */
+  /* v19: 표에 설 수 없는 주파수(3·6·9Hz·예전 369·639·963Hz 등)는 조용히 무시한다 */
   if (!entry || !isBoardFrequency(entry.hz)) return next;
   var key = freqBoardKey(entry.hz);
   var prev = next[key] || null;
@@ -2453,16 +2451,14 @@ function modeAIClear(map, mode) {
 
 /* ═══════════════ v6 주파수 소리 (Web Audio) ═══════════════
    v19: 솔페지오 174~963Hz 는 실제 그 주파수의 사인파(+은은한 하모닉)로 한 음씩 울린다.
-   3·6·9Hz 와 슈만 공명 7.83Hz 는 사람 가청 한계(20Hz) 아래라 그대로 내면 들리지 않는다.
-   그래서 136.1Hz(낮은 도) · 174Hz 캐리어에 그 주기의 진폭 변조(LFO)를 걸어
-   '맥동'으로 주기를 귀로 느끼게 한다. 볼륨은 낮게(0.05~0.075) 유지한다. */
+   슈만 공명 7.83Hz 는 사람 가청 한계(20Hz) 아래라 그대로 내면 들리지 않는다.
+   그래서 136.1Hz(낮은 도) 캐리어에 그 주기의 진폭 변조(LFO)를 걸어
+   '맥동'으로 주기를 귀로 느끼게 한다. 볼륨은 낮게(0.05~0.075) 유지한다.
+   v20: 3·6·9Hz 칩이 빠지면서 그 소리 계획도 함께 지웠다 — 남는 직접 선택 항목은
+   첫 항목 🌍🌌 은하×지구(cosmic)와 🪐 행성 10종, 그리고 🎵 솔페지오 9음계다. */
 var CARRIER_LOW = 136.1;
 var CARRIER_MID = 174.0;
 var AUDIO_PLANS = {
-  "3":      { key: "3",      hz: 3,    mode: "am",   carrier: CARRIER_LOW, lfo: 3,    partials: [{ mult: 2, gain: 0.10 }], level: 0.075 },
-  /* v19: 369 · 639 · 963Hz 는 주파수 줄에서 빠지고 아래 솔페지오 9음계의 제 소리로 울린다 */
-  "6":      { key: "6",      hz: 6,    mode: "am",   carrier: CARRIER_LOW, lfo: 6,    partials: [{ mult: 2, gain: 0.10 }], level: 0.075 },
-  "9":      { key: "9",      hz: 9,    mode: "am",   carrier: CARRIER_MID, lfo: 9,    partials: [{ mult: 2, gain: 0.09 }], level: 0.075 },
   "cosmic": { key: "cosmic", hz: EARTH_SCHUMANN_HZ, mode: "am", carrier: CARRIER_LOW, lfo: EARTH_SCHUMANN_HZ,
               partials: [{ mult: 2, gain: 0.08 }, { mult: 3, gain: 0.04 }], level: 0.075 }
 };
@@ -2482,12 +2478,12 @@ function pairAudioPlan(srcNum, pair) {
   };
 }
 
-function audioPlan(hz) { return AUDIO_PLANS[freqBoardKey(hz)] || AUDIO_PLANS["3"]; }
+function audioPlan(hz) { return AUDIO_PLANS[freqBoardKey(hz)] || AUDIO_PLANS["cosmic"]; }
 /* v19 🎵 솔페지오 한 음의 소리 — 174~963Hz 는 모두 가청 대역이라 실제 음을 그대로 낸다.
    사인파 + 옥타브·5도 배음을 은은하게 얹어 '한 음이 울리고 스러지는' 짧은 소리로 만든다. */
 function solfeggioAudioPlan(hz) {
   var prof = solfeggioProfile(hz);
-  return AUDIO_PLANS[String(prof ? prof.hz : hz)] || AUDIO_PLANS["3"];
+  return AUDIO_PLANS[String(prof ? prof.hz : hz)] || AUDIO_PLANS["cosmic"];
 }
 
 /* v16 🪐 행성 고유주파수 소리 — 126.22Hz ~ 221.23Hz 는 가청 대역이라 실제 음을 그대로 낸다.
@@ -2520,7 +2516,7 @@ for (var _sai = 0; _sai < SOLFEGGIO.length; _sai++) {
    위치는 '번호 + 시간'만으로 정해지는 결정적인 함수라 3D(three3d.js)와
    2D 폴백이 같은 궤도를 쓰고, 테스트도 좌표 변화를 직접 확인할 수 있다. */
 function orbitParams(n, hz) {
-  var rng = makeRng(hashSeed("orbit|" + n + "|" + (hz || 3)));
+  var rng = makeRng(hashSeed("orbit|" + n + "|" + (hz || COSMIC_HZ)));
   var shell = n <= 15 ? 0 : (n <= 33 ? 1 : 2);
   var baseR = [3.1, 5.2, 7.4][shell];
   return {
@@ -3407,7 +3403,11 @@ function aiPrompt(ctx) {
     var s = ctx.summary;
     lines.push("- 합계 " + s.sum + " / 홀짝 " + s.odd + ":" + s.even + " / 연속 " + s.consec + "쌍 / 역대 평균 합계 " + s.avgSum);
   }
-  if (ctx.hz) lines.push("- 공명 주파수: " + ctx.hz + "Hz");
+  if (ctx.hz) {
+    /* v20: 기본 주파수가 🌍🌌 은하×지구(cosmic)가 되어 문자열 hz 도 사람이 읽는 이름으로 넘긴다 */
+    var _fp = frequencyProfile(ctx.hz);
+    lines.push("- 공명 주파수: " + (_fp && _fp.cosmic ? "🌍🌌 은하×지구 (은하 1,420.4MHz × 지구 슈만 7.83Hz)" : (_fp ? _fp.label : ctx.hz + "Hz")));
+  }
   if (ctx.anomalyLines && ctx.anomalyLines.length) lines.push("- 이변번호 특징: " + ctx.anomalyLines.join(" / "));
   if (ctx.dup && ctx.dup.length) {
     lines.push("- 이 메뉴 누적 " + (ctx.dupEntries || 0) + "회 · " + (ctx.dupGames || 0) + "게임에서의 중복 순위: " +
@@ -3897,7 +3897,7 @@ function buildTuneBrief(mode, game, opts) {
   };
   if (mode === "freq") {
     var prof = frequencyProfile(game && game.hz);
-    brief.hz = game ? game.hz : 3;
+    brief.hz = game && game.hz != null ? game.hz : COSMIC_HZ;
     brief.hzLabel = prof.label; brief.hzFamily = prof.family; brief.cosmic = !!(game && game.cosmic);
     /* v16 🪐 선택한 행성의 이름·고유 Hz 를 그대로 넘긴다 */
     brief.planet = (game && game.planet) ? {
@@ -3985,7 +3985,7 @@ function tunePrompt(brief) {
   L.push("");
   L.push("- 모드: " + (MODE_LABEL[brief.mode] || brief.mode) + (brief.hzLabel ? " · " + brief.hzLabel + " (" + brief.hzFamily + ")" : ""));
   L.push("- 바탕 파동: 은하 수소선 " + GALAXY_MHZ.toLocaleString() + "MHz(위상 " + r2(brief.phases.galaxy) + "rad) × 지구 슈만 공명 " + EARTH_SCHUMANN_HZ + "Hz(위상 " + r2(brief.phases.earth) + "rad)" +
-    (brief.hz ? " × 선택 주파수 " + brief.hz + "Hz(위상 " + r2(brief.phases.freq) + "rad)" : ""));
+    (brief.hz ? " × 선택 주파수 " + (brief.cosmic ? "🌍🌌 은하×지구" : brief.hz + "Hz") + "(위상 " + r2(brief.phases.freq) + "rad)" : ""));
   L.push("- 프랙탈 3층 몫: 미시 " + pctW(w.micro) + " · 중주기 " + pctW(w.mid) + " · 대주기 " + pctW(w.macro) + " (미시:중주기:대주기 = φ²:φ:1, 황금각 " + GOLDEN_ANGLE_DEG.toFixed(1) + "°)");
   if (brief.planet) {
     L.push("- 🪐 선택 행성: " + brief.planet.emoji + " " + brief.planet.name + " " + brief.planet.hz.toFixed(2) + "Hz" +

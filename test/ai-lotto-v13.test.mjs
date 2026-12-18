@@ -141,22 +141,22 @@ test('v13 완화: 하모닉 편차가 0.55~1.0 으로 부드러워졌다 (3·6·
   assert.ok(Math.abs(min - 0.55) < 1e-9, '하한 ' + min);
   assert.equal(max, 1);
   assert.ok(max / min < 2, '편차 ' + (max / min).toFixed(2) + '배 (예전 7.7배)');
-  /* 주파수마다 3·6·9 색깔은 그대로 — 6Hz 는 6이 가장 세고, 639Hz 는 6 > 3 */
-  assert.equal(C.harmonicFor(6, 6), 1);
-  assert.equal(C.harmonicFor(9, 9), 1);
-  assert.ok(C.harmonicFor(6, 639) > C.harmonicFor(3, 639));
-  assert.ok(C.harmonicFor(9, 3) < 0.6, '3Hz 는 9를 강하게 치켜세우지 않는다');
+  /* 주파수마다 제 색깔은 그대로 — 639Hz 는 6 > 1, ☀️ 태양 126.22Hz 는 1·2·6 이 가장 세다 */
+  assert.equal(C.harmonicFor(6, 639), 1);
+  assert.equal(C.harmonicFor(1, 126.22), 1);
+  assert.ok(C.harmonicFor(6, 639) > C.harmonicFor(1, 639));
+  assert.ok(C.harmonicFor(9, 126.22) < 0.6, '태양 126.22Hz 는 9를 강하게 치켜세우지 않는다');
 });
 
 test('v13 완화: 같은 주파수 20회에서 3·6·9 밖 번호도 고르게 나온다', () => {
-  /* v19: 주파수 줄은 3·6·9Hz, 솔페지오는 528·639·963Hz 로 확인한다 */
+  /* v20: 남은 주파수(🌍🌌 은하×지구·🪐 행성·솔페지오 528·639·963Hz)로 확인한다 */
   const report = {};
-  for (const hz of [3, 6, 9, 528, 639, 963, 'cosmic']) {
+  for (const hz of [C.COSMIC_HZ, 126.22, 136.1, 528, 639, 963]) {
     let pick369 = 0, total = 0;
     const uniq = new Set();
     const non369 = new Set();
     for (let i = 0; i < 20; i++) {
-      const r = C.runFrequency({ stats: STATS, hz, seed: hz + '-v19-' + i });
+      const r = C.runFrequency({ stats: STATS, hz, seed: hz + '-v20-' + i });
       assert.equal(r.numbers.length, 6);
       r.numbers.forEach((n) => {
         total++;
@@ -167,7 +167,7 @@ test('v13 완화: 같은 주파수 20회에서 3·6·9 밖 번호도 고르게 �
     report[hz] = { share: pick369 / total, uniq: uniq.size, non369: non369.size };
   }
   /* 3·6·9 계열 음도 예전처럼 92~100% 로 독식하지 않는다 */
-  for (const hz of [6, 9, 639, 963]) {
+  for (const hz of [C.COSMIC_HZ, 126.22, 136.1, 528, 639, 963]) {
     assert.ok(report[hz].share <= 0.78, hz + 'Hz 3·6·9 비중 ' + Math.round(report[hz].share * 100) + '%');
     assert.ok(report[hz].non369 >= 8, hz + 'Hz 에서 3·6·9 밖 번호 ' + report[hz].non369 + '종');
     assert.ok(report[hz].uniq >= 17, hz + 'Hz 서로 다른 번호 ' + report[hz].uniq + '종');
@@ -175,8 +175,7 @@ test('v13 완화: 같은 주파수 20회에서 3·6·9 밖 번호도 고르게 �
   /* 그래도 개성은 남는다 — 963Hz·639Hz 는 균등(33%)보다 확실히 3·6·9 쪽으로 기운다 */
   assert.ok(report[963].share >= 0.45, '963Hz 3·6·9 비중 ' + Math.round(report[963].share * 100) + '%');
   assert.ok(report[639].share >= 0.45, '639Hz 3·6·9 비중 ' + Math.round(report[639].share * 100) + '%');
-  assert.ok(report[9].share >= 0.45, '9Hz 3·6·9 비중 ' + Math.round(report[9].share * 100) + '%');
-  /* 전체(7음×20회)로 보면 3·6·9 밖 번호가 절반 가까이 나온다 */
+  /* 전체(6음×20회)로 보면 3·6·9 밖 번호가 절반 가까이 나온다 */
   const all = Object.values(report);
   const totalShare = all.reduce((a, r) => a + r.share, 0) / all.length;
   assert.ok(totalShare < 0.6, '전체 3·6·9 비중 ' + Math.round(totalShare * 100) + '%');
@@ -448,7 +447,7 @@ test('v13 두꺼비 무대: 3D 몸 전체에 코드 띠·빛가루가 흐르고 
 
 test('v13 배포: sw.js 캐시가 v28 로 올라가고 v13 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
   assert.match(sw, /v28: '🍀 AI 로또 발급기' v13/);
   assert.match(sw, /v27: '🍀 AI 로또 발급기' v12/, '이전 이력도 남는다');
   assert.ok(sw.includes('4중 공명'));

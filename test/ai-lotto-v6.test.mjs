@@ -171,35 +171,37 @@ test('v6 두꺼비 조형: 반복 소품은 인스턴싱으로 묶어 드로우�
 
 test('v6 주파수표: 주파수를 바꿔 뽑아도 각 줄이 남고, 같은 주파수는 그 줄만 갱신된다', () => {
   let board = {};
-  board = C.freqBoardPut(board, { hz: 3, numbers: [1, 2, 3, 4, 5, 6] });
-  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), ['3']);
-  board = C.freqBoardPut(board, { hz: 6, numbers: [5, 6, 7, 8, 9, 10] });
-  board = C.freqBoardPut(board, { hz: 126.22, numbers: [3, 6, 9, 12, 15, 18] });
-  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), ['3', '6', '126.22']);
-  assert.deepEqual(Array.from(board['3'].numbers), [1, 2, 3, 4, 5, 6], '3Hz 유지');
+  board = C.freqBoardPut(board, { hz: C.COSMIC_HZ, numbers: [1, 2, 3, 4, 5, 6] });
+  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), [C.COSMIC_HZ]);
+  board = C.freqBoardPut(board, { hz: 126.22, numbers: [5, 6, 7, 8, 9, 10] });
+  board = C.freqBoardPut(board, { hz: 136.1, numbers: [3, 6, 9, 12, 15, 18] });
+  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), [C.COSMIC_HZ, '126.22', '136.1']);
+  assert.deepEqual(Array.from(board[C.COSMIC_HZ].numbers), [1, 2, 3, 4, 5, 6], '은하×지구 유지');
   /* 같은 주파수 다시 뽑기 → 그 줄만 교체 + 횟수 증가 */
-  board = C.freqBoardPut(board, { hz: 6, numbers: [11, 12, 13, 14, 15, 16] });
-  assert.deepEqual(Array.from(board['6'].numbers), [11, 12, 13, 14, 15, 16]);
-  assert.equal(board['6'].count, 2);
-  assert.equal(board['3'].count, 1);
-  assert.deepEqual(Array.from(board['126.22'].numbers), [3, 6, 9, 12, 15, 18]);
-  /* v19: 369·639·963Hz 줄은 더 이상 표에 서지 않는다 (예전 기록도 걸러진다) */
-  const legacy = C.freqBoardPut({}, { hz: 369, numbers: [3, 6, 9, 12, 15, 18] });
-  assert.deepEqual(Array.from(C.freqBoardRows(legacy)), [], 'v19: 369Hz 줄은 표에 안 남는다');
+  board = C.freqBoardPut(board, { hz: 126.22, numbers: [11, 12, 13, 14, 15, 16] });
+  assert.deepEqual(Array.from(board['126.22'].numbers), [11, 12, 13, 14, 15, 16]);
+  assert.equal(board['126.22'].count, 2);
+  assert.equal(board[C.COSMIC_HZ].count, 1);
+  assert.deepEqual(Array.from(board['136.1'].numbers), [3, 6, 9, 12, 15, 18]);
+  /* v19: 369·639·963Hz, v20: 3·6·9Hz 줄은 더 이상 표에 서지 않는다 (예전 기록도 걸러진다) */
+  for (const legacyHz of [3, 6, 9, 369]) {
+    const legacy = C.freqBoardPut({}, { hz: legacyHz, numbers: [3, 6, 9, 12, 15, 18] });
+    assert.deepEqual(Array.from(C.freqBoardRows(legacy)), [], 'v20: ' + legacyHz + 'Hz 줄은 표에 안 남는다');
+  }
 });
 
 test('v6 주파수표: 은하×지구 줄은 따로 서고, 2개 이상 주파수에 겹친 번호만 공통으로 뽑힌다', () => {
   let board = {};
-  board = C.freqBoardPut(board, { hz: 3, numbers: [1, 2, 3, 4, 5, 6] });
-  board = C.freqBoardPut(board, { hz: C.COSMIC_HZ, numbers: [6, 7, 8, 9, 10, 11] });
+  board = C.freqBoardPut(board, { hz: C.COSMIC_HZ, numbers: [1, 2, 3, 4, 5, 6] });
+  board = C.freqBoardPut(board, { hz: 126.22, numbers: [6, 7, 8, 9, 10, 11] });
   const rows = C.freqBoardRows(board);
-  assert.deepEqual(Array.from(rows.map((r) => r.key)), ['3', C.COSMIC_HZ]);
-  assert.equal(rows[1].label, C.COSMIC_PROFILE.label);
+  assert.deepEqual(Array.from(rows.map((r) => r.key)), [C.COSMIC_HZ, '126.22']);
+  assert.equal(rows[0].label, C.COSMIC_PROFILE.label);
   assert.deepEqual(Array.from(C.freqBoardCommon(board)), [6]);
   board = C.freqBoardPut(board, { hz: 136.1, numbers: [6, 8, 22, 23, 24, 25] });
   assert.deepEqual(Array.from(C.freqBoardCommon(board)), [6, 8]);
   /* 한 줄만 있을 때는 공통이 없다 */
-  const only = C.freqBoardPut({}, { hz: 9, numbers: [1, 2, 3, 4, 5, 6] });
+  const only = C.freqBoardPut({}, { hz: C.COSMIC_HZ, numbers: [1, 2, 3, 4, 5, 6] });
   assert.deepEqual(Array.from(C.freqBoardCommon(only)), []);
 });
 
@@ -236,17 +238,15 @@ test('v6 소리: 솔페지오 174~963Hz 는 실제 그 주파수의 사인파로
   }
 });
 
-test('v6 소리: 3·6·9·7.83Hz 는 가청 캐리어에 그 주기의 진폭 변조(LFO)를 건다', () => {
-  for (const [hz, lfo] of [[3, 3], [6, 6], [9, 9]]) {
-    const plan = C.audioPlan(hz);
-    assert.equal(plan.mode, 'am');
-    assert.equal(plan.lfo, lfo);
-    assert.ok(plan.carrier >= 20, '캐리어가 가청대역 (' + plan.carrier + 'Hz)');
-    assert.ok(plan.carrier === C.CARRIER_LOW || plan.carrier === C.CARRIER_MID);
-  }
+test('v6 소리: 🌍🌌 은하×지구는 가청 캐리어에 슈만 7.83Hz 진폭 변조(LFO)를 건다', () => {
+  /* v20: 3·6·9Hz 소리 계획은 지워지고 모르는 값은 🌍🌌 은하×지구 소리로 이어진다 */
+  for (const gone of ['3', '6', '9']) assert.equal(C.AUDIO_PLANS[gone], undefined, gone + ' 소리 없음');
   const cosmic = C.audioPlan(C.COSMIC_HZ);
   assert.equal(cosmic.mode, 'am');
   assert.ok(Math.abs(cosmic.lfo - 7.83) < 1e-9, '슈만 공명 7.83Hz 변조');
+  assert.ok(cosmic.carrier >= 20, '캐리어가 가청대역 (' + cosmic.carrier + 'Hz)');
+  assert.equal(cosmic.carrier, C.CARRIER_LOW);
+  for (const legacy of [3, 6, 9]) assert.equal(C.audioPlan(legacy).key, 'cosmic', legacy + 'Hz → 은하×지구 소리');
 });
 
 test('v6 소리: 볼륨은 낮고 듣기 편하며, 없는 주파수는 안전한 기본값으로 떨어진다', () => {
@@ -257,7 +257,7 @@ test('v6 소리: 볼륨은 낮고 듣기 편하며, 없는 주파수는 안전�
     assert.ok(plan.carrier > 0);
   }
   const fallback = C.audioPlan(12345);
-  assert.equal(fallback.key, '3');
+  assert.equal(fallback.key, 'cosmic');
 });
 
 test('v6 소리: AudioContext 가 없는 환경을 막는 가드와 토글·자동 정지가 있다', () => {
@@ -279,7 +279,7 @@ test('v6 기능 보존: 다중통계·주파수·이변번호·황금두꺼비·
     assert.ok(html.includes(part), part);
   }
   assert.equal(C.TOAD_PHASES.length, 7);
-  assert.equal(C.FREQUENCIES.length, 3, 'v19 주파수 3종');
+  assert.equal(C.FREQUENCIES.length, 0, 'v20: 3·6·9Hz 칩 없다');
   assert.equal(C.SOLFEGGIO.length, 9, 'v19 솔페지오 9음계');
 });
 

@@ -42,46 +42,52 @@ const SOL = [174, 285, 396, 417, 528, 639, 741, 852, 963];
 
 /* ───────────── 1. 주파수 정리 — 369 · 639 · 963Hz 는 빠진다 ───────────── */
 
-test('v19 주파수: 〰️ 주파수 줄은 3·6·9Hz 3종뿐 — 369·639·963Hz 는 칩·목록·소리에서 빠진다', () => {
-  assert.deepEqual(Array.from(C.FREQUENCIES.map((f) => f.hz)), [3, 6, 9]);
+test('v19 주파수: 369·639·963Hz 는 빠졌고 v20 에서 3·6·9Hz 도 빠져 칩 목록이 비었다', () => {
+  assert.deepEqual(Array.from(C.FREQUENCIES.map((f) => f.hz)), [], 'v20: 3·6·9Hz 칩도 없다');
   for (const gone of [369, 639, 963]) {
     assert.equal(C.AUDIO_PLANS[String(gone)] && C.AUDIO_PLANS[String(gone)].solfeggio ? 'sol' : 'freq',
       gone === 369 ? 'freq' : 'sol', gone + 'Hz 소리 출처');
   }
-  assert.equal(C.frequencyProfile(369).hz, 3, '369Hz 는 더 이상 제 주파수가 아니다(3Hz 로 폴백)');
+  assert.equal(C.frequencyProfile(369).hz, C.COSMIC_HZ, '369Hz 는 더 이상 제 주파수가 아니다(첫 항목 은하×지구로 폴백)');
+  assert.equal(C.frequencyProfile(3).hz, C.COSMIC_HZ, 'v20: 3Hz 도 마찬가지');
   assert.equal(C.solfeggioProfile(639).order, 6, '639Hz 는 솔페지오 6음(관계)으로 옮겨 갔다');
   assert.equal(C.solfeggioProfile(963).order, 9, '963Hz 는 솔페지오 9음(왕관)');
   assert.equal(C.AUDIO_PLANS['369'], undefined, '369Hz 는 소리 목록에 없다');
+  assert.equal(C.AUDIO_PLANS['3'], undefined, 'v20: 3Hz 소리도 없다');
   assert.equal(C.AUDIO_PLANS['639'].solfeggio, 6, '639Hz 소리는 솔페지오 음으로 남는다');
-  /* 예전 값으로 들어와도 3Hz 로 조용히 떨어질 뿐, 369 라는 주파수는 없다 */
+  /* 예전 값으로 들어와도 첫 항목으로 조용히 떨어질 뿐, 369 라는 주파수는 없다 */
   const r = C.runFrequency({ stats: STATS, hz: 369, seed: 'gone' });
-  assert.equal(r.hz, 3);
-  assert.equal(r.hzLabel, '3Hz');
-  /* 결과표 줄 순서 — 3 · 6 · 9 · 은하×지구 + 행성 10 */
+  assert.equal(r.hz, C.COSMIC_HZ);
+  assert.match(r.hzLabel, /은하×지구/);
+  /* 결과표 줄 순서 — v20: 🌍🌌 은하×지구 + 행성 10 */
   const order = C.freqBoardOrder();
-  assert.deepEqual(Array.from(order.slice(0, 4)), ['3', '6', '9', C.COSMIC_HZ]);
+  assert.deepEqual(Array.from(order.slice(0, 2)), [C.COSMIC_HZ, '126.22']);
+  assert.ok(order.indexOf('3') < 0 && order.indexOf('6') < 0 && order.indexOf('9') < 0, 'v20: 3·6·9Hz 줄 없음');
   assert.ok(order.indexOf('369') < 0 && order.indexOf('639') < 0 && order.indexOf('963') < 0);
-  assert.equal(order.length, 14);
+  assert.equal(order.length, 11);
   assert.ok(!html.includes('data-hz="369"') && !html.includes('data-hz="639"') && !html.includes('data-hz="963"'), '칩도 빠졌다');
-  assert.ok(html.includes('data-hz="3"') && html.includes('data-hz="6"') && html.includes('data-hz="9"'));
+  assert.ok(!html.includes('data-hz="3"') && !html.includes('data-hz="6"') && !html.includes('data-hz="9"'), 'v20: 3·6·9Hz 칩도 빠졌다');
+  assert.ok(html.includes('data-hz="cosmic"'), 'v20: 첫 항목 🌍🌌 은하×지구');
 });
 
-test('v19 주파수: 예전 localStorage 의 369·639·963Hz 줄은 불러올 때 걸러져 표에 박히지 않는다', () => {
-  /* 예전 저장 모양 그대로 (369 · 639 · 963 줄이 섞여 있음) */
+test('v19 주파수: 예전 localStorage 의 369·639·963Hz·3·6·9Hz 줄은 불러올 때 걸러져 표에 박히지 않는다', () => {
+  /* 예전 저장 모양 그대로 (369 · 639 · 963 · 3 · 6 · 9Hz 줄이 섞여 있음) */
   C.storeSet(C.FREQ_BOARD_KEY, {
     '3': { key: '3', hz: 3, label: '3Hz', numbers: [1, 2, 3, 4, 5, 6], at: 1, count: 1 },
+    '6': { key: '6', hz: 6, label: '6Hz', numbers: [2, 3, 4, 5, 6, 7], at: 1, count: 1 },
     '369': { key: '369', hz: 369, label: '369Hz', numbers: [3, 6, 9, 12, 15, 18], at: 2, count: 3 },
     '639': { key: '639', hz: 639, label: '639Hz', numbers: [6, 9, 18, 24, 33, 42], at: 3, count: 1 },
     '963': { key: '963', hz: 963, label: '963Hz', numbers: [9, 18, 27, 36, 45, 6], at: 4, count: 1 },
     cosmic: { key: 'cosmic', hz: 'cosmic', label: '🌍🌌 은하×지구', numbers: [7, 8, 13, 21, 34, 43], at: 5, count: 1 }
   });
   const back = C.loadFreqBoard();
-  assert.deepEqual(Object.keys(back).sort(), ['3', 'cosmic']);
-  assert.deepEqual(Array.from(C.freqBoardRows(back).map((r) => r.key)), ['3', C.COSMIC_HZ]);
-  /* 새로 넣어도 369 줄은 서지 않는다 */
+  assert.deepEqual(Object.keys(back).sort(), ['cosmic']);
+  assert.deepEqual(Array.from(C.freqBoardRows(back).map((r) => r.key)), [C.COSMIC_HZ]);
+  /* 새로 넣어도 369·3Hz 줄은 서지 않는다 */
   const board = C.freqBoardPut(back, { hz: 369, numbers: [3, 6, 9, 12, 15, 18] });
-  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), ['3', C.COSMIC_HZ]);
+  assert.deepEqual(Array.from(C.freqBoardRows(board).map((r) => r.key)), [C.COSMIC_HZ]);
   assert.equal(C.isBoardFrequency(369), false);
+  assert.equal(C.isBoardFrequency(3), false, 'v20: 3Hz 줄도 없다');
   assert.equal(C.isBoardFrequency(528), false, '솔페지오는 표 줄이 아니라 전용 란에서 다룬다');
   assert.equal(C.isBoardFrequency(126.22), true);
   C.clearFreqBoard();
@@ -575,7 +581,7 @@ test('v19 무대: 솔페지오 음마다 파동 색·박자가 바뀌고, 369·6
 test('v19 배포: ?v=19 · sw.js 캐시 v34 · 이전 이력 유지', () => {
   assert.ok(html.includes('if (v === "19") S.mode = "freq"'), '?v=19 딥링크');
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
   assert.match(sw, /v34: '🍀 AI 로또 발급기' v19/);
   assert.ok(sw.includes('솔페지오 9음계'), 'v34 안내');
   assert.ok(sw.includes('174'), '9음계 안내');

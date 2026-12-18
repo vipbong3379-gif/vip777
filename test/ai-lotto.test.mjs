@@ -50,17 +50,17 @@ function assertValidSet(set, sel) {
 
 /* ───────────── 1. 실제 데이터 ───────────── */
 
-test('역대 당첨번호 1,253회가 들어 있고 1회·최신회가 실제 값과 같다', () => {
-  assert.equal(STATS.N, 1253);
+test('역대 당첨번호 1,254회가 들어 있고 1회·최신회가 실제 값과 같다', () => {
+  assert.equal(STATS.N, 1254);
   assert.equal(STATS.draws[0].no, 1);
   assert.deepEqual(STATS.draws[0].nums, [10, 23, 29, 33, 37, 40]);
   assert.equal(STATS.draws[0].bonus, 16);
   assert.equal(STATS.draws[0].date, '2002-12-07');
   const last = STATS.draws[STATS.N - 1];
-  assert.equal(last.no, 1253);
-  assert.equal(last.date, '2026-12-05');
-  assert.deepEqual(last.nums, [6, 12, 16, 20, 32, 41]);
-  assert.equal(last.bonus, 18);
+  assert.equal(last.no, 1254);
+  assert.equal(last.date, '2026-12-12');
+  assert.deepEqual(last.nums, [24, 33, 36, 39, 41, 43]);
+  assert.equal(last.bonus, 23);
 });
 
 test('모든 회차가 6개의 서로 다른 1~45 번호이고, 회차가 빠짐없이 이어진다', () => {
@@ -75,10 +75,10 @@ test('모든 회차가 6개의 서로 다른 1~45 번호이고, 회차가 빠짐
   }
 });
 
-test('통계는 실제 데이터에서 계산된다 — 총 출현 7,518회 · 9번 138회 · 평균 합계 138', () => {
+test('통계는 실제 데이터에서 계산된다 — 총 출현 7,524회 · 9번 138회 · 평균 합계 138', () => {
   let total = 0;
   for (let n = 1; n <= 45; n++) total += STATS.freq[n];
-  assert.equal(total, 1253 * 6);
+  assert.equal(total, 1254 * 6);
   assert.equal(STATS.freq[9], 138);
   assert.ok(Math.abs(STATS.sumAvg - 138) < 1.5, '평균 합계 ' + STATS.sumAvg);
   assert.ok(STATS.gaps[9] > 0);
@@ -86,15 +86,15 @@ test('통계는 실제 데이터에서 계산된다 — 총 출현 7,518회 · 9
 });
 
 test('새 회차를 직접 추가하면 통계가 즉시 갱신된다', () => {
-  const r = C.addDraw(1254, '1 2 3 4 5 45', 6);
+  const r = C.addDraw(1255, '1 2 3 4 5 45', 6);
   assert.equal(r.ok, true);
-  assert.equal(r.stats.N, 1254);
-  assert.equal(r.stats.latestNo, 1254);
-  assert.equal(C.validateDrawInput(1255, '1 2 3', 0).ok, false);
-  assert.equal(C.validateDrawInput(1255, '1 2 3 4 5 5', 0).ok, false);
+  assert.equal(r.stats.N, 1255);
+  assert.equal(r.stats.latestNo, 1255);
+  assert.equal(C.validateDrawInput(1256, '1 2 3', 0).ok, false);
+  assert.equal(C.validateDrawInput(1256, '1 2 3 4 5 5', 0).ok, false);
   C.storeRemove(C.EXTRA_KEY);
   C.invalidateStats();
-  assert.equal(C.defaultStats().N, 1253);
+  assert.equal(C.defaultStats().N, 1254);
 });
 
 /* ───────────── 2. 고정수 · 제외수 ───────────── */
@@ -145,8 +145,9 @@ test('다중통계: 같은 씨앗이면 같은 번호, 씨앗이 다르면 다�
 
 /* ───────────── 4. 주파수 공명 ───────────── */
 
-test('주파수: 3/6/9Hz 모두 6개를 뽑고, 노드 45개의 에너지를 계산한다', () => {
-  for (const hz of [3, 6, 9]) {
+test('주파수: 🌍🌌 은하×지구 · 🪐 행성 · 🎵 솔페지오가 6개를 뽑고, 노드 45개의 에너지를 계산한다', () => {
+  /* v20: 3·6·9Hz 칩이 빠져 직접 고르는 주파수는 은하×지구 · 행성 10종 · 솔페지오 9음계 */
+  for (const hz of [C.COSMIC_HZ, 126.22, 528]) {
     const r = C.runFrequency({ stats: STATS, hz, seed: 'freq' + hz, fixed: [45], excluded: [44] });
     assert.equal(r.ok, true);
     assert.equal(r.hz, hz);
@@ -157,8 +158,14 @@ test('주파수: 3/6/9Hz 모두 6개를 뽑고, 노드 45개의 에너지를 계
     assert.ok(maxE <= 1.0001 && maxE > 0.5, '정규화된 에너지');
     assert.equal(Object.keys(r.positions).length, 45);
   }
+  /* v20: 옛 3·6·9Hz 같은 모르는 값·예전 값은 첫 항목 🌍🌌 은하×지구로 */
   const bad = C.runFrequency({ stats: STATS, hz: 5, seed: 'x' });
-  assert.equal(bad.hz, 3, '없는 주파수는 3Hz로');
+  assert.equal(bad.hz, C.COSMIC_HZ, '없는 주파수는 🌍🌌 은하×지구로');
+  assert.match(bad.hzLabel, /은하×지구/);
+  for (const legacy of [3, 6, 9, 369]) {
+    const r = C.runFrequency({ stats: STATS, hz: legacy, seed: 'gone' + legacy });
+    assert.equal(r.hz, C.COSMIC_HZ, legacy + 'Hz 는 더 이상 제 주파수가 아니다');
+  }
 });
 
 test('주파수: 자연 공명 — 9의 배수는 9Hz, 3의 배수는 6Hz에 더 잘 울린다', () => {
@@ -390,14 +397,15 @@ test('v2 두꺼비: 슬로우·스피드 토글과 3D 디오라마 소품이 화
 
 /* ───────────── 11. v2: 주파수 (v19: 3종 + 솔페지오 9음계) ───────────── */
 
-test('v2 주파수: 3/6/9Hz 3종(주파수 탭)과 솔페지오 9음계를 모두 받아들이고 고유 프로필을 돌려준다', () => {
-  /* v19: 369 · 639 · 963Hz 는 주파수 줄에서 빠져 솔페지오 9음계의 제 음이 되었다 */
-  assert.equal(C.FREQUENCIES.length, 3);
-  assert.deepEqual(Array.from(C.FREQUENCIES.map((f) => f.hz)), [3, 6, 9]);
+test('v2 주파수: v20 — 3·6·9Hz 칩은 빠지고 🌍🌌 은하×지구·🪐 행성·🎵 솔페지오 9음계를 받아들인다', () => {
+  /* v20: 남은 직접 선택 항목은 🌍🌌 은하×지구 + 🪐 행성 10종, 그리고 🎵 솔페지오 9음계 */
+  assert.equal(C.FREQUENCIES.length, 0, '3·6·9Hz 칩이 빠졌다');
   assert.deepEqual(Array.from(C.SOLFEGGIO.map((f) => f.hz)), [174, 285, 396, 417, 528, 639, 741, 852, 963]);
+  assert.equal(C.PLANET_FREQUENCIES.length, 10);
   const colors = new Set();
   const beats = new Set();
-  const list = C.FREQUENCIES.concat(C.SOLFEGGIO);
+  const list = [{ hz: C.COSMIC_HZ, label: C.frequencyProfile(C.COSMIC_HZ).label, color: C.frequencyProfile(C.COSMIC_HZ).color, beat: C.frequencyProfile(C.COSMIC_HZ).beat }]
+    .concat(C.PLANET_FREQUENCIES, C.SOLFEGGIO);
   for (const f of list) {
     const r = C.runFrequency({ stats: STATS, hz: f.hz, seed: 'hz' + f.hz });
     assert.equal(r.ok, true);
@@ -411,19 +419,25 @@ test('v2 주파수: 3/6/9Hz 3종(주파수 탭)과 솔페지오 9음계를 모�
   }
   assert.equal(colors.size, list.length, '주파수마다 우주 색이 다르다');
   assert.equal(beats.size, list.length, '주파수마다 파동 주기가 다르다');
-  assert.equal(C.runFrequency({ stats: STATS, hz: 5, seed: 'x' }).hz, 3, '없는 주파수는 3Hz로');
+  const fb = C.runFrequency({ stats: STATS, hz: 5, seed: 'x' });
+  assert.equal(fb.hz, C.COSMIC_HZ, '없는 주파수는 🌍🌌 은하×지구로');
 });
 
-test('v2 주파수: 하모닉 공명식이 주파수마다 다르다 (6Hz·9Hz · 솔페지오 528 사랑 · 963 왕관)', () => {
-  /* 6Hz 는 3·6, 9Hz 는 9, 솔페지오 528Hz 는 5·2·8, 963Hz 는 9·6·3 순서로 울린다 */
-  assert.equal(C.harmonicFor(9, 9), 1);
-  assert.ok(C.harmonicFor(9, 3) < 0.6);
-  assert.equal(C.harmonicFor(6, 6), 1);
-  assert.ok(C.harmonicFor(9, 6) < 1);
+test('v2 주파수: 하모닉 공명식이 주파수마다 다르다 (🌍🌌 은하×지구 · 🪐 태양 126.22 · 솔페지오 528 사랑 · 963 왕관)', () => {
+  /* 솔페지오 528Hz 는 5·2·8, 963Hz 는 9·6·3 순서로 울린다 */
   assert.equal(C.harmonicFor(5, 528), 1, '528Hz 는 끝수 5가 가장 잘 울린다');
   assert.ok(C.harmonicFor(6, 639) > C.harmonicFor(3, 639), '639Hz 는 6이 더 잘 울린다');
   assert.equal(C.harmonicFor(36, 963), 1, '963Hz 는 끝수 9가 가장 잘 울린다');
   assert.ok(C.harmonicFor(9, 963) > C.harmonicFor(3, 963));
+  /* 행성 — ☀️ 태양 126.22Hz 는 1·2·6 순서 */
+  assert.equal(C.harmonicFor(1, 126.22), 1, '126.22Hz 는 1·2·6 자리가 가장 잘 울린다');
+  assert.ok(C.harmonicFor(1, 126.22) > C.harmonicFor(9, 126.22));
+  /* 🌍🌌 은하×지구 — 7.83 의 끝수 7·8·3 과 1,420.4 의 자리수 1·4·2 */
+  assert.ok(Math.abs(C.harmonicFor(17, C.COSMIC_HZ) - 0.925) < 1e-9);
+  assert.ok(C.harmonicFor(17, C.COSMIC_HZ) > C.harmonicFor(5, C.COSMIC_HZ));
+  /* 옛 3·6·9Hz 값은 더 이상 따로 울리지 않고 은하×지구 프로필로 이어진다 */
+  assert.equal(C.frequencyProfile(3).hz, C.COSMIC_HZ);
+  assert.equal(C.frequencyProfile(9).hz, C.COSMIC_HZ);
 });
 
 test('v2 주파수: 같은 주파수·씨앗이면 같은 결과, 주파수가 다르면 에너지 분포가 다르다', () => {
@@ -506,7 +520,8 @@ test('v2 우주 무대: LottoUniverse · 별/성운/은하 · 파동 정렬 코�
   assert.ok(html.includes('id="freqCanvas"'), '우주 캔버스');
   assert.ok(html.includes('function build2D'), '2D 폴백');
   assert.ok(html.includes('WebGL') && html.includes('2D · 크롬에서 열면 3D'), '3D/2D 배지');
-  assert.ok(html.includes('data-hz="3"') && html.includes('data-hz="9"'), '3주파수 버튼');
+  assert.ok(html.includes('data-hz="cosmic"'), 'v20: 첫 항목 🌍🌌 은하×지구 버튼');
+  assert.ok(!html.includes('data-hz="3"') && !html.includes('data-hz="6"') && !html.includes('data-hz="9"'), 'v20: 3·6·9Hz 버튼은 빠졌다');
   assert.ok(!html.includes('data-hz="369"'), 'v19: 369Hz 버튼은 빠졌다');
   assert.ok(!html.includes('data-hz="963"'), 'v19: 963Hz 버튼은 빠졌다(솔페지오 9음계의 제 음)');
   assert.ok(html.includes('btnSolfeggio'), 'v19: 🎵 솔페지오 9음계 버튼');
@@ -615,7 +630,7 @@ test('v3 위원회 설정: 슬롯 5개 저장·불러오기 — 제공사·모�
   C.storeRemove(C.COMMITTEE_KEY);
 });
 
-test('v3 위원회 프롬프트: 관점·1,253회 통계·고정수·제외수·JSON 출력을 담는다', () => {
+test('v3 위원회 프롬프트: 관점·1,254회 통계·고정수·제외수·JSON 출력을 담는다', () => {
   const c = committeeWithKeys(['a', 'b', 'c']);
   const members = C.committeeMembers(c);
   const prompt = C.committeePrompt(members[1], {
@@ -623,7 +638,7 @@ test('v3 위원회 프롬프트: 관점·1,253회 통계·고정수·제외수·
   });
   assert.match(prompt, /2번 위원/);
   assert.match(prompt, /이변·역발상파/);
-  assert.match(prompt, /1,253회/);
+  assert.match(prompt, /1,254회/);
   assert.match(prompt, /고정수: 7, 23/);
   assert.match(prompt, /제외수: 1, 2, 3/);
   assert.match(prompt, /JSON/);

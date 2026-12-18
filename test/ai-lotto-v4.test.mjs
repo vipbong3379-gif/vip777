@@ -60,20 +60,22 @@ test('v4 바탕 파동: 은하 수소선 1,420.4MHz · 지구 슈만 공명 7.83
   assert.ok(t1.earth >= -1 && t1.earth <= 1);
 });
 
-test('v4 은하×지구 전용 모드: 주파수 목록(3종)은 그대로 두고 전용 키로 따로 받는다', () => {
-  /* v19: 369·639·963Hz 버튼은 빠져 3·6·9Hz 3종이 되었다 */
-  assert.equal(C.FREQUENCIES.length, 3, 'v19 주파수 3종 버튼');
+test('v4 은하×지구 전용 모드: v20 — 주파수 목록은 비고, 은하×지구는 첫 항목이자 기본 주파수다', () => {
+  /* v20: 3·6·9Hz 칩까지 빠져 FREQUENCIES 는 비었고, 남은 직접 선택 항목은
+     🌍🌌 은하×지구 + 🪐 행성 10종, 그리고 🎵 솔페지오 9음계다 */
+  assert.equal(C.FREQUENCIES.length, 0, 'v20: 3·6·9Hz 칩 없다');
   const p = C.frequencyProfile('cosmic');
   assert.equal(p.cosmic, true);
   assert.equal(p.hz, 'cosmic');
   assert.match(p.label, /은하×지구/);
   assert.equal(p.family, '순수 공명');
   assert.equal(C.frequencyProfile(1420.4).cosmic, true, '1,420.4 도 순수 공명으로');
-  assert.equal(C.frequencyProfile(5).hz, 3, '없는 주파수는 3Hz');
+  assert.equal(C.frequencyProfile(5).hz, C.COSMIC_HZ, '없는 주파수는 🌍🌌 은하×지구');
+  assert.equal(C.freqBoardOrder()[0], C.COSMIC_HZ, '결과표 첫 줄도 은하×지구');
 });
 
 test('v4 3중 간섭: 선택 주파수(44%) + 은하(32%) + 지구(24%) 가 한 우주에서 겹친다', () => {
-  const w = C.interferenceWeights(369);
+  const w = C.interferenceWeights(528);
   assert.equal(w.freq, 0.44);
   assert.equal(w.galaxy, 0.32);
   assert.equal(w.earth, 0.24);
@@ -83,13 +85,13 @@ test('v4 3중 간섭: 선택 주파수(44%) + 은하(32%) + 지구(24%) 가 한 
   assert.equal(cw.galaxy, 0.5);
   assert.equal(cw.earth, 0.5);
 
-  const r = C.runFrequency({ stats: STATS, hz: 369, seed: 'triple' });
+  const r = C.runFrequency({ stats: STATS, hz: 528, seed: 'triple' });
   assert.equal(r.triple.galaxyMhz, 1420.4);
   assert.equal(r.triple.earthHz, 7.83);
   assert.equal(r.background.galaxy, 1420.4);
   assert.equal(r.background.earth, 7.83);
   /* 배경 파동을 끄면 45개 번호의 에너지가 전부 달라진다 = 실제로 간섭하고 있다 */
-  const noBg = C.runFrequency({ stats: STATS, hz: 369, seed: 'triple', background: false });
+  const noBg = C.runFrequency({ stats: STATS, hz: 528, seed: 'triple', background: false });
   let changed = 0;
   for (let n = 1; n <= 45; n++) if (Math.abs(r.energy[n] - noBg.energy[n]) > 1e-6) changed++;
   assert.ok(changed >= 40, '간섭으로 달라진 번호 ' + changed);
@@ -203,7 +205,7 @@ test('v4 화면: 바탕 주파수 배지와 🌍🌌 전용 버튼이 있다', (
   assert.ok(/data-hz="cosmic"/.test(html), '은하×지구 버튼');
   assert.ok(html.includes('🌍🌌 은하×지구'));
   assert.ok(html.includes('(7.83 × 1420.4)'));
-  for (const hz of [3, 6, 9]) assert.ok(html.includes('data-hz="' + hz + '"'), hz + 'Hz 버튼');
+  for (const hz of [3, 6, 9]) assert.ok(!html.includes('data-hz="' + hz + '"'), 'v20: ' + hz + 'Hz 버튼은 없다');
   for (const hz of [369, 639, 963]) assert.ok(!html.includes('data-hz="' + hz + '"'), 'v19: ' + hz + 'Hz 버튼은 없다');
   assert.ok(html.includes('btnSolfeggio'), 'v19: 🎵 솔페지오 9음계 버튼');
 });

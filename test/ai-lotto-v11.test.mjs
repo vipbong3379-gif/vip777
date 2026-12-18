@@ -62,30 +62,30 @@ test('v11 코어: 5개·7개·범위 밖 번호는 담을 수 없고, 다른 메
   assert.equal(C.favoritesByMode(list, 'toad').length, 1);
 });
 
-test('v11 코어: 주파수는 줄(3Hz·6Hz)마다 따로 담기고 라벨이 붙는다', () => {
+test('v11 코어: 주파수는 줄(🌍🌌 은하×지구·🪐 행성)마다 따로 담기고 라벨이 붙는다', () => {
   let list = [];
-  list = C.favoriteToggle(list, C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 3 })).list;
-  list = C.favoriteToggle(list, C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 6 })).list;
+  list = C.favoriteToggle(list, C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: C.COSMIC_HZ })).list;
+  list = C.favoriteToggle(list, C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 126.22 })).list;
   assert.equal(list.length, 2, '같은 번호라도 주파수 줄이 다르면 각각 담긴다');
-  assert.equal(C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 3 }).label, '3Hz');
+  assert.equal(C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 126.22 }).label, '☀️ 태양');
   const cosmic = C.favoriteEntry('freq', [1, 2, 3, 4, 5, 6], { hz: C.COSMIC_HZ });
   assert.ok(cosmic.label.indexOf('은하') >= 0, '은하×지구 라벨');
   /* 같은 줄을 다시 누르면 그 줄만 빠진다 */
-  const after = C.favoriteToggle(list, C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 3 }));
+  const after = C.favoriteToggle(list, C.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: C.COSMIC_HZ }));
   assert.equal(after.added, false);
   assert.equal(after.list.length, 1);
-  assert.equal(after.list[0].hz, 6);
+  assert.equal(after.list[0].hz, 126.22);
 });
 
-/* 수첩 사진 1과 같은 7줄 — 주파수 결과표에 남은 일곱 줄 */
+/* 수첩 사진 1과 같은 7줄 — 주파수 결과표에 남은 일곱 줄 (v20: 은하×지구 + 행성 6개) */
 const NOTE_ROWS = [
-  { hz: 3, numbers: [2, 9, 16, 17, 19, 20] },
-  { hz: 6, numbers: [6, 15, 21, 24, 33, 42] },
-  { hz: 9, numbers: [8, 9, 18, 29, 36, 45] },
-  { hz: 369, numbers: [3, 12, 21, 24, 30, 39] },
-  { hz: 639, numbers: [3, 6, 15, 24, 33, 42] },
-  { hz: 963, numbers: [6, 9, 18, 29, 36, 45] },
-  { hz: C.COSMIC_HZ, numbers: [13, 17, 18, 23, 28, 43] }
+  { hz: C.COSMIC_HZ, numbers: [2, 9, 16, 17, 19, 20] },
+  { hz: 126.22, numbers: [6, 15, 21, 24, 33, 42] },
+  { hz: 136.1, numbers: [8, 9, 18, 29, 36, 45] },
+  { hz: 141.27, numbers: [3, 12, 21, 24, 30, 39] },
+  { hz: 221.23, numbers: [3, 6, 15, 24, 33, 42] },
+  { hz: 210.42, numbers: [6, 9, 18, 29, 36, 45] },
+  { hz: 144.72, numbers: [13, 17, 18, 23, 28, 43] }
 ];
 function noteList() {
   let list = [];
@@ -108,10 +108,10 @@ test('v11 코어: 체크한 주파수 줄만 합산해 최다 출현 순위·TOP
   assert.deepEqual(plain(st.top.map((d) => d.n)), [6, 9, 18, 24, 3, 15]);
   assert.equal(C.favoriteTopNumbers(C.favoritesByMode(list, 'freq'), 6).length, 6);
   /* 체크를 하나 빼면 그 줄의 번호는 집계에서 빠진다 */
-  const fewer = C.favoriteRemove(list, C.favoriteEntry('freq', NOTE_ROWS[0].numbers, { hz: 3 }).key);
+  const fewer = C.favoriteRemove(list, C.favoriteEntry('freq', NOTE_ROWS[0].numbers, { hz: NOTE_ROWS[0].hz }).key);
   const st2 = C.favoriteStats(C.favoritesByMode(fewer, 'freq'));
   assert.equal(st2.entries, 6);
-  assert.equal(st2.counts[2], 0, '3Hz 줄을 빼면 2번은 0회');
+  assert.equal(st2.counts[2], 0, '은하×지구 줄을 빼면 2번은 0회');
 });
 
 test('v11 코어: 메뉴별 담은 조합만 세고, 다른 메뉴 번호는 주파수 최다 순위에 섞이지 않는다', () => {
@@ -140,7 +140,7 @@ test('v11 코어: 전체 복사는 메뉴 이름 + 두 자리 6개 + 주파수 �
   assert.ok(text.includes('[황금두꺼비]'));
   assert.ok(text.includes('  05 06 08 19 23 44'));
   assert.ok(text.includes('[주파수]'));
-  assert.ok(text.includes('3Hz  02 09 16 17 19 20'), '주파수 줄 라벨이 붙는다');
+  assert.ok(text.includes(C.COSMIC_PROFILE.label + '  02 09 16 17 19 20'), '주파수 줄 라벨이 붙는다');
   assert.ok(text.includes('🏆 주파수 최다 6개  06 09 18 24 03 15'));
   assert.ok(!text.includes('[AI 위원회]'), '담지 않은 메뉴는 빈 줄을 만들지 않는다');
   assert.equal(C.favoritesCopyText([], {}), '', '빈 목록은 빈 문자열');
@@ -170,8 +170,8 @@ test('v11 코어: 저장한 관심표를 다시 읽어도 순서·주파수가 �
 
   const list = [
     K.favoriteEntry('multi', [13, 16, 18, 24, 34, 39]),
-    K.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 3 }),
-    K.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: 3 }),
+    K.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: K.COSMIC_HZ }),
+    K.favoriteEntry('freq', [2, 9, 16, 17, 19, 20], { hz: K.COSMIC_HZ }),
     { mode: 'multi', numbers: [1, 2, 3] }
   ];
   K.saveFavorites(list);
@@ -179,8 +179,8 @@ test('v11 코어: 저장한 관심표를 다시 읽어도 순서·주파수가 �
   const back = K.loadFavorites();
   assert.equal(back.length, 2, '중복·잘못된 항목은 버린다');
   assert.equal(back[0].key, 'multi|13,16,18,24,34,39');
-  assert.equal(back[1].hz, 3);
-  assert.equal(back[1].label, '3Hz');
+  assert.equal(back[1].hz, K.COSMIC_HZ);
+  assert.ok(back[1].label.includes('은하×지구'));
   K.favoritesClear();
   assert.equal(K.loadFavorites().length, 0);
 });
@@ -300,13 +300,13 @@ test('v11 화면: 발급 결과·누적 기록·주파수 표·위원회 줄에 
   assert.ok(acc.includes('data-fav-mode="multi"') && acc.includes('data-fav-nums="1,2,3,4,5,6"'), '누적 기록 줄에도 담기 버튼');
 
   app.state.freqBoard = {
-    '3': { key: '3', hz: 3, label: '3Hz', numbers: [2, 9, 16, 17, 19, 20], count: 1, at: 1 },
-    '6': { key: '6', hz: 6, label: '6Hz', numbers: [6, 15, 21, 24, 33, 42], count: 10, at: 2 }
+    cosmic: { key: 'cosmic', hz: 'cosmic', label: '🌍🌌 은하×지구', numbers: [2, 9, 16, 17, 19, 20], count: 1, at: 1 },
+    '126.22': { key: '126.22', hz: 126.22, label: '☀️ 태양', numbers: [6, 15, 21, 24, 33, 42], count: 10, at: 2, planet: 'sun', hzLabel: '126.22Hz' }
   };
   app.switchMode('freq');
   const fb = text('#freqBoardBody');
   assert.ok(fb.includes('data-fav-kind="check"'), '주파수 줄 오른쪽 ☐ 체크 버튼');
-  assert.ok(fb.includes('data-fav-hz="3"') && fb.includes('data-fav-hz="6"'), '줄마다 주파수가 실린다');
+  assert.ok(fb.includes('data-fav-hz="cosmic"') && fb.includes('data-fav-hz="126.22"'), '줄마다 주파수가 실린다');
   assert.ok(fb.includes('☐'), '아직 체크 전');
   assert.ok(fb.includes('10회'), 'v10 의 누적 10회 표시는 그대로');
 });
@@ -329,15 +329,15 @@ test('v11 화면: ⭐를 누르면 관심표에 담기고 탭 배지 숫자가 �
 
 test('v11 화면: 주파수 체크 버튼 문구가 ☐ → ☑️ 로 바뀌고 관심표 목록에 그 줄이 들어간다', () => {
   const { app, text } = openApp(makeStorage());
-  app.state.freqBoard = { '3': { key: '3', hz: 3, label: '3Hz', numbers: [2, 9, 16, 17, 19, 20], count: 1, at: 1 } };
+  app.state.freqBoard = { cosmic: { key: 'cosmic', hz: 'cosmic', label: '🌍🌌 은하×지구', numbers: [2, 9, 16, 17, 19, 20], count: 1, at: 1 } };
   app.switchMode('freq');
-  app.toggleFavorite('freq', [2, 9, 16, 17, 19, 20], { hz: 3, label: '3Hz' });
+  app.toggleFavorite('freq', [2, 9, 16, 17, 19, 20], { hz: 'cosmic', label: '🌍🌌 은하×지구' });
   app.switchMode('freq');
   assert.ok(text('#freqBoardBody').includes('☑️'), '체크된 줄은 ☑️');
   app.switchMode('total');
   const fav = text('#favFreq');
   assert.ok(fav.includes('〰️ 주파수 체크'));
-  assert.ok(fav.includes('3Hz'), '담은 주파수 줄 라벨');
+  assert.ok(fav.includes('🌍🌌 은하×지구'), '담은 주파수 줄 라벨');
   assert.ok(fav.includes('02') && fav.includes('20'), '그 줄의 6개 번호');
   assert.ok(fav.includes('🏆 주파수 체크 중 최다 출현 순위'));
   assert.ok(fav.includes('1줄 · 1게임 합산'));
@@ -469,7 +469,7 @@ test('v11 위원회: 위원 줄 ⭐ 와 내 6개 ⭐ 담기 버튼이 있고 6�
 
 test('v11 배포: sw.js 캐시가 v26 으로 올라가고 v11 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v34';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
   assert.match(sw, /v26: '🍀 AI 로또 발급기'가 여섯 번째 탭을/);
   assert.match(sw, /v25: '🍀 AI 로또 발급기'가 주파수 메뉴의 '🌟 공통 번호'를/, '이전 버전 이력도 남는다');
 });

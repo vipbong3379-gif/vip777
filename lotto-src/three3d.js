@@ -6,7 +6,7 @@
        — 따뜻한 3점 조명 + PCFSoftShadowMap + ACES 톤매핑
        — 묵직하고 반들반들한 황금 피규어, v1보다 약 2배 느린 차분한 동작
    · 〰️ 주파수: 드넓은 3D 우주 — 수천 개 별·회전하는 성운·은하수 고리,
-       45개 번호 행성이 궤도를 따라 계속 뒤섞이고, 3/6/9Hz 파동에
+       45개 번호 행성이 궤도를 따라 계속 뒤섞이고, 고른 주파수(은하×지구·행성·솔페지오)에
        공명한 6개만 황금빛으로 카메라 앞에 정렬한다
    · WebGL 이 막힌 브라우저(피클 인앱 등)에서는 같은 이야기를 화려한
      2D Canvas 로 그려 준다. 두 모드 모두 상태 머신은 하나다.
@@ -2456,7 +2456,7 @@ if (typeof window !== "undefined") window.LottoToad = ToadStage;
    · 한가운데 3D 지구본이 자전하고, 7.83Hz 슈만 공명 링이 바깥으로 퍼진다
    · 은하 나선팔에서는 1,420.4MHz 수소선 링이 중심으로 들어온다
    · 45개 번호 행성은 지구 주위 궤도를 뒤섞이며 떠돈다
-   · 3/6/9Hz · 🎵 솔페지오 9음계(174~963Hz)를 고르면 그 파동이 두 바탕 위에 겹친다
+   · 🌍🌌 은하×지구 · 🪐 행성 · 🎵 솔페지오 9음계(174~963Hz)를 고르면 그 파동이 두 바탕 위에 겹친다
    ═══════════════════════════════════════════════════════════════ */
 var LottoUniverse = (function () {
   var K = Lotto3DKit;
@@ -2465,12 +2465,9 @@ var LottoUniverse = (function () {
   var GALAXY_ROT = 0.55;
   var DRAW_BUDGET = 96;   /* v15: 프랙탈 필드 4장을 더해도 96 이하 */
 
-  /* 주파수별 우주 색·속도 — v19: 369·639·963Hz 는 주파수 줄에서 빠지고
-     아래 솔페지오 9음계(174~963Hz)의 제 색으로 빈다. */
+  /* 주파수별 우주 색·속도 — v20: 3·6·9Hz 칩이 빠지고 첫 항목 🌍🌌 은하×지구가 기본이다.
+     v19: 369·639·963Hz 는 주파수 줄에서 빠지고 아래 솔페지오 9음계(174~963Hz)의 제 색으로 빈다. */
   var STYLES = {
-    3: { css: "#7cc4ff", hex: 0x7cc4ff, speed: 0.9, ring: 1 },
-    6: { css: "#6ee7c8", hex: 0x6ee7c8, speed: 1.15, ring: 1.15 },
-    9: { css: "#c4a7ff", hex: 0xc4a7ff, speed: 1.4, ring: 1.3 },
     cosmic: { css: "#ffd66b", hex: 0xffd66b, speed: 2.6, ring: 2.1, cosmic: true }
   };
   /* v4 바탕 두 우주 — 은하 수소선(보라·청록)과 지구 슈만 공명(에메랄드·파랑) */
@@ -2497,7 +2494,7 @@ var LottoUniverse = (function () {
         speed: 0.9 + span * 1.7, ring: 1.0 + span * 1.2, planet: pp.id
       };
     }
-    return STYLES[3];
+    return STYLES.cosmic;
   }
 
   /* 목성 판 — 줄무늬와 대적점 (둥근 행성으로 보이게 원형으로 잘라낸다) */
@@ -2881,7 +2878,7 @@ var LottoUniverse = (function () {
 
     /* ── 상태 ── */
     var state = {
-      hz: 3, cosmic: false, playing: false, t: 0, aligned: false, done: false,
+      hz: "cosmic", cosmic: true, playing: false, t: 0, aligned: false, done: false,
       selected: [], energy: {}, formation: [], active: true, planet: null
     };
     var startPos = {};
@@ -2992,7 +2989,7 @@ var LottoUniverse = (function () {
 
     function setHz(hz) {
       var known = STYLES[hz] || (CORE && CORE.isPlanetHz && CORE.isPlanetHz(hz)) || (CORE && CORE.isSolfeggioHz && CORE.isSolfeggioHz(hz));
-      state.hz = known ? hz : 3;
+      state.hz = known ? hz : "cosmic";
       state.cosmic = !!styleFor(state.hz).cosmic;
       var pp = (CORE && CORE.planetProfile) ? CORE.planetProfile(state.hz) : null;
       state.planet = pp ? pp.id : null;
@@ -3259,7 +3256,7 @@ var LottoUniverse = (function () {
     resize();
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
 
-    var state = { hz: 3, cosmic: false, playing: false, t: 0, aligned: false, done: false, selected: [], energy: {}, active: true, planet: null };
+    var state = { hz: "cosmic", cosmic: true, playing: false, t: 0, aligned: false, done: false, selected: [], energy: {}, active: true, planet: null };
     var stars = [];
     for (var s = 0; s < 190; s++) stars.push({ x: Math.random(), y: Math.random(), r: 0.6 + Math.random() * 1.6, ph: Math.random() * 6.28, layer: s % 3 });
     var startPos = {};
@@ -3480,7 +3477,7 @@ var LottoUniverse = (function () {
     }
     function setHz(hz) {
       var known = STYLES[hz] || (CORE && CORE.isPlanetHz && CORE.isPlanetHz(hz)) || (CORE && CORE.isSolfeggioHz && CORE.isSolfeggioHz(hz));
-      state.hz = known ? hz : 3;
+      state.hz = known ? hz : "cosmic";
       state.cosmic = !!styleFor(state.hz).cosmic;
       var pp2 = (CORE && CORE.planetProfile) ? CORE.planetProfile(state.hz) : null;
       state.planet = pp2 ? pp2.id : null;
