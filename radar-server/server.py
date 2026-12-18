@@ -2401,20 +2401,32 @@ def api_closing_shadow_csv():
         return jsonify(ok=False, error=str(e)[:200]), 500
 
 
-# ------------------------------------------------------- 🧪 엔진 C (가상투자) — Lv.2 그림자
+# ------------------------------------------------------- 🧪 엔진 C · D (가상투자) — Lv.2 그림자
 @app.get("/api/shadow_lv2_log.csv")
 def api_shadow_lv2_log_csv():
-    """🧪 엔진 C (가상) 가상 체결 원장 — 실주문 0 · 엑셀에서 바로 열린다(utf-8-sig)."""
+    """🧪 엔진 C (가상) 가상 체결 원장 — `?engine=d` 면 엔진 D 원장. 실주문 0 · utf-8-sig."""
     try:
-        return _csv_response(shadow_lv2.csv_text(), "shadow_lv2_log.csv")
+        eng = "d" if str(request.args.get("engine") or "c").strip().lower() == "d" else "c"
+        fn = "shadow_lv2_d_log.csv" if eng == "d" else "shadow_lv2_log.csv"
+        return _csv_response(shadow_lv2.csv_text(eng), fn)
     except Exception as e:  # noqa: BLE001
         app.logger.warning("shadow_lv2 csv 실패: %s", e)
         return jsonify(ok=False, error=str(e)[:200]), 500
 
 
+@app.get("/api/shadow_lv2_d_log.csv")
+def api_shadow_lv2_d_log_csv():
+    """🧪 엔진 D (가상) 가상 체결 원장 — 79종목 제외 + RVI·MACD 필터 버전. 실주문 0 · utf-8-sig."""
+    try:
+        return _csv_response(shadow_lv2.csv_text("d"), "shadow_lv2_d_log.csv")
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("shadow_lv2 d csv 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
 @app.get("/api/shadow_lv2/status")
 def api_shadow_lv2_status():
-    """🧪 엔진 C (가상) 상태 — 레짐·슬롯 구성·가상 보유·오늘/누적 손익(0.21%·0.40%·MDD)·최근 청산."""
+    """🧪 엔진 C·D (가상) 상태 — 최상위는 엔진 C 호환 + `engines: {c, d}` 두 엔진 동시 반환."""
     try:
         return jsonify(shadow_lv2.status())
     except Exception as e:  # noqa: BLE001

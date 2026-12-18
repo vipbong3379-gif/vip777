@@ -154,8 +154,8 @@ def test_sw_cache_v39():
     assert m and int(m.group(1)) >= 39, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
-    assert 'APP_VERSION = "2026-12-18.5"' in mon
-    print("  ✓ sw.js — radar-shell-v44 · APP_VERSION 2026-12-18.5")
+    assert 'APP_VERSION = "2026-12-18.6"' in mon
+    print("  ✓ sw.js — radar-shell-v45 · APP_VERSION 2026-12-18.6")
 
 
 def test_holding_summary_shows_eval_pnl():

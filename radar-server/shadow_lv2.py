@@ -22,6 +22,16 @@
       ① 시가·종가 청산 → ② 3번·A2 진입(51점 낮은 순 → 등락 → 코드) → ③ 종가 진입(등락 낮은 순) → ④ 장중 청산
       슬롯 하나에는 한 포지션(전량 청산까지 점유) · 예산 = `min(250만 × w[slot], 현금 × 0.9985)`
 
+## 엔진 D (2026-12-18 추가 · 검증 원본 `work/po_sim/report_1y_engine_d.md`)
+
+  · 엔진 C 와 **같은 레짐·슬롯·비중·250만 원 단리·비용(0.21%/0.40%)** 를 쓰되 진입 조건만 다르다.
+      - **제외 79종목**: 엔진 C 1년 누적 음수 79종목은 엔진 D 에서 진입 금지(3번·A2·종가 전부)
+      - **RVI(10) · MACD(12,26,9) 5분봉 필터**: 본체(`3번`·`A2`) 진입 시에만 —
+        직전 마감 5분봉에서 `RVI > RVI 신호선` AND `MACD > Signal` 둘 다 참이어야 진입
+        (`ind51.py` 와 같은 정의). 종가베팅은 필터 없이 C 와 동일.
+  · 상태 `data/shadow_lv2_d_state.json` · 원장 `data/shadow_lv2_d_log.csv` — 엔진 C 와 완전히 독립.
+  · 두 엔진은 `loop_tick` 한 바퀴에서 **동시에** 가상 추적된다 · 웹 화면에서 선택해 본다.
+
 ## 절대 원칙
 
   · **실주문 API 를 부르지 않는다** — 이 모듈에는 `order`·`kiwoom`·`_buy`·`_sell` 호출이 없다.
@@ -64,6 +74,38 @@ ENGINES = (ENGINE_BODY, ENGINE_CB, ENGINE_A2)
 
 STATE_NAME = "shadow_lv2_state.json"
 LOG_NAME = "shadow_lv2_log.csv"
+STATE_NAME_D = "shadow_lv2_d_state.json"
+LOG_NAME_D = "shadow_lv2_d_log.csv"
+
+# 엔진 두 개 — c(엔진 C) · d(엔진 D). 각자 상태 파일·원장 CSV·메모리 상태를 따로 가진다.
+ENGINE_C = "c"
+ENGINE_D = "d"
+ENGINE_KEYS = (ENGINE_C, ENGINE_D)
+ENGINE_META = {
+    ENGINE_C: {"name": NAME, "label": LABEL_FULL,
+               "state": STATE_NAME, "log": LOG_NAME,
+               "csv_url": "/api/shadow_lv2_log.csv", "csv_name": LOG_NAME},
+    ENGINE_D: {"name": "🧪 엔진 D (가상)", "label": "🧪 엔진 D · 가상투자 (실주문 없음)",
+               "state": STATE_NAME_D, "log": LOG_NAME_D,
+               "csv_url": "/api/shadow_lv2_d_log.csv", "csv_name": LOG_NAME_D},
+}
+
+# 엔진 D — 방법 1: 엔진 C 1년 누적 음수 79종목은 진입 금지 (`report_1y_engine_d.md` 2-1 명단 그대로)
+D_EXCLUDED_CODES = frozenset((
+    "007810", "082740", "066570", "009150", "089970", "455900", "011790", "042700",
+    "468530", "295310", "062040", "486990", "087010", "085660", "207940", "036800",
+    "452430", "034020", "035900", "278470", "108490", "028300", "090460", "017670",
+    "006260", "047810", "059090", "004020", "448900", "094170", "121600", "010950",
+    "090430", "189300", "326030", "319660", "011200", "039030", "011070", "168360",
+    "012330", "294570", "388720", "236200", "074600", "394280", "377300", "030200",
+    "083450", "003670", "049070", "030530", "030000", "086280", "437730", "039490",
+    "066970", "475830", "161890", "015750", "086790", "356860", "259960", "323410",
+    "338840", "064350", "051910", "023530", "089890", "086450", "195870", "084010",
+    "009420", "316140", "458870", "175330", "004990", "144510", "041510",
+))
+# 방법 2: 본체(3번·A2) 진입에만 RVI(10)·MACD(12,26,9) 5분봉 필터 · 종가베팅은 제외 없이 C 와 동일
+D_FILTER_ENGINES = (ENGINE_BODY, ENGINE_A2)
+D_IND_MIN_BARS = 34            # EMA26(26) + Signal EMA9(9) 씨앗에 필요한 최소 5분봉
 
 # 계획 — `po1y_lv2_lib` 1등 [w, body_pref, cb_pref, a2_pref] 그대로
 PLANS = {
@@ -102,7 +144,8 @@ A2_CHG_MIN, A2_CHG_MAX = 1.0, 20.0   # 돌파 2호기 A2 = 당일 등락 +20% �
 
 # =============================================================== 저장 위치
 _dir_override = None
-_S = None
+_S = None                      # 엔진 C 메모리 상태 (기존 이름 유지)
+_SD = None                     # 엔진 D 메모리 상태
 _LOCK = threading.RLock()
 
 
@@ -116,12 +159,18 @@ def data_dir():
     return _dir_override or os.environ.get("DATA_DIR") or os.getcwd()
 
 
-def state_path():
-    return os.path.join(data_dir(), STATE_NAME)
+def _eng_key(engine="c"):
+    """`c`/`d` 정규화 — 모르는 값은 엔진 C."""
+    e = str(engine or ENGINE_C).strip().lower()
+    return e if e in ENGINE_META else ENGINE_C
 
 
-def log_path():
-    return os.path.join(data_dir(), LOG_NAME)
+def state_path(engine="c"):
+    return os.path.join(data_dir(), ENGINE_META[_eng_key(engine)]["state"])
+
+
+def log_path(engine="c"):
+    return os.path.join(data_dir(), ENGINE_META[_eng_key(engine)]["log"])
 
 
 def _blank_state():
@@ -138,14 +187,17 @@ def _blank_state():
     }
 
 
-def _load():
-    """디스크에서 한 번 읽어 온다(없으면 빈 장부 — 첫 가상자본 250만)."""
-    global _S
-    if _S is not None:
+def _load(engine="c"):
+    """디스크에서 한 번 읽어 온다(없으면 빈 장부 — 첫 가상자본 250만). 엔진별 독립."""
+    global _S, _SD
+    ek = _eng_key(engine)
+    if ek == ENGINE_C and _S is not None:
         return _S
+    if ek == ENGINE_D and _SD is not None:
+        return _SD
     st = _blank_state()
     try:
-        with open(state_path(), encoding="utf-8") as f:
+        with open(state_path(ek), encoding="utf-8") as f:
             raw = json.load(f) or {}
         if isinstance(raw, dict):
             for k in ("day", "cash", "positions", "entered", "closed", "daily", "updated_at"):
@@ -164,17 +216,21 @@ def _load():
         st["cash"] = float(st.get("cash"))
     except (TypeError, ValueError):
         st["cash"] = float(CASH0)
-    _S = st
-    return _S
+    if ek == ENGINE_C:
+        _S = st
+        return _S
+    _SD = st
+    return _SD
 
 
-def _save(s=None):
+def _save(s=None, engine="c"):
     """상태 JSON 원자적 저장."""
-    s = s if s is not None else _load()
+    ek = _eng_key(engine)
+    s = s if s is not None else _load(ek)
     s["updated_at"] = dt.datetime.now(KST).isoformat(timespec="seconds")
     try:
         os.makedirs(data_dir(), exist_ok=True)
-        p = state_path()
+        p = state_path(ek)
         tmp = p + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(s, f, ensure_ascii=False, indent=1)
@@ -184,8 +240,9 @@ def _save(s=None):
         return False
 
 
-def _write_log(s):
+def _write_log(s, engine="c"):
     """청산 원장 CSV(utf-8-sig) — 상태의 `closed` 를 통째로 다시 쓴다(원자적)."""
+    ek = _eng_key(engine)
     try:
         os.makedirs(data_dir(), exist_ok=True)
         buf = io.StringIO()
@@ -193,19 +250,19 @@ def _write_log(s):
         w.writeheader()
         for r in s.get("closed") or []:
             w.writerow({c: r.get(c, "") for c in COLS})
-        tmp = log_path() + ".tmp"
+        tmp = log_path(ek) + ".tmp"
         with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
             f.write(buf.getvalue())
-        os.replace(tmp, log_path())
+        os.replace(tmp, log_path(ek))
         return True
     except Exception:                    # noqa: BLE001
         return False
 
 
-def csv_text():
+def csv_text(engine="c"):
     """화면 다운로드용 — 저장된 CSV 그대로(없으면 헤더만)."""
     try:
-        with open(log_path(), encoding="utf-8-sig") as f:
+        with open(log_path(engine), encoding="utf-8-sig") as f:
             return f.read()
     except Exception:                    # noqa: BLE001
         buf = io.StringIO()
@@ -213,17 +270,23 @@ def csv_text():
         return buf.getvalue()
 
 
-def reset():
-    """테스트용 — 메모리 상태·저장 파일을 비운다."""
-    global _S
+def reset(engine=None):
+    """테스트용 — 메모리 상태·저장 파일을 비운다. engine 생략 시 두 엔진 모두."""
+    global _S, _SD
     with _LOCK:
-        _S = None
-        reset_live()
-        for p in (state_path(), log_path()):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
+        keys = ENGINE_KEYS if engine is None else (_eng_key(engine),)
+        for ek in keys:
+            if ek == ENGINE_C:
+                _S = None
+            else:
+                _SD = None
+            for p in (state_path(ek), log_path(ek)):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        if engine is None:
+            reset_live()
 
 
 # =============================================================== 레짐·계획
@@ -315,6 +378,49 @@ def _stress_qty(budget, entry_px):
         return int(float(budget) // ep)
     except (TypeError, ValueError):
         return 0
+
+
+# =============================================================== 엔진 D 필터
+def d_indicator_pass(bars5):
+    """엔진 D 본체 필터 — 5분봉 마감봉에서 `RVI(10) > 신호선` AND `MACD(12,26,9) > Signal`.
+
+    `ind51.py` 의 `series_rvi` · `series_macd` 를 그대로 쓴다(같은 수식). 봉이 모자라
+    값이 NaN 이면 False(진입 안 함). 봉은 오름차순 `[{t,o,h,l,c,v}]` 마감봉.
+    """
+    rows = list(bars5 or [])
+    if len(rows) < D_IND_MIN_BARS:
+        return False
+    if len(rows) > 600:                  # ind51.MAX_BARS 와 같게 (실서버 보관 600봉)
+        rows = rows[-600:]
+    try:
+        import ind51                     # noqa: PLC0415 — 순수 지표 함수(네트워크·상태 없음)
+        o = [float(b["o"]) for b in rows]
+        h = [float(b["h"]) for b in rows]
+        l = [float(b["l"]) for b in rows]
+        c = [float(b["c"]) for b in rows]
+        rvi, rvi_sig = ind51.series_rvi(o, h, l, c)
+        macd, msig = ind51.series_macd(c)
+        r, rs, m, ms = rvi[-1], rvi_sig[-1], macd[-1], msig[-1]
+        if ind51._nan(r) or ind51._nan(rs) or ind51._nan(m) or ind51._nan(ms):
+            return False
+        return bool(r > rs and m > ms)
+    except Exception:                    # noqa: BLE001 — 계산 실패는 미통과(진입 안 함)
+        return False
+
+
+def d_entry_block(cand):
+    """엔진 D 진입 불가 사유(없으면 "") — 79종목 제외 + 본체 RVI·MACD 필터."""
+    code = str(cand.get("code") or "")
+    if code in D_EXCLUDED_CODES:
+        return "제외79"
+    eng = str(cand.get("engine") or "")
+    if eng in D_FILTER_ENGINES:
+        ok = cand.get("d_pass")
+        if ok is None and cand.get("bars5"):
+            ok = d_indicator_pass(cand.get("bars5"))
+        if not ok:
+            return "RVI·MACD"
+    return ""
 
 
 # =============================================================== 청산 규칙
@@ -530,22 +636,24 @@ def _apply_exits(s, now, quotes):
     return out
 
 
-def step(now=None, candidates=None, quotes=None, regime="__keep__"):
+def step(now=None, candidates=None, quotes=None, regime="__keep__", engine="c"):
     """그림자 엔진 한 바퀴 — ① 청산 → ② 진입 → ③ 장중 청산.
 
     now        : KST datetime (naive 면 KST 로 해석)
     candidates : [{"engine": "3번"|"종가"|"A2", "code", "name", "px", "chg", "s51", "top3"}]
     quotes     : {code: 현재가} — 보유 포지션 평가·청산용
     regime     : True/False (위/아래) 또는 {"on": bool, ...} · `"__keep__"` 이면 오늘 저장된 레짐 유지
+    engine     : `"c"`(기본 · 엔진 C) 또는 `"d"`(엔진 D — 79종목 제외 + 본체 RVI·MACD 필터)
     반환        : {"entries": [...], "exits": [행, ...]}
     """
     now = _kst(now)
+    ek = _eng_key(engine)
     quotes = dict(quotes or {})
     candidates = list(candidates or [])
     actions = {"entries": [], "exits": []}
     changed = False
     with _LOCK:
-        s = _load()
+        s = _load(ek)
         today = now.strftime("%Y-%m-%d")
 
         # 날 바뀜 — 당일 진입 기록 초기화
@@ -590,6 +698,8 @@ def step(now=None, candidates=None, quotes=None, regime="__keep__"):
                     continue
                 if eng == ENGINE_A2 and not (now_t.hour in A2_HOURS and now_t.minute < 5):
                     continue
+                if ek == ENGINE_D and d_entry_block(c):
+                    continue
                 pos = _enter(s, now, c, plan)
                 if pos is not None:
                     actions["entries"].append(pos)
@@ -602,9 +712,9 @@ def step(now=None, candidates=None, quotes=None, regime="__keep__"):
             changed = True
 
         if changed:
-            _save(s)
+            _save(s, ek)
             if actions["exits"]:
-                _write_log(s)
+                _write_log(s, ek)
     return actions
 
 
@@ -622,9 +732,9 @@ def _curve_stats(closed, key="가상손익_0.21(원)"):
     return cum, len(closed), mdd, (mdd / CASH0 * 100.0 if CASH0 else 0.0)
 
 
-def stats(closed=None):
+def stats(closed=None, engine="c"):
     """누적 통계 — 0.21% 기본 · 0.40% 스트레스 · 건수 · MDD."""
-    closed = list(closed if closed is not None else _load().get("closed") or [])
+    closed = list(closed if closed is not None else _load(engine).get("closed") or [])
     tot, n, mdd, mdd_pct = _curve_stats(closed, "가상손익_0.21(원)")
     tot_s, _n, mdd_s, mdd_s_pct = _curve_stats(closed, "가상손익_0.40(원)")
     return {
@@ -662,12 +772,14 @@ def _recent_rows(closed, n=8):
     return out
 
 
-def status(now=None):
-    """`/api/shadow_lv2/status` — 레짐·계획·가상 보유·오늘/누적 손익·최근 청산."""
+def _engine_status(eng_key, now):
+    """한 엔진의 상태 dict — `/api/shadow_lv2/status` 의 `engines[c|d]` 및 엔진 C 최상위."""
+    ek = _eng_key(eng_key)
+    meta = ENGINE_META[ek]
     now = _kst(now)
     today = now.strftime("%Y-%m-%d")
     with _LOCK:
-        s = _load()
+        s = _load(ek)
         reg = dict(s.get("regime") or {})
         plan = plan_info(reg.get("on")) if reg.get("on") is not None else None
         positions = []
@@ -688,20 +800,23 @@ def status(now=None):
                 "eod_due": bool(p.get("eod_due")),
             })
         closed = list(s.get("closed") or [])
-        tot = stats(closed)
+        tot = stats(closed, ek)
         td = today_stats(closed, today)
         recent = _recent_rows(closed, 8)
         cash = float(s.get("cash") or 0.0)
         last_day = s.get("day") or ""
-    return {
+        updated_at = s.get("updated_at") or ""
+    out = {
         "ok": True,
-        "name": NAME, "label": LABEL_FULL,
+        "engine": ek,
+        "name": meta["name"], "label": meta["label"],
         "disclaimer": "실주문 0 · 250만 고정 단리",
         "capital": CASH0,
         "cash": int(round(cash)),
-        "csv_url": "/api/shadow_lv2_log.csv",
+        "csv_url": meta["csv_url"],
+        "csv_name": meta["csv_name"],
         "status_url": "/api/shadow_lv2/status",
-        "updated_at": s.get("updated_at") or "",
+        "updated_at": updated_at,
         "last_day": last_day,
         "now": now.isoformat(timespec="seconds"),
         "regime": {
@@ -724,6 +839,25 @@ def status(now=None):
         "cost_formula": {"fee_each_side_pct": 0.015, "sell_tax_pct": 0.18,
                          "stress_slip_each_side_pct": 0.09},
     }
+    if ek == ENGINE_D:
+        out["rules"] = {
+            "excluded_codes": len(D_EXCLUDED_CODES),
+            "excluded_note": "엔진 C 1년 누적 음수 79종목 — D 진입 금지",
+            "body_filter": "RVI(10) > 신호선 AND MACD(12,26,9) > Signal (직전 마감 5분봉)",
+            "body_engines": list(D_FILTER_ENGINES),
+            "closing_bet_filter": False,
+        }
+    return out
+
+
+def status(now=None):
+    """`/api/shadow_lv2/status` — 최상위는 엔진 C 호환 그대로 + `engines: {c, d}` 동시 반환."""
+    now = _kst(now)
+    c = _engine_status(ENGINE_C, now)
+    d = _engine_status(ENGINE_D, now)
+    out = dict(c)
+    out["engines"] = {ENGINE_C: c, ENGINE_D: d}
+    return out
 
 
 # =============================================================== 돌파 2호기(A2) 신호
@@ -765,10 +899,11 @@ def a2_signal(bars60, chg=None, code=""):
 _LIVE = {
     "queue": [],           # 분봉 마감 종목(1분봉 마감 알림)
     "seen": {},            # code -> 마지막 판정 epoch
-    "a2_done": "",         # 마지막 A2 정시 판정 키 ("YYYY-MM-DD HH")
-    "cb_day": "",          # 15:20 종가베팅 후보를 고른 날
-    "cb_pending": None,    # {"date","cands"} — 15:30 종가 가정가로 진입 대기
-    "cb_done": "",         # 15:30 진입을 끝낸 날
+    "a2_done": "",         # 마지막 A2 정시 판정 키 ("YYYY-MM-DD HH") — 후보는 두 엔진이 공유
+    "cb": {                # 15:20 종가베팅 후보 — 엔진별로 따로(각자 보유·당일 진입 제외)
+        "c": {"day": "", "pending": None, "done": ""},
+        "d": {"day": "", "pending": None, "done": ""},
+    },
     "regime_day": "",      # 레짐을 마지막으로 확인한 날
     "regime_try": 0.0,     # 레짐 조회 마지막 시도 epoch(실패 시 5분 간격)
     "last_tick": 0.0,
@@ -783,9 +918,10 @@ A2_TOP_N = 6                  # A2 정시 후보 상한
 
 def reset_live():
     with _LIVE_LOCK:
-        _LIVE.update({"queue": [], "seen": {}, "a2_done": "", "cb_day": "",
-                      "cb_pending": None, "cb_done": "", "regime_day": "",
-                      "regime_try": 0.0, "last_tick": 0.0, "last_note": ""})
+        _LIVE.update({"queue": [], "seen": {}, "a2_done": "",
+                      "cb": {"c": {"day": "", "pending": None, "done": ""},
+                             "d": {"day": "", "pending": None, "done": ""}},
+                      "regime_day": "", "regime_try": 0.0, "last_tick": 0.0, "last_note": ""})
 
 
 def notify_minute(code):
@@ -896,11 +1032,12 @@ def _body_candidates(trader, now):
     return out
 
 
-def _live_cb_candidates(trader, now):
+def _live_cb_candidates(trader, now, engine="c"):
     """15:19 종가베팅 판정 — `closing_bet` 순수 함수 + `trader` 조회 훅(읽기 전용).
 
-    실제 B 와 달리 **그림자 보유·그림자 당일 진입**만 중복 제외한다(실전 B 상태와 분리).
+    실제 B 와 달리 **그 그림자 엔진의 보유·당일 진입**만 중복 제외한다(실전 B 상태와 분리).
     """
+    ek = _eng_key(engine)
     try:
         import closing_bet              # noqa: PLC0415 — 순수 판정 모듈(수정·호출 없음)
         f = trader.ws_feed_client()
@@ -910,7 +1047,7 @@ def _live_cb_candidates(trader, now):
         return []
     today = now.strftime("%Y-%m-%d")
     with _LOCK:
-        s = _load()
+        s = _load(ek)
         held = _held_codes(s)
         entered = set(s.get("entered") or [])
     try:
@@ -993,10 +1130,40 @@ def _live_a2_candidates(trader, now):
     return out[:A2_TOP_N]
 
 
+def _d_attach_filter(trader, now, cands):
+    """엔진 D 본체(3번·A2) 후보에 5분봉 RVI·MACD 필터 결과(`d_pass`)를 붙인다.
+
+    `ind51` 정의 그대로 — 진입 시각 직전에 마감된 5분봉 기준. 봉이 없거나 모자라면 False.
+    """
+    need = [c for c in (cands or []) if str(c.get("engine") or "") in D_FILTER_ENGINES]
+    if not need:
+        return
+    try:
+        f = trader.ws_feed_client()
+    except Exception:                      # noqa: BLE001
+        f = None
+    now_ts = int(now.timestamp())
+    cache = {}
+    for c in need:
+        code = str(c.get("code") or "")
+        if code not in cache:
+            ok = False
+            if f is not None and code:
+                try:
+                    if f.loaded(code):
+                        bars = (f.barset(code, (5,), now_ts=now_ts) or {}).get(5) or []
+                        ok = d_indicator_pass(bars)
+                except Exception:          # noqa: BLE001 — 한 종목 오류는 미통과
+                    ok = False
+            cache[code] = ok
+        c["d_pass"] = bool(cache[code])
+
+
 def loop_tick(now=None, trader=None):
-    """`trader._loop` 에서 부르는 실시간 그림자 한 바퀴 — 절대 밖으로 예외를 던지지 않는다.
+    """`trader._loop` 에서 부르는 실시간 그림자 한 바퀴 — 엔진 C·D 를 **동시에** 추적한다.
 
     실주문 API 는 부르지 않는다(`trader` 에서는 조회·판정 함수만 읽는다).
+    반환: 엔진 C 의 `acts`(기존 호환) + `engines: {"c": acts_c, "d": acts_d}`.
     """
     try:
         now = _kst(now)
@@ -1015,45 +1182,76 @@ def loop_tick(now=None, trader=None):
             reg_on = bool(reg.get("on"))
         else:
             with _LOCK:
-                r = _load().get("regime") or {}
+                r = _load(ENGINE_C).get("regime") or {}
                 reg_on = r.get("on") if str(r.get("date") or "") == today else None
 
-        # ── 보유 종목 현재가(청산 판정용) — 그림자 보유만 조회한다
+        # ── 보유 종목 현재가(청산 판정용) — 두 엔진의 그림자 보유만 조회한다
         quotes = {}
+        codes = set()
         with _LOCK:
-            codes = [p.get("code") for p in _load()["positions"]]
+            for ek in ENGINE_KEYS:
+                codes.update(p.get("code") for p in _load(ek)["positions"] if p.get("code"))
         for code in codes:
             px = _trader_quote(trader, code)
             if px:
                 quotes[code] = px
 
-        # ── 후보 모으기
-        cands = []
+        # ── 후보 모으기 (두 엔진 공통 — 레짐·신호는 같고, D 만 자기 필터를 덧붙인다)
+        common = []
         plan = plan_for(bool(reg_on)) if reg_on is not None else None
         if plan is not None:
             # 3번 — 아래 레짐에서만(위 레짐은 3번 끔) · 정규장 09:00~15:18
             if plan["pref"].get(ENGINE_BODY) and BODY_ENTRY_FROM <= t <= BODY_ENTRY_TO:
-                cands.extend(_body_candidates(trader, now))
-            # 종가 — 위 레짐에서만(종가 후보 자체가 위 레짐에서만 나온다) · 15:20 판정 → 15:30 진입
-            if plan["pref"].get(ENGINE_CB):
+                common.extend(_body_candidates(trader, now))
+            # A2 — 정시(10:00~15:00) 한 번 (후보는 두 엔진 공유)
+            if plan["pref"].get(ENGINE_A2) and t.hour in A2_HOURS and t.minute < 3:
+                key = "%s %02d" % (today, t.hour)
+                with _LIVE_LOCK:
+                    go = _LIVE["a2_done"] != key
+                    if go:
+                        _LIVE["a2_done"] = key
+                if go:
+                    common.extend(_live_a2_candidates(trader, now))
+
+        # Top3 테마 갱신 — 3번 진입의 익절 해제 판정용(실제 B 와 같은 캐시)
+        if any(c.get("engine") == ENGINE_BODY for c in common):
+            try:
+                trader.v3_top3(now)
+                for c in common:
+                    if c.get("engine") == ENGINE_BODY and not c.get("top3"):
+                        c["top3"] = bool(trader.v3_is_top3(c["code"], c.get("name")))
+            except Exception:              # noqa: BLE001
+                pass
+
+        # 엔진 D 본체 필터 — 후보 사본에 RVI·MACD 5분봉 결과(d_pass) 부착
+        common_d = [dict(c) for c in common]
+        _d_attach_filter(trader, now, common_d)
+
+        acts_all = {}
+        for ek in ENGINE_KEYS:
+            cands = [dict(c) for c in common] if ek == ENGINE_C else [dict(c) for c in common_d]
+            if plan is not None and plan["pref"].get(ENGINE_CB):
+                # 종가 — 15:20 판정 → 15:30 진입 (엔진별 보유·당일 진입 제외)
                 if CB_ENTRY_FROM <= t < dt.time(15, 25):
                     with _LIVE_LOCK:
-                        have = _LIVE["cb_day"] == today
+                        have = _LIVE["cb"][ek]["day"] == today
                     if not have:
-                        got = _live_cb_candidates(trader, now)
+                        got = _live_cb_candidates(trader, now, engine=ek)
                         with _LIVE_LOCK:
-                            _LIVE["cb_day"] = today
-                            _LIVE["cb_pending"] = {"date": today, "cands": got}
+                            _LIVE["cb"][ek]["day"] = today
+                            _LIVE["cb"][ek]["pending"] = {"date": today, "cands": got}
                         try:
-                            trader._note("🧪 엔진 C — 종가베팅 후보 %d종목(가상)" % len(got))
+                            trader._note("%s — 종가베팅 후보 %d종목(가상)"
+                                         % (ENGINE_META[ek]["name"], len(got)))
                         except Exception:  # noqa: BLE001
                             pass
                 elif t >= dt.time(15, 30):
                     pend = None
                     with _LIVE_LOCK:
-                        if _LIVE["cb_done"] != today and (_LIVE["cb_pending"] or {}).get("date") == today:
-                            pend = _LIVE["cb_pending"]
-                            _LIVE["cb_done"] = today
+                        cbs = _LIVE["cb"][ek]
+                        if cbs["done"] != today and (cbs["pending"] or {}).get("date") == today:
+                            pend = cbs["pending"]
+                            cbs["done"] = today
                     if pend:
                         for c in (pend.get("cands") or []):
                             px = None
@@ -1064,40 +1262,27 @@ def loop_tick(now=None, trader=None):
                             cc = dict(c)
                             cc["px"] = float(px or c.get("px") or 0)
                             cands.append(cc)
-            # A2 — 정시(10:00~15:00) 한 번
-            if plan["pref"].get(ENGINE_A2) and t.hour in A2_HOURS and t.minute < 3:
-                key = "%s %02d" % (today, t.hour)
-                with _LIVE_LOCK:
-                    go = _LIVE["a2_done"] != key
-                    if go:
-                        _LIVE["a2_done"] = key
-                if go:
-                    cands.extend(_live_a2_candidates(trader, now))
 
-        # Top3 테마 갱신 — 3번 진입의 익절 해제 판정용(실제 B 와 같은 캐시)
-        if any(c.get("engine") == ENGINE_BODY for c in cands):
-            try:
-                trader.v3_top3(now)
-                for c in cands:
-                    if c.get("engine") == ENGINE_BODY and not c.get("top3"):
-                        c["top3"] = bool(trader.v3_is_top3(c["code"], c.get("name")))
-            except Exception:              # noqa: BLE001
-                pass
+            acts = step(now, candidates=cands, quotes=quotes, regime=reg, engine=ek)
+            acts_all[ek] = acts
+            if acts and (acts.get("entries") or acts.get("exits")):
+                try:
+                    nm = ENGINE_META[ek]["name"]
+                    for e in acts.get("entries") or []:
+                        trader._note("%s 가상 진입 — %s %s(%s) %.1f%% 슬롯 · %s"
+                                     % (nm, e["engine"], e["name"], e["code"],
+                                        float(e["weight"]) * 100.0, e["entry_hm"]))
+                    for x in acts.get("exits") or []:
+                        trader._note("%s 가상 청산 — %s %s · %.1f%% (0.21%% %s원)"
+                                     % (nm, x.get("엔진(A2/3번/종가)"), x.get("종목명"),
+                                        float(x.get("세전수익률(%)") or 0),
+                                        int(x.get("가상손익_0.21(원)") or 0)))
+                except Exception:              # noqa: BLE001 — 알림 실패가 추적을 막지 않는다
+                    pass
 
-        acts = step(now, candidates=cands, quotes=quotes, regime=reg)
-        if acts and (acts.get("entries") or acts.get("exits")):
-            try:
-                for e in acts.get("entries") or []:
-                    trader._note("🧪 엔진 C 가상 진입 — %s %s(%s) %.1f%% 슬롯 · %s"
-                                 % (e["engine"], e["name"], e["code"],
-                                    float(e["weight"]) * 100.0, e["entry_hm"]))
-                for x in acts.get("exits") or []:
-                    trader._note("🧪 엔진 C 가상 청산 — %s %s · %.1f%% (0.21%% %s원)"
-                                 % (x.get("엔진(A2/3번/종가)"), x.get("종목명"),
-                                    float(x.get("세전수익률(%)") or 0), int(x.get("가상손익_0.21(원)") or 0)))
-            except Exception:              # noqa: BLE001 — 알림 실패가 추적을 막지 않는다
-                pass
-        return acts
+        out = acts_all.get(ENGINE_C) or {"entries": [], "exits": []}
+        out["engines"] = acts_all
+        return out
     except Exception as e:                 # noqa: BLE001 — 그림자 오류는 본체 매매를 멈추지 않는다
         try:
             with _LIVE_LOCK:

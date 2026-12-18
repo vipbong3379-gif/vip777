@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-18.5"          # 🧪 엔진 C (가상투자) — Lv.2 과최적 그림자 추적(실주문 0) · sw v44
+APP_VERSION = "2026-12-18.6"          # 🧪 가상투자 추적 (엔진 C · D) — 엔진 D(79종목 제외 + RVI·MACD) · 선택 탭 · sw v45
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

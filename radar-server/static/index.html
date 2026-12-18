@@ -953,6 +953,22 @@
   .sheng.s3{border-color:rgba(255,209,102,.55); color:#ffd166}
   .sheng.cb{border-color:rgba(192,132,252,.55); color:#d8b4fe}
   .tcard#shadowcard .tsum b.up{color:var(--up)} .tcard#shadowcard .tsum b.down{color:var(--down)}
+  /* 🧪 엔진 C · D 선택 탭 + 나란히 비교 줄 (390px 모바일 대응) */
+  .shtabs{display:flex; gap:6px; margin-bottom:6px}
+  .shtab{flex:1 1 0; min-width:0; border:1px solid var(--line2); background:var(--panel2);
+    color:var(--muted); font-family:inherit; font-size:11px; font-weight:800; padding:7px 6px;
+    border-radius:9px; cursor:pointer; white-space:nowrap; line-height:1.1}
+  .shtab[aria-pressed="true"]{border-color:rgba(124,196,255,.65); background:rgba(124,196,255,.16);
+    color:#cfe6ff; font-weight:900}
+  .shtab:active{transform:scale(.98)}
+  .shcmp{display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px}
+  .shcmp span{flex:1 1 130px; min-width:0; border:1px solid var(--line); background:var(--panel2);
+    border-radius:8px; padding:5px 7px; font-size:10px; font-weight:700; color:var(--dim);
+    display:flex; align-items:center; justify-content:space-between; gap:5px; white-space:nowrap}
+  .shcmp span i{font-style:normal}
+  .shcmp span b{font-size:11px; font-family:"JetBrains Mono",ui-monospace,monospace}
+  .shcmp span.sel{border-color:rgba(124,196,255,.55); color:var(--muted)}
+  .shcmp span b.up{color:var(--up)} .shcmp span b.down{color:var(--down)}
   .shdl{margin-top:8px; display:flex; flex-wrap:wrap; gap:6px}
   .shdl a{display:inline-block; font-size:10.5px; font-weight:800; color:var(--accent);
     border:1px solid var(--line2); background:var(--panel2); border-radius:8px; padding:6px 9px;
@@ -1768,23 +1784,29 @@
       <div id="tsell"></div>
     </div>
 
-    <!-- 🧪 엔진 C (가상투자) — Lv.2 과최적 1등 조합 그림자 추적 · 실주문 0 · 실전 B와 분리 -->
+    <!-- 🧪 가상투자 추적 (엔진 C · D) — 실주문 0 · 실전 B와 분리 · 두 엔진 동시 추적 -->
     <div class="tcard acc open" id="shadowcard">
       <button class="ct acchead" id="shadowhead" type="button" aria-expanded="true" aria-controls="shadowbody">
-        <span class="accttl">🧪 엔진 C · 가상투자 (실주문 없음)</span>
+        <span class="accttl">🧪 가상투자 추적 (엔진 C · D)</span>
         <span class="accsum" id="shadowsum">불러오는 중…</span>
         <span class="chev" aria-hidden="true">▾</span>
       </button>
       <div class="accbody" id="shadowbody">
+        <div class="shtabs" role="tablist" aria-label="가상투자 엔진 선택">
+          <button class="shtab" id="shadowtabc" data-eng="c" type="button" role="tab" aria-pressed="true" aria-selected="true">🧪 엔진 C</button>
+          <button class="shtab" id="shadowtabd" data-eng="d" type="button" role="tab" aria-pressed="false" aria-selected="false">🧪 엔진 D</button>
+        </div>
+        <div class="shcmp" id="shadowcmp"></div>
         <div class="shbadges" id="shadowbadges"></div>
         <div class="tsum" id="shadowkpi"></div>
         <div class="shsec">가상 보유 <span class="dim" id="shadowposn">0</span></div>
         <div id="shadowpos"></div>
         <div class="shsec">최근 가상 청산</div>
         <div id="shadowrecent"></div>
-        <div class="thint">🧪 <b>엔진 C (가상투자)</b> — Lv.2 과최적 1등 조합(레짐 스위치)을 <b>실제 주문 없이</b> 250만 원 고정 단리로 따라갑니다.
+        <div class="thint" id="shadowhint">🧪 <b>엔진 C</b> — Lv.2 과최적 1등 조합(레짐 스위치)을 <b>실제 주문 없이</b> 250만 원 고정 단리로 따라갑니다.
+          <b>엔진 D</b> — C 에서 <b>79종목 제외</b> + 본체(3번·A2)는 <b>RVI(10)·MACD(12,26,9)</b> 5분봉 둘 다 통과할 때만 진입(종가베팅은 제외 없음).
           <b>위</b>: 2슬롯 80/20 · A2 중심 / <b>아래</b>: 3슬롯 85/10/5 · 3번+A2 · 비용 왕복 0.21% · 스트레스 0.40% 병기.</div>
-        <div class="shdl"><a href="/api/shadow_lv2_log.csv" download="shadow_lv2_log.csv">⬇️ 엔진 C 가상 로그 CSV</a></div>
+        <div class="shdl"><a id="shadowcsv" href="/api/shadow_lv2_log.csv" download="shadow_lv2_log.csv">⬇️ 엔진 C 가상 로그 CSV</a></div>
       </div>
     </div>
 
@@ -5739,12 +5761,23 @@
       if (!silent) tErr("자동매매 상태를 못 읽었어요: " + (e && e.message ? e.message : e));
     });
   }
-  /* 🧪 엔진 C (가상투자) — Lv.2 과최적 그림자 추적(실주문 0 · 실전 B와 분리된 가상 카드) */
-  var SH = {data: null};
+  /* 🧪 가상투자 추적 (엔진 C · D) — 실주문 0 · 실전 B와 분리된 가상 카드. 두 엔진 동시 추적 */
+  var SH = {data: null, eng: null};
+  function shEng(){
+    if (SH.eng) return SH.eng;
+    var v = "c"; try { v = localStorage.getItem("radar_shadow_eng") || "c"; } catch(e){}
+    SH.eng = (v === "d") ? "d" : "c";
+    return SH.eng;
+  }
+  function shSetEng(e){
+    SH.eng = (e === "d") ? "d" : "c";
+    try { localStorage.setItem("radar_shadow_eng", SH.eng); } catch(e2){}
+    shRender();
+  }
   function shEngCls(e){ return e === "A2" ? "a2" : (e === "종가" ? "cb" : "s3"); }
   function shLoad(silent){
     return api("GET", "shadow_lv2/status").then(function(d){
-      if (!d || !d.ok) throw new Error((d && d.error) || "엔진 C 상태를 못 받았어요");
+      if (!d || !d.ok) throw new Error((d && d.error) || "가상투자 상태를 못 받았어요");
       SH.data = d; shRender();
       return d;
     }).catch(function(e){
@@ -5753,19 +5786,37 @@
   }
   function shRender(){
     var d = SH.data; if (!d) return;
-    var reg = d.regime || {}, plan = d.plan || {}, tot = d.total || {}, td = d.today || {};
+    var all = d.engines || {};
+    var curC = all.c || d, curD = all.d || null;
+    var eng = shEng();
+    var cur = (eng === "d" && curD) ? curD : curC;
+    var totC = curC.total || {}, totD = curD ? (curD.total || {}) : null;
+    var cp = $("shadowcmp");
+    if (cp){
+      var cc = totC.pnl_021 > 0 ? "up" : (totC.pnl_021 < 0 ? "down" : "");
+      var cd = totD ? (totD.pnl_021 > 0 ? "up" : (totD.pnl_021 < 0 ? "down" : "")) : "";
+      cp.innerHTML =
+        '<span class="' + (eng === "c" ? "sel" : "") + '"><i>🧪 C 누적</i><b class="' + cc + '">' + sign(totC.ret_021) + '%</b></span>' +
+        '<span class="' + (eng === "d" ? "sel" : "") + '"><i>🧪 D 누적</i><b class="' + cd + '">' +
+        (totD ? sign(totD.ret_021) + '%' : '—') + '</b></span>';
+    }
+    var sum = $("shadowsum");
+    if (sum) sum.textContent = "C " + sign(totC.ret_021) + "% · D " + (totD ? sign(totD.ret_021) + "%" : "—");
+    var bc = $("shadowtabc"), bd = $("shadowtabd");
+    if (bc){ bc.setAttribute("aria-pressed", eng === "c" ? "true" : "false"); bc.setAttribute("aria-selected", eng === "c" ? "true" : "false"); }
+    if (bd){ bd.setAttribute("aria-pressed", eng === "d" ? "true" : "false"); bd.setAttribute("aria-selected", eng === "d" ? "true" : "false"); }
+    var reg = cur.regime || {}, plan = cur.plan || {}, tot = cur.total || {}, td = cur.today || {};
     var rcls = reg.on === true ? "reg-on" : (reg.on === false ? "reg-off" : "reg-none");
     var rtxt = reg.on === true ? ("🟢 " + (reg.banner || "5일선 위 80/20"))
               : (reg.on === false ? ("🔴 " + (reg.banner || "5일선 아래 85/10/5"))
                                   : "⚪ 레짐 확인 중");
-    var sum = $("shadowsum");
-    if (sum) sum.textContent = (reg.on === true ? "위 80/20" : (reg.on === false ? "아래 85/10/5" : "대기")) +
-      " · 누적 " + sign(tot.ret_021) + "%";
-    var bd = $("shadowbadges");
-    if (bd) bd.innerHTML =
+    var bd2 = $("shadowbadges");
+    if (bd2) bd2.innerHTML =
       '<span class="shbadge zero">실주문 0 · 250만 고정 단리</span>' +
+      '<span class="shbadge">' + (eng === "d" ? "🧪 엔진 D" : "🧪 엔진 C") + '</span>' +
       '<span class="shbadge ' + rcls + '">' + esc(rtxt) + '</span>' +
-      (plan && plan.desc ? '<span class="shbadge">' + esc(plan.desc) + '</span>' : '');
+      (plan && plan.desc ? '<span class="shbadge">' + esc(plan.desc) + '</span>' : '') +
+      (eng === "d" ? '<span class="shbadge">79종목 제외 · 본체 RVI·MACD</span>' : '');
     var kp = $("shadowkpi");
     if (kp){
       var c1 = tot.pnl_021 > 0 ? "up" : (tot.pnl_021 < 0 ? "down" : "");
@@ -5777,7 +5828,7 @@
         '<span>가상 체결 <b>' + num(tot.count) + '건</b><small>MDD ' + sign(tot.mdd_pct) + '% · ' + num(tot.mdd_krw) + '원</small></span>' +
         '<span>오늘 가상손익 <b class="' + c3 + '">' + sign(td.pnl_021, 0) + '원</b><small>' + num(td.count) + '건 · ' + sign(td.ret_021) + '%</small></span>';
     }
-    var ps = d.positions || [], pb = $("shadowpos");
+    var ps = cur.positions || [], pb = $("shadowpos");
     if ($("shadowposn")) $("shadowposn").textContent = ps.length;
     if (pb) pb.innerHTML = ps.length ? ps.map(function(p){
       var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
@@ -5786,7 +5837,7 @@
         ' 진입 ' + num(p.entry_px) + '원 → ' + num(p.price) + '원' + (p.top3 ? ' · 👑Top3' : '') + '</small></div>' +
         '<div class="rt ' + cls + '">' + sign(p.ret_pct) + '%<small>' + sign(p.pnl_021, 0) + '원</small></div></div>';
     }).join("") : '<div class="empty2">가상 보유 종목이 없어요.</div>';
-    var rc = d.recent || [], rb = $("shadowrecent");
+    var rc = cur.recent || [], rb = $("shadowrecent");
     if (rb) rb.innerHTML = rc.length ? rc.map(function(r){
       var cls = r.pnl_021 > 0 ? "up" : (r.pnl_021 < 0 ? "down" : "");
       return '<div class="shrow"><div class="nm"><span class="sheng ' + shEngCls(r.engine) + '">' + esc(r.engine) + '</span>' +
@@ -5794,7 +5845,16 @@
         num(r.entry_px) + ' → ' + num(r.exit_px) + (r.note ? ' · ' + esc(r.note) : '') + '</small></div>' +
         '<div class="rt ' + cls + '">' + sign(r.pre_ret) + '%<small>' + sign(r.pnl_021, 0) + '원</small></div></div>';
     }).join("") : '<div class="empty2">아직 가상 청산 내역이 없어요.</div>';
+    var dl = $("shadowcsv");
+    if (dl){
+      var isD = (eng === "d");
+      dl.setAttribute("href", isD ? "/api/shadow_lv2_d_log.csv" : "/api/shadow_lv2_log.csv");
+      dl.setAttribute("download", isD ? "shadow_lv2_d_log.csv" : "shadow_lv2_log.csv");
+      dl.textContent = isD ? "⬇️ 엔진 D 가상 로그 CSV" : "⬇️ 엔진 C 가상 로그 CSV";
+    }
   }
+  if ($("shadowtabc")) $("shadowtabc").addEventListener("click", function(){ shSetEng("c"); });
+  if ($("shadowtabd")) $("shadowtabd").addEventListener("click", function(){ shSetEng("d"); });
   function tSet(id, v){ var el = $(id); if (el && document.activeElement !== el) el.value = v; }
 
   /* 매매 시간대 — 지금 고른 값(저장 전이면 화면의 선택) */

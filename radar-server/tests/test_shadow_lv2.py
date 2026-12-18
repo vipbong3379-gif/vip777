@@ -9,7 +9,9 @@
  5) `shadow_lv2_log.csv` 컬럼 · 0.21% / 0.40% 계산 · utf-8-sig · 일별 합계
  6) `/api/shadow_lv2_log.csv` · `/api/shadow_lv2/status` 200 · 로그인 보호 경로
  7) `trader._loop` 격리 — 그림자가 터져도 본체 루프가 멈추지 않는다
- 8) 웹 앱 UI 배선 — `🧪 엔진 C · 가상투자 (실주문 없음)` 카드 · CSV 버튼 · sw v44
+ 8) 웹 앱 UI 배선 — `🧪 가상투자 추적 (엔진 C · D)` 카드 · C/D 선택 탭 · CSV 버튼 2종 · sw v45
+ 9) 엔진 D — 제외 79종목 · 본체(3번·A2) RVI(10)·MACD(12,26,9) 5분봉 필터 · 종가베팅 예외 없음
+10) 엔진 C·D 동시 추적 — 독립 상태·원장 CSV 2종 · `status.engines{c,d}` · `/api/shadow_lv2_d_log.csv`
 
 실행:  python3 tests/test_shadow_lv2.py      (또는 pytest tests -q)
 """
@@ -351,16 +353,20 @@ def test_csv_and_status_endpoints():
 
 # =============================================================== 4) 실주문 API 미호출
 class FakeFeed:
-    def __init__(self, bars60=None):
+    def __init__(self, bars60=None, bars5=None):
         self._bars60 = bars60 or []
+        self._bars5 = bars5 or []
         self.quotes = {}
 
     def loaded(self, code):
-        return str(code) in self.quotes or bool(self._bars60)
+        return str(code) in self.quotes or bool(self._bars60) or bool(self._bars5)
 
     def barset(self, code, tfs=(1, 3, 5, 10, 15, 30, 60), completed_only=True, now_ts=None):
         out = {int(tf): [] for tf in tfs}
-        out[60] = list(self._bars60)
+        if 60 in out:
+            out[60] = list(self._bars60)
+        if 5 in out:
+            out[5] = list(self._bars5)
         return out
 
     def series(self, code, tf=1):
@@ -386,6 +392,7 @@ def _fake_trader(regime_on=False, feed=None):
     t._ws_meta = {
         "000002": {"name": "본체종목", "market": "KOSDAQ", "chg": 2.5},
         "000001": {"name": "에이투종목", "market": "KOSDAQ", "chg": 3.5},
+        "007810": {"name": "제외종목", "market": "KOSDAQ", "chg": 2.5},
     }
     t._ws_price = lambda code: 10000.0
     t._quote = lambda code, market=None, fresh=False: 10000.0
@@ -535,8 +542,10 @@ def test_state_persists_across_restart():
 def test_ui_wiring():
     html = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
     seg_i = html.index('id="shadowcard"')
-    seg = html[seg_i:seg_i + 4000]
-    for need in ("🧪 엔진 C · 가상투자 (실주문 없음)", 'id="shadowbadges"', 'id="shadowkpi"',
+    seg = html[seg_i:seg_i + 5000]
+    for need in ("🧪 가상투자 추적 (엔진 C · D)", 'id="shadowtabc"', 'id="shadowtabd"',
+                 'id="shadowcmp"', 'id="shadowcsv"', "🧪 엔진 C", "🧪 엔진 D",
+                 'id="shadowbadges"', 'id="shadowkpi"',
                  'id="shadowpos"', 'id="shadowrecent"', 'id="shadowposn"',
                  'id="shadowbody"', 'id="shadowhead"'):
         assert need in seg, need
@@ -544,9 +553,208 @@ def test_ui_wiring():
     assert "실주문 0 · 250만 고정 단리" in html
     assert "shadow_lv2/status" in html
     assert "function shLoad(" in html and "function shRender(" in html
+    assert "function shSetEng(" in html and "radar_shadow_eng" in html
+    assert "/api/shadow_lv2_d_log.csv" in html and "d.engines" in html
     assert "radar_shadow_open" in html
     # 실전 B 보유 현황 카드와 분리돼 있다
     assert html.index('id="tposcard"') < seg_i
     sw = open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8").read()
-    assert 'radar-shell-v44' in sw and "엔진 C" in sw
-    print("  ✓ UI 배선 — 🧪 엔진 C · 가상투자 카드(실주문 없음) · CSV 다운로드 · sw v44")
+    assert 'radar-shell-v45' in sw and "엔진 D" in sw
+    print("  ✓ UI 배선 — 🧪 가상투자 추적 (엔진 C·D) 선택 탭 · CSV 2종 · sw v45")
+
+
+# =============================================================== 9) 엔진 D — 제외 79종목 · RVI·MACD 필터
+def _bars5(n=60, mode="up"):
+    out = []
+    for i in range(n):
+        if mode == "up":                     # RVI·MACD 둘 다 통과
+            o = 100 + i * 0.1
+            c = o + (0.1 + i * 0.03)
+            h, l = c + 0.05, o - 0.05
+        elif mode == "down":                 # 둘 다 불통과
+            o = 200 - i * 0.1
+            c = o - (0.1 + i * 0.03)
+            h, l = o + 0.05, c - 0.05
+        elif mode == "macd_only":            # MACD 만 통과 (RVI 불통과)
+            c = 100 + 0.01 * i * i
+            o = c + (0.1 + i * 0.03)
+            h, l = o + 0.05, c - 0.05
+        else:                                # rvi_only — RVI 만 통과 (MACD 불통과)
+            c = 200 - 0.01 * i * i
+            o = c - (0.1 + i * 0.03)
+            h, l = c + 0.05, o - 0.05
+        out.append({"t": 1000 + i * 300, "o": o, "h": h, "l": l, "c": c, "v": 1000})
+    return out
+
+
+def test_engine_d_excluded_79_codes_blocked():
+    assert len(sh.D_EXCLUDED_CODES) == 79
+    assert "007810" in sh.D_EXCLUDED_CODES and "041510" in sh.D_EXCLUDED_CODES
+    assert "005930" not in sh.D_EXCLUDED_CODES
+    # 엔진 D — 제외 종목은 필터를 통과해도 진입 금지
+    sh.step(at(18, 9, 30), regime=False, engine="d")
+    cands = [
+        {"engine": "3번", "code": "007810", "name": "제외", "px": 10000, "chg": 1.0, "s51": 10, "d_pass": True},
+        {"engine": "3번", "code": "005930", "name": "통과", "px": 10000, "chg": 1.1, "s51": 11, "d_pass": True},
+    ]
+    acts = sh.step(at(18, 10, 0), candidates=cands, engine="d")
+    assert [e["code"] for e in acts["entries"]] == ["005930"]
+    # 같은 후보를 엔진 C 는 둘 다 받는다(제외 없음)
+    sh.step(at(18, 9, 30), regime=False, engine="c")
+    acts_c = sh.step(at(18, 10, 0), candidates=cands, engine="c")
+    assert {e["code"] for e in acts_c["entries"]} == {"007810", "005930"}
+    # 종가베팅도 제외 79종목은 못 들어간다 (필터는 없음)
+    sh.reset()
+    sh.step(at(18, 9, 30), regime=False, engine="d")
+    acts = sh.step(at(18, 15, 20), engine="d", candidates=[
+        {"engine": "종가", "code": "007810", "name": "제외", "px": 10000, "chg": 4.0, "s51": 999}])
+    assert not acts["entries"]
+    acts = sh.step(at(18, 15, 20), engine="d", candidates=[
+        {"engine": "종가", "code": "000001", "name": "종가", "px": 10000, "chg": 4.0, "s51": 999}])
+    assert len(acts["entries"]) == 1 and acts["entries"][0]["engine"] == "종가"    # 종가베팅은 필터 없음
+    print("  ✓ 엔진 D — 제외 79종목 진입 금지(3번·A2·종가) · 종가베팅 필터 없음")
+
+
+def test_engine_d_rvi_macd_filter():
+    assert sh.d_indicator_pass(_bars5(60, "up")) is True
+    assert sh.d_indicator_pass(_bars5(60, "down")) is False
+    assert sh.d_indicator_pass(_bars5(60, "macd_only")) is False    # RVI 불통과 → 막음 (AND)
+    assert sh.d_indicator_pass(_bars5(60, "rvi_only")) is False     # MACD 불통과 → 막음 (AND)
+    assert sh.d_indicator_pass(_bars5(20, "up")) is False           # 봉 부족 → 막음
+    assert sh.d_indicator_pass([]) is False
+
+    # 본체(3번·A2)는 d_pass 가 참일 때만 · 종가베팅은 없어도 통과
+    ok = {"code": "005930", "engine": "3번"}
+    assert sh.d_entry_block(dict(ok, d_pass=True)) == ""
+    assert sh.d_entry_block(dict(ok, d_pass=False)) == "RVI·MACD"
+    assert sh.d_entry_block(dict(ok)) == "RVI·MACD"
+    assert sh.d_entry_block({"code": "005930", "engine": "A2"}) == "RVI·MACD"
+    assert sh.d_entry_block({"code": "005930", "engine": "A2", "d_pass": True}) == ""
+    assert sh.d_entry_block({"code": "005930", "engine": "종가"}) == ""
+    assert sh.d_entry_block({"code": "007810", "engine": "종가"}) == "제외79"
+    # step — D 는 d_pass 없는 3번을 막고, C 는 같은 후보를 받는다
+    sh.step(at(18, 9, 30), regime=False, engine="d")
+    cand = [{"engine": "3번", "code": "005930", "name": "테스트", "px": 10000, "chg": 1.0, "s51": 12}]
+    assert not sh.step(at(18, 10, 0), candidates=cand, engine="d")["entries"]
+    assert not sh.step(at(18, 10, 1), candidates=[dict(cand[0], d_pass=False)], engine="d")["entries"]
+    assert len(sh.step(at(18, 10, 2), candidates=[dict(cand[0], d_pass=True)], engine="d")["entries"]) == 1
+    sh.step(at(18, 9, 30), regime=False, engine="c")
+    assert len(sh.step(at(18, 10, 0), candidates=cand, engine="c")["entries"]) == 1
+    print("  ✓ 엔진 D — RVI(10)·MACD(12,26,9) 둘 다 통과해야 본체(3번·A2) 진입 · 종가베팅 제외 없음")
+
+
+def test_dual_engine_state_logs_and_status():
+    # 같은 후보로 두 엔진 동시 추적 — 상태 파일·원장 CSV 가 따로 쌓인다
+    cand = {"engine": "A2", "code": "005930", "name": "삼성전자", "px": 10000, "chg": 3.0, "s51": 900, "d_pass": True}
+    sh.step(at(18, 10, 0), regime=True, engine="c", candidates=[cand])
+    sh.step(at(18, 10, 0), regime=True, engine="d", candidates=[dict(cand, d_pass=False)])
+    assert os.path.isfile(sh.state_path("c")) and os.path.isfile(sh.state_path("d"))
+    assert sh.state_path("c").endswith("shadow_lv2_state.json")
+    assert sh.state_path("d").endswith("shadow_lv2_d_state.json")
+    assert len(sh._load("c")["positions"]) == 1 and len(sh._load("d")["positions"]) == 0
+    sh.step(at(19, 9, 0), quotes={"005930": 10500}, engine="c")
+    sh.step(at(19, 9, 0), quotes={"005930": 10500}, engine="d")
+    assert os.path.isfile(sh.log_path("c"))
+    assert sh.log_path("d").endswith("shadow_lv2_d_log.csv")
+    assert sh.csv_text("d").splitlines()[0] == ",".join(sh.COLS)     # D 원장 — 청산 전엔 헤더만
+    rows_c = list(csv.DictReader(open(sh.log_path("c"), encoding="utf-8-sig")))
+    assert len(rows_c) == 1
+    assert not sh._load("d")["closed"]
+    # D 기록 — 79종목 제외 + d_pass 통과분만 쌓인다
+    sh.step(at(19, 10, 0), regime=True, engine="d", candidates=[
+        {"engine": "A2", "code": "005930", "name": "통과", "px": 10000, "chg": 3.0, "s51": 900, "d_pass": True},
+        {"engine": "A2", "code": "007810", "name": "제외", "px": 10000, "chg": 2.0, "s51": 900, "d_pass": True},
+    ])
+    assert [p["code"] for p in sh._load("d")["positions"]] == ["005930"]
+    sh.step(at(20, 9, 0), quotes={"005930": 11000}, engine="d")
+    assert os.path.isfile(sh.log_path("d"))
+    rows_d = list(csv.DictReader(open(sh.log_path("d"), encoding="utf-8-sig")))
+    assert len(rows_d) == 1 and rows_d[0]["종목코드"] == "005930"
+
+    # 상태 API — 최상위 엔진 C 호환 + engines{c,d}
+    st = sh.status(at(20, 9, 5))
+    assert st["name"] == "🧪 엔진 C (가상)" and st["total"]["count"] == 1
+    assert set(st["engines"]) == {"c", "d"}
+    assert st["engines"]["c"]["name"] == "🧪 엔진 C (가상)"
+    d = st["engines"]["d"]
+    assert d["name"] == "🧪 엔진 D (가상)" and d["total"]["count"] == 1
+    assert d["total"]["pnl_021"] > 0 and d["csv_url"] == "/api/shadow_lv2_d_log.csv"
+    assert d["rules"]["excluded_codes"] == 79 and d["rules"]["body_engines"] == ["3번", "A2"]
+    assert d["rules"]["closing_bet_filter"] is False
+    assert "rules" not in st["engines"]["c"]
+    print("  ✓ 두 엔진 독립 상태·CSV — 동시 추적 · status engines{c,d} + 엔진 C 최상위 호환")
+
+
+def test_http_d_csv_and_status_endpoints():
+    import server
+    sh.step(at(18, 10, 0), regime=True, engine="c", candidates=_cands(("A2", "000001", 10000, 3.0)))
+    sh.step(at(19, 9, 0), quotes={"000001": 10500}, engine="c")
+    sh.step(at(18, 10, 0), regime=True, engine="d", candidates=[
+        {"engine": "A2", "code": "000002", "name": "디종목", "px": 10000, "chg": 3.0, "s51": 900, "d_pass": True}])
+    sh.step(at(19, 9, 0), quotes={"000002": 9900}, engine="d")
+    c = server.app.test_client()
+    r_c = c.get("/api/shadow_lv2_log.csv")
+    assert r_c.status_code == 200 and "text/csv" in r_c.headers["Content-Type"]
+    assert "shadow_lv2_log.csv" in r_c.headers.get("Content-Disposition", "")
+    body_c = r_c.data.decode("utf-8-sig")
+    assert "000001" in body_c and "000002" not in body_c
+    r_d = c.get("/api/shadow_lv2_d_log.csv")
+    assert r_d.status_code == 200 and "text/csv" in r_d.headers["Content-Type"]
+    assert "shadow_lv2_d_log.csv" in r_d.headers.get("Content-Disposition", "")
+    body_d = r_d.data.decode("utf-8-sig")
+    assert body_d.splitlines()[0] == ",".join(sh.COLS) and "000002" in body_d and "000001" not in body_d
+    r_q = c.get("/api/shadow_lv2_log.csv?engine=d")
+    assert r_q.status_code == 200 and "000002" in r_q.data.decode("utf-8-sig")
+    assert "shadow_lv2_d_log.csv" in r_q.headers.get("Content-Disposition", "")
+
+    j = c.get("/api/shadow_lv2/status").get_json()
+    assert j["ok"] is True and j["name"] == "🧪 엔진 C (가상)"
+    assert j["total"]["count"] == 1 and j["engines"]["c"]["total"]["count"] == 1
+    assert j["engines"]["d"]["name"] == "🧪 엔진 D (가상)" and j["engines"]["d"]["total"]["count"] == 1
+    assert j["engines"]["d"]["total"]["pnl_021"] < 0      # 9900 → 손실 거래
+    assert j["engines"]["d"]["total"]["pnl_040"] < j["engines"]["d"]["total"]["pnl_021"]
+    assert j["engines"]["d"]["recent"][0]["code"] == "000002"
+    assert "/api/shadow_lv2_d_log.csv" not in server.AUTH_OPEN_PATHS
+    src = open(os.path.join(ROOT, "server.py"), encoding="utf-8").read()
+    assert '@app.get("/api/shadow_lv2_d_log.csv")' in src
+    print("  ✓ /api/shadow_lv2_d_log.csv · ?engine=d · status engines{c,d} 200 + 로그인 보호")
+
+
+def test_loop_tick_tracks_both_engines():
+    bars_ok = _bars5(60, "up")
+    feed = FakeFeed(bars5=bars_ok)
+    t = _fake_trader(regime_on=False, feed=feed)
+    # 아래 레짐 — 3번 후보를 C·D 둘 다 추적. D 는 RVI·MACD 통과 → 둘 다 진입
+    sh.notify_minute("000002")
+    acts = sh.loop_tick(at(18, 10, 0), trader=t)
+    assert acts and acts["entries"] and acts["engines"]
+    assert [e["code"] for e in acts["engines"]["c"]["entries"]] == ["000002"]
+    assert [e["code"] for e in acts["engines"]["d"]["entries"]] == ["000002"]
+    assert os.path.isfile(sh.state_path("d")) and sh._load("d")["positions"]
+
+    # 봉이 필터 불통과면 D 만 막힌다 (C 는 진입)
+    sh.reset()
+    t2 = _fake_trader(regime_on=False, feed=FakeFeed(bars5=_bars5(60, "down")))
+    sh.notify_minute("000002")
+    acts = sh.loop_tick(at(18, 10, 0), trader=t2)
+    assert [e["code"] for e in acts["engines"]["c"]["entries"]] == ["000002"]
+    assert not acts["engines"]["d"]["entries"]
+
+    # 제외 79종목 — C 는 들어가고 D 는 막힌다 (필터 통과여도)
+    sh.reset()
+    t3 = _fake_trader(regime_on=False, feed=FakeFeed(bars5=bars_ok))
+    sh.notify_minute("007810")
+    acts = sh.loop_tick(at(18, 10, 0), trader=t3)
+    assert [e["code"] for e in acts["engines"]["c"]["entries"]] == ["007810"]
+    assert not acts["engines"]["d"]["entries"]
+
+    # 위 레짐 A2 — 두 엔진 동시 진입 · D 필터 통과분만
+    sh.reset()
+    bars60 = [{"t": 1000 + i * 3600, "o": 100, "h": 101, "l": 99, "c": 100, "v": 1000} for i in range(55)]
+    bars60.append({"t": 1000 + 55 * 3600, "o": 100, "h": 151, "l": 100, "c": 150, "v": 5000})
+    t4 = _fake_trader(regime_on=True, feed=FakeFeed(bars60=bars60, bars5=bars_ok))
+    acts = sh.loop_tick(at(18, 10, 0, 10), trader=t4)
+    assert acts["engines"]["c"]["entries"] and acts["engines"]["d"]["entries"]
+    assert acts["engines"]["d"]["entries"][0]["engine"] == "A2"
+    assert acts["engines"]["d"]["entries"][0]["weight"] == 0.20
+    print("  ✓ loop_tick — 엔진 C·D 동시 추적(3번·A2) · D 필터/제외 79종목 반영 · C 는 그대로")
