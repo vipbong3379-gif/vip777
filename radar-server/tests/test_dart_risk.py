@@ -140,6 +140,40 @@ def test_disclosure_older_than_60_days_ignored():
     print("  ✓ 60일 지난 공시 제외 · 59일은 포함")
 
 
+def test_subsidiary_disclosures_excluded_parent_still_blocked():
+    _fresh_dir()
+    # 종속회사(자회사) 주요경영사항 — 유상증자·CB/BW 모두 제외
+    subs = _disc([
+        ("유상증자결정(종속회사의 주요경영사항)", _iso(1)),
+        ("전환사채발행결정(종속회사의 주요경영사항)", _iso(2)),
+        ("신주인수권부사채발행결정(종속회사의 주요경영사항)", _iso(3)),
+    ])
+    d = dart_risk.parse_disclosure(subs, now=NOW)
+    assert not d["paid_cap"] and not d["cb_bw"] and d["reasons"] == []
+    dart_risk.set_fetcher(lambda code: (_fin([(2025, "100")]), subs))
+    res = dart_risk.check_risk("777777", now=NOW, fresh=True)
+    assert res["ok"] is True and res["risky"] is False and res["badges"] == []
+    assert dart_risk.is_blocked("777777") is False
+
+    # 본사 자신의 유상증자결정은 그대로 차단
+    dart_risk.set_fetcher(lambda code: (_fin([(2025, "100")]),
+                                        _disc([("유상증자결정", _iso(1))])))
+    res2 = dart_risk.check_risk("888888", now=NOW, fresh=True)
+    assert res2["risky"] is True and res2["badges"] == ["유상증자"]
+    assert dart_risk.is_blocked("888888") is True
+
+    # 본사 자신의 감사의견·관리종목은 종속회사 제외와 무관하게 유지
+    dart_risk.set_fetcher(lambda code: (_fin([(2025, "100")]),
+                                        _disc([("감사의견 거절", _iso(1)),
+                                               ("관리종목 지정", _iso(2))])))
+    res3 = dart_risk.check_risk("999999", now=NOW, fresh=True)
+    assert res3["risky"] is True and res3["badges"] == ["감사·관리"]
+
+    dart_risk.set_fetcher(lambda code: ({}, []))
+    _fresh_dir()
+    print("  ✓ 종속회사 공시(유상증자·CB/BW) 제외 · 본사 유상증자·감사의견은 차단")
+
+
 # ------------------------------------------------------------------ 5) 안전 폴백
 def test_network_failure_safe_fallback():
     _fresh_dir()

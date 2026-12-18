@@ -8,7 +8,7 @@
      · `financeInfo.trTitleList` 중 `isConsensus == "N"`(확정 결산)만 본다.
      · `영업이익` 행이 **최근 2개년 이상 연속 마이너스(<0)** → `연속적자`
   2) 최근 공시 20건 — `m.stock.naver.com/api/stock/{code}/disclosure?pageSize=20&page=1`
-     · 최근 **60일 이내** `title` 만 검사
+     · 최근 **60일 이내** `title` 만 검사 (`종속회사`가 제목에 있으면 자회사 공시로 보고 건너뜀)
        - `유상증자`(철회 제외) → `유상증자` (운영자금·채무상환·제3자배정 표시)
        - `전환사채`·`신주인수권부사채`·`교환사채`·`전환가액조정` → `CB/BW`
        - `감사의견`·`의견거절`·`감사범위제한`·`관리종목`·`상장폐지`·`상장적격성`·`불성실공시` → `감사·관리`
@@ -319,6 +319,11 @@ def parse_disclosure(items, now=None, days=DISC_DAYS):
         if not title or when is None:
             continue
         if when < cutoff:
+            continue
+        # 종속회사(자회사) 주요경영사항 공시는 본사 위험으로 보지 않는다
+        #   예: `유상증자결정(종속회사의 주요경영사항)` → 자회사 유상증자
+        #   본사 자신의 감사의견·관리종목·상장폐지·유상증자 등은 제목에 `종속회사`가 없어 그대로 탐지된다.
+        if "종속회사" in title:
             continue
         key = (title, str(it.get("datetime") or when.isoformat()))
         if key in seen:
