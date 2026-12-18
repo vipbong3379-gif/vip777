@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-APP_VERSION = "2026-12-18.4"          # 📈 분봉 차트 초단기 5선(1·3·5·7·9) — C2W1 진입 자리 · sw v43
+APP_VERSION = "2026-12-18.5"          # 🧪 엔진 C (가상투자) — Lv.2 과최적 그림자 추적(실주문 0) · sw v44
 TOKEN_ENV = "RADAR_MONITOR_TOKEN"
 TOKEN_FILE = "monitor_token.txt"
 BUILD_FILE = "build.json"

@@ -248,8 +248,8 @@ def test_versions_sw43_app_2026_12_18_4():
     assert m and int(m.group(1)) >= 43, sw[:160]
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         mon = f.read()
-    assert 'APP_VERSION = "2026-12-18.4"' in mon
-    print("  ✓ sw.js radar-shell-v43 · APP_VERSION 2026-12-18.4")
+    assert 'APP_VERSION = "2026-12-18.5"' in mon
+    print("  ✓ sw.js radar-shell-v44 · APP_VERSION 2026-12-18.5")
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ import leaders
 import live_log
 import monitor
 import push
+import shadow_lv2
 import strategy
 import trade_journal as journal
 import trader
@@ -63,6 +64,7 @@ leaders.set_data_dir(DATA_DIR)       # 👑 대장주 월별 기록(data/leaders
 dart_risk.set_data_dir(DATA_DIR)      # 🧾 재무·공시 위험 캐시(data/dart_risk_cache.json)
 push.set_data_dir(DATA_DIR)          # 📲 웹 푸시 VAPID 키(data/vapid.json)·구독(data/push_subs.json)
 journal.set_data_dir(DATA_DIR)       # 📅 매매 복기 장부(data/trade_journal/YYYY-MM.json)
+shadow_lv2.set_data_dir(DATA_DIR)    # 🧪 엔진 C (가상투자) — data/shadow_lv2_state.json · shadow_lv2_log.csv
 leaders.set_client_factory(lambda: kiwoom_client())   # 호출 시점에 키움 클라이언트를 받는다
 DB_PATH = os.path.join(DATA_DIR, "scanner.db")
 UNIV_PATH = os.path.join(DATA_DIR, "universe.json")
@@ -2396,6 +2398,27 @@ def api_closing_shadow_csv():
                              "closing_shadow_log.csv")
     except Exception as e:  # noqa: BLE001
         app.logger.warning("shadow csv 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
+# ------------------------------------------------------- 🧪 엔진 C (가상투자) — Lv.2 그림자
+@app.get("/api/shadow_lv2_log.csv")
+def api_shadow_lv2_log_csv():
+    """🧪 엔진 C (가상) 가상 체결 원장 — 실주문 0 · 엑셀에서 바로 열린다(utf-8-sig)."""
+    try:
+        return _csv_response(shadow_lv2.csv_text(), "shadow_lv2_log.csv")
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("shadow_lv2 csv 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
+@app.get("/api/shadow_lv2/status")
+def api_shadow_lv2_status():
+    """🧪 엔진 C (가상) 상태 — 레짐·슬롯 구성·가상 보유·오늘/누적 손익(0.21%·0.40%·MDD)·최근 청산."""
+    try:
+        return jsonify(shadow_lv2.status())
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("shadow_lv2 status 실패: %s", e)
         return jsonify(ok=False, error=str(e)[:200]), 500
 
 

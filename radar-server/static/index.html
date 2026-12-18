@@ -922,6 +922,41 @@
   .tcard .acchead:active{opacity:.85}
   .tcard .accbody{padding-top:10px; margin-top:9px; border-top:1px solid var(--line)}
   .tcard .accbody[hidden]{display:none}
+  /* 🧪 엔진 C (가상투자) — Lv.2 과최적 그림자 추적 (실주문 0 · 실전 B와 분리) */
+  .tcard#shadowcard{border-color:rgba(124,196,255,.38);
+    background:linear-gradient(180deg, rgba(124,196,255,.07), var(--panel) 46%)}
+  .tcard#shadowcard .acchead .accttl{color:#9fd3ff}
+  .shbadges{display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px}
+  .shbadge{display:inline-flex; align-items:center; gap:4px; border:1px solid var(--line2);
+    background:var(--panel2); color:var(--muted); border-radius:8px; padding:4px 7px;
+    font-size:10px; font-weight:800; line-height:1.2; white-space:nowrap}
+  .shbadge.zero{border-color:rgba(46,230,168,.5); color:var(--ok); background:rgba(46,230,168,.08)}
+  .shbadge.reg-on{border-color:rgba(46,230,168,.55); color:var(--ok); background:rgba(46,230,168,.10)}
+  .shbadge.reg-off{border-color:rgba(255,107,107,.55); color:#ff9a9a; background:rgba(239,68,68,.10)}
+  .shbadge.reg-none{color:var(--dim)}
+  .shsec{font-size:10.5px; font-weight:800; color:var(--muted); margin:10px 0 4px}
+  .shsec .dim{font-weight:600; color:var(--dim); font-size:10px}
+  .shrow{display:flex; align-items:center; gap:8px; padding:7px 0; border-top:1px solid var(--line);
+    font-size:11px; min-width:0}
+  .shrow:first-child{border-top:0}
+  .shrow .nm{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    font-weight:800; color:var(--text)}
+  .shrow .nm small{display:block; font-size:9.5px; color:var(--dim); font-weight:600;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .shrow .rt{flex:0 0 auto; text-align:right; font-family:"JetBrains Mono",ui-monospace,monospace;
+    font-weight:800; font-size:11px}
+  .shrow .rt small{display:block; font-size:9.5px; color:var(--dim); font-weight:600}
+  .shrow .rt.up{color:var(--up)} .shrow .rt.down{color:var(--down)}
+  .sheng{display:inline-block; font-size:9px; font-weight:900; border-radius:6px; padding:1px 5px;
+    margin-right:4px; border:1px solid var(--line2); color:var(--muted); background:var(--panel2)}
+  .sheng.a2{border-color:rgba(124,196,255,.55); color:#9fd3ff}
+  .sheng.s3{border-color:rgba(255,209,102,.55); color:#ffd166}
+  .sheng.cb{border-color:rgba(192,132,252,.55); color:#d8b4fe}
+  .tcard#shadowcard .tsum b.up{color:var(--up)} .tcard#shadowcard .tsum b.down{color:var(--down)}
+  .shdl{margin-top:8px; display:flex; flex-wrap:wrap; gap:6px}
+  .shdl a{display:inline-block; font-size:10.5px; font-weight:800; color:var(--accent);
+    border:1px solid var(--line2); background:var(--panel2); border-radius:8px; padding:6px 9px;
+    text-decoration:none}
   .secblock{padding:0 0 12px; margin:0 0 12px; border-bottom:1px dashed var(--line)}
   .secblock:last-child{padding-bottom:0; margin-bottom:0; border-bottom:0}
   .secblockhd{margin:0 0 8px; font-size:11.5px; font-weight:900; color:var(--text); letter-spacing:-.01em}
@@ -1731,6 +1766,26 @@
     <div class="tcard" id="tsellcard">
       <div class="ct">✅ 오늘 매도 완료 <em id="tselln">0</em></div>
       <div id="tsell"></div>
+    </div>
+
+    <!-- 🧪 엔진 C (가상투자) — Lv.2 과최적 1등 조합 그림자 추적 · 실주문 0 · 실전 B와 분리 -->
+    <div class="tcard acc open" id="shadowcard">
+      <button class="ct acchead" id="shadowhead" type="button" aria-expanded="true" aria-controls="shadowbody">
+        <span class="accttl">🧪 엔진 C · 가상투자 (실주문 없음)</span>
+        <span class="accsum" id="shadowsum">불러오는 중…</span>
+        <span class="chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="accbody" id="shadowbody">
+        <div class="shbadges" id="shadowbadges"></div>
+        <div class="tsum" id="shadowkpi"></div>
+        <div class="shsec">가상 보유 <span class="dim" id="shadowposn">0</span></div>
+        <div id="shadowpos"></div>
+        <div class="shsec">최근 가상 청산</div>
+        <div id="shadowrecent"></div>
+        <div class="thint">🧪 <b>엔진 C (가상투자)</b> — Lv.2 과최적 1등 조합(레짐 스위치)을 <b>실제 주문 없이</b> 250만 원 고정 단리로 따라갑니다.
+          <b>위</b>: 2슬롯 80/20 · A2 중심 / <b>아래</b>: 3슬롯 85/10/5 · 3번+A2 · 비용 왕복 0.21% · 스트레스 0.40% 병기.</div>
+        <div class="shdl"><a href="/api/shadow_lv2_log.csv" download="shadow_lv2_log.csv">⬇️ 엔진 C 가상 로그 CSV</a></div>
+      </div>
     </div>
 
     <div class="tcard">
@@ -5678,10 +5733,67 @@
       if (!d || !d.ok) throw new Error((d && d.error) || "상태를 못 받았어요");
       T.data = d; tWatchBuys(d); tRender();
       if (!T.pushInit){ T.pushInit = true; tPushRefresh(); }
+      shLoad(true);                       /* 🧪 엔진 C (가상투자) — 실전 B와 따로 받는다 */
       return d;
     }).catch(function(e){
       if (!silent) tErr("자동매매 상태를 못 읽었어요: " + (e && e.message ? e.message : e));
     });
+  }
+  /* 🧪 엔진 C (가상투자) — Lv.2 과최적 그림자 추적(실주문 0 · 실전 B와 분리된 가상 카드) */
+  var SH = {data: null};
+  function shEngCls(e){ return e === "A2" ? "a2" : (e === "종가" ? "cb" : "s3"); }
+  function shLoad(silent){
+    return api("GET", "shadow_lv2/status").then(function(d){
+      if (!d || !d.ok) throw new Error((d && d.error) || "엔진 C 상태를 못 받았어요");
+      SH.data = d; shRender();
+      return d;
+    }).catch(function(e){
+      if (!silent){ var b = $("shadowsum"); if (b) b.textContent = "상태 오류 — " + ((e && e.message) || e); }
+    });
+  }
+  function shRender(){
+    var d = SH.data; if (!d) return;
+    var reg = d.regime || {}, plan = d.plan || {}, tot = d.total || {}, td = d.today || {};
+    var rcls = reg.on === true ? "reg-on" : (reg.on === false ? "reg-off" : "reg-none");
+    var rtxt = reg.on === true ? ("🟢 " + (reg.banner || "5일선 위 80/20"))
+              : (reg.on === false ? ("🔴 " + (reg.banner || "5일선 아래 85/10/5"))
+                                  : "⚪ 레짐 확인 중");
+    var sum = $("shadowsum");
+    if (sum) sum.textContent = (reg.on === true ? "위 80/20" : (reg.on === false ? "아래 85/10/5" : "대기")) +
+      " · 누적 " + sign(tot.ret_021) + "%";
+    var bd = $("shadowbadges");
+    if (bd) bd.innerHTML =
+      '<span class="shbadge zero">실주문 0 · 250만 고정 단리</span>' +
+      '<span class="shbadge ' + rcls + '">' + esc(rtxt) + '</span>' +
+      (plan && plan.desc ? '<span class="shbadge">' + esc(plan.desc) + '</span>' : '');
+    var kp = $("shadowkpi");
+    if (kp){
+      var c1 = tot.pnl_021 > 0 ? "up" : (tot.pnl_021 < 0 ? "down" : "");
+      var c2 = tot.pnl_040 > 0 ? "up" : (tot.pnl_040 < 0 ? "down" : "");
+      var c3 = td.pnl_021 > 0 ? "up" : (td.pnl_021 < 0 ? "down" : "");
+      kp.innerHTML =
+        '<span>누적 가상손익 <b class="' + c1 + '">' + sign(tot.ret_021) + '%</b><small>' + sign(tot.pnl_021, 0) + '원 · 0.21%</small></span>' +
+        '<span>0.40% 스트레스 <b class="' + c2 + '">' + sign(tot.ret_040) + '%</b><small>' + sign(tot.pnl_040, 0) + '원</small></span>' +
+        '<span>가상 체결 <b>' + num(tot.count) + '건</b><small>MDD ' + sign(tot.mdd_pct) + '% · ' + num(tot.mdd_krw) + '원</small></span>' +
+        '<span>오늘 가상손익 <b class="' + c3 + '">' + sign(td.pnl_021, 0) + '원</b><small>' + num(td.count) + '건 · ' + sign(td.ret_021) + '%</small></span>';
+    }
+    var ps = d.positions || [], pb = $("shadowpos");
+    if ($("shadowposn")) $("shadowposn").textContent = ps.length;
+    if (pb) pb.innerHTML = ps.length ? ps.map(function(p){
+      var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
+      return '<div class="shrow"><div class="nm"><span class="sheng ' + shEngCls(p.engine) + '">' + esc(p.engine) + '</span>' +
+        esc(p.name) + ' <small>' + esc(p.code) + ' · ' + esc(p.weight) + '% 슬롯' + esc(p.slot) + ' · ' + esc(p.entry_hm || "") +
+        ' 진입 ' + num(p.entry_px) + '원 → ' + num(p.price) + '원' + (p.top3 ? ' · 👑Top3' : '') + '</small></div>' +
+        '<div class="rt ' + cls + '">' + sign(p.ret_pct) + '%<small>' + sign(p.pnl_021, 0) + '원</small></div></div>';
+    }).join("") : '<div class="empty2">가상 보유 종목이 없어요.</div>';
+    var rc = d.recent || [], rb = $("shadowrecent");
+    if (rb) rb.innerHTML = rc.length ? rc.map(function(r){
+      var cls = r.pnl_021 > 0 ? "up" : (r.pnl_021 < 0 ? "down" : "");
+      return '<div class="shrow"><div class="nm"><span class="sheng ' + shEngCls(r.engine) + '">' + esc(r.engine) + '</span>' +
+        esc(r.name) + ' <small>' + esc(r.exit_date) + ' ' + esc(r.exit_hm) + ' 청산 · ' + esc(r.weight) + '% · 진입 ' +
+        num(r.entry_px) + ' → ' + num(r.exit_px) + (r.note ? ' · ' + esc(r.note) : '') + '</small></div>' +
+        '<div class="rt ' + cls + '">' + sign(r.pre_ret) + '%<small>' + sign(r.pnl_021, 0) + '원</small></div></div>';
+    }).join("") : '<div class="empty2">아직 가상 청산 내역이 없어요.</div>';
   }
   function tSet(id, v){ var el = $(id); if (el && document.activeElement !== el) el.value = v; }
 
@@ -6952,7 +7064,8 @@
      🛡️ 안전 설정 · 🔐 보안·인증·감시 설정 — 머리를 누르면 열리고 닫힌다.
      마지막 상태는 localStorage 에 기억하고, 처음 들어오면 깔끔하게 접힘. */
   var TACC = {tsafecard: ["tsafebody", "tsafehead", "radar_safe_open"],
-              seccombo:  ["seccombobody", "seccombohead", "radar_sec_open"]};
+              seccombo:  ["seccombobody", "seccombohead", "radar_sec_open"],
+              shadowcard: ["shadowbody", "shadowhead", "radar_shadow_open"]};
   function tAcc(id, open, save){
     var m = TACC[id]; if (!m) return;
     var c = $(id), b = $(m[0]), h = $(m[1]);
@@ -6970,13 +7083,14 @@
   function tAccInit(){
     for (var id in TACC){
       if (!Object.prototype.hasOwnProperty.call(TACC, id)) continue;
-      var open = false;
-      try { open = localStorage.getItem(TACC[id][2]) === "1"; } catch(e){}
+      var open = (id === "shadowcard");       /* 🧪 엔진 C 카드는 처음부터 펼친다 */
+      try { var sv = localStorage.getItem(TACC[id][2]); if (sv !== null) open = sv === "1"; } catch(e){}
       tAcc(id, open, false);
     }
   }
   if ($("tsafehead")) $("tsafehead").addEventListener("click", function(){ tAccToggle("tsafecard"); });
   if ($("seccombohead")) $("seccombohead").addEventListener("click", function(){ tAccToggle("seccombo"); });
+  if ($("shadowhead")) $("shadowhead").addEventListener("click", function(){ tAccToggle("shadowcard"); });
   tAccInit();
 
   /* 🛡️ 접힌 안전 설정 — 핵심만 한 줄(누르면 열린다) */

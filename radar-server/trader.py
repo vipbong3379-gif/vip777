@@ -72,6 +72,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 import traceback
@@ -82,6 +83,7 @@ import engine
 import ind51                          # 🛡️ 51종 과열 차단 — 5분봉 마감봉 점수(표준 라이브러리만)
 import live_log                       # 📒 실전 로그 CSV — [3번 전략]·[종가베팅] 체결 · 탈락 후보 그림자
 import kiwoom
+import shadow_lv2                     # 🧪 엔진 C (가상투자) — Lv.2 과최적 그림자 추적(실주문 0 · 완전 독립)
 import strat3                         # 🚀 3번 전략 — 진입 4축·청산 판단(순수 함수)
 import trade_journal as journal      # 📅 매매 복기 — 매수·청산 조건 스냅샷(기록 실패는 매매를 막지 않는다)
 import ws_feed
@@ -2015,6 +2017,11 @@ def _loop():
         try:
             _roll_day(now)
             _cb_watch(now)             # 🌙 종가베팅 — 15:20 매수 · 15:31 확인 · 08:30/09:00 청산
+            # 🧪 엔진 C (가상투자) — 독립 가상 추적. 오류가 본체 매매를 0.1초도 멈추지 않게 격리한다
+            try:
+                shadow_lv2.loop_tick(now, trader=sys.modules[__name__])
+            except Exception:          # noqa: BLE001 — 그림자 오류는 본체 매매와 무관
+                pass
             s = settings()
             if time.time() - _last_sell_at >= float(s["sell_every_s"]):
                 _last_sell_at = time.time()
@@ -4882,6 +4889,10 @@ def _ws_on_minute(code, bar):
     """1분봉이 마감되면 그 종목을 바로 판정 대기열 맨 앞으로."""
     with _ws_lock:
         _ws_hot[code] = time.time()
+    try:
+        shadow_lv2.notify_minute(code)   # 🧪 엔진 C (가상) 판정 대기열 — 메모리 append 만(주문 0)
+    except Exception:                # noqa: BLE001 — 그림자 알림이 본체를 막지 않는다
+        pass
     _ws_evt.set()
 
 
