@@ -498,6 +498,9 @@
   .mflegend i{display:inline-block; width:12px; height:2px; vertical-align:middle; margin-right:3px; border-radius:2px}
   .mflegend i.d{border-top:2px dashed currentColor; height:0; background:none !important}
   .mflegend i.e{border-top:1px dashed currentColor; height:0; background:none !important}
+  /* 🆕 초단기 5선(1·3·5·7·9) — 가는 점선 스와치 */
+  .mflegend i.u{border-top:2px dotted currentColor; height:0; background:none !important; border-radius:0}
+  .mftog i.u{width:10px; height:0; border-top:2px dotted currentColor; background:none !important; border-radius:0; vertical-align:2px}
   /* 🆕 짝 2단 아래 패널 — 위 봉 기간에 짝이 되는 하위 봉 기간(18.33 … 925) */
   .mflegend .lghd{flex:1 0 100%; font-size:9px; font-weight:700; color:var(--dim); letter-spacing:0}
   .mflegend2 .lg{font-weight:700}
@@ -515,6 +518,16 @@
   .mftog.mfpairog i.p2{display:inline-block; width:10px; height:8px; border-top:2px solid currentColor;
     border-bottom:2px solid currentColor; margin-right:4px; vertical-align:-1px; background:none; border-radius:0}
   .mftog.mfpairog[aria-pressed="true"]{background:#2ee6a8; border-color:#2ee6a8; color:#101010}
+  /* 📱 390px 폰 — 토글 4개(초단기·단기·장기·EMA)와 －＋전체 가 한 줄에 넘침 없이 */
+  @media (max-width:430px){
+    .mfbar{gap:3px}
+    .mftog{font-size:9px; padding:4px 5px; letter-spacing:-.03em}
+    .mftog i{margin-right:3px}
+    .mftog i.u{width:8px}
+    .mfz{gap:2px}
+    .mfz button{min-width:24px; padding:0 4px; height:24px}
+    .mfz .num{min-width:38px; font-size:9px}
+  }
   .mfpan{position:relative}
   .mfpan[hidden]{display:none}
   .mfpan + .mfpan{border-top:1px solid var(--line2)}
@@ -3451,13 +3464,15 @@
   }
 
   /* ================= 📈 분봉 차트 — 8가중 이평 11~99·111~555 + EMA 5·20·60 =================
-     상세 시트(포착 카드·보유 종목·거래 내역) 안에서 종목 하나의 분봉을 캔들 + 이평 17선으로 그린다.
+     상세 시트(포착 카드·보유 종목·거래 내역) 안에서 종목 하나의 분봉을 캔들 + 이평 14선 + 초단기 5선(1·3·5·7·9) + EMA 3선으로 그린다.
      값은 서버 /api/chart 가 engine.WeightedMA 로 계산한 것을 그대로 쓰므로 판정과 100% 같다.
 
      🆕 짝 2단 — 위(상위 분봉) + 아래(하위 분봉) 두 패널이 **같은 시간 창**을 함께 본다.
      🆕 ▲ 매수 / ▼ 청산 / 포착 마커 — 라벨은 캔들을 절대 가리키지 않는 상·하단 빈 띠에만 놓는다. */
   var MF_TFS = [1, 3, 5, 10, 15, 30, 60, 120];
   var MF_PAIRS = [[120, 60], [60, 30], [30, 15], [15, 10], [10, 5], [5, 3], [3, 1]];   /* 위 ↔ 아래 */
+  var MF_ULTRA = [1, 3, 5, 7, 9];             /* 🆕 초단기 5선 — C2W1 1분봉 단기 역→정 전환 */
+  var MF_ULTRA_COLOR = {1: "#ff2d87", 3: "#9c27b0", 5: "#0097a7", 7: "#689f38", 9: "#e65100"};
   var MF_SHORT = [11, 22, 33, 44, 55, 66, 77, 88, 99];
   var MF_LONG = [111, 222, 333, 444, 555];
   var MF_EMAS = [5, 20, 60];
@@ -3471,7 +3486,7 @@
   var MF = {code: "", name: "", market: "", tf: 5, data: null, cache: {}, req: 0,
             mode: "single", tf2: 0, data2: null, req2: 0, lastPair: [5, 3],
             trades: [], tfsPref: "", tfsNext: "", userTf: false, pairAuto: false,
-            show: {short: true, long: true, ema: true},
+            show: {ultra: true, short: true, long: true, ema: true},
             view: {count: 90, start: null}, x: null, tmap: null,
             plan: null, err: "", drag: null, pinch: null};
 
@@ -3504,6 +3519,10 @@
 
   function mfLegendHTML(){
     var h = "";
+    MF_ULTRA.forEach(function(n){
+      h += '<span class="lg" data-g="ultra" title="초단기 ' + n + '선 (C2W1 단기 전환)"><i class="u" style="color:' +
+           MF_ULTRA_COLOR[n] + '"></i>' + n + '</span>';
+    });
     MF_SHORT.forEach(function(n){
       h += '<span class="lg" data-g="short"><i style="background:' + MF_COLOR[n] + '"></i>' + n + '</span>';
     });
@@ -3539,6 +3558,9 @@
         '</span>' +
       '</div>' +
       '<div class="mfbar" id="mftogs">' +
+        '<button type="button" class="mftog" data-mfg="ultra" aria-pressed="true"' +
+          ' title="초단기 5선(1·3·5·7·9) — C2W1 1분봉 단기 역→정 전환">' +
+          '<i class="u" style="color:' + MF_ULTRA_COLOR[1] + '"></i>초단기 5선</button>' +
         '<button type="button" class="mftog" data-mfg="short" aria-pressed="true">' +
           '<i style="background:' + MF_COLOR[11] + '"></i>단기 9선</button>' +
         '<button type="button" class="mftog" data-mfg="long" aria-pressed="true">' +
@@ -3943,6 +3965,11 @@
       if (pr) pr.forEach(function(o){ if (Number(o.n) <= 99) push(o.n, o.key, false); });
       else MF_SHORT.forEach(function(n){ push(n, n, false); });
     }
+    /* 🆕 초단기 5선 — 위(기본) 패널에만, 11~99 위에 보이게 가는 점선으로 */
+    if (MF.show.ultra && p && p.top) MF_ULTRA.forEach(function(n){
+      out.push({key: String(n), color: MF_ULTRA_COLOR[n], w: 1, dash: [2, 2],
+                grp: "ultra", n: n});
+    });
     if (MF.show.long){
       if (pr) pr.forEach(function(o){ if (Number(o.n) >= 111) push(o.n, o.key, true); });
       else MF_LONG.forEach(function(n){ push(n, n, true); });
@@ -4316,7 +4343,7 @@
       g.fillRect(x - bw / 2, top, Math.max(1, bw), hgt);
     }
 
-    /* 이평선 17개 */
+    /* 이평선 — 단기 9 · 초단기 5(1·3·5·7·9) · 장기 5 · EMA 3 (켜진 그룹만) */
     for (k = 0; k < series.length; k++){
       var s = series[k], sa = mfArr(d, s);
       if (!sa) continue;

@@ -611,9 +611,9 @@ def test_ui_and_versions_wired():
     assert "[종가베팅]" in html and "[3번 전략]" in html
     assert "tCbChips();" in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
-        assert "radar-shell-v42" in f.read()
+        assert "radar-shell-v43" in f.read()
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
-        assert 'APP_VERSION = "2026-12-18.3"' in f.read()
+        assert 'APP_VERSION = "2026-12-18.4"' in f.read()
     with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as f:
         files = [ln for ln in f.read().splitlines() if ln.startswith("FILES=")][0]
     assert "closing_bet.py" in files, files

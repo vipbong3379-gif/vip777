@@ -2574,6 +2574,9 @@ CHART_PAIR_LIMIT_MAX = 2400                    # 짝 2단 아래 패널 — 같�
 CHART_NEED_BARS = 600                          # 8가중 555선 + 화면 여유
 CHART_WARM_BARS = 554                          # 워밍업 — 보여 줄 첫 봉 앞에 554봉이 더 있어야 555선이 채워진다
 CHART_MA_PERIODS = BASE_NS                     # 11·22·33·44·55·66·77·88·99 / 111·222·333·444·555
+# 🆕 초단기 5선 — C2W1(1분봉 11~99 정배열 + 단기 역→정 전환)의 `SHORT = (1, 3, 5, 7, 9)`.
+#    strat3 와 **같은 WeightedMA.ma()** 를 그대로 쓴다(차트 응답 ma 에 키 '1'·'3'·'5'·'7'·'9' 로 추가).
+CHART_ULTRA_PERIODS = (1, 3, 5, 7, 9)
 CHART_EMA_PERIODS = EMA_PERIODS                # 5·20·60
 # ka10080 한 페이지 ≈ 900봉 — 아래 값은 **최소 깊이**다(1·3분봉은 짧아서 조금 더 깊게 받는다).
 # 요청한 limit 이 크면 chart_pages_for() 가 워밍업(CHART_WARM_BARS)까지 계산해 페이지를 늘린다
@@ -2738,7 +2741,7 @@ def fetch_chart_bars(code, market, tf, timeout=6.0, deadline=None, need_bars=0):
 
 def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
                   timeout=6.0, deadline=None, fresh=False, pair=None, ratio=None):
-    """📈 분봉 차트 한 장 — 캔들 + 8가중 이평 14선 + EMA(5·20·60) 시계열.
+    """📈 분봉 차트 한 장 — 캔들 + 8가중 이평 14선 + 초단기 5선(1·3·5·7·9) + EMA(5·20·60) 시계열.
 
     반환 키
       tf=120 이면 60분봉을 2시간 격자로 집계한 봉을 쓴다.
@@ -2747,8 +2750,9 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
       (워밍업도 가장 긴 짝 기간까지 받으므로 555↔925 같은 긴 선도 값이 찬다)
 
       t·o·h·l·c·v : 최근 limit봉(오름차순). t 는 'MM/DD HH:MM' (포착 시각과 같은 형식)
-      ma          : {'11': [...], … '555': [...]} — 봉과 같은 길이, 계산 불가한 앞자리는 None
-                    (pair/ratio 를 주면 키가 하위 기간: {'18.33': [...], … '925': [...]})
+      ma          : {'11': [...], … '555': [...], '1'·'3'·'5'·'7'·'9': [...]} — 봉과 같은 길이,
+                    계산 불가한 앞자리는 None. '1'·'3'·'5'·'7'·'9' 는 **초단기 5선**(C2W1 단기 전환)으로
+                    짝 모드(pair/ratio)에서는 빠지고 키가 하위 기간: {'18.33': [...], … '925': [...]} 가 된다.
       ma_pairs    : 짝 모드에서만 — [{'n': 11, 'p': 18.33, 'key': '18.33'}, …] (색·굵기는 n 으로 맞춘다)
       pair_ratio  : 짝 모드에서만 — 배수(1.6667)
       ema         : {'5': [...], '20': [...], '60': [...]}
@@ -2792,6 +2796,9 @@ def chart_payload(code, market, tf=CHART_DEFAULT_TF, limit=CHART_LIMIT_DEFAULT,
             ma[chart_ma_key(p)] = [None if v is None else round(v, 2) for v in wm.ma_series(p, k)]
     else:
         for p in CHART_MA_PERIODS:
+            ma[str(p)] = [None if v is None else round(v, 2) for v in wm.ma_series(p, k)]
+        # 🆕 초단기 5선(1·3·5·7·9) — C2W1 의 SHORT 그대로. 8가중 이평 한 봉 값(기간 1 = 대표가격 HLC/3)
+        for p in CHART_ULTRA_PERIODS:
             ma[str(p)] = [None if v is None else round(v, 2) for v in wm.ma_series(p, k)]
     for p in CHART_EMA_PERIODS:
         ser = ema_series(wm.closes, p)[n - k:]

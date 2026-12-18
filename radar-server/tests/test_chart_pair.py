@@ -215,7 +215,8 @@ def test_single_mode_unchanged():
     """짝을 안 주면 예전 그대로 11~555 · ma_pairs 없음(단일 패널 회귀 없음)."""
     with FakeFetch(make_bars(900, tf=5)):
         out = engine.chart_payload(CODE, "KOSDAQ", tf=5, limit=180)
-    assert list(out["ma"].keys()) == [str(p) for p in engine.CHART_MA_PERIODS]
+    assert list(out["ma"].keys()) == ([str(p) for p in engine.CHART_MA_PERIODS]
+                                      + [str(p) for p in engine.CHART_ULTRA_PERIODS])
     assert "ma_pairs" not in out and "pair_ratio" not in out
     print("  ✓ (d') 단일 모드 = 11~555 그대로 · ma_pairs 없음")
 

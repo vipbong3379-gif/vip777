@@ -367,7 +367,8 @@ def test_tf120_payload_has_555_and_api():
     assert out["ma"]["555"][-1] is not None, "120분봉 600개면 555선이 계산된다"
     assert out["t"][-1].endswith(":00")
     assert j["ok"] is True and j["tf"] == 120 and len(j["c"]) == 120
-    assert set(j["ma"]) == {str(p) for p in engine.CHART_MA_PERIODS}
+    assert set(j["ma"]) == ({str(p) for p in engine.CHART_MA_PERIODS}
+                            | {str(p) for p in engine.CHART_ULTRA_PERIODS})
     assert j2["tf"] == engine.CHART_DEFAULT_TF       # 허용 밖 tf 는 기본 5
 
 
@@ -401,7 +402,8 @@ def test_api_chart_payload():
     assert j["tf"] == 5 and j["bars"] == 120
     assert len(j["t"]) == 120 and len(j["c"]) == 120
     assert j["t"][0].count(":") == 1 and "/" in j["t"][0]   # 'MM/DD HH:MM'
-    assert set(j["ma"]) == {str(p) for p in engine.CHART_MA_PERIODS}
+    assert set(j["ma"]) == ({str(p) for p in engine.CHART_MA_PERIODS}
+                            | {str(p) for p in engine.CHART_ULTRA_PERIODS})
     assert set(j["ema"]) == {"5", "20", "60"}
 
 
