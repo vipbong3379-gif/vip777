@@ -2732,7 +2732,8 @@ def score51_gate(code, s=None, bars=None):
         out["src"] = "error:" + str(e)[:40]
         return out
     sc = got.get("score")
-    out.update({"score": sc, "bar_ts": got.get("bar_ts") or 0,
+    prio_sc = ind51.alpha3_priority_score(sc, got.get("bits"))
+    out.update({"score": sc, "priority_score": prio_sc, "bar_ts": got.get("bar_ts") or 0,
                 "cached": bool(got.get("cached")), "src": "bars"})
     if sc is None:
         out["src"] = "score_none"
@@ -2878,11 +2879,20 @@ def v3_evaluate(code, now=None, want_c12=True):
     return hs, res, j, ctx
 
 
-def _v3_score51(code, s=None):
-    """5분봉 51종 점수(한 번 계산해 축별 상한에 같이 쓴다)."""
+def _v3_score51_pair(code, s=None):
+    """5분봉 51종 (게이트용 원점수, 우선순위용 알파3점 점수) 튜플."""
     g = score51_gate(code, s)
     sc = g.get("score")
-    return int(sc) if isinstance(sc, (int, float)) else None
+    psc = g.get("priority_score")
+    sc_i = int(sc) if isinstance(sc, (int, float)) else None
+    psc_i = int(psc) if isinstance(psc, (int, float)) else sc_i
+    return sc_i, psc_i
+
+
+def _v3_score51(code, s=None):
+    """5분봉 51종 점수(한 번 계산해 축별 상한에 같이 쓴다)."""
+    sc, _ = _v3_score51_pair(code, s)
+    return sc
 
 
 def v3_entry_window(now):
@@ -5101,7 +5111,7 @@ def _v3_buy_scan(now=None):
         _ws_judged[code] = time.time()
         if not hs:
             continue
-        sc = _v3_score51(code, s)
+        sc, prio_sc = _v3_score51_pair(code, s)
         usable = [h for h in hs if strat3.score_ok(h["sleeve"], sc)]
         if not usable:
             name = str((_ws_meta.get(code) or {}).get("name") or code)
@@ -5115,14 +5125,14 @@ def _v3_buy_scan(now=None):
         order_pref = {strat3.SLEEVE_C12: 0, strat3.SLEEVE_S1: 1}
         usable_sorted = sorted(usable, key=lambda h: (order_pref.get(h["sleeve"], 2), h.get("n") or 0))
         sg = strat3.small_golden_11_33(ctx.get("bars"), usable_sorted[0].get("pair"), code)
-        cands.append((sc, sg, ctx.get("chg") or 0.0, code, res, j, usable_sorted))
-    # 작은 분봉 11≤33(역배열) -5점 우대(동점 시 역배열 우선) → 등락률 → 코드 순
+        cands.append((prio_sc, sg, ctx.get("chg") or 0.0, code, res, j, usable_sorted, sc))
+    # 작은 분봉 11≤33(역배열) 0 / 정배열 +5점 + 알파 3점 우선순위 → 등락률 → 코드 순
     cands.sort(key=lambda x: strat3.cand_sort_key(x[0], x[1], x[2], x[3]))
     acts = []
-    for sc, _sg, _chg, code, res, j, usable in cands:
+    for _prio_sc, _sg, _chg, code, res, j, usable, sc in cands:
         if _v3_open_slots(s) <= 0:
             break
-        act = _v3_try_buy(code, now, res, j, usable, sc, small_golden=sg)
+        act = _v3_try_buy(code, now, res, j, usable, sc, small_golden=_sg)
         if act:
             acts.append(act)
         if not _state()["enabled"]:

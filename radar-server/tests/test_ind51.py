@@ -404,6 +404,15 @@ def test_ws_feed_bars5_path():
     print(f"  ✓ (i) WS book 5분봉 → 점수 {g['score']}점 · 네트워크 0")
 
 
+def test_alpha3_priority_score():
+    """알파 3점 우선순위: 상한 게이트 원점수(score)는 불변, 우선순위(priority_score)만 핵심 4개 +2 가산."""
+    assert ind51.alpha3_priority_score(None, {}) is None
+    assert ind51.alpha3_priority_score(18, {}) == 18
+    assert ind51.alpha3_priority_score(18, {"chaikin_osc": True, "smi": True, "rsi": True}) == 22
+    assert ind51.alpha3_priority_score(20, {k: True for k in ind51.ALPHA3_KEYS}) == 28
+    print("  ✓ (j) 알파 3점 우선순위 보정 검증 통과")
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

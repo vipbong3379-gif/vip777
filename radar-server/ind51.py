@@ -821,6 +821,22 @@ def clear_cache():
     _cache.clear()
 
 
+ALPHA3_KEYS = ("chaikin_osc", "williams_ad", "smi", "not_overbought")
+
+
+def alpha3_priority_score(score, bits):
+    """우선순위 정렬용 알파 3점 보정 점수.
+
+    상한 게이트(≤ 22·≤ 35)와 로그에 남는 `score`(0~51)는 그대로 두고,
+    동시 후보 우선순위 정렬 시 핵심 4개(Chaikin Osc · Williams A/D · SMI · 과매수 회피)가
+    켜져 있으면 1점 대신 3점(+2점 가산)으로 반영한다.
+    """
+    if score is None:
+        return None
+    extra = 2 * sum(1 for k in ALPHA3_KEYS if (bits or {}).get(k))
+    return int(score) + extra
+
+
 def labels(bits):
     """켜진 지표 이름들 — 화면·로그 설명용."""
     return [NAME.get(k, k) for k in KEYS if bits.get(k)]
