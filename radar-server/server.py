@@ -28,7 +28,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 
 import auth
 import backtest
@@ -51,6 +51,9 @@ STATIC_DIR = os.path.join(HERE, "static")
 MONITOR_PATH = "/api/monitor"
 # 🔐 읽기 전용 공유 키 관리 API — 앱 로그인 세션(radar_sid) 안에서만(읽기 전용 키로는 못 들어온다)
 RO_ADMIN_PATHS = ("/api/ro_keys", "/api/ro_keys/revoke", "/api/ro_access_log")
+# 👁️ 읽기 전용 뷰어 세션(radar_ro_sid) — 키 폐기·만료 시 그 요청부터 즉시 401/잠금 화면
+RO_LOGIN_PATH = "/api/ro_login"
+RO_LOGOUT_PATH = "/api/ro_logout"
 
 app = Flask(__name__, static_folder=None)
 
@@ -2449,7 +2452,9 @@ def api_shadow_lv2_status():
 
 @app.get("/api/trader/status")
 def api_trader_status():
-    acct = str(request.args.get("account") or "").lower() in ("1", "true", "yes")
+    # 👁️ 읽기 전용 뷰어는 계좌 잔고(account=1)를 볼 수 없다 — 실제 잔고 조회(키움 kt00004)를 건너뛴다
+    acct = (str(request.args.get("account") or "").lower() in ("1", "true", "yes")
+            and not _is_ro_mode())
     try:
         return jsonify(trader.snapshot(include_account=acct))
     except Exception as e:  # noqa: BLE001
@@ -2624,6 +2629,55 @@ def api_ro_access_log():
         app.logger.warning("ro_access_log 실패: %s", e)
         return jsonify(ok=False, error=str(e)[:200]), 500
     return jsonify(ok=True, entries=entries, count=len(entries))
+
+
+# ================================================================= 👁️ 읽기 전용 뷰어 로그인
+#  잠금 화면에서 읽기 전용 키(rk_…)로 입장 → HttpOnly·SameSite=Lax 쿠키(radar_ro_sid).
+#  · 쿠키 세션은 오직 읽기 전용 GET(화이트리스트)만 — 모든 POST/PUT/DELETE 와 관리 API 는 401.
+#  · 키가 /api/ro_keys/revoke 로 폐기되면 그 키로 연 세션도 즉시 401(get_ro_session 이 매번 확인).
+@app.post(RO_LOGIN_PATH)
+def api_ro_login():
+    body = request.get_json(silent=True) or {}
+    raw = str((body or {}).get("key") or "").strip() if isinstance(body, dict) else ""
+    rec = monitor.verify_ro_key(raw) if raw else None
+    if not rec:
+        monitor.log_ro_access(key_id="", label="", path=RO_LOGIN_PATH, method="POST",
+                              status=401, ip=_client_ip())
+        return jsonify(ok=False, code="ro_key_invalid",
+                       error="읽기 전용 키가 맞지 않거나 폐기됐어요"), 401
+    kid = str(rec.get("id") or "")
+    label = str(rec.get("label") or "")
+    remember = not (isinstance(body, dict) and body.get("remember") is False)
+    ttl = monitor.RO_SESSION_TTL_S if remember else 12 * 3600
+    sess = monitor.create_ro_session(kid, label, ua=_ua(), ttl_s=ttl)
+    if not sess:
+        monitor.log_ro_access(key_id=kid, label=label, path=RO_LOGIN_PATH, method="POST",
+                              status=401, ip=_client_ip())
+        return jsonify(ok=False, code="ro_key_invalid",
+                       error="읽기 전용 키가 폐기됐어요"), 401
+    monitor.touch_ro_key(kid)
+    monitor.log_ro_access(key_id=kid, label=label, path=RO_LOGIN_PATH, method="POST",
+                          status=200, ip=_client_ip())
+    r = jsonify(ok=True, ro_mode=True, label=label, key_id=kid, expires_at=sess["expires_at"])
+    r.headers["Cache-Control"] = "no-store"
+    r.set_cookie(monitor.RO_SESSION_COOKIE, sess["token"],
+                 max_age=(sess["ttl_s"] if remember else None),
+                 httponly=True, samesite="Lax", secure=_is_https(), path="/")
+    return r
+
+
+@app.post(RO_LOGOUT_PATH)
+def api_ro_logout():
+    """👁️ 뷰어 세션 나가기 — 세션 기록 삭제 + 쿠키 제거."""
+    raw = request.cookies.get(monitor.RO_SESSION_COOKIE) or ""
+    sess = monitor.get_ro_session(raw) if raw else None
+    monitor.drop_ro_session(raw)
+    if sess:
+        monitor.log_ro_access(key_id=sess["key_id"], label=sess.get("label") or "",
+                              path=RO_LOGOUT_PATH, method="POST", status=200, ip=_client_ip())
+    r = jsonify(ok=True)
+    r.delete_cookie(monitor.RO_SESSION_COOKIE, path="/")
+    return r
 
 
 @app.post("/api/trader/flatten")
@@ -2866,6 +2920,7 @@ AUTH_OPEN_PATHS = frozenset({
     "/chart",              # 피클 미니앱용 키움 중계 — 자체 RELAY_TOKEN 으로 막혀 있다
     "/manifest.json", "/sw.js", "/auth.html",
     "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico",
+    RO_LOGIN_PATH, RO_LOGOUT_PATH,   # 👁️ 읽기 전용 키 입장·나가기 — 라우트가 키/쿠키를 직접 확인
 })
 
 
@@ -2906,6 +2961,29 @@ def _sess():
     return auth.session_info(request.cookies.get(auth.SESSION_COOKIE))
 
 
+def _is_ro_mode():
+    """👁️ 이 요청이 읽기 전용 뷰어인가(헤더 키 또는 뷰어 세션) — 게이트가 표시해 둔다."""
+    try:
+        return bool(g.get("ro_mode", False))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _ro_mark(key_id="", label="", via=""):
+    g.ro_mode = True
+    g.ro_key_id = str(key_id or "")
+    g.ro_label = str(label or "")
+    g.ro_via = str(via or "")
+
+
+def _ro_deny(p, method, key_id="", label="", code="ro_viewer_limited"):
+    """읽기 전용 뷰어가 허용 밖 경로·메서드를 부른 경우 — 무조건 401."""
+    monitor.log_ro_access(key_id=key_id, label=label, path=p, method=method,
+                          status=401, ip=_client_ip())
+    return jsonify(ok=False, code=code,
+                   error="읽기 전용 모드에서는 허용된 조회(GET)만 할 수 있어요"), 401
+
+
 def _set_sid(resp, token, ttl, remember):
     resp.set_cookie(auth.SESSION_COOKIE, token, max_age=(int(ttl) if remember else None),
                     httponly=True, samesite="Lax", secure=_is_https(), path="/")
@@ -2936,15 +3014,20 @@ def _need_session():
 @app.before_request
 def _auth_gate():
     p = request.path or "/"
-    # 🔐 읽기 전용 공유 키(rk_…)가 실린 요청 — 허용된 GET 3개 경로만 열고, 나머지는 **무조건 401**.
+    g.ro_mode = False
+    g.ro_key_id = ""
+    g.ro_label = ""
+    g.ro_via = ""
+    # 👁️ 1) 읽기 전용 키(rk_…)가 헤더에 실린 요청 — 화이트리스트 GET 만 열고, 나머지는 **무조건 401**.
     #    (잠금 설정과 무관하게 항상 적용 · 세션 쿠키가 함께 있어도 이 키가 실리면 제한된다)
     ro_raw = monitor.ro_given(request.headers)
     if ro_raw:
         rec = monitor.verify_ro_key(ro_raw)
-        ok = bool(rec and request.method == "GET" and p in monitor.RO_ALLOWED_GET)
+        ok = bool(rec and request.method == "GET" and monitor.ro_path_allowed(p))
         key_id = str(rec.get("id") or "") if rec else ""
         label = str(rec.get("label") or "") if rec else ""
         if ok:
+            _ro_mark(key_id, label, via="key")
             try:
                 monitor.touch_ro_key(key_id)
             except Exception:  # noqa: BLE001
@@ -2952,10 +3035,27 @@ def _auth_gate():
             monitor.log_ro_access(key_id=key_id, label=label, path=p,
                                   method=request.method, status=200, ip=_client_ip())
             return None
-        monitor.log_ro_access(key_id=key_id, label=label, path=p,
-                              method=request.method, status=401, ip=_client_ip())
-        return jsonify(ok=False, code="ro_key_limited",
-                       error="읽기 전용 키로는 허용된 조회 경로(GET)만 열 수 있어요"), 401
+        return _ro_deny(p, request.method, key_id, label, code="ro_key_limited")
+    # 👁️ 2) 읽기 전용 뷰어 세션 쿠키(radar_ro_sid) — 실제 앱 세션(radar_sid)이 없을 때만 적용.
+    #    매 요청마다 연결 키가 살아 있는지 확인 → 폐기된 키의 세션은 즉시 401.
+    ro_sid = request.cookies.get(monitor.RO_SESSION_COOKIE) or ""
+    if ro_sid and not _sess():
+        ro_sess = monitor.get_ro_session(ro_sid)
+        if ro_sess:
+            kid = str(ro_sess.get("key_id") or "")
+            lab = str(ro_sess.get("label") or "")
+            if p in (RO_LOGIN_PATH, RO_LOGOUT_PATH):
+                _ro_mark(kid, lab, via="session")
+                return None
+            if request.method == "GET" and monitor.ro_path_allowed(p):
+                _ro_mark(kid, lab, via="session")
+                try:
+                    monitor.touch_ro_session(ro_sid)
+                except Exception:  # noqa: BLE001
+                    pass
+                return None
+            return _ro_deny(p, request.method, kid, lab)
+        # 쿠키가 남아 있지만 폐기·만료됐다 → 일반 게이트로(잠금이면 401/잠금 화면)
     # 🔎 감시 API 는 잠금 설정과 무관하게 **감시 토큰 하나로만** 통한다.
     #    (세션 쿠키로는 못 들어온다 — 토큰이 비었거나 틀리면 무조건 401)
     if p == MONITOR_PATH or p.startswith(MONITOR_PATH + "/"):
@@ -3006,6 +3106,8 @@ def api_auth_status():
         enabled=auth.enabled(),
         setup=not auth.password_set(),           # 아직 입장 비밀번호가 없음
         logged_in=bool(_sess()),
+        ro_mode=_is_ro_mode(),                    # 👁️ 읽기 전용 뷰어(헤더 키/뷰어 세션)로 보고 있음
+        ro_label=(str(g.get("ro_label") or "") if _is_ro_mode() else ""),
         locked_for=auth.lock_left(),              # 지금 잠긴 초
         fails_left=max(0, auth.PW_MAX_FAILS - int(auth._load().get("fails") or 0)),
         cred_count=auth.cred_count(),             # 등록된 지문 수
@@ -3114,7 +3216,7 @@ def api_wa_creds():
     잠금 OFF(로컬 점검·비상용)에서도 🤖 자동매매 탭이 401 을 받고 잠금 화면으로
     되돌아가 reload 를 반복하지 않도록 한다(목록은 비밀번호·공개키가 아니다).
     """
-    if auth.enabled() and not _sess():
+    if auth.enabled() and not _sess() and not _is_ro_mode():
         return jsonify(ok=False, code="unauthorized", error="다시 열어 주세요"), 401
     return jsonify(ok=True, creds=auth.cred_list(), https=_is_https(), rp_id=_req_rp_id())
 
@@ -3184,6 +3286,26 @@ def static_file(name):
     if os.path.isfile(p):
         return send_from_directory(STATIC_DIR, name)
     return jsonify(ok=False, error="not found"), 404
+
+
+@app.after_request
+def _ro_response_filter(resp):
+    """👁️ 읽기 전용 뷰어 응답 — JSON 안의 비밀 필드(app_key·secret_key·token·pin…)를 가린다."""
+    if not _is_ro_mode():
+        return resp
+    resp.headers["X-Radar-RO-Mode"] = "1"
+    ct = (resp.headers.get("Content-Type") or "").lower()
+    if "application/json" not in ct:
+        return resp
+    try:
+        data = json.loads(resp.get_data(as_text=True))
+    except Exception:  # noqa: BLE001
+        return resp
+    cleaned, changed = monitor.ro_scrub(data)
+    if changed:
+        resp.set_data(json.dumps(cleaned, ensure_ascii=False))
+        resp.headers["Content-Type"] = "application/json; charset=utf-8"
+    return resp
 
 
 @app.after_request

@@ -887,6 +887,25 @@
     border:1px solid var(--line2); background:var(--panel2); color:var(--text);
     font-size:18px; line-height:1; cursor:pointer; padding:0}
   .lockbtn:active{transform:translateY(1px)}
+  /* ---------- 👁️ 읽기 전용 뷰어 모드 ---------- */
+  .ro-banner{position:sticky; top:0; z-index:120; display:block; padding:8px 12px;
+    background:linear-gradient(90deg,#182a44,#243a59); color:#ffd479; border-bottom:1px solid #3c5877;
+    font-size:12.5px; font-weight:800; letter-spacing:-.01em; text-align:center}
+  .ro-banner[hidden]{display:none !important}
+  .ro-banner .ro-line{display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap}
+  .ro-banner .rob{margin-left:4px; border:1px solid #51688a; background:#2a3e59; color:#e9f0f9;
+    border-radius:9px; padding:4px 9px; font-size:11.5px; font-weight:700; cursor:pointer; font-family:inherit}
+  .ro-banner .ro-keyrow{display:flex; gap:6px; justify-content:center; margin-top:7px}
+  .ro-banner .ro-keyrow[hidden]{display:none !important}
+  .ro-banner input{height:34px; width:min(260px,62vw); border-radius:9px; border:1px solid #51688a;
+    background:#0c1626; color:#e9f0f9; padding:0 10px; font-size:13px}
+  .ro-toast{position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:200;
+    background:#1d2c41; color:#ffd479; border:1px solid #51688a; border-radius:12px; padding:9px 14px;
+    font-size:12.5px; font-weight:800; box-shadow:0 8px 22px rgba(0,0,0,.4)}
+  .ro-toast[hidden]{display:none !important}
+  .ro-lock{pointer-events:none !important; opacity:.4 !important; filter:grayscale(.5)}
+  body.ro-mode .ro-hide{display:none !important}
+  body.ro-mode .jdel{display:none !important}
   .secstat{font-size:12.5px; color:var(--muted); background:var(--panel2); border:1px solid var(--line);
     border-radius:12px; padding:9px 11px; margin:10px 0 0; line-height:1.6}
   .secstat b{color:var(--text)}
@@ -1520,6 +1539,17 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 </head>
 <body>
+<div class="ro-banner" id="roBanner" hidden>
+  <div class="ro-line"><span id="roBannerTxt">👁️ 읽기 전용 모드 (조회 전용 · 조작 불가)</span>
+    <button class="rob" id="roSwitchBtn" type="button">🔐 읽기 전용 키로 보기</button>
+    <button class="rob" id="roExitBtn" type="button">나가기</button>
+  </div>
+  <div class="ro-keyrow" id="roKeyRow" hidden>
+    <input id="roKeyInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="rk_…">
+    <button class="rob" id="roKeyBtn" type="button">열기</button>
+  </div>
+</div>
+<div class="ro-toast" id="roToast" hidden role="status" aria-live="polite"></div>
 <div class="wrap">
   <header>
     <div class="hd">
@@ -2367,11 +2397,99 @@
     var cls = "pctb" + (n >= 100 ? " hot" : "");
     return '<span class="' + cls + '">' + (n >= 200 ? "🔥 " : "") + Math.round(n) + '%</span>';
   }
+  /* 👁️ 읽기 전용 뷰어 모드 — 읽기 전용 키(rk_…)로 입장한 화면. 조회만, 조작 불가. */
+  var RO = {mode: false, label: "", checked: false};
+  var RO_LOCK_IDS = [
+    "scanultra", "onebtn", "ultrabtn", "stopbtn", "rsttab", "rstall", "watchrefresh",
+    "btrun", "btstop", "tswitch", "tpause", "tsave", "tpresetV3", "tpinsetbtn", "tpinedit",
+    "tpinsave2", "tacct", "tpanic", "treset", "tpush", "tpushtest", "tliveok", "tonpinok",
+    "stratopen", "stratunlock", "secreg", "secpwbtn", "seclock", "secmon", "secmoncopy",
+    "roIssue", "roNewCopy", "roLogBtn", "lsave", "detstar", "roLabel",
+    "tnewpin", "toldpin", "tnewpin2", "tlivepin", "tonpin", "tresumepin", "tsavepin",
+    "secold", "secnew", "tbudget", "tmaxpos", "tstop", "trolltrig", "trolldrop", "tlimit",
+    "tv3cap", "tkeepdom", "tkeepmon", "tHdomino", "tOvernight", "tSkipMid", "tfixedtp"
+  ];
+  function roToast(msg){
+    var t = $("roToast"); if (!t) return;
+    t.textContent = msg || "👁️ 읽기 전용 모드에서는 조회만 할 수 있어요";
+    t.hidden = false;
+    if (roToast._tm) clearTimeout(roToast._tm);
+    roToast._tm = setTimeout(function(){ t.hidden = true; }, 2400);
+  }
+  function applyRoMode(on, label){
+    RO.mode = !!on; RO.checked = true;
+    if (!on) return;
+    document.body.classList.add("ro-mode");
+    var b = $("roBanner");
+    if (b) b.hidden = false;
+    if (label){
+      var tx = $("roBannerTxt");
+      if (tx) tx.textContent = "👁️ 읽기 전용 모드 (조회 전용 · 조작 불가) · " + label;
+    }
+    RO_LOCK_IDS.forEach(function(id){
+      var el = $(id); if (!el) return;
+      if ("disabled" in el){ try { el.disabled = true; } catch (e){} }
+      el.setAttribute("aria-disabled", "true");
+      el.classList.add("ro-lock");
+    });
+    var lb = $("lockbtn");
+    if (lb){ lb.title = "읽기 전용 나가기"; lb.setAttribute("aria-label", "읽기 전용 나가기"); }
+  }
+  function roDetect(){
+    return fetch("api/auth/status", {credentials: "same-origin", cache: "no-store"})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(st){
+        RO.checked = true;
+        if (st && st.ro_mode) applyRoMode(true, st.ro_label || "");
+        return st;
+      }).catch(function(){ RO.checked = true; return null; });
+  }
+  function roKeyLogin(){
+    var inp = $("roKeyInput"); if (!inp) return;
+    var key = String(inp.value || "").trim();
+    if (!key){ roToast("읽기 전용 키(rk_…)를 넣어 주세요"); inp.focus(); return; }
+    fetch("api/ro_login", {method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json", "Accept": "application/json"},
+      body: JSON.stringify({key: key, remember: true})})
+      .then(function(r){ return r.json().catch(function(){ return {}; }); })
+      .then(function(j){
+        if (j && j.ok){ location.replace("/"); return; }
+        roToast((j && j.error) || "읽기 전용 키가 맞지 않아요");
+      }).catch(function(){ roToast("서버에 연결하지 못했어요"); });
+  }
+  function roExit(){
+    fetch("api/ro_logout", {method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: "{}"})
+      .then(function(){ location.replace("/"); }).catch(function(){ location.replace("/"); });
+  }
+  if ($("roSwitchBtn")) $("roSwitchBtn").addEventListener("click", function(){
+    var row = $("roKeyRow"); if (!row) return;
+    row.hidden = !row.hidden;
+    if (!row.hidden) setTimeout(function(){ var i = $("roKeyInput"); if (i) i.focus(); }, 40);
+  });
+  if ($("roKeyBtn")) $("roKeyBtn").addEventListener("click", roKeyLogin);
+  if ($("roKeyInput")) $("roKeyInput").addEventListener("keydown", function(e){ if (e.key === "Enter") roKeyLogin(); });
+  if ($("roExitBtn")) $("roExitBtn").addEventListener("click", function(){ roExit(); });
   function api(method, path, body){
+    if (RO.mode && String(method || "GET").toUpperCase() !== "GET"){
+      roToast();
+      return Promise.reject(new Error("읽기 전용 모드에서는 조회만 할 수 있어요"));
+    }
     var opt = {method: method, headers: {"Accept":"application/json"}};
     if (body) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
     return fetch("api/" + path, opt).then(function(r){
-      if (r.status === 401) { lockedOut(); return Promise.reject(new Error("잠겨 있어요 — 다시 열어 주세요")); }
+      if (r.status === 401) {
+        return r.json().catch(function(){ return null; }).then(function(j){
+          // 👁️ 읽기 전용 모드에서 허용 밖 경로 — 화면을 쫓아내지 않고 안내만 한다
+          // (세션이 폐기·만료된 진짜 401 은 아래에서 잠금 화면으로 보낸다)
+          if (RO.mode && j && j.code === "ro_viewer_limited"){
+            roToast();
+            return Promise.reject(new Error("읽기 전용 모드에서는 조회만 할 수 있어요"));
+          }
+          lockedOut();
+          return Promise.reject(new Error("잠겨 있어요 — 다시 열어 주세요"));
+        });
+      }
       return r.json().catch(function(){ return null; });
     });
   }
@@ -6956,6 +7074,13 @@
 
   function secLoad(silent){
     if (!$("secstat")) return Promise.resolve();
+    if (RO.mode){
+      // 👁️ 읽기 전용 모드 — 보안 설정은 보기만, 변경·키 관리 호출은 하지 않는다
+      return api("GET", "auth/status").then(function(st){
+        SEC.status = st || null; SEC.creds = [];
+        if ($("secstat")) $("secstat").innerHTML = "👁️ 읽기 전용 모드 — 보안 설정·키 관리는 조회만 되고 변경은 막혀 있어요.";
+      }).catch(function(){});
+    }
     return api("GET", "auth/status").then(function(st){
       SEC.status = st || null;
       return api("GET", "auth/webauthn/creds").then(function(c){
@@ -7183,6 +7308,7 @@
   }
 
   function secLock(){
+    if (RO.mode){ roExit(); return; }
     if (!confirm("지금 잠글까요? 다시 들어올 때 비밀번호나 지문이 필요해요.")) return;
     api("POST", "auth/logout", {}).then(function(){ location.replace("/"); })
       .catch(function(){ location.replace("/"); });
@@ -9863,6 +9989,8 @@
     resumeScan();
   })();
 
+  // 👁️ 읽기 전용 뷰어 모드 확인 — auth/status 가 ro_mode:true 면 배너·버튼 비활성
+  roDetect();
   render();
   renderWatch();
   if (!S.scans[S.mode]) loadModeScan(S.mode);

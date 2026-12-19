@@ -140,6 +140,19 @@
     <button class="btn" id="loginBtn" type="button">열기</button>
     <p class="msg" id="loginMsg" role="alert" aria-live="polite"></p>
   </div>
+
+  <!-- 👁️ 읽기 전용 뷰어 모드 — 읽기 전용 키(rk_…)로 조회만 -->
+  <div id="roEntry" class="hide">
+    <div class="sep"><span>또는 읽기 전용 키</span></div>
+    <button class="btn ghost" id="roToggle" type="button">🔐 읽기 전용 키로 보기</button>
+    <div id="roBox" class="hide">
+      <label class="f" for="rokey">읽기 전용 키 (rk_…)</label>
+      <input id="rokey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="rk_…">
+      <button class="btn ghost" id="roBtn" type="button">👁️ 조회 전용으로 열기</button>
+      <p class="msg" id="roMsg" role="alert" aria-live="polite"></p>
+      <p class="hint" style="margin:8px 0 0">읽기 전용 키로는 <b>화면 조회만</b> 할 수 있어요 — 주문·스위치·설정 저장·PIN·키 관리는 모두 막혀요.</p>
+    </div>
+  </div>
 </div>
 
 <p class="foot">🔒 서버가 잠겨 있는 동안에는 <b>계좌·종목·스캔 결과가 내려가지 않아요.</b><br>
@@ -193,6 +206,7 @@
       .then(function(j){
         S.status = j || {};
         $("loading").classList.add("hide");
+        if ($("roEntry")) $("roEntry").classList.remove("hide");
         if (S.status.setup) return showSetup();
         showLogin();
       })
@@ -298,6 +312,31 @@
   }
   $("loginBtn").addEventListener("click", login);
   $("pw").addEventListener("keydown", function(e){ if (e.key === "Enter") login(); });
+
+  /* ------------------------------ 👁️ 읽기 전용 키 입장 */
+  $("roToggle").addEventListener("click", function(){
+    $("roBox").classList.toggle("hide");
+    if (!$("roBox").classList.contains("hide")) setTimeout(function(){ $("rokey").focus(); }, 60);
+  });
+  function roLogin(){
+    if (S.busy) return;
+    var key = ($("rokey").value || "").trim(), out = $("roMsg");
+    if (!key){ msg(out, "읽기 전용 키를 넣어 주세요"); $("rokey").focus(); return; }
+    var b = $("roBtn");
+    S.busy = true; b.disabled = true; b.textContent = "확인 중…"; msg(out, "");
+    post("api/ro_login", {key: key, remember: true}).then(function(j){
+      if (j && j.ok){ msg(out, "읽기 전용 모드로 열었어요", "ok"); setTimeout(open, 200); return; }
+      msg(out, (j && j.error) || "읽기 전용 키가 맞지 않아요");
+      S.busy = false; b.disabled = false; b.textContent = "👁️ 조회 전용으로 열기";
+      document.querySelector(".card").classList.add("shake");
+      setTimeout(function(){ document.querySelector(".card").classList.remove("shake"); }, 320);
+    }).catch(function(e){
+      msg(out, "연결 오류: " + (e && e.message ? e.message : e));
+      S.busy = false; b.disabled = false; b.textContent = "👁️ 조회 전용으로 열기";
+    });
+  }
+  $("roBtn").addEventListener("click", roLogin);
+  $("rokey").addEventListener("keydown", function(e){ if (e.key === "Enter") roLogin(); });
 
   /* ------------------------------ 지문 로그인 */
   $("bioBtn").addEventListener("click", function(){

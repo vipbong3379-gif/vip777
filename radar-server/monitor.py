@@ -265,9 +265,60 @@ def payload():
 # =====================================================================
 RO_KEYS_FILE = "ro_keys.json"
 RO_ACCESS_LOG_FILE = "ro_access_log.jsonl"
+RO_SESSIONS_FILE = "ro_sessions.json"        # 👁️ 뷰어 세션(쿠키 radar_ro_sid) — 토큰은 해시로만 저장
 RO_KEY_PREFIX = "rk_"
 RO_HEADER = "X-Read-Key"
-RO_ALLOWED_GET = ("/api/monitor", "/api/live_log.csv", "/api/closing_shadow_log.csv")
+# 👁️ 읽기 전용 뷰어 모드 — 화면을 그리는 데 필요한 **읽기 전용 GET** 만 허용한다.
+#   · 상태·보유·로그·그림자·스위치·설정 **조회** API
+#   · 주문·스위치 ON/OFF·설정 저장·PIN·비밀번호·키 관리·계좌 조회 계열은 여기 없다(무조건 401)
+RO_ALLOWED_GET = (
+    # 상태·감시·로그·그림자(기존 3종 포함)
+    "/api/monitor",
+    "/api/live_log.csv",
+    "/api/closing_shadow_log.csv",
+    "/api/closing_shadow.csv",
+    "/api/shadow_lv2_log.csv",
+    "/api/shadow_lv2_d_log.csv",
+    "/api/shadow_lv2/status",
+    # 화면 초기 상태·스캔 결과·유니버스·차트
+    "/api/auth/status",
+    "/api/auth/webauthn/creds",
+    "/api/load",
+    "/api/universe",
+    "/api/scan_status",
+    "/api/chart",
+    "/api/days",
+    "/api/backtest_status",
+    "/api/backtest_result",
+    "/api/backtest_list",
+    "/api/ultra_bt_status",
+    "/api/ultra_bt_result",
+    # 자동매매 조회(설정·상태) · 전략 잠금 상태
+    "/api/trader/status",
+    "/api/trader/config",
+    "/api/strategy/status",
+    # 대장주·매매 복기·푸시 상태
+    "/api/leaders/today",
+    "/api/leaders/calendar",
+    "/api/leaders/morning-check",
+    "/api/leaders/regime",
+    "/api/journal/calendar",
+    "/api/journal/scoreboard",
+    "/api/push/status",
+    "/api/push/vapid_key",
+)
+RO_ALLOWED_PREFIXES = ("/api/shadow", "/api/v3/")     # GET 만(게이트가 메서드도 검사)
+RO_STATIC_EXACT = frozenset({
+    "/", "/index.html", "/auth.html", "/sw.js", "/manifest.json",
+    "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico",
+})
+RO_STATIC_PREFIXES = ("/static/",)
+RO_SESSION_COOKIE = "radar_ro_sid"          # 앱 로그인 쿠키(radar_sid)와 완전히 별개
+RO_SESSION_PREFIX = "rs_"
+RO_SESSION_TTL_S = 7 * 24 * 3600            # 7일
+RO_SESSION_MAX = 100                        # 저장소에 남기는 최대 세션 수
+RO_SESSION_TOUCH_S = 60                     # last_seen 갱신 최소 간격(초)
+RO_MASK = "***"                             # 민감 필드 마스킹 값
 RO_ACCESS_DEFAULT = 100
 RO_ACCESS_MAX = 100
 RO_LABEL_MAX = 40
@@ -397,7 +448,11 @@ def list_ro_keys():
 
 
 def revoke_ro_key(key_id):
-    """키 하나만 폐기 — 다음 요청부터 즉시 401. 없으면 None."""
+    """키 하나만 폐기 — 다음 요청부터 즉시 401. 없으면 None.
+
+    이 키로 열어 둔 뷰어 세션(radar_ro_sid)도 함께 지운다. 게다가 세션 조회 때마다
+    `is_ro_key_active(key_id)` 를 다시 확인하므로, 세션 기록이 남아 있어도 즉시 401 이다.
+    """
     kid = str(key_id or "").strip()
     if not kid:
         return None
@@ -408,8 +463,24 @@ def revoke_ro_key(key_id):
                 if not k.get("revoked_at"):
                     k["revoked_at"] = _ro_now()
                     _ro_save(doc)
+                try:
+                    drop_ro_sessions_for_key(kid)
+                except Exception:  # noqa: BLE001
+                    pass
                 return _ro_public(k)
     return None
+
+
+def is_ro_key_active(key_id):
+    """그 id 의 읽기 전용 키가 아직 살아 있는지(폐기 안 됨) — 뷰어 세션의 매 요청 검사용."""
+    kid = str(key_id or "").strip()
+    if not kid:
+        return False
+    with _ro_lock:
+        for k in _ro_load()["keys"]:
+            if str(k.get("id") or "") == kid:
+                return not bool(k.get("revoked_at"))
+    return False
 
 
 def _ro_match(raw):
@@ -500,6 +571,266 @@ def log_ro_access(key_id="", label="", path="", method="", status=0, ip=""):
     except Exception:  # noqa: BLE001
         pass
     return rec
+
+
+def ro_path_allowed(path):
+    """읽기 전용 뷰어가 **GET 으로** 열 수 있는 경로인가 — 화이트리스트 방식(기본 거부)."""
+    p = str(path or "/")
+    if ".." in p:
+        return False
+    if p in RO_STATIC_EXACT or p.startswith(RO_STATIC_PREFIXES):
+        return True
+    if p in RO_ALLOWED_GET:
+        return True
+    return any(p.startswith(pf) for pf in RO_ALLOWED_PREFIXES)
+
+
+# =====================================================================
+# 👁️ 읽기 전용 뷰어 세션 (쿠키 radar_ro_sid)
+#
+#   · `POST /api/ro_login {"key": "rk_…"}` 가 유효·비폐기 키를 확인하고 발급한다.
+#   · 저장소 `data/ro_sessions.json`(0600)에는 **토큰 해시**와 key_id 만 — 원문 토큰은 쿠키에만.
+#   · 세션 조회 때마다 `is_ro_key_active(key_id)` 를 다시 본다 → 키 폐기 = 즉시 401.
+# =====================================================================
+def ro_sessions_path():
+    return os.path.join(ro_data_dir(), RO_SESSIONS_FILE)
+
+
+def _ro_tok_hash(raw):
+    return hashlib.sha256(str(raw or "").encode("utf-8")).hexdigest()
+
+
+def _ro_sess_load():
+    doc = {"version": 1, "sessions": {}}
+    try:
+        with open(ro_sessions_path(), encoding="utf-8") as f:
+            saved = json.load(f) or {}
+        sess = saved.get("sessions") if isinstance(saved, dict) else None
+        if isinstance(sess, dict):
+            doc["sessions"] = {k: v for k, v in sess.items() if isinstance(v, dict)}
+    except FileNotFoundError:
+        pass
+    except Exception:  # noqa: BLE001
+        pass
+    return doc
+
+
+def _ro_sess_save(doc):
+    p = ro_sessions_path()
+    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+    tmp = p + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, p)
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+    return p
+
+
+def _ro_kst_iso(ts):
+    return dt.datetime.fromtimestamp(float(ts), KST).isoformat(timespec="seconds")
+
+
+def create_ro_session(key_id, label="", ua="", ttl_s=RO_SESSION_TTL_S):
+    """유효한 키에 연결된 뷰어 세션 발급 — `{token, ...}` 또는 None."""
+    kid = str(key_id or "").strip()
+    if not is_ro_key_active(kid):
+        return None
+    try:
+        ttl = max(60, int(ttl_s))
+    except (TypeError, ValueError):
+        ttl = RO_SESSION_TTL_S
+    now = time.time()
+    raw = RO_SESSION_PREFIX + secrets.token_urlsafe(32)
+    rec = {
+        "key_id": kid,
+        "label": str(label or ""),
+        "ua": str(ua or "")[:180],
+        "created_at": _ro_kst_iso(now),
+        "created_ts": now,
+        "expires_ts": now + ttl,
+        "last_seen_ts": now,
+        "last_seen_at": _ro_kst_iso(now),
+    }
+    with _ro_lock:
+        doc = _ro_sess_load()
+        live = {}
+        for h, s in doc["sessions"].items():
+            try:
+                if float(s.get("expires_ts") or 0) <= now:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            live[h] = s
+        live[_ro_tok_hash(raw)] = rec
+        if len(live) > RO_SESSION_MAX:
+            ordered = sorted(live.items(), key=lambda kv: float(kv[1].get("expires_ts") or 0))
+            for h, _s in ordered[:len(live) - RO_SESSION_MAX]:
+                live.pop(h, None)
+        doc["sessions"] = live
+        _ro_sess_save(doc)
+    return {
+        "token": raw,
+        "key_id": kid,
+        "label": rec["label"],
+        "created_at": rec["created_at"],
+        "expires_at": _ro_kst_iso(rec["expires_ts"]),
+        "ttl_s": ttl,
+    }
+
+
+def get_ro_session(raw):
+    """쿠키 토큰 → 살아 있는 뷰어 세션(만료 아님 + 연결 키 비폐기) 또는 None."""
+    if not raw:
+        return None
+    h = _ro_tok_hash(raw)
+    with _ro_lock:
+        s = _ro_sess_load()["sessions"].get(h)
+        if not isinstance(s, dict):
+            return None
+        try:
+            if float(s.get("expires_ts") or 0) <= time.time():
+                return None
+        except (TypeError, ValueError):
+            return None
+        kid = str(s.get("key_id") or "")
+        out = {
+            "key_id": kid,
+            "label": str(s.get("label") or ""),
+            "created_at": str(s.get("created_at") or ""),
+            "expires_at": _ro_kst_iso(s.get("expires_ts") or 0),
+        }
+    # 매 요청마다 키가 아직 살아 있는지 확인 — 폐기 즉시 세션 무효
+    if not is_ro_key_active(kid):
+        return None
+    return out
+
+
+def touch_ro_session(raw, min_gap_s=RO_SESSION_TOUCH_S):
+    """마지막 사용 시각 — 디스크 쓰기를 줄이려 min_gap_s 마다 한 번만 남긴다."""
+    if not raw:
+        return False
+    h = _ro_tok_hash(raw)
+    now = time.time()
+    with _ro_lock:
+        doc = _ro_sess_load()
+        s = doc["sessions"].get(h)
+        if not isinstance(s, dict):
+            return False
+        try:
+            if now - float(s.get("last_seen_ts") or 0) < float(min_gap_s):
+                return False
+        except (TypeError, ValueError):
+            pass
+        s["last_seen_ts"] = now
+        s["last_seen_at"] = _ro_kst_iso(now)
+        _ro_sess_save(doc)
+        return True
+
+
+def drop_ro_session(raw):
+    """쿠키 토큰 하나 로그아웃 — 지워졌으면 True."""
+    if not raw:
+        return False
+    h = _ro_tok_hash(raw)
+    with _ro_lock:
+        doc = _ro_sess_load()
+        if h in doc["sessions"]:
+            doc["sessions"].pop(h, None)
+            _ro_sess_save(doc)
+            return True
+    return False
+
+
+def drop_ro_sessions_for_key(key_id):
+    """그 키에 연결된 뷰어 세션 전부 제거(폐기 시) — 지운 개수."""
+    kid = str(key_id or "")
+    if not kid:
+        return 0
+    with _ro_lock:
+        doc = _ro_sess_load()
+        sess = doc["sessions"]
+        rm = [h for h, s in sess.items() if isinstance(s, dict)
+              and str(s.get("key_id") or "") == kid]
+        for h in rm:
+            sess.pop(h, None)
+        if rm:
+            _ro_sess_save(doc)
+        return len(rm)
+
+
+def ro_session_count():
+    """저장된 뷰어 세션 수(만료 제외) — 점검용."""
+    now = time.time()
+    n = 0
+    with _ro_lock:
+        for s in _ro_sess_load()["sessions"].values():
+            try:
+                if float(s.get("expires_ts") or 0) > now:
+                    n += 1
+            except (TypeError, ValueError):
+                continue
+    return n
+
+
+# ---------------------------------------------------------------- 민감 필드 마스킹
+#  읽기 전용 응답에서 app_key·secret_key·token·pin·password 같은 비밀 필드를 가린다.
+#  (pin_configured 같은 bool 상태값은 가리지 않는다 — 화면이 쓴다)
+_RO_SAFE_KEYS = frozenset({"pin_configured", "trader_pin", "pin_required", "has_pin"})
+_RO_SENSITIVE_SUBSTR = ("token", "secret", "passw", "app_key", "appkey", "api_key",
+                        "apikey", "access_key", "private_key")
+_RO_SENSITIVE_EXACT = frozenset({"pin", "pin_hash", "pin_salt", "old_pin", "new_pin",
+                                 "pin_code", "passcode", "read_key", "key_hash", "key_salt"})
+
+
+def ro_is_sensitive_key(name):
+    k = str(name or "").strip().lower()
+    if not k or k in _RO_SAFE_KEYS:
+        return False
+    if any(t in k for t in _RO_SENSITIVE_SUBSTR):
+        return True
+    if k in _RO_SENSITIVE_EXACT:
+        return True
+    if k.startswith("pin_") or k.endswith("_pin"):
+        return True
+    return False
+
+
+def ro_scrub(obj):
+    """응답 JSON 을 재귀 순회하며 민감 필드를 `***` 로 가린다 — `(정제본, 바뀌었는지)`."""
+    changed = False
+
+    def walk(v):
+        nonlocal changed
+        if isinstance(v, dict):
+            out = {}
+            for k, val in v.items():
+                if ro_is_sensitive_key(k):
+                    if isinstance(val, (dict, list)):
+                        # 구조 자체는 남기되 내용은 비운다
+                        out[k] = RO_MASK
+                        changed = True
+                    elif val not in (None, "", False, 0):
+                        out[k] = RO_MASK
+                        changed = True
+                    else:
+                        out[k] = val
+                else:
+                    out[k] = walk(val)
+            return out
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        return v
+
+    cleaned = walk(obj)
+    return cleaned, changed
 
 
 def read_ro_access_log(limit=RO_ACCESS_DEFAULT):
