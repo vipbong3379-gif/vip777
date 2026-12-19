@@ -789,6 +789,7 @@ def reload():
     with _ws_lock:
         _ws_judged.clear()
         _ws_meta.clear()
+        _ws_universe.update({"day": "", "codes": []})
         _ws_state.update({"loaded": 0, "pool": 0, "pool_cool": 0, "last_pool_at": "", "error": "",
                           "loading": False, "pool_market": {"KOSPI": 0, "KOSDAQ": 0}})
     return _ensure()
@@ -4422,6 +4423,8 @@ _ws_state = {"loaded": 0, "pool": 0, "pool_cool": 0, "last_pool_at": "", "error"
              "loading": False, "pool_market": {"KOSPI": 0, "KOSDAQ": 0},
              "pool_mode": POOL_MODE_DEFAULT, "pool_size": DEFAULTS["pool_size"]}
 _ws_meta = {}               # code -> {name, market, chg}
+# 💾 오늘 `_ws_pool()` 이 고른 유니버스(최대 200) — 20:05 1분봉 아카이브 대상
+_ws_universe = {"day": "", "codes": []}
 _ws_prices = {}             # code -> (epoch, price)
 _ws_held = set()            # 지금 보유 중인 코드 (틱마다 손절 감시)
 _ws_exit = set()            # 가격이 움직인 보유 종목 — 바로 손절·익절 체크
@@ -4664,12 +4667,24 @@ def _ws_pool():
             m = _ws_meta.setdefault(r["code"], {})
             m.update({"name": r["name"], "market": r["market"], "chg": r["chg"],
                       "nxt": r.get("nxt"), "rank": r.get("rank")})
+        # 💾 20:05 1분봉 아카이브가 오늘 감시 유니버스를 그대로 쓰도록 날짜별로 남긴다
+        _ws_universe["day"] = _now().strftime("%Y-%m-%d")
+        _ws_universe["codes"] = [r["code"] for r in out if r.get("code")]
     # 🧾 감시 풀(최대 200종목) 재무·공시 위험을 백그라운드에서 미리 채워 둔다 — 매수 순간 0ms 히트
     try:
         dart_risk.warmup([r["code"] for r in out])
     except Exception:              # noqa: BLE001 — 워밍업 실패는 매매와 무관
         pass
     return out
+
+
+def ws_universe_codes(day=None):
+    """오늘 `_ws_pool()` 이 고른 감시 유니버스(최대 200) — 다른 날짜를 물으면 빈 목록."""
+    with _ws_lock:
+        want = str(day)[:10] if day else _now().strftime("%Y-%m-%d")
+        if _ws_universe.get("day") != want:
+            return []
+        return list(_ws_universe.get("codes") or [])
 
 
 def _ws_desired(pool=None):
@@ -5471,3 +5486,123 @@ def reset_paper():
     _save()
     return {"ok": True, "cleared": len(paper_pos),
             "paper_cash": int(st["paper_cash"])}
+
+
+# ====================================================== 💾 매일 1분봉 자동 누적 (평일 20:05)
+#  실서버(512MB RAM) 메모리 보호를 위해 장중에는 아무것도 쌓지 않고, 평일 20:05~20:30
+#  (KRX+NXT 통합 `_AL` 하루 전체 마감 후) 사이 하루 1회 **별도 데몬 스레드**에서
+#  `minute_archive.run_daily_archive()` 를 돌린다.
+#   · 자동매매 ON/OFF와 무관 — 키움 키가 설정돼 있으면 실행한다.
+#   · 매매 루프(trader-loop·ws)와 다른 스레드라 매매에 지장을 주지 않는다.
+ARCHIVE_WINDOW = ("20:05", "20:30")
+ARCHIVE_RETRY_S = 60.0          # 일시 오류 뒤 다시 시도 간격(창 안에서만)
+_archive_sched = {"thread": None, "last_day": "", "attempt_at": 0.0, "running": False}
+_archive_lock = threading.Lock()
+
+
+def _hm_min(hhmm):
+    h, m = (int(x) for x in str(hhmm).split(":"))
+    return h * 60 + m
+
+
+def archive_window_due(now=None):
+    """평일 20:05~20:30 안인가 — 1분봉 자동 누적을 돌릴 시간 창."""
+    now = now or _now()
+    if now.weekday() >= 5:
+        return False
+    hm = now.hour * 60 + now.minute
+    return _hm_min(ARCHIVE_WINDOW[0]) <= hm <= _hm_min(ARCHIVE_WINDOW[1])
+
+
+def _kiwoom_keys_ready():
+    """키움 키가 설정돼 있는가 — 클라이언트가 만들어지고 app_key·secret_key 가 비어 있지 않은가."""
+    if _client_factory is None:
+        return False
+    try:
+        c = _client_factory()
+    except Exception:  # noqa: BLE001
+        return False
+    if c is None:
+        return False
+    for attr in ("app_key", "secret_key"):
+        if hasattr(c, attr) and not str(getattr(c, attr) or "").strip():
+            return False
+    return True
+
+
+def start_archive_scheduler():
+    """💾 평일 20:05 1분봉 아카이브 감시 스레드 — 한 번만 뜨는 가벼운 루프."""
+    with _archive_lock:
+        th = _archive_sched.get("thread")
+        if th is not None and th.is_alive():
+            return False
+        th = threading.Thread(target=_archive_sched_loop, daemon=True, name="trader-archive")
+        _archive_sched["thread"] = th
+        th.start()
+        return True
+
+
+def _archive_sched_loop():
+    while True:
+        try:
+            archive_scheduler_tick()
+        except Exception as e:  # noqa: BLE001
+            print(f"[trader] 1분봉 아카이브 스케줄 오류: {str(e)[:120]}", flush=True)
+        time.sleep(20.0)
+
+
+def archive_scheduler_tick(now=None):
+    """스케줄 한 번 — 지금 돌려야 하면 별도 데몬 스레드로 실행하고 True.
+
+    하루 1회: 성공·이미 완료·디스크 부족이면 그 날은 접는다. 일시 오류는
+    `ARCHIVE_RETRY_S`(60초) 뒤에 다시 시도한다(20:05~20:30 창 안에서만).
+    """
+    now = now or _now()
+    day = now.strftime("%Y-%m-%d")
+    if not archive_window_due(now):
+        return False
+    with _archive_lock:
+        if _archive_sched.get("running") or _archive_sched.get("last_day") == day:
+            return False
+        if time.time() - float(_archive_sched.get("attempt_at") or 0.0) < ARCHIVE_RETRY_S:
+            return False
+    try:
+        import minute_archive  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        return False
+    if minute_archive.is_done(day):
+        with _archive_lock:
+            _archive_sched["last_day"] = day
+        return False
+    if not _kiwoom_keys_ready():
+        return False
+    with _archive_lock:
+        if _archive_sched.get("running") or _archive_sched.get("last_day") == day:
+            return False
+        _archive_sched["running"] = True
+        _archive_sched["attempt_at"] = time.time()
+    try:
+        threading.Thread(target=_archive_worker, args=(now,), daemon=True,
+                         name="trader-archive-run").start()
+    except Exception:  # noqa: BLE001
+        with _archive_lock:
+            _archive_sched["running"] = False
+        return False
+    return True
+
+
+def _archive_worker(now):
+    day = now.strftime("%Y-%m-%d")
+    try:
+        import minute_archive  # noqa: PLC0415
+        res = minute_archive.run_daily_archive(now=now)
+        skipped = str(res.get("skipped") or "")
+        if res.get("ok") or skipped in ("already_done", "weekend", "low_disk",
+                                        "no_client", "no_codes", "no_bars"):
+            with _archive_lock:
+                _archive_sched["last_day"] = day
+    except Exception as e:  # noqa: BLE001
+        print(f"[trader] 1분봉 아카이브 오류: {str(e)[:120]}", flush=True)
+    finally:
+        with _archive_lock:
+            _archive_sched["running"] = False

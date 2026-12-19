@@ -1343,3 +1343,22 @@ curl -s http://127.0.0.1/health
 `/chart` 가 401 이면 `config.json` 의 `token` 이 예전 중계 토큰과 같은지 확인하세요.
 키움 응답이 `IP가 등록되지 않았습니다` 면 키움 REST API 홈페이지의 **계좌 APP KEY 관리**에
 서버 고정 IP(`3.36.244.138`)가 등록돼 있는지 확인하면 됩니다.
+
+## 💾 매일 1분봉 자동 누적 (`minute_archive.py`) · 서버 여유량 (`/api/monitor` `system`)
+
+512MB RAM(1GB 스왑) 서버 보호를 위해 장중에는 분봉을 쌓지 않고, **평일 20:05~20:30**
+(KRX+NXT 통합 `_AL` 하루 전체 마감 후) 하루 1회만 **1종목씩** `ka10080 {code}_AL` 당일분을
+조회 → 바로 gzip 기록 → 참조 해제(메모리 누적 0)로 아카이브합니다. 자동매매 ON/OFF와 무관하게
+키움 키가 있으면 돌고, 별도 데몬 스레드(`trader.start_archive_scheduler()`, `server.py` 시작 시 기동)라
+매매 루프에 지장을 주지 않습니다.
+
+- 저장: `{DATA_DIR}/min1_archive/{YYYY}/{YYYY-MM-DD}.jsonl.gz`
+  — 한 줄 = `{"code":"005930","name":"삼성전자","bars":[[t,o,h,l,c,v], ...]}` (t = epoch 초 · KST)
+- 완료 마커: `{YYYY-MM-DD}.jsonl.gz.done` (JSON 요약 — 있으면 그 날짜는 다시 돌지 않음)
+- 대상: 당일 `ws_feed` 유니버스(200종목) + 당일 보유/거래 종목(중복 제거). 유니버스가 비면
+  `ka10032` 상위 200(코스피 100 + 코스닥 100)으로 폴백.
+- 안전장치: 디스크 여유 500MB 미만이면 즉시 중단 · API 호출 사이 0.25초 · 실패 종목은 건너뛰고 계속.
+- `/api/monitor` 응답에 `system: {mem_total_mb, mem_avail_mb, swap_free_mb, disk_free_mb,
+  archive_days, archive_mb}` 추가(`/proc/meminfo` + `shutil.disk_usage`, 외부 패키지 없음).
+- 테스트: `python3 -m pytest tests/test_minute_archive.py -q`
+- 롤백: `git revert <커밋>` 후 `sudo systemctl restart radar` (아카이브 파일은 `{DATA_DIR}/min1_archive/` 에 남음).

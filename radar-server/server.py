@@ -3347,4 +3347,5 @@ if __name__ == "__main__":
     app.logger.info("짝선 레이더 서버 :%s (DATA_DIR=%s)", port, DATA_DIR)
     threading.Thread(target=_warm_cache, daemon=True, name="warm-cache").start()
     leaders.start_scheduler()          # 👑 평일 15:35 자동 스냅샷
+    trader.start_archive_scheduler()   # 💾 평일 20:05 매일 1분봉 자동 누적(초저메모리·매매 무관)
     app.run(host="0.0.0.0", port=port, threaded=True, debug=False, use_reloader=False)

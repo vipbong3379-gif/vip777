@@ -25,6 +25,7 @@ import hmac
 import json
 import os
 import secrets
+import shutil
 import threading
 import time
 
@@ -175,6 +176,67 @@ def _error_view(e):
     }
 
 
+def _meminfo():
+    """`/proc/meminfo` → `{항목: kB}` — 외부 패키지 없이 리눅스 메모리 현황을 읽는다."""
+    out = {}
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) < 2 or not parts[0].endswith(":"):
+                    continue
+                try:
+                    out[parts[0][:-1]] = float(parts[1].replace(",", ""))
+                except ValueError:
+                    continue
+    except Exception:  # noqa: BLE001 — 맥/윈도우 등 /proc 없음
+        return {}
+    return out
+
+
+def _archive_stats(base_dir=None):
+    """`min1_archive` 누적 현황 → `(일수, 전체 바이트)` (`*.jsonl.gz` 개수·용량 합)."""
+    root = os.path.join(base_dir or _data_dir(), "min1_archive")
+    days, total = 0, 0
+    try:
+        for dirpath, _dirs, files in os.walk(root):
+            for fn in files:
+                if not fn.endswith(".jsonl.gz"):
+                    continue
+                try:
+                    total += os.path.getsize(os.path.join(dirpath, fn))
+                    days += 1
+                except OSError:
+                    continue
+    except Exception:  # noqa: BLE001
+        pass
+    return days, total
+
+
+def system_stats():
+    """🖥️ 서버 여유량 — 메모리·스왑(`/proc/meminfo`) · 디스크(`shutil.disk_usage`) · 1분봉 아카이브."""
+    mi = _meminfo()
+    total_kb = mi.get("MemTotal") or 0.0
+    avail_kb = mi.get("MemAvailable")
+    if avail_kb is None:
+        avail_kb = mi.get("MemFree") or 0.0
+    swap_free_kb = mi.get("SwapFree") or 0.0
+    disk_free_mb = 0
+    try:
+        disk_free_mb = int(shutil.disk_usage(_data_dir()).free // (1024 * 1024))
+    except Exception:  # noqa: BLE001
+        disk_free_mb = 0
+    days, nbytes = _archive_stats()
+    return {
+        "mem_total_mb": int(total_kb // 1024),
+        "mem_avail_mb": int(avail_kb // 1024),
+        "swap_free_mb": int(swap_free_kb // 1024),
+        "disk_free_mb": disk_free_mb,
+        "archive_days": int(days),
+        "archive_mb": round(nbytes / (1024 * 1024), 2),
+    }
+
+
 def payload():
     """감시 응답 — 읽기만. 없는 모듈/상태도 예외 없이 안전한 빈 값으로."""
     import trader  # 순환 import 방지(server → monitor → trader)
@@ -251,6 +313,7 @@ def payload():
         "recent_errors": recent_errors[:RECENT_MAX],
         "recent_trades": [_trade_view(e) for e in reversed(trades[-RECENT_MAX:])],
         "scan_diag": scan_diag,
+        "system": system_stats(),
     }
 
 
