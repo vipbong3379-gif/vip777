@@ -1,9 +1,11 @@
 """🌙 종가베팅 — 15:20 판정·15:30 동시호가 매수·익일 08:30 장전 매도·09:00 시가 청산 테스트.
 
-검증 항목 (플랜 브리프)
- 1) 조건 — 등락 `+3.0~+9.0%` · 고가 `98%` 이상 · 과열(5일 +20%·20일 +35%) 제외
- 2) 통합 거래량 `1.16배` — 분자 `ka10080 {code}_AL` **09:00~15:19**(프리장·종가 동시호가 제외)
-    · 분모 `ka10081 {code}_AL` **D-1 까지 20거래일** 평균(당일 행 제외)
+검증 항목 (플랜 브리프 · 2026-12-19 `Z-종가`)
+ 1) 조건 — 등락 `+4.0~+12.0%` · 고가 `98%` 이상 · 과열(5일 +20%·20일 +35%) 제외
+ 2) 통합 거래대금 `1.0배` 단독 — 분자 `ka10080 {code}_AL` **09:00~15:19** 누적 거래대금
+    `Σ abs(종가)×거래량`(프리장·종가 동시호가 제외) · 분모 `ka10081 {code}_AL` **D-1 까지
+    20거래일** 평균 일거래대금 `abs(종가 cur_prc)×거래량 trde_qty`(당일 행 제외)
+    · 거래량(주) 배수 조건은 없다(예전 1.16배 필터 제거)
  3) DART·보유 중복은 **차순위 대체** · 빈 칸 50%워밍업 비중 · 당일 상승률 낮은 순
  4) 15:20 빈 칸이 없으면 아무 것도 안 산다 · 15:31 체결 확인(미체결 취소·슬롯 원복)
  5) 08:30 장전 매도 라우팅 = `kt10001` KRX · `trde_tp="3"`(61 금지) · 09:00 시가 확정
@@ -181,22 +183,32 @@ def book(code, judge_px, chg, prev_close, high=None, daily_closes=None, vol=1000
             "chg": (judge_px / prev_close - 1.0) * 100.0}
 
 
-def ka_min(code, judge_px, vol_reg=2000.0, vol_pre=500.0, vol_auction=900.0):
-    """ka10080 `{code}_AL` 대역 — 프리장·정규장·종가 동시호가 봉을 모두 넣는다."""
+def ka_min(code, vol_reg=200.0, vol_pre=500.0, vol_auction=900.0, px_reg=1000.0):
+    """ka10080 `{code}_AL` 대역 — 프리장·정규장·종가 동시호가 봉을 모두 넣는다.
+
+    거래대금 = Σ abs(종가) × 거래량. 정규장 380봉 종가는 `px_reg`(기본 1,000원)이라
+    분자 = `px_reg × vol_reg`(기본 1000 × 200 = 200,000원). 프리장·동시호가 봉은 종가 1원이다.
+    """
     rows = [{"t": ts(TODAY, 8, 5), "o": 1, "h": 1, "l": 1, "c": 1, "v": vol_pre}]
     for i in range(380):
-        rows.append({"t": ts(TODAY, 9, 0) + i * 60, "o": 1, "h": 1, "l": 1, "c": 1,
-                     "v": vol_reg / 380.0})
+        rows.append({"t": ts(TODAY, 9, 0) + i * 60, "o": px_reg, "h": px_reg, "l": px_reg,
+                     "c": px_reg, "v": vol_reg / 380.0})
     rows.append({"t": ts(TODAY, 15, 25), "o": 1, "h": 1, "l": 1, "c": 1, "v": vol_auction})
     return rows
 
 
-def ka_daily(days=25, qty=100.0):
-    rows = [{"dt": TODAY.strftime("%Y%m%d"), "trde_qty": str(999999)}]   # 오늘(부분) 행 — 분모 제외
+def ka_daily(days=25, qty=1000.0, price=100.0):
+    """ka10081 `{code}_AL` 대역 — dt · cur_prc(종가) · trde_qty.
+
+    일거래대금 = price × qty(기본 100 × 1000 = 100,000원). 오늘(부분) 행은 **분모에서 빠진다**.
+    """
+    rows = [{"dt": TODAY.strftime("%Y%m%d"), "cur_prc": str(price),
+             "trde_qty": "999999"}]                 # 오늘(부분) 행 — 분모 제외
     d = TODAY
     for _ in range(days):
         d = d - dt.timedelta(days=1)
-        rows.append({"dt": d.strftime("%Y%m%d"), "trde_qty": str(int(qty))})
+        rows.append({"dt": d.strftime("%Y%m%d"), "cur_prc": str(price),
+                     "trde_qty": str(int(qty))})
     return rows
 
 
@@ -229,26 +241,52 @@ def test_judge_price_and_high_exclude_premarket_and_closing_auction():
 
 
 def test_chg_range_and_high_ratio():
-    assert cb.chg_ok(3.0) and cb.chg_ok(9.0) and cb.chg_ok(5.5)
-    assert not cb.chg_ok(2.99) and not cb.chg_ok(9.01) and not cb.chg_ok(None)
+    assert cb.CHG_MIN == 4.0 and cb.CHG_MAX == 12.0
+    assert cb.chg_ok(4.0) and cb.chg_ok(12.0) and cb.chg_ok(5.5)
+    assert not cb.chg_ok(3.99) and not cb.chg_ok(12.01) and not cb.chg_ok(3.0) and not cb.chg_ok(None)
     assert cb.high_ok(10000, 10000) and cb.high_ok(9800, 10000)
     assert not cb.high_ok(9790, 10000)
 
 
-def test_vol_numerator_only_regular_session():
-    rows = ka_min("000001", 1000, vol_reg=1900.0, vol_pre=400.0, vol_auction=700.0)
-    num = cb.vol_numerator(cb.regular_rows(rows, TODAY))
-    assert abs(num - 1900.0) < 0.01, num       # 프리장 400 · 동시호가 700 은 빠진다
+def test_turnover_numerator_only_regular_session():
+    """분자 = 09:00~15:19 정규장 Σ abs(종가)×거래량 — 프리장·15:20 동시호가 봉은 뺀다."""
+    rows = ka_min("000001", vol_reg=1900.0, vol_pre=400.0, vol_auction=700.0, px_reg=1000.0)
+    num = cb.turnover_numerator(cb.regular_rows(rows, TODAY))
+    assert abs(num - 1900.0 * 1000.0) < 0.01, num     # 프리장 400·동시호가 700(종가 1)은 빠진다
+    # 종가가 봉마다 달라도 Σ 종가×거래량 그대로
+    mixed = [{"t": ts(TODAY, 9, 0), "c": 1000, "v": 10}, {"t": ts(TODAY, 9, 1), "c": 2000, "v": 5}]
+    assert cb.turnover_numerator(mixed) == 1000 * 10 + 2000 * 5
 
 
-def test_vol_denominator_uses_20_days_before_today():
-    rows = ka_daily(days=25, qty=100.0)
-    qtys = cb.daily_qtys(rows, TODAY)
-    assert len(qtys) == 25
-    assert all(d < TODAY for d, _q in qtys)     # 오늘(부분) 행은 빠진다
-    assert cb.vol_denominator(qtys) == 100.0
-    assert cb.vol_denominator(qtys[:19]) is None    # 20거래일이 안 모이면 판정하지 않는다
-    assert cb.vol_ok(116.0, 100.0) and not cb.vol_ok(115.9, 100.0)
+def test_turnover_denominator_uses_20_days_before_today():
+    """분모 = D-1 까지 20거래일 평균 일거래대금 — 오늘(부분) 행은 반드시 빠진다."""
+    rows = ka_daily(days=25, qty=1000.0, price=100.0)   # 일거래대금 100,000원
+    daily = cb.daily_turnovers(rows, TODAY)
+    assert len(daily) == 25
+    assert all(d < TODAY for d, _t in daily)     # 오늘(부분) 행(99,999,900원)은 빠진다
+    assert abs(cb.turnover_denominator(daily) - 100000.0) < 1e-6
+    # 오늘 행까지 넣으면(day=None) 26개가 되고 평균이 5백만 원으로 튄다 — 실제 판정은 그 행을 뺀다
+    raw_all = cb.daily_turnovers(rows, None)
+    assert len(raw_all) == 26 and raw_all[-1][0] == TODAY
+    assert cb.turnover_denominator(raw_all) > 1000000.0
+    assert cb.turnover_denominator(daily[:19]) is None    # 20거래일이 안 모이면 판정하지 않는다
+    # 경계 — 딱 1.0배는 통과, 0.9999배는 탈락
+    assert cb.turnover_ok(100000.0, 100000.0) and not cb.turnover_ok(99999.9, 100000.0)
+    assert cb.TURNOVER_MULT == 1.0
+
+
+def test_turnover_filter_has_no_volume_share_condition():
+    """거래량(주) 배수는 보지 않는다 — 주식수는 0.02배여도 거래대금이 1.0배 이상이면 통과."""
+    # 분모: 일거래대금 100,000원(100원 × 1,000주) · 분자: 고가주 20주(10,000원 × 20주 = 200,000원)
+    daily = cb.daily_turnovers(ka_daily(days=25, qty=1000.0, price=100.0), TODAY)
+    den = cb.turnover_denominator(daily)
+    bars = cb.regular_rows(ka_min("000001", vol_reg=20.0, px_reg=10000.0), TODAY)
+    num = cb.turnover_numerator(bars)
+    assert abs(num - 200000.0) < 0.01, num
+    assert cb.turnover_ok(num, den)                      # 거래대금 2.0배 ✅
+    # 같은 분자·분모로 거래량(주) 배수는 20 ÷ 1,000 = 0.02배 — 이제 그 조건은 없다
+    assert abs(cb.turnover_ratio(num, den) - 2.0) < 1e-9
+    assert not hasattr(cb, "vol_ok") and not hasattr(cb, "VOL_MULT")   # 거래량 배수 필터 제거
 
 
 def test_hot_exclusion():
@@ -262,9 +300,10 @@ def test_hot_exclusion():
 
 
 def test_pick_lowest_chg_and_slot_budget():
-    cands = [{"code": "000003", "chg": 8.0}, {"code": "000001", "chg": 3.2},
-             {"code": "000002", "chg": 5.0}]
-    assert [c["code"] for c in cb.pick(cands, 2)] == ["000001", "000002"]
+    """순위 기준은 당일 상승률 낮은 순(같으면 코드 순) — 거래대금 배수는 순위에 쓰지 않는다."""
+    cands = [{"code": "000003", "chg": 8.0, "vol_x": 3.0}, {"code": "000001", "chg": 4.2, "vol_x": 9.0},
+             {"code": "000002", "chg": 5.0, "vol_x": 1.01}]
+    assert [c["code"] for c in cb.pick(cands, 2)] == ["000001", "000002"]   # 상승률 순(배수 순 아님)
     assert cb.slot_budget(1250000, 0.5) == 625000
     assert cb.slot_budget(1250000, 1.0) == 1250000
     assert cb.qty_for(625000, 12000) == 52
@@ -285,7 +324,7 @@ def test_cb_default_is_off():
 def _cand_books():
     """세 종목 — (등락, 고가권) 모두 통과. 000001 이 가장 낮은 상승률."""
     return {
-        "000001": book("000001", 10320, 3.2, 10000, high=10350),
+        "000001": book("000001", 10420, 4.2, 10000, high=10450),
         "000002": book("000002", 10500, 5.0, 10000, high=10520),
         "000003": book("000003", 10800, 8.0, 10000, high=10850),
     }
@@ -299,25 +338,25 @@ def test_cb_buys_lowest_chg_with_half_slot_and_registers_at_1531():
         trader._ws_feed_obj = feed
         set_pool("000001", "000002", "000003")
         trader.set_cb_fetchers(
-            min_fn=lambda code: ka_min(code, 1, vol_reg=2000.0),
-            daily_fn=lambda code: ka_daily(qty=1000.0))     # 2000 ÷ 1000 = 2.0배 ✅
+            min_fn=lambda code: ka_min(code, vol_reg=200.0),
+            daily_fn=lambda code: ka_daily())     # 거래대금 200,000 ÷ 100,000 = 2.0배 ✅
         trader.set_enabled(True)
         assert trader._cb_watch(at(15, 20)) is True
         pend = trader._state()["cb_pending"]
         assert [p["code"] for p in pend] == ["000001", "000002"], pend   # 빈 칸 2 · 상승률 낮은 순
         assert int(pend[0]["budget"]) == 625000                         # 빈 칸 50% 워밍업
-        assert int(pend[0]["qty"]) == 625000 // 10320
+        assert int(pend[0]["qty"]) == 625000 // 10420
         # 두 번째 호출은 같은 날 다시 사지 않는다
         trader._cb_watch(at(15, 20))
         assert len(trader._state()["cb_pending"]) == 2
         # 15:31 체결 확인 → 장부 등록(15:30 종가 = 마지막 봉 종가)
         trader._ws_feed_obj = FakeFeed({"000001": {"bars1": [
-            {"t": ts(TODAY, 15, 30), "o": 10340, "h": 10340, "l": 10340, "c": 10340, "v": 10}],
+            {"t": ts(TODAY, 15, 30), "o": 10440, "h": 10440, "l": 10440, "c": 10440, "v": 10}],
             "daily": [], "prev_close": 10000}})
         assert trader._cb_confirm(at(15, 31)) == 2          # 15:30 종가로 두 칸 모두 등록
         pos = [p for p in trader._state()["positions"] if p["code"] == "000001"][0]
         assert pos["cb"] and pos["strategy"] == "cb"
-        assert pos["cb_judge_px"] == 10320 and pos["entry_price"] == 10340
+        assert pos["cb_judge_px"] == 10420 and pos["entry_price"] == 10440
         assert pos["entry_day"] == TODAY.isoformat()
         assert trader._state()["cb_pending"] == []
     finally:
@@ -330,8 +369,8 @@ def test_cb_skips_when_no_free_slot():
     try:
         trader._ws_feed_obj = FakeFeed(_cand_books())
         set_pool("000001", "000002", "000003")
-        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code, 1),
-                               daily_fn=lambda code: ka_daily(qty=1000.0))
+        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code),
+                               daily_fn=lambda code: ka_daily())
         trader.set_enabled(True)
         trader._state()["positions"] = [
             {"code": "000010", "name": "3번A", "qty": 1, "entry_price": 100, "v3": True},
@@ -349,8 +388,8 @@ def test_cb_regime_below_ma5_blocks_buy():
     try:
         trader._ws_feed_obj = FakeFeed(_cand_books())
         set_pool("000001", "000002", "000003")
-        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code, 1),
-                               daily_fn=lambda code: ka_daily(qty=1000.0))
+        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code),
+                               daily_fn=lambda code: ka_daily())
         trader.set_enabled(True)
         trader._cb_watch(at(15, 20))
         assert trader._state()["cb_pending"] == []
@@ -359,17 +398,17 @@ def test_cb_regime_below_ma5_blocks_buy():
         restore_regime(orig)
 
 
-def test_cb_volume_substitution_and_dart_and_held():
-    """거래량 미달·DART 위험·보유 중복은 **차순위로 대체**한다."""
+def test_cb_turnover_substitution_and_dart_and_held():
+    """거래대금 미달·DART 위험·보유 중복은 **차순위로 대체**한다."""
     fresh_cb()
     orig = patch_regime()
     try:
         trader._ws_feed_obj = FakeFeed(_cand_books())
         set_pool("000001", "000002", "000003")
-        # 000001 은 거래량 1.0배(미달) → 000002 는 DART 위험 → 000003 이 뽑혀야 한다
+        # 000001 은 거래대금 0.5배(50,000 ÷ 100,000 · 미달) → 000002 는 DART 위험 → 000003 이 뽑혀야 한다
         trader.set_cb_fetchers(
-            min_fn=lambda code: ka_min(code, 1, vol_reg=(1000.0 if code == "000001" else 2000.0)),
-            daily_fn=lambda code: ka_daily(qty=1000.0))
+            min_fn=lambda code: ka_min(code, vol_reg=(50.0 if code == "000001" else 200.0)),
+            daily_fn=lambda code: ka_daily())
         import dart_risk
         blocked = {"000002": True, "000001": False, "000003": False}
         orig_block = dart_risk.is_blocked
@@ -391,8 +430,8 @@ def test_cb_held_code_is_substituted():
     try:
         trader._ws_feed_obj = FakeFeed(_cand_books())
         set_pool("000001", "000002", "000003")
-        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code, 1),
-                               daily_fn=lambda code: ka_daily(qty=1000.0))
+        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code),
+                               daily_fn=lambda code: ka_daily())
         trader.set_enabled(True)
         trader._state()["positions"] = [
             {"code": "000001", "name": "이미보유", "qty": 1, "entry_price": 100, "v3": False}]
@@ -411,11 +450,11 @@ def test_cb_hot_stock_is_skipped():
         books = _cand_books()
         hot = [100.0] * 28 + [100.0] * 2
         hot = [100.0] + [100.0] * 20 + [140.0]        # 최근 20일 +40%
-        books["000001"] = book("000001", 10320, 3.2, 10000, high=10350, daily_closes=hot)
+        books["000001"] = book("000001", 10420, 4.2, 10000, high=10450, daily_closes=hot)
         trader._ws_feed_obj = FakeFeed(books)
         set_pool("000001", "000002", "000003")
-        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code, 1),
-                               daily_fn=lambda code: ka_daily(qty=1000.0))
+        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code),
+                               daily_fn=lambda code: ka_daily())
         trader.set_enabled(True)
         trader._cb_watch(at(15, 20))
         pend = trader._state()["cb_pending"]
@@ -594,8 +633,8 @@ def test_cb_watch_does_nothing_when_off():
     trader.set_enabled(True)
     trader._ws_feed_obj = FakeFeed(_cand_books())
     set_pool("000001")
-    trader.set_cb_fetchers(min_fn=lambda code: ka_min(code, 1),
-                           daily_fn=lambda code: ka_daily(qty=1000.0))
+    trader.set_cb_fetchers(min_fn=lambda code: ka_min(code),
+                           daily_fn=lambda code: ka_daily())
     trader._cb_watch(at(15, 20))               # cb_enabled False
     assert trader._state()["cb_pending"] == []
 
@@ -610,8 +649,12 @@ def test_ui_and_versions_wired():
     assert 'cb_slot_pct: Number(T.cbpct || 0.5)' in html
     assert "[종가베팅]" in html and "[3번 전략]" in html
     assert "tCbChips();" in html
+    # 🌙 Z-종가(2026-12-19) 안내 문구 — 등락 +4~+12% · 거래대금 1.0배(옛 3~9% · 1.16배 없음)
+    assert "등락 +4~+12% · 고가 98%↑ · 거래대금 1.0배" in html
+    assert "등락 +3~+9%" not in html and "거래량 1.16배" not in html
+    assert '거래대금 " + Number(p.cb_vol_x).toFixed(2) + "배"' in html
     with open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8") as f:
-        assert "radar-shell-v47" in f.read()
+        assert "radar-shell-v48" in f.read()
     with open(os.path.join(ROOT, "monitor.py"), encoding="utf-8") as f:
         assert 'APP_VERSION = "2026-12-18.6"' in f.read()
     with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as f:
@@ -637,8 +680,8 @@ def test_live_csv_records_closing_bet_full_row():
         trader.set_enabled(True)
         # 어제 15:31 — 15:30 종가 10,340원에 체결 등록(판정가 10,320 · 거래량 2.0배)
         row = {"code": "000001", "name": "종목000001", "market": "KOSDAQ", "nxt": True,
-               "qty": 50, "judge_px": 10320.0, "high": 10350.0, "prev_close": 10000.0,
-               "chg": 3.2, "vol_x": 2.0, "budget": 625000, "ord_no": "0000711",
+               "qty": 50, "judge_px": 10420.0, "high": 10450.0, "prev_close": 10000.0,
+               "chg": 4.2, "vol_x": 2.0, "budget": 625000, "ord_no": "0000711",
                "day": YDAY.isoformat(), "mode": "paper"}
         act0 = trader._cb_register(at(15, 31, YDAY), row, 10340.0, 50, "0000711", "paper")
         assert act0
@@ -649,7 +692,7 @@ def test_live_csv_records_closing_bet_full_row():
         r = rows[0]
         assert r["전략구분(3번/종가)"] == "종가"
         assert r["비중(50%/100%)"] == "50%"                    # 빈 칸 50% 워밍업
-        assert float(r["판정가(종가는 15:19가)"]) == 10320
+        assert float(r["판정가(종가는 15:19가)"]) == 10420
         assert float(r["실제매수가"]) == 10340
         assert float(r["통합거래량배수"]) == 2.0
         assert float(r["D-1코스닥MA5이격도"]) == 2.27
@@ -727,8 +770,8 @@ def test_shadow_records_2nd_rank_when_one_slot():
     try:
         trader._ws_feed_obj = FakeFeed(_cand_books())
         set_pool("000001", "000002", "000003")
-        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code, 1),
-                               daily_fn=lambda code: ka_daily(qty=1000.0))
+        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code),
+                               daily_fn=lambda code: ka_daily())
         trader.set_enabled(True)
         trader._state()["positions"] = [
             {"code": "000010", "name": "3번A", "qty": 1, "entry_price": 100, "v3": True}]
@@ -750,8 +793,8 @@ def test_shadow_records_when_no_slot_at_all():
     try:
         trader._ws_feed_obj = FakeFeed(_cand_books())
         set_pool("000001", "000002", "000003")
-        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code, 1),
-                               daily_fn=lambda code: ka_daily(qty=1000.0))
+        trader.set_cb_fetchers(min_fn=lambda code: ka_min(code),
+                               daily_fn=lambda code: ka_daily())
         trader.set_enabled(True)
         trader._state()["positions"] = [
             {"code": "000010", "name": "3번A", "qty": 1, "entry_price": 100, "v3": True},

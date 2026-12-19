@@ -1876,11 +1876,11 @@
         <!-- 🌙 종가베팅 (2026-12-18 확정 `B`) — 3번 전략 2슬롯의 **빈 칸**에만 얹는 두 번째 다리 -->
         <label class="tgrow" id="tCblabel"><input type="checkbox" id="tCb">
           <span>🌙 <b>종가베팅</b> — 15:20 에 <b>빈 칸</b>이 있으면 그 자리에만 삽니다.
-            <span class="domhint">15:19 판정(등락 +3~+9% · 고가 98%↑ · 거래량 1.16배 · 과열 제외 · 코스닥 5일선 위)
+            <span class="domhint">15:19 판정(등락 +4~+12% · 고가 98%↑ · 거래대금 1.0배 · 과열 제외 · 코스닥 5일선 위)
               → 15:30 종가 매수 → <b>익일 08:30 장전 동시호가 매도</b> → 09:00 시가 청산 · 기본 <b>OFF</b></span></span></label>
         <div class="tchips" id="tcbchips">
-          <button type="button" data-cbpct="0.5">빈 칸 50%<span>워밍업(추천 · 1년 +236%)</span></button>
-          <button type="button" data-cbpct="1">빈 칸 100%<span>전액(1년 +258%)</span></button>
+          <button type="button" data-cbpct="0.5">빈 칸 50%<span>워밍업(추천)</span></button>
+          <button type="button" data-cbpct="1">빈 칸 100%<span>전액(1년 +281%)</span></button>
         </div>
         <div class="thint" id="tcbhint">빈 칸 금액 = <b id="tcbbudget">—</b> — 슬롯(계좌÷2) × 비중이에요.
           종가베팅은 <b>3번 전략이 안 쓰는 자리</b>만 쓰고, 산 다음 날 <b>09:00 시가</b>에 무조건 팔아요(밤새 넘기지 않음).</div>
@@ -6597,9 +6597,9 @@
         var cls = p.ret_pct > 0 ? "up" : (p.ret_pct < 0 ? "down" : "");
         var roll = "";
         if (p.cb){
-          /* 🌙 종가베팅 — 15:19 판정가·거래량 배수를 남기고 익일 청산 규칙을 그대로 적는다 */
+          /* 🌙 종가베팅 — 15:19 판정가·거래대금 배수를 남기고 익일 청산 규칙을 그대로 적는다 */
           var jp = (p.cb_judge_px == null ? "" : " · 판정 " + num(p.cb_judge_px) + "원");
-          var vx = (p.cb_vol_x == null ? "" : " · 거래량 " + Number(p.cb_vol_x).toFixed(2) + "배");
+          var vx = (p.cb_vol_x == null ? "" : " · 거래대금 " + Number(p.cb_vol_x).toFixed(2) + "배");
           roll = '<small class="roll t3">🌙 15:19 판정' + jp + vx +
                  ' · 익일 08:30 장전 매도 → 09:00 시가 청산</small>';
         } else if (p.v3 || v3Mode()){

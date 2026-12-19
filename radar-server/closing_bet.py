@@ -1,28 +1,30 @@
 """🌙 종가베팅 — 15:20 판정 → 15:30 장 마감 동시호가 매수 → 익일 09:00 시가 청산.
 
-김규봉님 확정(2026-12-18) **`B` = 신규 3번 전략 + 종가베팅** 의 두 번째 다리.
+김규봉님 확정(2026-12-19) **Z-종가** — 거래대금 배수 `1.0배` 단독 · 등락 `+4~+12%`.
 검증 원본
 
-  · `work/po_sim/report_1y_strategy3_plus_closing_ma5.md` — 3번 위 빈 칸에 얹어 1년 `+257.96%`
-  · `work/po_sim/report_1y_cb_vol_unify.md` — 거래량 분자·분모를 **통합(`_AL`)으로 통일 1.16배**
-    (기준선 혼합 1.5배 대비 `-3.68%p`, 원화 최대손실 `307,013원`)
+  · `work/po_sim2s/audit_kk_cb_bal1_report.md` — 본체(3번 전략) 고정 · 종가베팅만 교체
+    (거래대금 1.0배 · 거래량 배수 없음 · 공휴일 전일 차단 OFF) → 1년 `+280.69%` (종가 비중 1.0)
+  · 이전 `B`(2026-12-18) — 통합 거래량 1.16배 · 등락 `+3~+9%` (`report_1y_cb_vol_unify.md`)
 
-## 규칙 (브리프 그대로)
+## 규칙
 
 | 단계 | 시각(KST) | 내용 |
 |---|---|---|
 | 레짐 | 장전/캐시 | **D-1 코스닥 종가 ≥ 5일선** 일 때만 (당일 장중 값 안 씀) |
-| 판정 | **15:19** | 등락 `+3.0~+9.0%` · 종가 ≥ 당일(09:00~15:19) 고가 × `0.98` · 과열 제외 |
-| 거래량 | 15:19 | `09:00~15:19` 통합(`_AL`) 누적 ÷ `D-1` 까지 20거래일 통합 일봉 평균 ≥ **`1.16`** |
+| 판정 | **15:19** | 등락 `+4.0~+12.0%` · 종가 ≥ 당일(09:00~15:19) 고가 × `0.98` · 과열 제외 |
+| 거래대금 | 15:19 | `09:00~15:19` 통합(`_AL`) 분봉 누적 거래대금 `Σ abs(종가)×거래량` ÷ `D-1` 까지 20거래일 통합 일봉 평균 `abs(종가)×거래량` ≥ **`1.0`** |
 | 매수 | 15:20~15:29 | 빈 슬롯 수만큼, **당일 상승률 낮은 순** · 금액 = 슬롯 × `cb_slot_pct`(0.5/1.0) |
 | 확정 | 15:31 | 미체결·거부는 `kt10003` 취소 + 슬롯 원복 |
 | 매도 | 익일 08:30~08:55 | KRX **장전 동시호가**(`trde_tp="3"` 시장가)로 09:00 시가 전액 청산 |
 | 확인 | 익일 09:00:10~09:01 | `kt00007` 로 체결 확인 · 미체결 잔량은 취소 후 **즉시 시장가 폴백** |
 
+**거래량 배수 조건은 없다**(기존 1.16배 거래량 배수 필터 제거 — 거래대금 배수 1.0배 단독).
 **프리장(08:00~08:59)과 15:20~15:30 종가 동시호가 봉은 판정에서 뺀다.**
 `ws_feed` 의 FID 13(누적거래량)은 프리마켓 틱에서도 쌓이므로(같은 감시 종목이 08:05 부터
-프리장 체결을 받는다) 그대로 쓰면 백테스트와 어긋난다 → 분자는 **`ka10080 {code}_AL`
+프리장 체결을 받는다) 그대로 쓰면 백테스트와 어긋난다 → 거래대금 분자도 **`ka10080 {code}_AL`
 분봉의 09:00~15:19 합**으로 맞춘다. 분모도 같은 기준(`ka10081 {code}_AL` 일봉)이다.
+(분모 산식 `abs(종가 cur_prc) × 거래량 trde_qty` 는 `audit_kk_cb_bal1.py` 의 일거래대금과 같다.)
 
 이 파일은 **판단만** 한다(네트워크·파일·상태 없음). 주문·장부는 `trader.py` 가 한다.
 """
@@ -45,11 +47,11 @@ OPEN_FROM = dt.time(9, 0, 10)            # 익일 09:00 시가 체결 확인
 OPEN_TO = dt.time(9, 1, 30)
 
 # =============================================================== 조건
-CHG_MIN = 3.0                            # 당일 등락 하한 %
-CHG_MAX = 9.0                            # 당일 등락 상한 %
+CHG_MIN = 4.0                            # 당일 등락 하한 %
+CHG_MAX = 12.0                           # 당일 등락 상한 %
 HIGH_RATIO = 0.98                        # 15:19 종가 ≥ 당일 고가 × 0.98
-VOL_MULT = 1.16                          # 통합/통합 1.16배
-VOL_DAYS = 20                            # 분모: D-1 까지 20거래일 평균
+TURNOVER_MULT = 1.0                      # 거래대금 배수 — 당일 누적 ÷ 20일 평균 ≥ 1.0 (단독)
+TURNOVER_DAYS = 20                       # 분모: D-1 까지 20거래일 평균 일거래대금
 HOT5_PCT = 20.0                          # 과열 — 최근 5일 +20%↑ 제외
 HOT20_PCT = 35.0                         # 과열 — 최근 20일 +35%↑ 제외
 
@@ -159,7 +161,7 @@ def chg_pct(price, prev_close):
 
 
 def chg_ok(chg):
-    """당일 등락 `+3.0~+9.0%`."""
+    """당일 등락 `+4.0~+12.0%`."""
     return chg is not None and CHG_MIN <= float(chg) <= CHG_MAX
 
 
@@ -205,27 +207,39 @@ def hot_excluded(closes, hot5=HOT5_PCT, hot20=HOT20_PCT):
     return bool(r5 >= float(hot5) or r20 >= float(hot20))
 
 
-# =============================================================== 거래량 1.16배
+# =============================================================== 거래대금 1.0배
 def _qty(v):
+    """키움 숫자 문자열(부호·쉼표) → abs(float). 없으면 None."""
     try:
         return abs(float(str(v).replace(",", "").strip()))
     except (TypeError, ValueError):
         return None
 
 
-def vol_numerator(rows):
-    """분자 — `09:00~15:19` 정규장 누적 거래량(**프리장·15:20 동시호가 제외**).
+def turnover_numerator(rows):
+    """분자 — `09:00~15:19` 정규장 누적 **거래대금**(원) = `Σ abs(종가) × 거래량`.
 
-    `rows` 는 `ka10080 {code}_AL` 분봉(1분). 통합(KRX+NXT) 분봉이라 분모와 기준이 같다.
+    `rows` 는 `ka10080 {code}_AL` 분봉(1분) 중 `regular_rows` 로 프리장·15:20 동시호가를
+    뺀 것. 통합(KRX+NXT) 분봉이라 분모와 기준이 같다.
     """
-    return float(sum(_qty(r.get("v")) or 0.0 for r in (rows or [])))
+    total = 0.0
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        c = _qty(r.get("c"))
+        v = _qty(r.get("v"))
+        if c is None or v is None:
+            continue
+        total += c * v
+    return float(total)
 
 
-def daily_qtys(rows, day=None):
-    """일봉 rows(`ka10081`) → `[(날짜, 거래량)]` — **당일 행은 뺀다**.
+def daily_turnovers(rows, day=None):
+    """일봉 rows(`ka10081`) → `[(날짜, 일거래대금)]` — **당일 행은 뺀다**.
 
+    일거래대금(원) = `abs(종가 cur_prc) × 거래량 trde_qty`.
     키움 일봉은 장중에 조회하면 첫 행이 오늘(부분) 봉이다. 그 행을 넣으면 분모가
-    오늘 거래량에 끌려가 배수가 왜곡된다 → `dt < 오늘` 로 자른다.
+    오늘 거래대금에 끌려가 배수가 왜곡된다 → `dt < 오늘` 로 자른다.
     """
     d = _as_date(day)
     out = []
@@ -239,25 +253,26 @@ def daily_qtys(rows, day=None):
             rd = dt.date(int(ds[0:4]), int(ds[4:6]), int(ds[6:8]))
         except ValueError:
             continue
+        c = _qty(r.get("cur_prc"))
         q = _qty(r.get("trde_qty"))
-        if q is None:
+        if c is None or q is None:
             continue
         if d is not None and rd >= d:
             continue
-        out.append((rd, q))
+        out.append((rd, c * q))
     out.sort(key=lambda x: x[0])
     return out
 
 
-def vol_denominator(qtys, days=VOL_DAYS):
-    """분모 — `D-1` 까지 `days` 거래일 일봉 거래량 평균."""
-    vals = [q for _d, q in (qtys or [])][-int(days):]
+def turnover_denominator(daily, days=TURNOVER_DAYS):
+    """분모 — `D-1` 까지 `days` 거래일 일봉 거래대금 평균(원)."""
+    vals = [t for _d, t in (daily or [])][-int(days):]
     if len(vals) < int(days):
         return None                        # 20거래일이 안 모이면 판정하지 않는다
     return float(sum(vals)) / float(len(vals))
 
 
-def vol_ratio(num, den):
+def turnover_ratio(num, den):
     """분자 ÷ 분모 — 값이 없으면 None."""
     try:
         n, d = float(num), float(den)
@@ -268,18 +283,18 @@ def vol_ratio(num, den):
     return n / d
 
 
-def vol_ok(num, den, mult=VOL_MULT):
-    """거래량 조건 — `분자 ÷ 분모 ≥ mult`(기본 1.16)."""
-    r = vol_ratio(num, den)
+def turnover_ok(num, den, mult=TURNOVER_MULT):
+    """거래대금 조건 — `분자 ÷ 분모 ≥ mult`(기본 1.0배) **단독**(거래량 배수 없음)."""
+    r = turnover_ratio(num, den)
     return bool(r is not None and r >= float(mult))
 
 
-def vol_text(num, den, mult=VOL_MULT):
-    """로그용 문구 — `1.16배(통합/통합) 1.83배 ✅` 처럼 실제 배수까지 남긴다."""
-    r = vol_ratio(num, den)
+def turnover_text(num, den, mult=TURNOVER_MULT):
+    """로그용 문구 — `거래대금 1배(통합/통합) · 1.83배` 처럼 실제 배수까지 남긴다."""
+    r = turnover_ratio(num, den)
     if r is None:
-        return f"거래량 {mult:g}배(통합/통합) · 계산 불가"
-    return f"거래량 {mult:g}배(통합/통합) · {r:.2f}배"
+        return f"거래대금 {mult:g}배(통합/통합) · 계산 불가"
+    return f"거래대금 {mult:g}배(통합/통합) · {r:.2f}배"
 
 
 # =============================================================== 선택·금액

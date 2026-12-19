@@ -32,6 +32,8 @@ import server   # noqa: E402
 
 CODE = "247540"
 NAME = "에코프로비엠"
+# 📅 오늘 기준 2일 전 — `trades_for` 는 최근 7일(TRADE_DAYS)만 본다. 날짜를 박아 두면 날이 지나며 깨진다.
+DAY = (trader._now() - dt.timedelta(days=2)).strftime("%Y-%m-%d")
 
 
 def fresh():
@@ -41,12 +43,12 @@ def fresh():
     return d
 
 
-def log_buy(code=CODE, day="2026-12-11", t="09:12:33", price=12340, qty=10, tfs="10_5,5_3"):
+def log_buy(code=CODE, day=DAY, t="09:12:33", price=12340, qty=10, tfs="10_5,5_3"):
     return {"t": t, "day": day, "side": "buy", "mode": "paper", "code": code, "name": NAME,
             "qty": qty, "price": price, "tfs": tfs, "why": "⚡ 초단타 안전픽"}
 
 
-def log_sell(code=CODE, day="2026-12-11", t="13:05:10", price=11800, entry=12340,
+def log_sell(code=CODE, day=DAY, t="13:05:10", price=11800, entry=12340,
              ret=-4.38, qty=10):
     return {"t": t, "day": day, "side": "sell", "mode": "paper", "code": code, "name": NAME,
             "qty": qty, "price": price, "entry": entry, "ret": ret, "pnl": -5400,
@@ -60,9 +62,9 @@ def test_buy_sell_pair():
     tr = trader.trades_for(CODE)
     assert len(tr) == 1, tr
     t = tr[0]
-    assert t["buy_ts"] == "2026-12-11T09:12:33"
+    assert t["buy_ts"] == DAY + "T09:12:33"
     assert t["buy_price"] == 12340
-    assert t["sell_ts"] == "2026-12-11T13:05:10"
+    assert t["sell_ts"] == DAY + "T13:05:10"
     assert t["sell_price"] == 11800
     assert t["ret"] == -4.38
     assert t["tfs"] == "10_5,5_3", "매수 당시 짝 분봉(2단 기본값)이 그대로 와야 한다"
@@ -92,12 +94,12 @@ def test_open_position_uses_entry_at():
     st = trader._state()
     st["log"] = []
     st["positions"] = [{"code": CODE, "name": NAME, "market": "KOSDAQ", "qty": 10,
-                        "entry_price": 12000, "entry_at": "2026-12-11T10:03:05",
-                        "entry_day": "2026-12-11", "mode": "paper", "tfs": "10_5",
+                        "entry_price": 12000, "entry_at": DAY + "T10:03:05",
+                        "entry_day": DAY, "mode": "paper", "tfs": "10_5",
                         "price": 12100}]
     tr = trader.trades_for(CODE)
     assert len(tr) == 1, tr
-    assert tr[0]["buy_ts"] == "2026-12-11T10:03:05"
+    assert tr[0]["buy_ts"] == DAY + "T10:03:05"
     assert tr[0]["buy_price"] == 12000
     assert tr[0]["sell_ts"] is None, "아직 청산 전이면 ▼ 청산은 없다"
     assert tr[0]["tfs"] == "10_5"
@@ -122,7 +124,7 @@ def test_other_code_and_old_records_ignored():
     ]
     tr = trader.trades_for(CODE)
     assert len(tr) == 1, tr
-    assert tr[0]["buy_ts"].startswith("2026-12-11")
+    assert tr[0]["buy_ts"].startswith(DAY)
     assert trader.trades_for("005930") and trader.trades_for("005930")[0]["buy_ts"][-8:] == "09:01:00"
     assert trader.trades_for("") == []
     print("  ✓ 다른 종목·40일 전 기록은 차트에 안 섞인다")
@@ -133,7 +135,7 @@ def test_api_chart_carries_trades():
     st = trader._state()
     st["log"] = [log_buy(), log_sell()]
 
-    end = dt.datetime(2026, 12, 11, 15, 30, tzinfo=engine.KST)
+    end = dt.datetime.fromisoformat(DAY).replace(hour=15, minute=30, tzinfo=engine.KST)
     bars = []
     for i in range(240):
         t = end - dt.timedelta(minutes=5 * (239 - i))
@@ -151,7 +153,7 @@ def test_api_chart_carries_trades():
         assert j["ok"] is True
         assert isinstance(j.get("trades"), list) and len(j["trades"]) == 1, j.get("trades")
         t = j["trades"][0]
-        assert t["buy_ts"] == "2026-12-11T09:12:33" and t["sell_price"] == 11800
+        assert t["buy_ts"] == DAY + "T09:12:33" and t["sell_price"] == 11800
         # 기록이 없는 종목은 빈 배열
         r2 = server.app.test_client().get("/api/chart?code=005930&tf=5&limit=60")
         assert r2.get_json().get("trades") == []

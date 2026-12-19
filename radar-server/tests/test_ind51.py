@@ -292,6 +292,8 @@ def test_journal_records_score():
     """복기 장부 — entry.score51·filters.score51 · 상세 카드 문구."""
     ttr.fresh(order_krw_5_3=400000, max_positions=5, paper_cash=2500000,
               score51_on=True, score51_max=22)
+    # 앞 테스트가 server import 로 고정해 둔 복기 경로를 이 테스트의 DATA_DIR 로 되돌린다(테스트 간 오염 방지)
+    journal.set_data_dir(os.environ["DATA_DIR"])
     trader._state()["paper_cash"] = 2500000.0
     trader._save()
     cool = bars5(220, drift=-10.0)

@@ -849,7 +849,7 @@ def test_ui_wiring_for_ro_viewer():
         assert f'"{bid}"' in seg, bid
 
     sw = open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8").read()
-    assert "radar-shell-v47" in sw and "읽기 전용 뷰어" in sw
+    assert "radar-shell-v48" in sw and "읽기 전용 뷰어" in sw
     print("  ✓ UI 배선 — 잠금 화면 읽기 전용 키 입력 · 배너·조작 비활성 · sw v47")
 
 

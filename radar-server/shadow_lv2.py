@@ -12,8 +12,8 @@
   · 엔진 3종 (1년 검증과 같은 규칙)
       - **3번**: 실서버 3번 전략 신호(짝선 C12+ · S1 · 감사 3종) · +7% 익절(Top3 해제) · -6% 손절 ·
         15:25 +2.0% 종가 익절 · 익일 09:00 시가 청산
-      - **종가**: 15:19 판정(등락 +3~+9% · 고가 98%↑ · 통합 1.16배 · 과열 제외 · 코스닥 5일선 위)
-        15:30 종가 가정 진입 → 익일 09:00 시가 청산
+      - **종가**: 15:19 판정(등락 +4~+12% · 고가 98%↑ · 통합 거래대금 1.0배 단독 · 과열 제외 · 코스닥 5일선 위)
+        15:30 종가 가정 진입 → 익일 09:00 시가 청산  (2026-12-19 `Z-종가` — 실전 종가베팅과 같은 기준)
       - **A2**: 돌파 2호기(추격 `chase` 60분 N11/22/33) — 정시(10:00~15:00) 60분봉 교차 +
         당일 등락 +1~+20% 미만 → 익일 09:00 시가 청산
   · 비용: 기본 왕복 **0.21%**(매수·매도 수수료 각 0.015% + 매도 세금 0.18%) ·
@@ -1083,12 +1083,12 @@ def _live_cb_candidates(trader, now, engine="c"):
                           "note": "15:19 종가베팅 판정"})
     pass_rows.sort(key=lambda c: (c["chg"], c["code"]))
     out = []
-    for c in pass_rows[:12]:               # 거래량(2 TR × 종목) 확인 상한
+    for c in pass_rows[:12]:               # 거래대금(2 TR × 종목) 확인 상한
         try:
             num, den, _ratio = trader._cb_vol(c["code"], now)
         except Exception:                  # noqa: BLE001
             continue
-        if closing_bet.vol_ok(num, den):
+        if closing_bet.turnover_ok(num, den):
             out.append(c)
     return out
 
