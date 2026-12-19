@@ -325,6 +325,15 @@ def test_trader_archive_scheduler_runs_in_thread():
     print("  ✓ 스케줄러가 별도 데몬 스레드로 1회 실행 · 같은 날 재실행 없음 · 키 없으면 안 돎")
 
 
+# ------------------------------------------------------------------ 7) 배포 목록(install.sh)
+def test_install_sh_includes_minute_archive():
+    """install.sh 가 `minute_archive.py` 를 받아야 실서버에서 아카이브가 돈다."""
+    with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as f:
+        line = [ln for ln in f.read().splitlines() if ln.startswith("FILES=")][0]
+    assert "minute_archive.py" in line.split(), line
+    print("  ✓ install.sh FILES 에 minute_archive.py 포함")
+
+
 # ------------------------------------------------------------------ 6) monitor.py system 필드
 def test_monitor_system_field():
     d = _fresh_data()
