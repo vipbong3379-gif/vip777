@@ -49,6 +49,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
 # 🔎 읽기 전용 감시 API — 세션 쿠키 대신 **전용 토큰**으로만 열린다(항상 토큰 필요)
 MONITOR_PATH = "/api/monitor"
+# 🔐 읽기 전용 공유 키 관리 API — 앱 로그인 세션(radar_sid) 안에서만(읽기 전용 키로는 못 들어온다)
+RO_ADMIN_PATHS = ("/api/ro_keys", "/api/ro_keys/revoke", "/api/ro_access_log")
 
 app = Flask(__name__, static_folder=None)
 
@@ -2401,6 +2403,17 @@ def api_closing_shadow_csv():
         return jsonify(ok=False, error=str(e)[:200]), 500
 
 
+@app.get("/api/closing_shadow_log.csv")
+def api_closing_shadow_log_csv():
+    """🌙 종가베팅 그림자 로그 CSV — 읽기 전용 공유 키 허용 경로(파일 이름과 주소를 맞춘다)."""
+    try:
+        return _csv_response(live_log.csv_text(live_log.SHADOW_NAME),
+                             "closing_shadow_log.csv")
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("closing_shadow_log csv 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
 # ------------------------------------------------------- 🧪 엔진 C · D (가상투자) — Lv.2 그림자
 @app.get("/api/shadow_lv2_log.csv")
 def api_shadow_lv2_log_csv():
@@ -2558,6 +2571,59 @@ def api_trader_monitor_token():
     return jsonify(ok=True, token=tok, header="X-Monitor-Key",
                    path=monitor.token_path(), endpoint="/api/monitor",
                    example='curl -s -H "X-Monitor-Key: <토큰>" http://<서버IP>/api/monitor')
+
+
+# ================================================================= 🔐 읽기 전용 공유 키 관리
+#  · 앱 로그인 세션(radar_sid) 안에서만 — 읽기 전용 키(rk_…)로는 게이트가 401.
+#  · 원문 키는 발급 응답에서만 1회. 저장소(data/ro_keys.json, 0600)에는 솔트+해시만.
+@app.get("/api/ro_keys")
+def api_ro_keys_list():
+    """등록된 읽기 전용 키 목록 — 해시·솔트·원문 제외."""
+    try:
+        return jsonify(ok=True, keys=monitor.list_ro_keys(),
+                       allowed=list(monitor.RO_ALLOWED_GET), header=monitor.RO_HEADER)
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("ro_keys 목록 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+
+
+@app.post("/api/ro_keys")
+def api_ro_keys_issue():
+    """새 읽기 전용 키 발급 `{"label": "꼼꼼이"}` → 원문(rk_…)은 이 응답에서 1회만."""
+    body = request.get_json(silent=True) or {}
+    label = body.get("label") if isinstance(body, dict) else ""
+    try:
+        out = monitor.issue_ro_key(label)
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("ro key 발급 실패: %s", e)
+        return jsonify(ok=False, error=f"읽기 전용 키를 발급하지 못했어요: {str(e)[:120]}"), 500
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/ro_keys/revoke")
+def api_ro_keys_revoke():
+    """키 하나만 폐기 `{"id": "k_…"}` → 다음 요청부터 즉시 401."""
+    body = request.get_json(silent=True) or {}
+    kid = str((body or {}).get("id") or "").strip() if isinstance(body, dict) else ""
+    if not kid:
+        return jsonify(ok=False, code="bad_request", error="폐기할 키 id를 넣어 주세요"), 400
+    k = monitor.revoke_ro_key(kid)
+    if k is None:
+        return jsonify(ok=False, code="not_found", error="그런 읽기 전용 키가 없어요"), 404
+    return jsonify(ok=True, key=k)
+
+
+@app.get("/api/ro_access_log")
+def api_ro_access_log():
+    """최근 읽기 전용 키 접속 기록 — 최신순, 최대 100건(원문 키 없음)."""
+    try:
+        entries = monitor.read_ro_access_log(request.args.get("limit", monitor.RO_ACCESS_DEFAULT))
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("ro_access_log 실패: %s", e)
+        return jsonify(ok=False, error=str(e)[:200]), 500
+    return jsonify(ok=True, entries=entries, count=len(entries))
 
 
 @app.post("/api/trader/flatten")
@@ -2826,6 +2892,16 @@ def _ua():
     return request.headers.get("User-Agent") or ""
 
 
+def _client_ip():
+    """접속 기록용 IP — 로컬 프록시 뒤면 X-Forwarded-For 첫 값."""
+    ip = (request.remote_addr or "").strip()
+    if ip in ("127.0.0.1", "::1", "localhost", ""):
+        xff = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        if xff:
+            ip = xff
+    return ip[:64]
+
+
 def _sess():
     return auth.session_info(request.cookies.get(auth.SESSION_COOKIE))
 
@@ -2860,6 +2936,26 @@ def _need_session():
 @app.before_request
 def _auth_gate():
     p = request.path or "/"
+    # 🔐 읽기 전용 공유 키(rk_…)가 실린 요청 — 허용된 GET 3개 경로만 열고, 나머지는 **무조건 401**.
+    #    (잠금 설정과 무관하게 항상 적용 · 세션 쿠키가 함께 있어도 이 키가 실리면 제한된다)
+    ro_raw = monitor.ro_given(request.headers)
+    if ro_raw:
+        rec = monitor.verify_ro_key(ro_raw)
+        ok = bool(rec and request.method == "GET" and p in monitor.RO_ALLOWED_GET)
+        key_id = str(rec.get("id") or "") if rec else ""
+        label = str(rec.get("label") or "") if rec else ""
+        if ok:
+            try:
+                monitor.touch_ro_key(key_id)
+            except Exception:  # noqa: BLE001
+                pass
+            monitor.log_ro_access(key_id=key_id, label=label, path=p,
+                                  method=request.method, status=200, ip=_client_ip())
+            return None
+        monitor.log_ro_access(key_id=key_id, label=label, path=p,
+                              method=request.method, status=401, ip=_client_ip())
+        return jsonify(ok=False, code="ro_key_limited",
+                       error="읽기 전용 키로는 허용된 조회 경로(GET)만 열 수 있어요"), 401
     # 🔎 감시 API 는 잠금 설정과 무관하게 **감시 토큰 하나로만** 통한다.
     #    (세션 쿠키로는 못 들어온다 — 토큰이 비었거나 틀리면 무조건 401)
     if p == MONITOR_PATH or p.startswith(MONITOR_PATH + "/"):
@@ -2867,6 +2963,13 @@ def _auth_gate():
             return None
         return jsonify(ok=False, code="unauthorized",
                        error="감시 토큰이 필요해요 (X-Monitor-Key)"), 401
+    # 🔐 읽기 전용 키 관리 API — 앱 로그인 세션(radar_sid)이 있어야만(잠금 설정과 무관하게 필수)
+    if p in RO_ADMIN_PATHS or p.startswith("/api/ro_keys/"):
+        if not _sess():
+            return jsonify(ok=False, code="unauthorized", needs_login=True,
+                           setup=not auth.password_set(),
+                           error="잠겨 있어요 — 비밀번호나 지문으로 열어 주세요"), 401
+        return None
     if not auth.enabled():
         return None
     if p.startswith("/api/auth/") or p in AUTH_OPEN_PATHS:

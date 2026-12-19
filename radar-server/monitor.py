@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import hmac
 import json
 import os
@@ -250,3 +252,278 @@ def payload():
         "recent_trades": [_trade_view(e) for e in reversed(trades[-RECENT_MAX:])],
         "scan_diag": scan_diag,
     }
+
+
+# =====================================================================
+# 🔐 읽기 전용 공유 키 (외부 공유용 — 예: 꼼꼼이)
+#
+#   · 키 원문은 발급 응답에서 **단 1회**만 — 저장소에는 솔트 + SHA-256 해시만.
+#   · 저장소 `data/ro_keys.json` (0600) · 접속 기록 `data/ro_access_log.jsonl`
+#   · 허용: `GET /api/monitor` · `GET /api/live_log.csv` · `GET /api/closing_shadow_log.csv` 뿐.
+#     그 밖의 모든 경로·메서드는 게이트(server._auth_gate)가 무조건 401.
+#   · 수행팀장 감시 토큰(monitor_token.txt)·입장 비밀번호(auth.json)·실전 PIN과 완전히 별개.
+# =====================================================================
+RO_KEYS_FILE = "ro_keys.json"
+RO_ACCESS_LOG_FILE = "ro_access_log.jsonl"
+RO_KEY_PREFIX = "rk_"
+RO_HEADER = "X-Read-Key"
+RO_ALLOWED_GET = ("/api/monitor", "/api/live_log.csv", "/api/closing_shadow_log.csv")
+RO_ACCESS_DEFAULT = 100
+RO_ACCESS_MAX = 100
+RO_LABEL_MAX = 40
+KST = dt.timezone(dt.timedelta(hours=9))
+
+_ro_lock = threading.RLock()
+_ro_dir_override = None
+
+
+def ro_set_data_dir(path):
+    """테스트·복구용 — 읽기 전용 키 저장소 폴더를 바꾼다(없으면 DATA_DIR)."""
+    global _ro_dir_override
+    with _ro_lock:
+        _ro_dir_override = os.path.abspath(str(path)) if path else None
+
+
+def ro_data_dir():
+    return _ro_dir_override or _data_dir()
+
+
+def ro_keys_path():
+    return os.path.join(ro_data_dir(), RO_KEYS_FILE)
+
+
+def ro_access_log_path():
+    return os.path.join(ro_data_dir(), RO_ACCESS_LOG_FILE)
+
+
+def _ro_now():
+    """KST ISO 시각 — 예: 2026-12-19T12:34:56+09:00."""
+    return dt.datetime.now(KST).isoformat(timespec="seconds")
+
+
+def _ro_blank():
+    return {"version": 1, "keys": []}
+
+
+def _ro_load():
+    """저장소 읽기 — 없거나 깨졌으면 빈 목록(모든 키가 막히는 안전한 쪽)."""
+    doc = _ro_blank()
+    try:
+        with open(ro_keys_path(), encoding="utf-8") as f:
+            saved = json.load(f) or {}
+        keys = saved.get("keys") if isinstance(saved, dict) else None
+        if isinstance(keys, list):
+            doc["keys"] = [k for k in keys if isinstance(k, dict)]
+    except FileNotFoundError:
+        pass
+    except Exception:  # noqa: BLE001
+        pass
+    return doc
+
+
+def _ro_save(doc):
+    p = ro_keys_path()
+    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+    tmp = p + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, p)
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+    return p
+
+
+def _ro_hash(raw, salt):
+    return hashlib.sha256((str(salt) + "|" + str(raw)).encode("utf-8")).hexdigest()
+
+
+def _ro_public(k):
+    """목록 응답용 — 해시·솔트·원문은 절대 넣지 않는다."""
+    return {
+        "id": str(k.get("id") or ""),
+        "label": str(k.get("label") or ""),
+        "created_at": str(k.get("created_at") or ""),
+        "revoked_at": k.get("revoked_at") or None,
+        "last_used_at": k.get("last_used_at") or None,
+        "revoked": bool(k.get("revoked_at")),
+    }
+
+
+def issue_ro_key(label=""):
+    """새 읽기 전용 키 발급 — 원문(`rk_…`)은 이 응답에서 단 1회만 돌려준다."""
+    lab = " ".join(str(label or "").split())[:RO_LABEL_MAX] or "읽기전용"
+    raw = RO_KEY_PREFIX + secrets.token_urlsafe(24)
+    salt = secrets.token_hex(16)
+    created = _ro_now()
+    with _ro_lock:
+        doc = _ro_load()
+        kid = "k_" + secrets.token_hex(4)
+        while any(str(k.get("id") or "") == kid for k in doc["keys"]):
+            kid = "k_" + secrets.token_hex(4)
+        doc["keys"].append({
+            "id": kid,
+            "label": lab,
+            "salt": salt,
+            "hash": _ro_hash(raw, salt),
+            "created_at": created,
+            "revoked_at": None,
+            "last_used_at": None,
+        })
+        _ro_save(doc)
+    return {
+        "ok": True,
+        "id": kid,
+        "label": lab,
+        "key": raw,
+        "created_at": created,
+        "header": RO_HEADER,
+        "bearer": True,
+        "endpoints": list(RO_ALLOWED_GET),
+        "note": "키 원문은 지금 한 번만 보여요 — 안전한 곳에 보관하세요.",
+    }
+
+
+def list_ro_keys():
+    """등록된 읽기 전용 키 목록 — 해시·솔트·원문 제외."""
+    with _ro_lock:
+        return [_ro_public(k) for k in _ro_load()["keys"]]
+
+
+def revoke_ro_key(key_id):
+    """키 하나만 폐기 — 다음 요청부터 즉시 401. 없으면 None."""
+    kid = str(key_id or "").strip()
+    if not kid:
+        return None
+    with _ro_lock:
+        doc = _ro_load()
+        for k in doc["keys"]:
+            if str(k.get("id") or "") == kid:
+                if not k.get("revoked_at"):
+                    k["revoked_at"] = _ro_now()
+                    _ro_save(doc)
+                return _ro_public(k)
+    return None
+
+
+def _ro_match(raw):
+    """원문에 맞는 키 기록(폐기된 키 포함) 또는 None — 상수시간 비교."""
+    if not raw:
+        return None
+    with _ro_lock:
+        doc = _ro_load()
+        for k in doc["keys"]:
+            salt = str(k.get("salt") or "")
+            want = str(k.get("hash") or "")
+            if not salt or not want:
+                continue
+            try:
+                if hmac.compare_digest(_ro_hash(raw, salt), want):
+                    return dict(k)
+            except Exception:  # noqa: BLE001
+                continue
+    return None
+
+
+def verify_ro_key(raw):
+    """유효한(폐기 안 된) 읽기 전용 키면 그 기록, 아니면 None."""
+    k = _ro_match(raw)
+    if not k or k.get("revoked_at"):
+        return None
+    return k
+
+
+def ro_given(headers):
+    """요청 헤더에 실린 읽기 전용 키 원문 — 없으면 빈 문자열.
+
+    `X-Read-Key` → `Authorization: Bearer rk_…` → `X-Monitor-Key: rk_…` 순.
+    감시 토큰(`monitor_token.txt`)은 `rk_` 로 시작하지 않고 저장소에도 없으므로 여기 걸리지 않는다.
+    """
+    try:
+        xr = str(headers.get(RO_HEADER) or "").strip()
+    except Exception:  # noqa: BLE001
+        xr = ""
+    if xr:
+        return xr
+    try:
+        authz = str(headers.get("Authorization") or "").strip()
+    except Exception:  # noqa: BLE001
+        authz = ""
+    if authz.lower().startswith("bearer "):
+        v = authz[7:].strip()
+        if v.startswith(RO_KEY_PREFIX) or (v and _ro_match(v) is not None):
+            return v
+    try:
+        xm = str(headers.get("X-Monitor-Key") or "").strip()
+    except Exception:  # noqa: BLE001
+        xm = ""
+    if xm and (xm.startswith(RO_KEY_PREFIX) or _ro_match(xm) is not None):
+        return xm
+    return ""
+
+
+def touch_ro_key(key_id):
+    """마지막 사용 시각 기록."""
+    with _ro_lock:
+        doc = _ro_load()
+        for k in doc["keys"]:
+            if str(k.get("id") or "") == str(key_id or ""):
+                k["last_used_at"] = _ro_now()
+                _ro_save(doc)
+                return True
+    return False
+
+
+def log_ro_access(key_id="", label="", path="", method="", status=0, ip=""):
+    """읽기 전용 키 접속 기록 한 줄 — 원문 키는 절대 남기지 않는다(인자로도 받지 않는다)."""
+    rec = {
+        "ts": _ro_now(),
+        "key_id": str(key_id or ""),
+        "label": str(label or ""),
+        "method": str(method or ""),
+        "path": str(path or ""),
+        "status": int(status or 0),
+        "ip": str(ip or ""),
+    }
+    try:
+        p = ro_access_log_path()
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+    return rec
+
+
+def read_ro_access_log(limit=RO_ACCESS_DEFAULT):
+    """최근 접속 기록 — 최신이 앞(최대 RO_ACCESS_MAX 건)."""
+    try:
+        n = int(limit)
+    except (TypeError, ValueError):
+        n = RO_ACCESS_DEFAULT
+    n = max(1, min(n, RO_ACCESS_MAX))
+    out = []
+    try:
+        with open(ro_access_log_path(), encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:  # noqa: BLE001
+                    continue
+                if isinstance(rec, dict):
+                    out.append(rec)
+    except FileNotFoundError:
+        return []
+    except Exception:  # noqa: BLE001
+        return []
+    return list(reversed(out[-n:]))

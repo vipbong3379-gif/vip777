@@ -559,7 +559,7 @@ def test_ui_wiring():
     # 실전 B 보유 현황 카드와 분리돼 있다
     assert html.index('id="tposcard"') < seg_i
     sw = open(os.path.join(ROOT, "static", "sw.js"), encoding="utf-8").read()
-    assert 'radar-shell-v45' in sw and "엔진 D" in sw
+    assert 'radar-shell-v46' in sw and "엔진 D" in sw
     print("  ✓ UI 배선 — 🧪 가상투자 추적 (엔진 C·D) 선택 탭 · CSV 2종 · sw v45")
 
 

@@ -114,9 +114,9 @@ with open(conf_path, "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, indent=2)
 os.chmod(conf_path, 0o600)
 
-print("  app_key    :", ("있음 (" + out["app_key"][:6] + "…)") if out["app_key"] else "없음")
-print("  secret_key :", ("있음 (" + out["secret_key"][:4] + "…)") if out["secret_key"] else "없음")
-print("  relay token:", ("있음 (" + out["token"][:4] + "…)") if out["token"] else "없음")
+print("  app_key    :", "있음 (마스킹)" if out["app_key"] else "없음")
+print("  secret_key :", "있음 (마스킹)" if out["secret_key"] else "없음")
+print("  relay token:", "있음 (마스킹)" if out["token"] else "없음")
 if not (out["app_key"] and out["secret_key"]):
     print("  ! 키움 키를 찾지 못했습니다. 나중에", conf_path, "에 app_key/secret_key 를 넣고")
     print("    sudo systemctl restart radar 를 실행해 주세요.")
