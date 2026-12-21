@@ -334,10 +334,10 @@ test('단일 HTML: three.js 인라인 · 외부 스크립트 없음 · 2D 폴백
   assert.ok(html.includes('🖼 2D') || html.includes('2D 폴백'), '2D 배지');
 });
 
-test('4모드(v22 상위 3룰 1:1 공명·공명 백테스트)·45번호판·고정수/제외수·발급내역·면책 문구가 화면에 있다', () => {
-  assert.equal(C.MODES.length, 4);
-  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'pair', 'backtest']);
-  for (const t of ['다중통계', '이변번호', '1:1 공명', '공명 백테스트']) {
+test('5모드(v24 1:1 공명·공명 백테스트·AI 위원회)·45번호판·고정수/제외수·발급내역·면책 문구가 화면에 있다', () => {
+  assert.equal(C.MODES.length, 5);
+  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'pair', 'backtest', 'committee']);
+  for (const t of ['다중통계', '이변번호', '1:1 공명', '공명 백테스트', 'AI 위원회']) {
     assert.ok(html.includes(t), '모드 ' + t);
   }
   assert.ok(html.includes('data-mode="multi"') === false);

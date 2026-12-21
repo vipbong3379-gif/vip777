@@ -37,21 +37,23 @@ const SAMPLE_PAIR = C.runPairRounds({ stats: STATS, seed: 'v22-sample' });
 
 /* ───────────── 1. 탭 구성 (4 + ⭐) ───────────── */
 
-test('v22 탭: 4개 엔진(다중통계·이변번호·1:1 공명·공명 백테스트) + ⭐ 내 관심표, 위원회·두꺼비·주파수 탭 없음', () => {
-  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'pair', 'backtest']);
-  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'pair', 'backtest', 'total']);
-  assert.equal(C.MODES.find((m) => m.id === 'committee'), undefined, 'AI 위원회 탭 제거 (1:1 공명 화면 안에 내장)');
+test('v24 탭: 5개 엔진(다중통계·이변번호·1:1 공명·공명 백테스트·AI 위원회) + ⭐ 내 관심표, 두꺼비·주파수 탭 없음', () => {
+  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'pair', 'backtest', 'committee']);
+  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'pair', 'backtest', 'committee', 'total']);
+  assert.ok(C.MODES.find((m) => m.id === 'committee'), 'v24 🏛️ AI 위원회 단독 탭');
+  assert.equal(C.MODES.find((m) => m.id === 'committee').emoji, '🏛️');
+  assert.equal(C.MODES.find((m) => m.id === 'committee').name, 'AI 위원회');
   assert.equal(C.MODES.find((m) => m.id === 'toad'), undefined, '황금두꺼비 탭 제거');
   assert.equal(C.MODES.find((m) => m.id === 'freq'), undefined, '주파수 탭 없음');
   assert.ok(C.MODES.find((m) => m.id === 'backtest').emoji === '📊');
   assert.ok(C.MODES.find((m) => m.id === 'backtest').name.includes('공명 백테스트'));
   assert.ok(C.MODE_LABEL.backtest.includes('공명 백테스트'));
   assert.equal(C.modeShort('backtest'), '백테');
-  /* v22 2×2 그리드 — 4열에 버튼 2열씩, 마지막 ⭐ 전체 폭. v21 5개용 가운데 정렬 규칙은 사라졌다 */
-  assert.ok(css.includes('grid-template-columns: repeat(4, 1fr)'));
+  /* v24 2열 × 3행 그리드 — 5모드 + ⭐ 내 관심표가 6칸을 채운다 */
+  assert.ok(css.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
   assert.ok(!css.includes('.mode-btn:nth-child(3n+1):nth-last-child(3)'));
   assert.ok(!css.includes('.mode-btn:nth-child(3n+2):nth-last-child(2)'));
-  assert.match(css, /\.mode-btn\.total\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+  assert.match(css, /\.mode-btn\.total\s*\{[^}]*grid-column:\s*span 1/);
   /* 내부 위원회·두꺼비 함수는 그대로 남는다 */
   assert.equal(typeof C.runCommittee, 'function');
   assert.equal(typeof C.runToad, 'function');
@@ -361,12 +363,12 @@ test('v22 화면 HTML: 룰 칩 · 화면 안 위원회 패널 · 백테스트 �
   assert.ok(appSrc.includes('pairCommitteeRunAll') && appSrc.includes('runPairBacktestNow'));
 });
 
-test('v22 화면: 4+1 탭이 그려지고 ?v=22 로 1:1 공명 탭이 열린다', () => {
+test('v22 화면: 5+1 탭이 그려지고 ?v=22 로 1:1 공명 탭이 열린다', () => {
   const { app, nodes } = openApp(makeStorage(), '?v=22');
   assert.equal(app.state.mode, 'pair');
   const nav = nodes['#modeTabs'];
-  assert.equal(nav.children.length, 5);
-  assert.deepEqual(nav.children.map((b) => b.getAttribute('data-mode')), ['multi', 'anomaly', 'pair', 'backtest', 'total']);
+  assert.equal(nav.children.length, 6);
+  assert.deepEqual(nav.children.map((b) => b.getAttribute('data-mode')), ['multi', 'anomaly', 'pair', 'backtest', 'committee', 'total']);
   assert.equal(app.state.pairRule, 'decay9', '기본 룰 = 최근 가중감쇠');
   assert.equal(nodes['#pairRules'].hidden, false, '1:1 공명 화면 상단 룰 칩');
   assert.equal(nodes['#backtestCard'].hidden, true);
@@ -514,9 +516,10 @@ test('v22 화면: 📊 공명 백테스트 탭 — 실행·구간 전환·성적
 
 /* ───────────── 6. 배포 ───────────── */
 
-test('v22 배포: sw.js 캐시 v39 · v38 이력 · 단일 HTML 동기화 · ?v=22 딥링크', () => {
+test('v22 배포: sw.js 캐시 v40 · v38 이력 · 단일 HTML 동기화 · ?v=22 딥링크', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v39';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
+  assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/);
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/);
   assert.match(sw, /v37: '🍀 AI 로또 발급기' v21/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');

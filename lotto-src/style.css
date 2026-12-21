@@ -83,21 +83,23 @@ b { font-weight: 800; }
 /* ── 모드 탭 (v22: 4개 엔진 + ⭐ 전체 폭 관심표 → 2×2 그리드)
    4열 그리드에 버튼이 2열씩 자리해 2행 2열로 정렬된다. */
 .modes {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
   padding: 8px 0 10px;
 }
 .mode-btn {
-  grid-column: span 2;
+  grid-column: span 1;
+  min-width: 0;
   position: relative; padding: 9px 6px; border-radius: 12px;
   background: rgba(255, 255, 255, 0.045); border: 1px solid var(--line);
   display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 5px;
   transition: transform .15s, background .2s, border-color .2s;
 }
-.mode-btn .m-emoji { font-size: 15px; line-height: 1; }
-.mode-btn .m-name { font-size: 11.5px; font-weight: 700; color: #d5eadf; white-space: nowrap; }
+.mode-btn .m-emoji { font-size: 15px; line-height: 1; flex: 0 0 auto; }
+.mode-btn .m-name { font-size: 11.5px; font-weight: 700; color: #d5eadf; white-space: nowrap; min-width: 0; }
 .mode-btn .m-tag { display: none; }
+/* v24: 6탭(5모드 + ⭐ 내 관심표) 2열 × 3행 — 관심표도 제 칸을 쓴다 */
 .mode-btn.total {
-  grid-column: 1 / -1;
+  grid-column: span 1;
   background: linear-gradient(160deg, rgba(255, 214, 107, 0.14), rgba(110, 231, 168, 0.05));
   border-color: rgba(255, 214, 107, 0.4);
 }
@@ -1574,8 +1576,7 @@ b { font-weight: 800; }
 .bt-use:active { transform: scale(0.97); }
 .bt-foot { margin: 7px 0 0; font-size: 8px; color: #7e9cb8; line-height: 1.5; }
 
-/* ══════════ v23 🌌 최근 33회차 · AI 3인 1조합 ══════════ */
-.stage-card.r33-min { display: none; }
+/* ══════════ v24 🏛️ AI 위원회 · v23 🌌 최근 33회차 · AI 3인 1조합 ══════════ */
 .r33-card {
   border-radius: var(--radius); border: 1px solid rgba(130, 180, 255, 0.36);
   background: linear-gradient(170deg, rgba(16, 28, 58, 0.94), rgba(8, 16, 32, 0.96));
@@ -1587,21 +1588,7 @@ b { font-weight: 800; }
 .r33-title { margin: 0; font-size: 15px; font-weight: 800; color: #eaf4ff; letter-spacing: -0.2px; }
 .r33-sub { margin: 3px 0 0; font-size: 9px; line-height: 1.5; color: #9fb8d2; }
 .r33-meta { margin-left: auto; font-size: 8.5px; color: #8fb0cf; text-align: right; line-height: 1.4; white-space: nowrap; }
-.r33-source-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 9px 0 7px; }
-.r33-source-title { font-size: 8.5px; font-weight: 800; color: #9fb8d2; }
-.r33-sources { display: flex; gap: 5px; flex-wrap: wrap; flex: 1 1 auto; }
-.r33-src {
-  flex: 1 1 auto; padding: 7px 9px; border-radius: 10px; font-size: 10px; font-weight: 800;
-  background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(130, 180, 255, 0.22); color: #cfe1f5;
-  white-space: nowrap;
-}
-.r33-src small { font-size: 8px; font-weight: 700; color: #9fb8d2; margin-left: 2px; }
-.r33-src.on {
-  background: linear-gradient(170deg, rgba(163, 130, 255, 0.3), rgba(255, 214, 107, 0.16));
-  border-color: rgba(190, 160, 255, 0.7); color: #f4ecff; box-shadow: 0 0 12px rgba(140, 110, 255, 0.25);
-}
-.r33-src.on small { color: #ffe7ab; }
-.r33-run-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 6px; }
+.r33-run-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 9px 0 6px; }
 .r33-run-row[hidden] { display: none; }
 .r33-run {
   flex: 1 1 230px; padding: 10px 12px; border-radius: 12px; font-size: 12px; font-weight: 800;
@@ -1611,12 +1598,6 @@ b { font-weight: 800; }
 }
 .r33-run:active { transform: scale(0.98); }
 .r33-hint { font-size: 8px; color: #8fb0cf; line-height: 1.4; flex: 1 1 100%; }
-.r33-pair-note {
-  font-size: 9px; line-height: 1.5; color: #cfe1f5; padding: 6px 8px; border-radius: 9px;
-  background: rgba(110, 170, 255, 0.09); border: 1px solid rgba(130, 180, 255, 0.26); margin-bottom: 4px;
-}
-.r33-pair-note[hidden] { display: none; }
-.r33-back { margin-left: 4px; padding: 4px 8px; border-radius: 8px; font-size: 8.5px; font-weight: 800; background: rgba(160, 130, 255, 0.2); border: 1px solid rgba(180, 160, 255, 0.55); color: #f0e9ff; }
 .r33-result[hidden] { display: none; }
 .r33-loading { font-size: 10px; color: #cfe1f5; padding: 14px 6px; text-align: center; line-height: 1.6; }
 .r33-loading.err { color: #ffcfcf; }
@@ -1687,6 +1668,16 @@ b { font-weight: 800; }
 .r33-cchip i { font-style: normal; font-weight: 800; color: #ffe7ab; }
 .r33-cchip.c3 { border-color: #ffd66b; background: rgba(255, 214, 107, 0.18); }
 .r33-cnone { font-size: 8.5px; color: #8fb0cf; }
+/* v24 — AI 키 설정 안내 (키가 없을 때만 보인다) */
+.r33-keynote {
+  margin-top: 8px; padding: 7px 8px; border-radius: 10px; font-size: 8.5px; line-height: 1.55; color: #cfe1f5;
+  background: rgba(110, 170, 255, 0.09); border: 1px solid rgba(130, 180, 255, 0.28);
+}
+.r33-keybtn {
+  margin-left: 4px; padding: 4px 8px; border-radius: 8px; font-size: 8.5px; font-weight: 800;
+  background: rgba(255, 214, 107, 0.16); border: 1px solid rgba(255, 214, 107, 0.55); color: #ffe7ab;
+}
+.r33-keybtn:active { transform: scale(0.97); }
 .r33-prompt { margin-top: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(130, 180, 255, 0.2); padding: 6px 8px; }
 .r33-prompt summary { cursor: pointer; font-size: 8.5px; font-weight: 800; color: #9fb8d2; }
 .r33-prompt-one { margin-top: 6px; }

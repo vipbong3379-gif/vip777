@@ -4,8 +4,9 @@
 //   ② 다중우주 480우주 수렴 + 최근 33회차 확률 상위를 저마다 다른 비율로 결합한 AI 3인
 //      (🌌 다중우주 결합파 70:30 · ⚖️ 균형 결합파 50:50 · 📊 확률 결합파 30:70)이 각각 딱 1조합(6개)씩 + 이유 한 줄
 //   ③ 2명 이상 겹친 공통 번호 · 고정수/제외수 · ⭐ 관심표(recent33) · AI 프롬프트에 최근 33회차 당첨 조합(1:1 공명 아님)
-//   ④ 화면: 기본 소스 recent33 — 3명 결과만 깔끔하게. ⚛️ 1:1 공명 룰은 소스 칩으로 접어서 유지
-//   ⑤ sw.js 캐시 v39 · 단일 HTML 동기화 · ?v=23 딥링크
+//   ④ (v24) 화면: 🏛️ AI 위원회(committee) 단독 탭 — 최근 33회차 카드·실행 버튼·3인 카드만 깔끔하게.
+//      ⚛️ 1:1 공명(pair)은 v22 그대로(3룰 칩 + 3D 무대 + 9회차 결과 + 화면 안 룰 심의)로 분리·복원
+//   ⑤ sw.js 캐시 v40 · 단일 HTML 동기화 · ?v=23/?v=24 → 🏛️ AI 위원회 탭 딥링크
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -394,18 +395,24 @@ async function waitFor(cond, tries = 400) {
   return cond();
 }
 
-test('v23 화면 HTML: 최근 33회차 카드 · 소스 칩 · 실행 버튼 · 3인 카드 CSS 가 body/style 에 있다', () => {
+test('v23 화면 HTML: 최근 33회차 카드 · 실행 버튼 · 3인 카드 CSS 가 body/style 에 있고, 소스 칩·r33-min 은 사라졌다', () => {
   assert.ok(body.includes('id="recent33Card"'));
   assert.ok(body.includes('id="recent33Result"') && body.includes('id="recent33Meta"'));
   assert.ok(body.includes('id="btnRecent33"'));
   assert.ok(body.includes('「🌌 최근 33회차') || body.includes('🌌 최근 33회차 · AI 3인 1조합 뽑기'));
-  assert.ok(body.includes('data-ai-source="recent33"') && body.includes('data-ai-source="pair"'));
-  assert.ok(body.includes('🌌 최근 33회차 <small>다중우주·확률</small>'));
-  assert.ok(body.includes('id="btnRecent33Back"'));
-  for (const cls of ['.r33-card', '.r33-src', '.r33-run', '.r33-member', '.r33-ball', '.r33-common-chips', '.r33-window', '.stage-card.r33-min']) {
+  assert.ok(body.includes('🏛️ AI 위원회 · 🌌 최근 33회차 · AI 3인 1조합'), 'v24: AI 위원회 탭 전용 카드 제목');
+  /* v24 — pair 에 있던 소스 전환 칩·1:1 공명 안내·되돌아가기 버튼은 완전히 제거 */
+  assert.ok(!body.includes('data-ai-source'), '소스 전환 칩 없음');
+  assert.ok(!body.includes('id="recent33PairNote"'), '1:1 공명 소스 안내 없음');
+  assert.ok(!body.includes('id="btnRecent33Back"'));
+  for (const cls of ['.r33-card', '.r33-run', '.r33-member', '.r33-ball', '.r33-common-chips', '.r33-window', '.r33-keynote', '.r33-keybtn']) {
     assert.ok(css.includes(cls), cls);
   }
-  assert.ok(appSrc.includes('runRecent33Now') && appSrc.includes('setAiSource') && appSrc.includes('recent33MemberCardHtml'));
+  assert.ok(!css.includes('.stage-card.r33-min'), 'r33-min 무대 숨김 없음');
+  assert.ok(!css.includes('.r33-src'), '소스 칩 CSS 없음');
+  assert.ok(!css.includes('.r33-pair-note'), '1:1 공명 소스 안내 CSS 없음');
+  assert.ok(appSrc.includes('runRecent33Now') && appSrc.includes('recent33MemberCardHtml') && appSrc.includes('recent33KeyHintHtml'));
+  assert.ok(!appSrc.includes('setAiSource') && !appSrc.includes('applyAiSourceUI'), 'v24: 소스 전환 함수 제거');
   /* 즐겨찾기 메뉴에 recent33 추가 */
   assert.ok(C.FAVORITE_MODES.includes('recent33'));
   assert.ok(C.FAVORITE_MODE_LABEL.recent33.includes('최근 33회차'));
@@ -413,28 +420,32 @@ test('v23 화면 HTML: 최근 33회차 카드 · 소스 칩 · 실행 버튼 · 
   assert.ok(fav && fav.mode === 'recent33' && fav.numbers.length === 6);
 });
 
-test('v23 화면: ?v=23 이면 최근 33회차 소스로 열리고 1:1 공명 영역(3룰·9조합 심의)은 접혀 있다', () => {
-  const { app, nodes } = openApp(makeStorage(), '?v=23');
-  assert.equal(app.state.mode, 'pair');
-  assert.equal(app.state.aiSource, 'recent33', '기본 소스 = 최근 33회차');
-  assert.equal(nodes['#recent33Card'].hidden, false, '최근 33회차 카드가 맨 위에 보인다');
-  assert.equal(nodes['#recent33RunRow'].hidden, false, '실행 버튼 보임');
-  assert.equal(nodes['#recent33PairNote'].hidden, true);
-  assert.equal(nodes['#pairRules'].hidden, true, '1:1 공명 룰 칩은 접힘');
-  assert.equal(nodes['#pairCommitteeCard'].hidden, true, '9조합 룰 심의 패널은 접힘');
-  assert.equal(nodes['#resultCard'].hidden, true, '1:1 공명 결과 카드 숨김');
-  assert.equal(nodes['#bottomBar'].hidden, true, '1:1 정밀 스캔 하단 바 숨김');
-  assert.equal(nodes['#stageCard'].hidden, false, 'hidden 속성은 유지하되 CSS 로 접는다');
-  assert.ok(nodes['#stageCard'].classList.contains('r33-min'), '3D 1:1 무대는 CSS 로 접힘');
-  assert.equal(nodes['#padCard'].hidden, false, '고정수·제외수 번호판은 그대로');
-  const empty = nodes['#recent33Result'].innerHTML;
-  assert.ok(empty.includes('아직 뽑지 않았어요'), '실행 전 안내');
-  assert.ok(empty.includes('1222~1254회'), '안내에 최근 33회차 범위');
+test('v23 화면: ?v=23 · ?v=24 이면 🏛️ AI 위원회 탭이 최근 33회차 카드로 열리고, 1:1 공명 영역(3룰·무대·심의)은 숨겨져 있다', () => {
+  for (const q of ['?v=23', '?v=24']) {
+    const { app, nodes } = openApp(makeStorage(), q);
+    assert.equal(app.state.mode, 'committee', q + ' → AI 위원회 탭');
+    assert.equal(nodes['#recent33Card'].hidden, false, q + ': 최근 33회차 카드가 보인다');
+    assert.notEqual((nodes['#recent33RunRow'] || {}).hidden, true, q + ': 실행 버튼 보임');
+    assert.equal(nodes['#stageCard'].hidden, true, q + ': 1:1 공명 무대 숨김');
+    assert.equal(nodes['#pairRules'].hidden, true, q + ': 1:1 공명 룰 칩 숨김');
+    assert.equal(nodes['#pairCommitteeCard'].hidden, true, q + ': 화면 안 룰 심의 패널 숨김');
+    assert.equal(nodes['#resultCard'].hidden, true, q + ': 발급 결과 카드 숨김');
+    assert.equal(nodes['#aiCard'].hidden, true);
+    assert.equal(nodes['#bottomBar'].hidden, true, q + ': 하단 발급 바 숨김');
+    assert.equal(nodes['#committeeCard'].hidden, true, '구 내부 위원회 결과표도 숨김');
+    assert.equal(nodes['#accumCard'].hidden, true);
+    assert.equal(nodes['#padCard'].hidden, false, q + ': 고정수/제외수 번호판은 그대로');
+    assert.equal(nodes['#stageTitle'].textContent, '🏛️ AI 위원회');
+    const empty = nodes['#recent33Result'].innerHTML;
+    assert.ok(empty.includes('아직 뽑지 않았어요'), '실행 전 안내');
+    assert.ok(empty.includes('1222~1254회'), '안내에 최근 33회차 범위');
+    assert.ok(empty.includes('btnRecent33Keys') && empty.includes('⚙️ AI 키 설정'), 'v24: 키가 없으면 AI 키 설정 안내');
+  }
 });
 
-test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번호·33회차 요약·⭐ 담기가 그려진다', async () => {
+test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번호·33회차 요약·⭐ 담기·키 설정 안내가 그려진다', async () => {
   const storage = makeStorage();
-  const { app, nodes } = openApp(storage, '?v=23');
+  const { app, nodes } = openApp(storage, '?v=24');
   app.runRecent33Now();
   const ok = await waitFor(() => app.state.recent33 && !app.state.recent33Busy);
   assert.ok(ok, '최근 33회차 결과');
@@ -449,6 +460,7 @@ test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번
   assert.ok(view.includes('최근 33회차 실제 당첨번호 조합'));
   assert.ok(view.includes('1222~1254회'));
   assert.ok(view.includes('공통 번호 (2명 이상 겹침)'));
+  assert.ok(view.includes('r33-keynote') && view.includes('btnRecent33Keys'), '키가 없으면 AI 키 설정 안내');
   res.members.forEach((m) => {
     m.numbers.forEach((n) => assert.ok(view.includes(C.pad2(n))));
     assert.ok(view.includes(m.reason), '이유 한 줄 ' + m.reason);
@@ -459,7 +471,7 @@ test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번
   assert.ok(nodes['#recent33Meta'].textContent.includes('AI 3명'));
   /* localStorage 에 저장 → 다시 열어도 복원 */
   assert.ok(storage.getItem('lotto_recent33_v1'), '결과 저장');
-  const { app: app2 } = openApp(storage, '?v=23');
+  const { app: app2 } = openApp(storage, '?v=24');
   assert.ok(app2.state.recent33 && app2.state.recent33.members.length === 3, '저장된 결과 복원');
   /* AI 프롬프트 미리보기에는 최근 33회차 조합이 들어가고 1:1 공명은 없다 */
   const pStart = view.indexOf('r33-prompt');
@@ -470,7 +482,7 @@ test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번
 
 test('v23 화면: ⭐ 관심표 담기·고정수/제외수가 최근 33회차 3조합에도 똑같이 동작한다', async () => {
   const storage = makeStorage();
-  const { app, nodes } = openApp(storage, '?v=23');
+  const { app, nodes } = openApp(storage, '?v=24');
   app.setSelection([7, 9], [1, 2, 3, 4, 5, 6, 8, 10]);
   app.runRecent33Now();
   const ok = await waitFor(() => app.state.recent33 && !app.state.recent33Busy);
@@ -494,49 +506,80 @@ test('v23 화면: ⭐ 관심표 담기·고정수/제외수가 최근 33회차 3
   assert.ok(nodes['#favMenus'].innerHTML.includes('🌌 최근 33회차 AI 3인'));
 });
 
-test('v23 화면: 소스 칩으로 ⚛️ 1:1 공명 룰(기존 3룰·화면 안 위원회)을 그대로 꺼내 쓸 수 있다', () => {
-  const { app, nodes } = openApp(makeStorage(), '?v=23');
-  assert.equal(app.setAiSource('pair'), 'pair');
-  assert.equal(app.state.aiSource, 'pair');
+test('v24 화면: 🏛️ AI 위원회와 ⚛️ 1:1 공명은 완전히 분리된 독립 메뉴 — pair 는 v22 그대로다', async () => {
+  const { app, nodes } = openApp(makeStorage(), '?v=22');
+  /* ① pair 탭은 v22 원형: 3룰 칩 + 3D 공명 무대 + 9회차 결과 자리 + 화면 안 룰 심의 */
+  assert.equal(app.state.mode, 'pair');
+  assert.equal(nodes['#recent33Card'].hidden, true, 'pair 탭에는 최근 33회차 카드가 없다');
   assert.equal(nodes['#pairRules'].hidden, false, '1:1 공명 룰 칩 보임');
-  assert.equal(nodes['#recent33PairNote'].hidden, false, '1:1 공명 소스 안내');
-  assert.equal(nodes['#recent33RunRow'].hidden, true);
-  assert.equal(nodes['#bottomBar'].hidden, false);
-  assert.equal(nodes['#resultCard'].hidden, false);
-  assert.ok(!nodes['#stageCard'].classList.contains('r33-min'));
-  app.setAiSource('recent33');
+  assert.equal(nodes['#stageCard'].hidden, false, '1:1 공명 무대 보임');
+  assert.ok(!nodes['#stageCard'].classList.contains('r33-min'), 'v23 의 r33-min 무대 숨김 없음');
+  assert.equal(nodes['#resultCard'].hidden, false, '1:1 공명 결과 카드 보임');
+  assert.equal(nodes['#bottomBar'].hidden, false, '1:1 정밀 스캔 하단 바 보임');
+  assert.equal(nodes['#padCard'].hidden, false);
+  assert.equal(nodes['#btnIssue'].textContent, '⚛️ 1:1 정밀 스캔');
+  assert.equal(nodes['#stageTitle'].textContent, '⚛️ 1:1 공명');
+
+  /* ② 🏛️ AI 위원회 탭으로 가면 최근 33회차 카드만 */
+  app.switchMode('committee');
+  assert.equal(app.state.mode, 'committee');
+  assert.equal(nodes['#recent33Card'].hidden, false);
+  assert.equal(nodes['#stageCard'].hidden, true);
   assert.equal(nodes['#pairRules'].hidden, true);
-  assert.equal(nodes['#recent33RunRow'].hidden, false);
-  assert.ok(nodes['#stageCard'].classList.contains('r33-min'));
+  assert.equal(nodes['#resultCard'].hidden, true);
+  assert.equal(nodes['#bottomBar'].hidden, true);
+  assert.equal(nodes['#padCard'].hidden, false);
+  assert.equal(nodes['#stageTitle'].textContent, '🏛️ AI 위원회');
+
+  /* ③ 다시 ⚛️ 1:1 공명으로 돌아와도 v22 그대로 */
+  app.switchMode('pair');
+  assert.equal(nodes['#recent33Card'].hidden, true);
+  assert.equal(nodes['#pairRules'].hidden, false);
+  assert.equal(nodes['#stageCard'].hidden, false);
+  assert.equal(nodes['#btnIssue'].textContent, '⚛️ 1:1 정밀 스캔');
 });
 
-test('v23 화면: 기본 열기(파라미터 없음)도 최근 33회차 소스이고 ?v=22 는 예전 1:1 공명 소스로 연다', () => {
+test('v23 화면: 기본 열기(파라미터 없음)는 🌌 다중통계이고, ⚛️ 1:1 공명 탭은 v22 그대로, 🏛️ AI 위원회 탭은 최근 33회차 화면이다', () => {
   const a = openApp(makeStorage());
-  assert.equal(a.app.state.aiSource, 'recent33');
+  assert.equal(a.app.state.mode, 'multi');
   a.app.switchMode('pair');
+  assert.equal(a.app.state.mode, 'pair');
+  assert.equal(a.nodes['#recent33Card'].hidden, true, 'pair 탭에 최근 33회차 카드 없음');
+  assert.equal(a.nodes['#pairRules'].hidden, false, '1:1 공명 룰 칩 보임');
+  assert.equal(a.nodes['#stageCard'].hidden, false);
+  a.app.switchMode('committee');
+  assert.equal(a.app.state.mode, 'committee');
   assert.equal(a.nodes['#recent33Card'].hidden, false);
-  assert.equal(a.nodes['#pairRules'].hidden, true, '최근 33회차 소스에서는 1:1 공명 룰 접힘');
-  /* ?v=22 — v22 그대로 (룰 칩·위원회 패널 보임) */
+  assert.equal(a.nodes['#pairRules'].hidden, true);
+  /* ?v=22 — v22 그대로 (룰 칩·무대 보임, 최근 33회차 카드 없음) */
   const b = openApp(makeStorage(), '?v=22');
   assert.equal(b.app.state.mode, 'pair');
-  assert.equal(b.app.state.aiSource, 'pair');
   assert.equal(b.nodes['#pairRules'].hidden, false);
-  assert.equal(b.nodes['#recent33PairNote'].hidden, false);
-  assert.equal(b.nodes['#recent33RunRow'].hidden, true);
+  assert.equal(b.nodes['#recent33Card'].hidden, true);
+  assert.equal(b.nodes['#stageCard'].hidden, false);
+  /* 구 내부 위원회 원탁 ?v=3 은 council 로 열린다 */
+  const c = openApp(makeStorage(), '?v=3');
+  assert.equal(c.app.state.mode, 'council');
+  assert.equal(c.nodes['#committeeCard'].hidden, false);
 });
 
 /* ───────────── 6. 배포 ───────────── */
 
-test('v23 배포: sw.js 캐시 v39 · v39 이력 · 단일 HTML 동기화 · ?v=23 딥링크', () => {
+test('v23 배포: sw.js 캐시 v40 · v40/v39 이력 · 단일 HTML 동기화 · ?v=23/?v=24 딥링크', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v39';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
+  assert.match(sw, /v40: '🍀 AI 로또 발급기' v24/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/);
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');
   assert.equal(fs.readFileSync(dl, 'utf8'), html, '단일 실행 파일 동기화');
-  assert.ok(html.includes('if (v === "23") { S.mode = "pair"; S.aiSource = "recent33"; }'), '?v=23 딥링크');
+  assert.ok(html.includes('if (v === "23" || v === "24") S.mode = "committee"'), '?v=23/?v=24 딥링크');
+  assert.ok(html.includes('if (v === "22") S.mode = "pair"'), '?v=22 딥링크 유지');
+  assert.ok(html.includes('if (v === "3") S.mode = "council"'), '?v=3 구 내부 원탁 딥링크');
   assert.ok(html.includes('id="recent33Card"') && html.includes('id="btnRecent33"'));
-  assert.ok(html.includes('data-ai-source="recent33"') && html.includes('data-ai-source="pair"'));
+  assert.ok(!html.includes('data-ai-source'), 'v24: 소스 전환 칩 제거');
+  assert.ok(!html.includes('r33-min'), 'v24: r33-min 무대 숨김 제거');
+  assert.ok(!html.includes('setAiSource'), 'v24: setAiSource 제거');
   assert.ok(html.includes('🌌 최근 33회차 · AI 3인 1조합'));
   assert.ok(html.includes('RECENT33_WINDOW = 33'));
   assert.ok(!html.includes('3/6/9Hz'), '메타 설명에 3/6/9Hz 없음');

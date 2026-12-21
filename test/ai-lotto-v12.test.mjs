@@ -271,7 +271,7 @@ test('v12 내 관심표: 최근 회차와 겹치면 「직전 회차 일치 N개
 
 test('v12 위원회: 무대(.stage)가 보이고 원탁장 자리(councilWrap)가 함께 있다', () => {
   const { app, nodes } = openApp(makeStorage());
-  app.switchMode('committee');
+  app.switchMode('council');
   assert.equal(nodes['#stageCard'].hidden, false, '.stage-card 보임');
   assert.equal(nodes['#committeeCard'].hidden, false);
   /* 이 테스트 환경에는 Three.js 가 없으니 2D 캔버스 폴백으로 그린다 */
@@ -388,7 +388,7 @@ test('v12 두꺼비: 몸통·배·볼·허벅지가 더 통통해졌다 (복스�
 
 test('v12 배포: sw.js 캐시가 v28 로 올라가고 v12 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v39';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
   assert.match(sw, /v27: '🍀 AI 로또 발급기' v12/);
   assert.match(sw, /v26: '🍀 AI 로또 발급기'가 여섯 번째 탭을/, '이전 이력도 남는다');
 });

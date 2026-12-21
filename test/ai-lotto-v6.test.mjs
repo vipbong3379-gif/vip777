@@ -286,7 +286,7 @@ test('v6 기능 보존: 다중통계·주파수·이변번호·황금두꺼비·
 test('v6 딥링크: ?v=6 은 3D 황금 두꺼비 무대로 열린다 (v=3·v=4 그대로)', () => {
   assert.ok(html.includes('if (v === "6") S.mode = "toad"'));
   assert.ok(html.includes('if (v === "4") S.mode = "freq"'));
-  assert.ok(html.includes('if (v === "3") S.mode = "committee"'));
+  assert.ok(html.includes('if (v === "3") S.mode = "council"'), 'v=3 구 내부 위원회(원탁) 딥링크');
 });
 
 test('v6 배포 파일: downloads/ai-lotto.html 이 www/lotto/index.html 과 같다', () => {

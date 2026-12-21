@@ -33,8 +33,7 @@
     pairBacktest: null,
     pairBacktestWindow: "100",
     backtestBusy: false,
-    /* v23 🌌 최근 33회차 · AI 3인 1조합 — 기본 소스. 1:1 공명 룰은 두 번째 소스로 접어 둔다 */
-    aiSource: "recent33",
+    /* v24 🏛️ AI 위원회 단독 탭 — 최근 33회차 · AI 3인 1조합 (⚛️ 1:1 공명과 완전히 분리된 독립 메뉴) */
     recent33: null,
     recent33Busy: false,
     recent33Error: "",
@@ -235,7 +234,7 @@
     refreshFavBadge();
     paintFavButtons();
     if (S.mode === "total") { renderFavorites(); return; }
-    if (S.mode === "committee" && S.committeeResult) renderPicked();
+    if (S.mode === "council" && S.committeeResult) renderPicked();
   }
 
   /* 담기 버튼 클릭은 화면마다 다시 그려지므로 문서 하나에 위임해 둔다 */
@@ -305,7 +304,7 @@
     if (S.toad && id !== "toad") S.toad.stop();
     if (id !== "freq") { stopFreqSound(); if (S.solf && S.solf.running) solfeggioStop(true); }
     /* v19: 위원회 탭을 떠나면 솔페지오 심의 자료도 함께 내려둔다 */
-    if (id !== "committee") {
+    if (id !== "council") {
       S.committeeExtra = null;
       S.committeeSolfeggio = null;
       S.committeePair = null;
@@ -316,20 +315,24 @@
     }
     S.mode = id;
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
-    var m = C.TABS.filter(function (x) { return x.id === id; })[0] || C.MODES[0];
+    var m = C.TABS.filter(function (x) { return x.id === id; })[0] ||
+      (id === "council" ? { emoji: "🏛️", name: "AI 위원회", tag: "위원회 소집" } : C.MODES[0]);
     var isTotal = id === "total";
     var isBacktest = id === "backtest";
+    var isCommittee = id === "committee";   /* v24 🏛️ AI 위원회 단독 탭 — 최근 33회차 · AI 3인 1조합 */
+    var isCouncil = id === "council";       /* 구 내부 위원회 원탁 (탭 없음 · 내부 경로) */
     $("#stageTitle").textContent = m.emoji + " " + m.name;
     $("#stageSub").textContent = m.tag;
-    /* v11: ⭐ 내 관심표 탭 · v22: 📊 공명 백테스트 탭은 무대·번호판·발급 바 없이 별도 카드만 보여 준다 */
-    $("#stageCard").hidden = isTotal || isBacktest;
+    /* v11: ⭐ 내 관심표 탭 · v22: 📊 공명 백테스트 탭은 무대·번호판·발급 바 없이 별도 카드만 보여 준다.
+       v24: 🏛️ AI 위원회 탭은 최근 33회차 카드 + 번호판(고정수/제외수)만 보여 준다 (무대·결과·하단 바 없음) */
+    $("#stageCard").hidden = isTotal || isBacktest || isCommittee;
     $("#totalCard").hidden = !isTotal;
     if ($("#backtestCard")) $("#backtestCard").hidden = !isBacktest;
+    if ($("#recent33Card")) $("#recent33Card").hidden = !isCommittee;
     $("#padCard").hidden = isTotal || isBacktest;
-    $("#bottomBar").hidden = isTotal || isBacktest;
+    $("#bottomBar").hidden = isTotal || isBacktest || isCommittee;
     if ($("#pairRules")) $("#pairRules").hidden = id !== "pair";
     if ($("#pairCommitteeCard")) $("#pairCommitteeCard").hidden = id !== "pair";
-    applyAiSourceUI();
     if (isTotal) {
       $("#hzRow").hidden = true;
       if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = true;
@@ -360,6 +363,22 @@
       renderPairBacktest();
       return;
     }
+    /* v24 🏛️ AI 위원회 — 최근 33회차 · AI 3인 1조합 전용 화면 (⚛️ 1:1 공명과 분리) */
+    if (isCommittee) {
+      $("#hzRow").hidden = true;
+      if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = true;
+      $("#freqBoard").hidden = true;
+      if ($("#solfeggioCard")) $("#solfeggioCard").hidden = true;
+      $("#committeeCard").hidden = true;
+      $("#resultCard").hidden = true;
+      $("#aiCard").hidden = true;
+      $("#accumCard").hidden = true;
+      if (S.universe) S.universe.pause();
+      if (S.council) S.council.pause();
+      if (S.pair) { S.pair.pause(); stopPairSound(); }
+      renderRecent33();
+      return;
+    }
     $("#hzRow").hidden = id !== "freq";
     if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = id !== "freq";
     /* v16 🪐 주파수 무대는 작은 태양계가 들어가도록 더 높게 / v17 🛰️ 1:1 공명 무대도 같은 태양계를 품는다 */
@@ -377,12 +396,12 @@
     if ($("#pairFoot")) $("#pairFoot").hidden = id !== "pair";
     if ($("#councilWrap")) $("#councilWrap").hidden = true;
     $("#stageCanvas").style.display = (id === "toad" || id === "freq" || id === "pair") ? "none" : "block";
-    $("#committeeCard").hidden = id !== "committee";
-    $("#resultCard").hidden = id === "committee";
-    $("#aiCard").hidden = id === "committee";
-    $("#bottomBar").classList.toggle("committee", id === "committee");
+    $("#committeeCard").hidden = !isCouncil;
+    $("#resultCard").hidden = isCouncil;
+    $("#aiCard").hidden = isCouncil;
+    $("#bottomBar").classList.toggle("committee", isCouncil);
     $("#btnIssue").textContent = issueLabel();
-    if (id === "committee") {
+    if (isCouncil) {
       var cst = C.committeeStatus(S.committee);
       $("#stageCounter").innerHTML = "위원 <b>" + cst.count + "</b>명 · " + (cst.demo ? "체험" : "AI");
       setCaption("🏛️ 위원들이 각자 6개를 뽑고, 두 명 이상 겹친 번호를 모읍니다. 키 1개 = 위원 1명입니다.");
@@ -470,9 +489,6 @@
     if (id === "pair") { renderPairRuleChips(); renderPairCommittee(); }
     /* v8: 이 메뉴의 누적 중복 순위 · 누적 기록 리스트를 다시 그린다 */
     renderAccum();
-    /* v23 🌌 최근 33회차 소스면 3인 1조합 카드만 깔끔하게 보여 준다 */
-    applyAiSourceUI();
-    if (id === "pair") renderRecent33();
   }
 
   function hzLabel(hz) {
@@ -505,7 +521,7 @@
     if (S.mode === "anomaly") $("#stageCounter").innerHTML = "역대 <b>" + C.defaultStats().N.toLocaleString() + "</b>회 역추적";
     if (S.mode === "freq") $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> " + hzFamily(S.hz) + " 공명 대기";
     if (S.mode === "pair") $("#stageCounter").innerHTML = "최근 <b>" + C.PAIR_ROUNDS + "</b>회차 × <b>" + C.PAIR_CANDIDATE_MAX + "</b>후보 × <b>" + C.PAIR_STEPS + "</b>스텝";
-    if (S.mode === "committee") {
+    if (S.mode === "council") {
       var st = C.committeeStatus(S.committee);
       $("#stageCounter").innerHTML = "위원 <b>" + st.count + "</b>명 · " + (st.demo ? "체험" : "AI");
     }
@@ -945,7 +961,7 @@
     if (S.mode === "multi") { st.textContent = "대기 · 45개 후보"; un.textContent = ""; }
     else if (S.mode === "freq") { st.textContent = hzLabel(S.hz) + " 대기"; un.textContent = ""; }
     else if (S.mode === "anomaly") { st.textContent = "탐색 대기"; un.textContent = ""; }
-    else if (S.mode === "committee") { st.textContent = "위원회 대기"; un.textContent = C.committeeStatus(S.committee).text; }
+    else if (S.mode === "council") { st.textContent = "위원회 대기"; un.textContent = C.committeeStatus(S.committee).text; }
     else { st.textContent = "3D 추첨"; un.textContent = ""; }
   }
 
@@ -1530,7 +1546,7 @@
 
   /* ═══════════════ 🏛️ AI 위원회 (v3) ═══════════════ */
 
-  function issueLabel() { return S.mode === "committee" ? "🗳️ 위원회 소집" : (S.mode === "pair" ? "⚛️ 1:1 정밀 스캔" : "🎰 번호 발급"); }
+  function issueLabel() { return S.mode === "council" ? "🗳️ 위원회 소집" : (S.mode === "pair" ? "⚛️ 1:1 정밀 스캔" : "🎰 번호 발급"); }
 
   function committeeMembersNow() {
     return C.committeeMembers(S.committee, { demoCount: S.demoCount });
@@ -1619,7 +1635,7 @@
   }
 
   function drawCommitteeIdle() {
-    if (S.mode !== "committee") return;
+    if (S.mode !== "council") return;
     if (committeeCouncil()) return;              /* 3D 원탁장이 살아 있으면 2D는 쉰다 */
     stopAnim();
     var canvas = $("#stageCanvas");
@@ -2578,8 +2594,8 @@
     var card = $("#pairCommitteeCard");
     if (!card) return;
     var g = currentPairGame();
-    /* v23 — 최근 33회차 소스에서는 1:1 공명 3룰 심의 영역을 접어 둔다 */
-    if (S.mode !== "pair" || S.aiSource !== "pair" || !g) { card.hidden = true; return; }
+    /* v22 — 1:1 공명 화면 안 AI 위원회 3인 룰 심의. v24: pair 전용(최근 33회차는 🏛️ AI 위원회 탭으로 분리) */
+    if (S.mode !== "pair" || !g) { card.hidden = true; return; }
     card.hidden = false;
     var pc = ensurePairCommitteeState(g);
     var rule = C.pairRuleInfo(S.pairRule);
@@ -2613,50 +2629,18 @@
     body.innerHTML = ids.map(function (rid) { return pairCommitteeBlockHtml(g, rid, pc); }).join("");
   }
 
-  /* ══════════ v23 🌌 최근 33회차 · AI 3인 1조합 ══════════
+  /* ══════════ v24 🏛️ AI 위원회 · v23 🌌 최근 33회차 · AI 3인 1조합 ══════════
      규봉님: "1대1공명이아닌 최근 33개번호조합으로 다중우주관점과 확률높은것으로 각기번호하나씩"
      → "조합이 너무 많은데 서로 조합하여 3명의 AI가 하나씩만"
+     → v24 "1대1공명은그대로두고" "Ai위원회이름이로 새로메뉴창을 만들어주세요~
      최근 33회차 실제 당첨번호 조합을 입력으로, 다중우주 480우주 수렴 + 최근 33회차 확률 상위를
-     저마다 다른 비율로 결합한 AI 3인이 각각 딱 1조합(6개)씩만 내어놓는다. */
-  function applyAiSourceUI() {
-    var isPair = S.mode === "pair";
-    var src = S.aiSource === "pair" ? "pair" : "recent33";
-    var card = $("#recent33Card");
-    if (card) card.hidden = !isPair;
-    $$("[data-ai-source]").forEach(function (b) {
-      var on = b.getAttribute("data-ai-source") === src;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
-    });
-    if (!isPair) return;
-    var recentOn = src === "recent33";
-    if ($("#recent33RunRow")) $("#recent33RunRow").hidden = !recentOn;
-    if ($("#recent33Result")) $("#recent33Result").hidden = !recentOn;
-    if ($("#recent33PairNote")) $("#recent33PairNote").hidden = recentOn;
-    /* 1:1 공명 룰 영역(룰 칩 · 3D 무대 · 결과 · 심의 패널)은 'pair' 소스에서만 보인다 */
-    if ($("#pairRules")) $("#pairRules").hidden = recentOn;
-    if ($("#pairCommitteeCard") && recentOn) $("#pairCommitteeCard").hidden = true;
-    if ($("#stageCard")) $("#stageCard").classList.toggle("r33-min", recentOn);
-    if ($("#resultCard")) $("#resultCard").hidden = recentOn;
-    if ($("#bottomBar")) $("#bottomBar").hidden = recentOn;
-    if ($("#aiCard")) $("#aiCard").hidden = recentOn;
-    if (recentOn && $("#accumCard")) $("#accumCard").hidden = true;
-  }
-
-  function setAiSource(id) {
-    var next = id === "pair" ? "pair" : "recent33";
-    S.aiSource = next;
-    applyAiSourceUI();
-    if (S.mode === "pair") {
-      if (next === "pair") {
-        renderPairRuleChips();
-        renderPairCommittee();
-        renderAccum();
-      } else {
-        renderRecent33();
-      }
-    }
-    return next;
+     저마다 다른 비율로 결합한 AI 3인이 각각 딱 1조합(6개)씩만 내어놓는다.
+     v24: 🏛️ AI 위원회 "committee" 단독 탭으로 분리 — ⚛️ 1:1 공명(pair)과 소스 전환 칩 없이 독립 동작한다. */
+  function recent33KeyHintHtml() {
+    var cst = C.committeeStatus(S.committee);
+    if (cst.keys > 0) return "";
+    return '<div class="r33-keynote">🔑 지금은 내장 엔진 3명이 대신 계산합니다 — ⚙️ AI 설정의 위원회 슬롯에 키를 넣으면 AI 3명이 각자 1조합씩 뽑습니다. ' +
+      '<button type="button" id="btnRecent33Keys" class="r33-keybtn">⚙️ AI 키 설정</button></div>';
   }
 
   function recent33MemberCardHtml(m, res) {
@@ -2723,7 +2707,9 @@
       box.innerHTML = '<div class="r33-empty"><span class="r33-empty-ico">🌌</span>' +
         '<b>아직 뽑지 않았어요</b>' +
         '<span>위 <b>「🌌 최근 33회차 · AI 3인 1조합 뽑기」</b>를 누르면 최근 ' + sum0.count + '회차(' + escapeHtml(sum0.span) + '회) 실제 당첨번호 조합 ' + sum0.count + '세트에서<br>' +
-        'AI 3인이 「480우주 수렴 × 최근 33회차 확률 상위」를 저마다 다른 비율로 결합해 각각 딱 1조합씩 뽑습니다.</span></div>';
+        'AI 3인이 「480우주 수렴 × 최근 33회차 확률 상위」를 저마다 다른 비율로 결합해 각각 딱 1조합씩 뽑습니다.</span></div>' +
+        recent33KeyHintHtml();
+      bindRecent33Keys();
       return;
     }
     var sm = res.summary || {};
@@ -2747,6 +2733,8 @@
     html += '<div class="r33-members">' + res.members.map(function (m) { return recent33MemberCardHtml(m, res); }).join("") + '</div>';
     /* ③ 공통 번호 */
     html += recent33CommonHtml(res.common);
+    /* v24 — 키가 없으면 AI 키 설정 안내 (위원회 슬롯에 키를 넣으면 AI 3명이 직접 뽑습니다) */
+    html += recent33KeyHintHtml();
     var withPrompt = res.members.filter(function (m) { return !!m.prompt; });
     if (withPrompt.length) {
       html += '<details class="r33-prompt"><summary>🧾 AI 프롬프트 미리보기 — 최근 33회차 실제 당첨번호 조합 입력</summary>' +
@@ -2758,12 +2746,21 @@
       ((res.fixed && res.fixed.length) ? " · 🔒 고정수 " + res.fixed.map(C.pad2).join("·") + " 반영" : "") +
       ((res.excluded && res.excluded.length) ? " · 🚫 제외수 " + res.excluded.length + "개 반영" : "") + '</div>';
     box.innerHTML = html;
+    bindRecent33Keys();
+  }
+
+  /* v24 — 최근 33회차 카드의 「⚙️ AI 키 설정」 버튼을 설정 시트로 연결한다 */
+  function bindRecent33Keys() {
+    var kb = $("#btnRecent33Keys");
+    if (kb && !kb._r33KeysBound) {
+      kb._r33KeysBound = true;
+      kb.addEventListener("click", openSettings);
+    }
   }
 
   /* 최근 33회차 AI 3인 1조합 실행 — 키가 있으면 실제 AI, 없으면 내장 엔진 */
   function runRecent33Now() {
-    if (S.mode !== "pair") switchMode("pair");
-    if (S.aiSource !== "recent33") setAiSource("recent33");
+    if (S.mode !== "committee") switchMode("committee");
     if (S.recent33Busy) return null;
     var sel = C.normalizeSelection(S.fixed, S.excluded);
     if (!sel.ok) { toast(sel.message); return null; }
@@ -3047,7 +3044,7 @@
   /* ── 발급 ── */
   function issue() {
     if (S.busy) return;
-    if (S.mode === "committee") { issueCommittee(); return; }
+    if (S.mode === "council") { issueCommittee(); return; }
     var sel = C.normalizeSelection(S.fixed, S.excluded);
     if (!sel.ok) { toast(sel.message); return; }
     S.fixed = sel.fixed; S.excluded = sel.excluded; renderPad();
@@ -3554,8 +3551,9 @@
   function renderAccum() {
     var card = $("#accumCard");
     if (!card) return;
-    var mode = S.mode;
-    if (mode === "total") { card.hidden = true; return; }
+    /* v24: 새 🏛️ AI 위원회 탭(최근 33회차)에는 누적 카드가 없다. 구 내부 원탁(council)은 committee 기록을 쓴다 */
+    if (S.mode === "total" || S.mode === "committee") { card.hidden = true; return; }
+    var mode = S.mode === "council" ? "committee" : S.mode;
     var entries = C.modeHistoryList(S.modeHistory, mode);
     if (!entries.length) { card.hidden = true; return; }
     card.hidden = false;
@@ -3583,7 +3581,8 @@
   }
 
   function resetModeAccum() {
-    var mode = S.mode;
+    if (S.mode === "committee") return;
+    var mode = S.mode === "council" ? "committee" : S.mode;
     if (mode === "total") return;
     var entries = C.modeHistoryList(S.modeHistory, mode);
     if (!entries.length) { toast("비울 기록이 없습니다"); return; }
@@ -4301,7 +4300,7 @@
     if (!summary) { toast("먼저 솔페지오 9음계를 돌려 주세요"); return; }
     S.committeeExtra = C.solfeggioLines(summary);
     S.committeeSolfeggio = summary;
-    switchMode("committee");
+    switchMode("council");
     var box = $("#committeeSolfeggio");
     if (box) {
       box.hidden = false;
@@ -4321,7 +4320,7 @@
     S.committeePair = data;
     S.committeeExtra = null;
     S.committeeSolfeggio = null;
-    switchMode("committee");
+    switchMode("council");
     var box = $("#committeePair");
     if (box) {
       box.hidden = false;
@@ -4743,10 +4742,11 @@
     var demoRow = $("#demoRow");
     if (demoRow) demoRow.style.display = st.keys ? "none" : "";
     refreshTopBadges();
-    if (S.mode === "committee" && !S.busy) {
+    if (S.mode === "council" && !S.busy) {
       $("#stageCounter").innerHTML = "위원 <b>" + st.count + "</b>명 · " + (st.demo ? "체험" : "AI");
       drawCommitteeIdle();
     }
+    if (S.mode === "committee" && !S.busy) renderRecent33();
   }
 
   function bindCommitteeSettings() {
@@ -5175,7 +5175,7 @@
     var ready = C.anyKeyReady(S.keys) || cst.keys > 0;
     $("#aiBadge").textContent = cst.keys > 0 ? "위원회 " + cst.count + "인" : (ready ? "AI 연결됨" : "체험 모드");
     $("#aiBadge").classList.toggle("on", ready);
-    $("#aiProviderLabel").textContent = S.mode === "committee" ? "위원회" : providerLabel();
+    $("#aiProviderLabel").textContent = S.mode === "council" ? "위원회" : providerLabel();
   }
 
   /* ── 온라인 최신 당첨번호 동기화 (수동 버튼 · 앱 시작 자동) ──
@@ -5275,8 +5275,9 @@
           updatePairBadge();
           var lpSync = C.pairLatest();
           if (S.pair && S.pair.setSources && lpSync) S.pair.setSources(C.cleanResultNumbers(lpSync.nums));
-          if (S.aiSource === "recent33") renderRecent33();
         }
+        /* v24: 🏛️ AI 위원회 탭을 보고 있으면 최근 33회차 요약도 새 회차로 갱신 */
+        if (S.mode === "committee") renderRecent33();
         drawIdle();
         var span = res.added > 1 ? (res.first + "~" + res.latest + "회 ") : (res.latest + "회 ");
         toast("✅ " + span + "최신 당첨번호 반영 — 데이터 " + stats.N.toLocaleString() + "회");
@@ -5369,12 +5370,8 @@
     $$("[data-pair-rule]").forEach(function (b) {
       b.addEventListener("click", function () { setPairRule(b.getAttribute("data-pair-rule")); });
     });
-    /* v23 🌌 최근 33회차 AI 3인 1조합 — 소스 전환 칩 · 실행 버튼 */
-    $$("[data-ai-source]").forEach(function (b) {
-      b.addEventListener("click", function () { setAiSource(b.getAttribute("data-ai-source")); });
-    });
+    /* v24 🏛️ AI 위원회 탭 — 최근 33회차 AI 3인 1조합 실행 버튼 (탭 이동 없음) */
     if ($("#btnRecent33")) $("#btnRecent33").addEventListener("click", function () { runRecent33Now(); });
-    if ($("#btnRecent33Back")) $("#btnRecent33Back").addEventListener("click", function () { setAiSource("recent33"); });
     $$("[data-bt-window]").forEach(function (b) {
       b.addEventListener("click", function () {
         S.pairBacktestWindow = b.getAttribute("data-bt-window");
@@ -5425,7 +5422,7 @@
     window.addEventListener("resize", function () {
       if (resizeT) clearTimeout(resizeT);
       resizeT = setTimeout(function () {
-        if (S.mode === "committee") {
+        if (S.mode === "council") {
           if (committeeCouncil()) S.council.resize();
           else drawCommitteeIdle();
         } else if (S.mode === "pair") {
@@ -5452,7 +5449,7 @@
   function init() {
     var v = "";
     try { v = new URLSearchParams(window.location.search).get("v") || ""; } catch (e) { v = ""; }
-    if (v === "3") S.mode = "committee";
+    if (v === "3") S.mode = "council";
     if (v === "4") S.mode = "freq";
     if (v === "6") S.mode = "toad";
     if (v === "14") S.mode = "pair";
@@ -5464,9 +5461,7 @@
     if (v === "20") S.mode = "freq";
     if (v === "21") S.mode = "pair";
     if (v === "22") S.mode = "pair";
-    if (v === "22") S.aiSource = "pair";
-    if (v === "23") { S.mode = "pair"; S.aiSource = "recent33"; }
-    if (v === "23") { S.mode = "pair"; S.aiSource = "recent33"; }
+    if (v === "23" || v === "24") S.mode = "committee";
     if (v === "backtest") S.mode = "backtest";
     buildModeTabs();
     buildPad();
@@ -5482,7 +5477,7 @@
     setTimeout(function () { try { autoSyncDraws(); } catch (e) {} }, 1200);
     /* 모바일 주소창 높이 변화 대응 */
     setTimeout(function () {
-      if (S.mode === "committee") {
+      if (S.mode === "council") {
         if (committeeCouncil()) S.council.resize();
         else drawCommitteeIdle();
       } else drawIdle();
@@ -5549,9 +5544,7 @@
     pairCommitteeRunAll: pairCommitteeRunAll,
     renderPairCommittee: renderPairCommittee,
     pairAfterScanAuto: pairAfterScanAuto,
-    /* v23 🌌 최근 33회차 · AI 3인 1조합 */
-    setAiSource: setAiSource,
-    applyAiSourceUI: applyAiSourceUI,
+    /* v24 🏛️ AI 위원회 탭 — 🌌 최근 33회차 · AI 3인 1조합 */
     runRecent33Now: runRecent33Now,
     renderRecent33: renderRecent33,
     useBacktestRule: useBacktestRule,

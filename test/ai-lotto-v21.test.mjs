@@ -36,30 +36,30 @@ const LAST = rawDraws[rawDraws.length - 1];
 
 /* ───────────── 1. 〰️ 주파수 탭 제거 ───────────── */
 
-test('v21 탭: 〰️ 주파수 탭이 사라지고 (v22) 4개 엔진 + ⭐ 내 관심표(5탭)가 남는다', () => {
-  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'pair', 'backtest']);
-  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'pair', 'backtest', 'total']);
+test('v21 탭: 〰️ 주파수 탭이 사라지고 (v24) 5개 엔진 + ⭐ 내 관심표(6탭)가 남는다', () => {
+  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'pair', 'backtest', 'committee']);
+  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'pair', 'backtest', 'committee', 'total']);
   assert.equal(C.MODES.find((m) => m.id === 'freq'), undefined, '주파수 탭 없음');
   assert.equal(C.MODES.find((m) => m.id === 'toad'), undefined, 'v22 두꺼비 탭 없음');
-  assert.equal(C.MODES.find((m) => m.id === 'committee'), undefined, 'v22 위원회 탭 없음 — 1:1 공명 화면 안에 내장');
+  assert.equal(C.MODES.find((m) => m.id === 'committee').name, 'AI 위원회', 'v24 🏛️ AI 위원회 단독 탭');
   assert.ok(C.MODES.find((m) => m.id === 'pair').tag.includes('9회차'), '1:1 공명 소개에 최근 9회차');
   /* 1:1 공명이 함께 쓰는 행성 공명 함수는 그대로 남아 있다 */
   assert.equal(typeof C.planetField, 'function');
   assert.equal(typeof C.pairPlanetField, 'function');
   assert.equal(C.PLANET_FREQUENCIES.length, 10);
-  /* 탭 그리드(v22): 4열에 2열씩 2×2, 마지막 ⭐ 내 관심표는 전체 폭 */
-  assert.ok(css.includes('grid-template-columns: repeat(4, 1fr)'));
+  /* 탭 그리드(v24): 2열 × 3행 — 5모드 + ⭐ 내 관심표가 6칸을 채운다 */
+  assert.ok(css.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
   assert.ok(!css.includes('.mode-btn:nth-child(3n+1):nth-last-child(3)'));
-  assert.match(css, /\.mode-btn\.total\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+  assert.match(css, /\.mode-btn\.total\s*\{[^}]*grid-column:\s*span 1/);
 });
 
 test('v21 화면: 탭 바에 주파수 버튼이 없고 ⚛️ 1:1 공명은 그대로다', () => {
   const { app, nodes } = openApp(makeStorage(), '?v=21');
   assert.equal(app.state.mode, 'pair', '?v=21 은 1:1 공명 탭');
   const nav = nodes['#modeTabs'];
-  assert.equal(nav.children.length, 5, '탭 5개 (v22)');
+  assert.equal(nav.children.length, 6, '탭 6개 (v24)');
   const ids = nav.children.map((b) => b.getAttribute('data-mode'));
-  assert.deepEqual(ids, ['multi', 'anomaly', 'pair', 'backtest', 'total']);
+  assert.deepEqual(ids, ['multi', 'anomaly', 'pair', 'backtest', 'committee', 'total']);
   assert.ok(!ids.includes('freq'));
   assert.ok(nav.children.some((b) => b.innerHTML.includes('⚛️') && b.innerHTML.includes('1:1 공명')));
 });
@@ -374,7 +374,7 @@ test('v21 화면: 🏛️ AI 위원회로 1:1 공명 조합 심의 — 9회차 �
   app.rememberModeResult({ ok: true, mode: 'pair', games: [r], fixed: [], excluded: [] });
   app.switchMode('pair');
   app.pairToCommittee();
-  assert.equal(app.state.mode, 'committee', '위원회 탭으로');
+  assert.equal(app.state.mode, 'council', '구 내부 위원회(원탁) 화면으로');
   assert.ok(app.state.committeePair && app.state.committeePair.count === 9, '9회차 공명 조합이 실린다');
   assert.equal(nodes['#committeePair'].hidden, false, '심의 안내');
   assert.ok(nodes['#committeePair'].innerHTML.includes('1:1 공명 조합'));
@@ -397,7 +397,7 @@ test('v21 화면: 🏛️ AI 위원회로 1:1 공명 조합 심의 — 9회차 �
 test('v21 화면: AI 위원회 탭에서 바로 소집해도 최근 9회차 1:1 공명 조합이 기본 재료로 들어간다', async () => {
   const env = openApp(makeStorage(), '?v=3');
   const { app, nodes } = env;
-  assert.equal(app.state.mode, 'committee');
+  assert.equal(app.state.mode, 'council');
   app.issueCommittee();
   for (let i = 0; i < 300 && !(app.state.committeeResult && app.state.committeeResult.forPair); i++) {
     await new Promise((res) => setImmediate(res));
@@ -421,7 +421,7 @@ test('v21 배지: 🎯 1:1 공명 배지가 무대 모서리·윗테두리에 �
 
 test('v21 배포: sw.js 캐시 v37 · 단일 HTML 동기화 · 메타 설명 정리', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v39';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
   assert.match(sw, /v37: '🍀 AI 로또 발급기' v21/);
   assert.match(sw, /v36: '🍀 AI 로또 발급기' v20/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');

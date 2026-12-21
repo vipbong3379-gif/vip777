@@ -453,7 +453,7 @@ test('v11 위원회: 위원 줄 ⭐ 와 내 6개 ⭐ 담기 버튼이 있고 6�
     ])
   };
   app.state.committeeResult = res;
-  app.switchMode('committee');
+  app.switchMode('council');
   app.restoreCommitteeCard();
   const table = text('#committeeTable');
   assert.ok(table.includes('data-fav-mode="committee"'), '위원 줄마다 ⭐');
@@ -470,7 +470,7 @@ test('v11 위원회: 위원 줄 ⭐ 와 내 6개 ⭐ 담기 버튼이 있고 6�
 
 test('v11 배포: sw.js 캐시가 v26 으로 올라가고 v11 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v39';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
   assert.match(sw, /v26: '🍀 AI 로또 발급기'가 여섯 번째 탭을/);
   assert.match(sw, /v25: '🍀 AI 로또 발급기'가 주파수 메뉴의 '🌟 공통 번호'를/, '이전 버전 이력도 남는다');
 });

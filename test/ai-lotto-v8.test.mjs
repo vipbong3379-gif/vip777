@@ -249,12 +249,12 @@ test('v8 초기화: 메뉴별 초기화는 그 메뉴만 비운다', () => {
   assert.equal(C.modeHistoryList(after, 'toad').length, 1);
 });
 
-test('v8 메뉴: 마지막 탭 ⭐ 내 관심표는 추첨 엔진과 분리되어 준비돼 있다 (v11 이름 변경 · v22 4엔진)', () => {
-  assert.equal(C.MODES.length, 4, '추첨 엔진은 4개 (v22 다중통계·이변번호·1:1 공명·공명 백테스트)');
-  assert.equal(C.TABS.length, 5, '화면 탭은 5개');
-  assert.equal(C.TABS[4].id, 'total');
-  assert.equal(C.TABS[4].emoji, '⭐');
-  assert.equal(C.TABS[4].name, '내 관심표');
+test('v8 메뉴: 마지막 탭 ⭐ 내 관심표는 추첨 엔진과 분리되어 준비돼 있다 (v11 이름 변경 · v24 5엔진)', () => {
+  assert.equal(C.MODES.length, 5, '메뉴는 5개 (v24 다중통계·이변번호·1:1 공명·공명 백테스트·AI 위원회)');
+  assert.equal(C.TABS.length, 6, '화면 탭은 6개');
+  assert.equal(C.TABS[5].id, 'total');
+  assert.equal(C.TABS[5].emoji, '⭐');
+  assert.equal(C.TABS[5].name, '내 관심표');
   assert.equal(C.MODE_RESULT_MODES.indexOf('total'), -1, 'total 은 발급 결과 저장 대상이 아니다');
   assert.equal(C.modeShort('multi'), '다중');
   assert.equal(C.modeShort('freq'), '주파');
@@ -856,7 +856,7 @@ test('v8 보존: 메뉴별 마지막 결과·주파수 결과표·내역·위원
     'runToad', 'runCommittee', 'LottoToad', 'LottoUniverse', 'manifest.json', 'sw.js']) {
     assert.ok(html.includes(part), part);
   }
-  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v39'));
+  assert.ok(fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8').includes('ai-meeting-room-shell-v40'));
 });
 
 test('v8 배포: ?v=8 파라미터로 열어도 동작하고 downloads/ai-lotto.html 이 www/lotto/index.html 과 같다', () => {
