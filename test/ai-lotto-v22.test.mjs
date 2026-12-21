@@ -4,7 +4,7 @@
 //      — 🏛️ AI 위원회 · 🐸 황금두꺼비 탭은 제거(내부 함수 유지), 위원회 3인 심의는 1:1 공명 화면 안에 내장
 //   ② 1:1 공명 상위 3룰(decay9 기본 · max3 · top1) — 룰마다 추천 조합·공명 순위·AI 위원회 전달 자료
 //   ③ 📊 공명 백테스트 — 실제 역대 데이터 · 미래참조 0 · 3룰 vs 무작위(0.80개·5등+ 2.38%) · 분포·가상구매
-//   ④ sw.js 캐시 v38 · 단일 HTML 동기화
+//   ④ sw.js 캐시 v39 · 단일 HTML 동기화
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -514,9 +514,9 @@ test('v22 화면: 📊 공명 백테스트 탭 — 실행·구간 전환·성적
 
 /* ───────────── 6. 배포 ───────────── */
 
-test('v22 배포: sw.js 캐시 v38 · v38 이력 · 단일 HTML 동기화 · ?v=22 딥링크', () => {
+test('v22 배포: sw.js 캐시 v39 · v38 이력 · 단일 HTML 동기화 · ?v=22 딥링크', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v38';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v39';/);
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/);
   assert.match(sw, /v37: '🍀 AI 로또 발급기' v21/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');

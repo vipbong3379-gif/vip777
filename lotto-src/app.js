@@ -33,6 +33,11 @@
     pairBacktest: null,
     pairBacktestWindow: "100",
     backtestBusy: false,
+    /* v23 🌌 최근 33회차 · AI 3인 1조합 — 기본 소스. 1:1 공명 룰은 두 번째 소스로 접어 둔다 */
+    aiSource: "recent33",
+    recent33: null,
+    recent33Busy: false,
+    recent33Error: "",
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
@@ -62,6 +67,7 @@
   /* v7: 메뉴별 마지막 발급 결과 — 새로 열어도 그대로 복원한다 */
   S.committeeResult = C.modeResultsGet(S.modeResults, "committee");
   /* v19: 지난 솔페지오 9음계 스캔도 새로 열면 그대로 되살린다 */
+  S.recent33 = C.loadRecent33();
   var savedSolf = C.loadSolfeggio();
   if (savedSolf) {
     S.solf = {
@@ -323,6 +329,7 @@
     $("#bottomBar").hidden = isTotal || isBacktest;
     if ($("#pairRules")) $("#pairRules").hidden = id !== "pair";
     if ($("#pairCommitteeCard")) $("#pairCommitteeCard").hidden = id !== "pair";
+    applyAiSourceUI();
     if (isTotal) {
       $("#hzRow").hidden = true;
       if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = true;
@@ -463,6 +470,9 @@
     if (id === "pair") { renderPairRuleChips(); renderPairCommittee(); }
     /* v8: 이 메뉴의 누적 중복 순위 · 누적 기록 리스트를 다시 그린다 */
     renderAccum();
+    /* v23 🌌 최근 33회차 소스면 3인 1조합 카드만 깔끔하게 보여 준다 */
+    applyAiSourceUI();
+    if (id === "pair") renderRecent33();
   }
 
   function hzLabel(hz) {
@@ -2568,7 +2578,8 @@
     var card = $("#pairCommitteeCard");
     if (!card) return;
     var g = currentPairGame();
-    if (S.mode !== "pair" || !g) { card.hidden = true; return; }
+    /* v23 — 최근 33회차 소스에서는 1:1 공명 3룰 심의 영역을 접어 둔다 */
+    if (S.mode !== "pair" || S.aiSource !== "pair" || !g) { card.hidden = true; return; }
     card.hidden = false;
     var pc = ensurePairCommitteeState(g);
     var rule = C.pairRuleInfo(S.pairRule);
@@ -2600,6 +2611,185 @@
     if (!body) return;
     var ids = pc.showAll ? C.PAIR_RULES.map(function (r) { return r.id; }) : [rule.id];
     body.innerHTML = ids.map(function (rid) { return pairCommitteeBlockHtml(g, rid, pc); }).join("");
+  }
+
+  /* ══════════ v23 🌌 최근 33회차 · AI 3인 1조합 ══════════
+     규봉님: "1대1공명이아닌 최근 33개번호조합으로 다중우주관점과 확률높은것으로 각기번호하나씩"
+     → "조합이 너무 많은데 서로 조합하여 3명의 AI가 하나씩만"
+     최근 33회차 실제 당첨번호 조합을 입력으로, 다중우주 480우주 수렴 + 최근 33회차 확률 상위를
+     저마다 다른 비율로 결합한 AI 3인이 각각 딱 1조합(6개)씩만 내어놓는다. */
+  function applyAiSourceUI() {
+    var isPair = S.mode === "pair";
+    var src = S.aiSource === "pair" ? "pair" : "recent33";
+    var card = $("#recent33Card");
+    if (card) card.hidden = !isPair;
+    $$("[data-ai-source]").forEach(function (b) {
+      var on = b.getAttribute("data-ai-source") === src;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    if (!isPair) return;
+    var recentOn = src === "recent33";
+    if ($("#recent33RunRow")) $("#recent33RunRow").hidden = !recentOn;
+    if ($("#recent33Result")) $("#recent33Result").hidden = !recentOn;
+    if ($("#recent33PairNote")) $("#recent33PairNote").hidden = recentOn;
+    /* 1:1 공명 룰 영역(룰 칩 · 3D 무대 · 결과 · 심의 패널)은 'pair' 소스에서만 보인다 */
+    if ($("#pairRules")) $("#pairRules").hidden = recentOn;
+    if ($("#pairCommitteeCard") && recentOn) $("#pairCommitteeCard").hidden = true;
+    if ($("#stageCard")) $("#stageCard").classList.toggle("r33-min", recentOn);
+    if ($("#resultCard")) $("#resultCard").hidden = recentOn;
+    if ($("#bottomBar")) $("#bottomBar").hidden = recentOn;
+    if ($("#aiCard")) $("#aiCard").hidden = recentOn;
+    if (recentOn && $("#accumCard")) $("#accumCard").hidden = true;
+  }
+
+  function setAiSource(id) {
+    var next = id === "pair" ? "pair" : "recent33";
+    S.aiSource = next;
+    applyAiSourceUI();
+    if (S.mode === "pair") {
+      if (next === "pair") {
+        renderPairRuleChips();
+        renderPairCommittee();
+        renderAccum();
+      } else {
+        renderRecent33();
+      }
+    }
+    return next;
+  }
+
+  function recent33MemberCardHtml(m, res) {
+    var st = C.committeeMemberStatus(m);
+    var badgeCls = st.state === "ok" ? "r33-badge" : (st.state === "demo" ? "r33-badge demo" : "r33-badge fail");
+    var counts = (res.common && res.common.counts) || {};
+    var balls = (m.numbers || []).map(function (n) {
+      var cnt = counts[n] || 0;
+      return '<span class="r33-ball' + (cnt >= 2 ? " common" : "") + '" style="background:' + C.ballColor(n) + ";color:" + C.ballTextColor(n) + '">' + C.pad2(n) +
+        (cnt >= 2 ? "<i>×" + cnt + "</i>" : "") + "</span>";
+    }).join("");
+    var fav = favBtnHtml("recent33", m.numbers, {
+      label: "🌌 최근 33회차 · " + m.index + "번 " + (m.emoji || "") + " " + (m.name || ""),
+      kind: "text", cls: "r33-fav"
+    });
+    return '<div class="r33-member" data-r33-member="' + m.index + '">' +
+      '<div class="r33-m-head"><span class="r33-m-no">AI ' + m.index + '</span>' +
+      '<span class="r33-m-name">' + (m.emoji || "🤖") + " " + escapeHtml(m.name || ("위원 " + m.index)) + '</span>' +
+      '<span class="' + badgeCls + '">' + escapeHtml(st.badge || (m.demo ? "🧪 내장 엔진" : "AI")) + '</span></div>' +
+      '<div class="r33-m-tag">' + escapeHtml(m.tag || "") + '</div>' +
+      '<div class="r33-m-balls">' + balls + '</div>' +
+      (m.reason ? '<div class="r33-m-reason">“' + escapeHtml(m.reason) + '”' + (m.note && !(m.demo && m.note === "체험 모드 · 내장 엔진") ? ' <span>' + escapeHtml(m.note) + "</span>" : "") + '</div>' : "") +
+      (fav ? '<div class="r33-m-foot">' + fav + "</div>" : "") +
+      "</div>";
+  }
+
+  function recent33CommonHtml(common) {
+    var dupes = (common && common.dupes) || [];
+    var c3 = 0;
+    dupes.forEach(function (d) { if (d.count >= 3) c3++; });
+    var html = '<div class="r33-common"><div class="r33-common-head">✅ 공통 번호 (2명 이상 겹침)' +
+      '<span>' + (dupes.length ? "3명 공통 " + c3 + " · 2명 공통 " + (dupes.length - c3) : "없음") + '</span></div>';
+    if (dupes.length) {
+      html += '<div class="r33-common-chips">' + dupes.map(function (d) {
+        return '<span class="r33-cchip' + (d.count >= 3 ? " c3" : "") + '" title="' + escapeHtml((d.who || []).join(" · ")) + '">' +
+          '<b style="background:' + C.ballColor(d.n) + ";color:" + C.ballTextColor(d.n) + '">' + C.pad2(d.n) + '</b><i>×' + d.count + '</i></span>';
+      }).join("") + "</div>";
+    } else {
+      html += '<div class="r33-cnone">이번에는 2명 이상 겹친 번호가 없습니다 — 3명이 서로 다른 번호를 골랐습니다.</div>';
+    }
+    html += "</div>";
+    return html;
+  }
+
+  function renderRecent33() {
+    var box = $("#recent33Result");
+    if (!box) return;
+    var meta = $("#recent33Meta");
+    var res = S.recent33;
+    if (S.recent33Busy) {
+      if (meta) meta.textContent = "뽑는 중…";
+      box.innerHTML = '<div class="r33-loading">🌌 최근 33회차 실제 당첨번호 조합으로 AI 3인이 「480우주 수렴 × 확률 상위」를 결합해 각각 1조합씩 뽑는 중…</div>';
+      return;
+    }
+    if (S.recent33Error) {
+      if (meta) meta.textContent = "⚠️ 실패";
+      box.innerHTML = '<div class="r33-loading err">⚠️ ' + escapeHtml(S.recent33Error) + "</div>";
+      return;
+    }
+    if (!res || !res.members || !res.members.length) {
+      if (meta) meta.textContent = "아직 실행 전";
+      var stats0 = C.defaultStats();
+      var sum0 = C.recentDrawsSummary(stats0, C.RECENT33_WINDOW);
+      box.innerHTML = '<div class="r33-empty"><span class="r33-empty-ico">🌌</span>' +
+        '<b>아직 뽑지 않았어요</b>' +
+        '<span>위 <b>「🌌 최근 33회차 · AI 3인 1조합 뽑기」</b>를 누르면 최근 ' + sum0.count + '회차(' + escapeHtml(sum0.span) + '회) 실제 당첨번호 조합 ' + sum0.count + '세트에서<br>' +
+        'AI 3인이 「480우주 수렴 × 최근 33회차 확률 상위」를 저마다 다른 비율로 결합해 각각 딱 1조합씩 뽑습니다.</span></div>';
+      return;
+    }
+    var sm = res.summary || {};
+    if (meta) {
+      meta.textContent = (res.span || "") + "회 · " + res.count + "세트 · AI " + res.members.length + "명 1조합씩 · " + (res.demo ? "내장 엔진" : "AI");
+    }
+    var html = "";
+    /* ① 최근 33회차 실제 당첨번호 조합 요약 */
+    html += '<div class="r33-window">' +
+      '<div class="r33-window-head"><span class="r33-window-title">🎯 최근 ' + res.count + '회차 실제 당첨번호 조합 <b>' + escapeHtml(res.span) + '회</b></span>' +
+      '<span class="r33-window-meta">' + res.count + '세트 · 번호당 평균 ' + (sm.avgCount != null ? sm.avgCount : "-") + '회 출현</span></div>' +
+      '<div class="r33-hot">' + (sm.ranking || []).slice(0, 10).map(function (d, i) {
+        return '<span class="r33-hchip' + (i < 6 ? " top" : "") + '" title="' + d.count + '회 · ' + d.probPct + '% · ' + (d.gap ? d.gap + '회째 미출현' : '최신 회차 출현') + (d.streak > 1 ? ' · ' + d.streak + '연속' : '') + '">' +
+          '<b style="background:' + C.ballColor(d.n) + ";color:" + C.ballTextColor(d.n) + '">' + C.pad2(d.n) + '</b>' +
+          '<i>' + d.count + '회</i><em>' + d.probPct + '%</em></span>';
+      }).join("") + '</div>' +
+      '<div class="r33-window-foot">최다 출현 <b>' + (sm.top || []).map(C.pad2).join(" · ") + '</b> · 최신 ' + res.latest + '회 당첨(이월 후보) <b>' + (sm.latestNumbers || []).map(C.pad2).join(" · ") + '</b>' +
+      ' · ' + res.count + '회 미출현 <b>' + ((sm.missedNumbers || []).length ? sm.missedNumbers.map(C.pad2).join(" · ") : "없음") + '</b></div>' +
+      '</div>';
+    /* ② AI 3명 — 각각 딱 1조합 */
+    html += '<div class="r33-members">' + res.members.map(function (m) { return recent33MemberCardHtml(m, res); }).join("") + '</div>';
+    /* ③ 공통 번호 */
+    html += recent33CommonHtml(res.common);
+    var withPrompt = res.members.filter(function (m) { return !!m.prompt; });
+    if (withPrompt.length) {
+      html += '<details class="r33-prompt"><summary>🧾 AI 프롬프트 미리보기 — 최근 33회차 실제 당첨번호 조합 입력</summary>' +
+        withPrompt.map(function (m) {
+          return '<div class="r33-prompt-one"><b>' + m.index + '번 ' + (m.emoji || "") + " " + escapeHtml(m.name || "") + ' · ' + escapeHtml(m.tag || "") + '</b><pre>' + escapeHtml(m.prompt) + '</pre></div>';
+        }).join("") + '</details>';
+    }
+    html += '<div class="r33-foot">최근 33회차 실제 당첨번호 조합이 입력이며, 1:1 공명이 아닙니다. 로또는 독립 추첨이라 통계적으로는 무작위와 같고 참고·재미용입니다.' +
+      ((res.fixed && res.fixed.length) ? " · 🔒 고정수 " + res.fixed.map(C.pad2).join("·") + " 반영" : "") +
+      ((res.excluded && res.excluded.length) ? " · 🚫 제외수 " + res.excluded.length + "개 반영" : "") + '</div>';
+    box.innerHTML = html;
+  }
+
+  /* 최근 33회차 AI 3인 1조합 실행 — 키가 있으면 실제 AI, 없으면 내장 엔진 */
+  function runRecent33Now() {
+    if (S.mode !== "pair") switchMode("pair");
+    if (S.aiSource !== "recent33") setAiSource("recent33");
+    if (S.recent33Busy) return null;
+    var sel = C.normalizeSelection(S.fixed, S.excluded);
+    if (!sel.ok) { toast(sel.message); return null; }
+    S.fixed = sel.fixed; S.excluded = sel.excluded; renderPad();
+    S.recent33Busy = true; S.recent33Error = "";
+    renderRecent33();
+    var done = function (res) {
+      S.recent33Busy = false;
+      if (!res || !res.ok) {
+        S.recent33Error = (res && res.message) || "최근 33회차 번호를 뽑지 못했습니다";
+        toast(S.recent33Error);
+        renderRecent33();
+        return null;
+      }
+      S.recent33 = res;
+      C.saveRecent33(res);
+      renderRecent33();
+      toast("🌌 최근 33회차 AI 3인 1조합 완료!");
+      return res;
+    };
+    return C.runRecent33AI({
+      stats: C.defaultStats(), fixed: sel.fixed, excluded: sel.excluded,
+      committee: S.committee, seed: Date.now() + "|" + Math.random()
+    }).then(done, function (err) {
+      return done({ ok: false, message: (err && err.message) || "최근 33회차 번호를 뽑지 못했습니다" });
+    });
   }
 
   /* ── 📊 공명 백테스트 ── */
@@ -3414,7 +3604,7 @@
      복권방에 들고 가서 이 화면만 보고 마킹하도록, 메뉴별로 담은 조합을 큰 공으로
      묶어 보여 주고 바로 아래에 주파수 체크 줄들과 '체크한 것 중 최다 출현 순위'를
      둔다. 오늘 전체 자동 집계(총통계)와 AI 총평은 맨 아래 접이식으로 남긴다. */
-  var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee", "pair", "solfeggio"];
+  var FAV_MENU_ORDER = ["multi", "anomaly", "toad", "committee", "pair", "recent33", "solfeggio"];
 
   function favRowHtml(it, size) {
     var hit = latestHit(it);
@@ -5085,6 +5275,7 @@
           updatePairBadge();
           var lpSync = C.pairLatest();
           if (S.pair && S.pair.setSources && lpSync) S.pair.setSources(C.cleanResultNumbers(lpSync.nums));
+          if (S.aiSource === "recent33") renderRecent33();
         }
         drawIdle();
         var span = res.added > 1 ? (res.first + "~" + res.latest + "회 ") : (res.latest + "회 ");
@@ -5178,6 +5369,12 @@
     $$("[data-pair-rule]").forEach(function (b) {
       b.addEventListener("click", function () { setPairRule(b.getAttribute("data-pair-rule")); });
     });
+    /* v23 🌌 최근 33회차 AI 3인 1조합 — 소스 전환 칩 · 실행 버튼 */
+    $$("[data-ai-source]").forEach(function (b) {
+      b.addEventListener("click", function () { setAiSource(b.getAttribute("data-ai-source")); });
+    });
+    if ($("#btnRecent33")) $("#btnRecent33").addEventListener("click", function () { runRecent33Now(); });
+    if ($("#btnRecent33Back")) $("#btnRecent33Back").addEventListener("click", function () { setAiSource("recent33"); });
     $$("[data-bt-window]").forEach(function (b) {
       b.addEventListener("click", function () {
         S.pairBacktestWindow = b.getAttribute("data-bt-window");
@@ -5267,6 +5464,9 @@
     if (v === "20") S.mode = "freq";
     if (v === "21") S.mode = "pair";
     if (v === "22") S.mode = "pair";
+    if (v === "22") S.aiSource = "pair";
+    if (v === "23") { S.mode = "pair"; S.aiSource = "recent33"; }
+    if (v === "23") { S.mode = "pair"; S.aiSource = "recent33"; }
     if (v === "backtest") S.mode = "backtest";
     buildModeTabs();
     buildPad();
@@ -5349,6 +5549,11 @@
     pairCommitteeRunAll: pairCommitteeRunAll,
     renderPairCommittee: renderPairCommittee,
     pairAfterScanAuto: pairAfterScanAuto,
+    /* v23 🌌 최근 33회차 · AI 3인 1조합 */
+    setAiSource: setAiSource,
+    applyAiSourceUI: applyAiSourceUI,
+    runRecent33Now: runRecent33Now,
+    renderRecent33: renderRecent33,
     useBacktestRule: useBacktestRule,
     runPairBacktestNow: runPairBacktestNow,
     renderPairBacktest: renderPairBacktest,

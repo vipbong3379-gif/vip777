@@ -421,7 +421,7 @@ test('v21 배지: 🎯 1:1 공명 배지가 무대 모서리·윗테두리에 �
 
 test('v21 배포: sw.js 캐시 v37 · 단일 HTML 동기화 · 메타 설명 정리', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v38';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v39';/);
   assert.match(sw, /v37: '🍀 AI 로또 발급기' v21/);
   assert.match(sw, /v36: '🍀 AI 로또 발급기' v20/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');
