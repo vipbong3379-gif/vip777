@@ -68,6 +68,29 @@
       <p class="total-note">⭐ 각 메뉴 결과·누적 기록·1:1 공명 조합의 ⭐를 누르면 여기에 모입니다 · 번호를 탭하면 고정수로 담깁니다.</p>
     </section>
 
+    <!-- v22 📊 공명 백테스트 — 3룰 vs 무작위 기준선 (실제 역대 데이터 · 미래참조 0) -->
+    <section class="bt-card" id="backtestCard" hidden>
+      <div class="bt-head">
+        <div>
+          <h2>📊 공명 백테스트</h2>
+          <p class="bt-sub">실제 역대 당첨번호로 1:1 공명 3개 룰을 과거 데이터에 그대로 돌려 봅니다 · 미래참조 0 (t회차 예측엔 t-1회차까지의 데이터만)</p>
+        </div>
+        <span class="bt-meta" id="backtestMeta">아직 실행 전</span>
+      </div>
+      <div class="bt-windows" id="backtestWindows">
+        <button type="button" class="bt-win" data-bt-window="50">최근 50회</button>
+        <button type="button" class="bt-win on" data-bt-window="100">최근 100회</button>
+        <button type="button" class="bt-win" data-bt-window="300">최근 300회</button>
+        <button type="button" class="bt-win" data-bt-window="all">전체</button>
+      </div>
+      <div class="bt-actions">
+        <button type="button" id="btnBacktestRun" class="bt-run">▶ 백테스트 실행</button>
+        <span class="bt-hint" id="backtestHint">전체 구간을 한 번 계산해 두면 구간 전환은 바로 표시됩니다</span>
+      </div>
+      <p class="bt-honesty" id="backtestHonesty">로또는 독립 추첨이라 통계적으로는 무작위(0.80개)와 같으며, 참고·재미용 룰 비교입니다.</p>
+      <div class="bt-result" id="backtestResult"></div>
+    </section>
+
     <section class="stage-card" id="stageCard">
       <div class="stage-head">
         <h2 id="stageTitle">다중통계</h2>
@@ -76,6 +99,20 @@
       <div class="stage-status">
         <span class="ov-stage" id="ovStage">대기</span>
         <span class="ov-universe" id="ovUniverse"></span>
+      </div>
+
+      <!-- v22 ⚛️ 1:1 공명 상위 3룰 선택 칩 — 고른 룰로 추천 6개와 AI 위원회 3인 심의가 바뀐다 -->
+      <div class="pair-rules" id="pairRules" hidden>
+        <div class="pr-head">
+          <span class="pr-title">🎚️ 1:1 공명 룰</span>
+          <span class="pr-note" id="pairRuleNote">고른 룰의 추천 6개와 AI 위원회 3인 심의가 함께 바뀝니다</span>
+        </div>
+        <div class="pr-chips" id="pairRuleChips">
+          <button type="button" class="pr-chip on" data-pair-rule="decay9" aria-pressed="true">📉 최근 가중감쇠 <small>K=9·λ=0.7</small></button>
+          <button type="button" class="pr-chip" data-pair-rule="max3" aria-pressed="false">🔥 최고 공명 <small>K=3</small></button>
+          <button type="button" class="pr-chip" data-pair-rule="top1" aria-pressed="false">🎯 직전 정밀짝 <small>K=1</small></button>
+        </div>
+        <div class="pr-desc" id="pairRuleDesc">최근 9회차 각 회차 공명도 r(n)에 0.7^(t-1-u) 가중치를 곱해 합산한 상위 6개 · 백테스트 5등+ 비율 1위 (2.92~3.00%)</div>
       </div>
 
       <div class="stage" id="stage">
@@ -209,9 +246,21 @@
         <button type="button" id="btnCopy" class="ghost-btn">📋 번호 복사</button>
         <button type="button" id="btnAgain" class="ghost-btn">🔄 한 번 더</button>
         <button type="button" id="btnSave" class="ghost-btn">💾 내역 저장</button>
-        <!-- v21 ⚛️ 1:1 공명 결과 → AI 위원회로 1:1 공명 조합 심의 -->
-        <button type="button" id="btnPairCommittee" class="ghost-btn pair-to-committee" hidden>🏛️ AI 위원회로 1:1 공명 조합 심의</button>
+        <!-- v22 ⚛️ 1:1 공명 결과 → 화면 안 AI 위원회 3인 룰 심의 (탭 이동 없음) -->
+        <button type="button" id="btnPairCommittee" class="ghost-btn pair-to-committee" hidden>🏛️ AI 위원회로 룰 심의</button>
+        <button type="button" id="btnPairCommitteeAll" class="ghost-btn pair-to-committee" hidden>🧠 3개 룰 전체 AI 심의</button>
       </div>
+    </section>
+
+    <!-- v22 ⚛️ 1:1 공명 화면 안 AI 위원회 3인 룰 심의 패널 — 탭 이동 없이 같은 화면에서 끝낸다 -->
+    <section class="pair-committee-card" id="pairCommitteeCard" hidden>
+      <div class="pcc-head">
+        <h3>🏛️ AI 위원회 3인 룰 심의</h3>
+        <span id="pairCommitteeMeta">아직 심의 전</span>
+      </div>
+      <div class="pcc-rule" id="pairCommitteeRule"></div>
+      <div class="pcc-status" id="pairCommitteeStatus" hidden></div>
+      <div class="pcc-body" id="pairCommitteeBody"></div>
     </section>
 
     <section class="accum-card" id="accumCard" hidden>

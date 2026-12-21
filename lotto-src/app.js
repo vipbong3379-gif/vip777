@@ -27,6 +27,12 @@
     councilMode: "3d",
     pair: null,
     pairMode: "3d",
+    /* v22 ⚛️ 1:1 공명 상위 3룰 · 화면 안 AI 위원회 3인 심의 · 📊 공명 백테스트 */
+    pairRule: C.PAIR_RULE_DEFAULT,
+    pairCommittee: null,
+    pairBacktest: null,
+    pairBacktestWindow: "100",
+    backtestBusy: false,
     keys: C.loadKeys(),
     committee: C.loadCommittee(),
     freqBoard: C.loadFreqBoard(),
@@ -306,13 +312,17 @@
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
     var m = C.TABS.filter(function (x) { return x.id === id; })[0] || C.MODES[0];
     var isTotal = id === "total";
+    var isBacktest = id === "backtest";
     $("#stageTitle").textContent = m.emoji + " " + m.name;
     $("#stageSub").textContent = m.tag;
-    /* v11: 여섯 번째 ⭐ 내 관심표 탭은 무대·번호판·발급 바 없이 담은 번호만 보여 준다 */
-    $("#stageCard").hidden = isTotal;
+    /* v11: ⭐ 내 관심표 탭 · v22: 📊 공명 백테스트 탭은 무대·번호판·발급 바 없이 별도 카드만 보여 준다 */
+    $("#stageCard").hidden = isTotal || isBacktest;
     $("#totalCard").hidden = !isTotal;
-    $("#padCard").hidden = isTotal;
-    $("#bottomBar").hidden = isTotal;
+    if ($("#backtestCard")) $("#backtestCard").hidden = !isBacktest;
+    $("#padCard").hidden = isTotal || isBacktest;
+    $("#bottomBar").hidden = isTotal || isBacktest;
+    if ($("#pairRules")) $("#pairRules").hidden = id !== "pair";
+    if ($("#pairCommitteeCard")) $("#pairCommitteeCard").hidden = id !== "pair";
     if (isTotal) {
       $("#hzRow").hidden = true;
       if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = true;
@@ -324,7 +334,23 @@
       $("#accumCard").hidden = true;
       if (S.universe) S.universe.pause();
       if (S.council) S.council.pause();
+      if (S.pair) S.pair.pause();
       renderFavorites();
+      return;
+    }
+    if (isBacktest) {
+      $("#hzRow").hidden = true;
+      if ($("#hzPlanetRow")) $("#hzPlanetRow").hidden = true;
+      $("#freqBoard").hidden = true;
+      if ($("#solfeggioCard")) $("#solfeggioCard").hidden = true;
+      $("#committeeCard").hidden = true;
+      $("#resultCard").hidden = true;
+      $("#aiCard").hidden = true;
+      $("#accumCard").hidden = true;
+      if (S.universe) S.universe.pause();
+      if (S.council) S.council.pause();
+      if (S.pair) S.pair.pause();
+      renderPairBacktest();
       return;
     }
     $("#hzRow").hidden = id !== "freq";
@@ -410,6 +436,7 @@
       setCaption(defaultCaption("pair"));
       updatePairBadge();
       pairHudReset();
+      renderPairRuleChips();
       /* 발급 전에도 직전 회차 6개 공이 둘레에 기다리게 한다 */
       var latestPair = C.pairLatest();
       if (pu && latestPair && pu.setSources) pu.setSources(C.cleanResultNumbers(latestPair.nums));
@@ -432,6 +459,8 @@
     /* v7: 이 메뉴에서 뽑았던 번호가 있으면 결과 카드에 그대로 되살린다.
        없으면 다른 메뉴의 번호를 보여 주지 않고 빈 상태 안내만 보여 준다. */
     restoreModeResult(id);
+    /* v22 ⚛️ 1:1 공명 — 룰 칩과 화면 안 AI 위원회 심의 패널을 지금 상태에 맞춘다 */
+    if (id === "pair") { renderPairRuleChips(); renderPairCommittee(); }
     /* v8: 이 메뉴의 누적 중복 순위 · 누적 기록 리스트를 다시 그린다 */
     renderAccum();
   }
@@ -2258,11 +2287,12 @@
     return card;
   }
 
-  /* ⚛️ v21 최근 9회차 1:1 공명 집계 카드 — 누적 공명 순위 · 추천 조합 · 회차별 결과 */
+  /* ⚛️ v21/v22 최근 9회차 1:1 공명 집계 카드 — 선택한 룰 · 공명 순위 · 추천 조합 · 회차별 결과 */
   function pairNineEl(g, res) {
     var card = el("div", "pair-nine");
     var agg = g.aggregate || {};
     var rounds = g.rounds || [];
+    var rule = C.pairRuleInfo(g.rule || agg.rule || S.pairRule || C.PAIR_RULE_DEFAULT);
     var rec = (agg.recommended && agg.recommended.length) ? agg.recommended : (g.recommended || g.numbers || []);
     var latest = agg.latest || g.round || (rounds[0] && rounds[0].round) || 0;
     var earliest = agg.earliest || (rounds.length ? rounds[rounds.length - 1].round : latest);
@@ -2270,22 +2300,31 @@
     var html = '<div class="pn-head"><span class="pn-title">⚛️ 최근 ' + rounds.length + '회차 1:1 공명 집계</span>' +
       '<span class="pn-meta">' + earliest + '~' + latest + '회 · <b>' + totalPairs + '</b>쌍 · 평균 공명도 <b>' +
       (Number(agg.avgPct) || 0).toFixed(1) + '%</b></span></div>';
+    html += '<div class="pn-rule"><span class="pn-rule-title">' + rule.emoji + ' ' + escapeHtml(rule.name) + '</span>' +
+      '<span class="pn-rule-tag">' + escapeHtml(rule.tag) + '</span>' +
+      '<span class="pn-rule-desc">' + escapeHtml(rule.desc) + ' · ' + escapeHtml(rule.evidence || "") + '</span></div>';
     var rank = (agg.ranking || []).slice(0, 12);
     if (rank.length) {
-      html += '<div class="pn-rank">' + rank.map(function (d, i) {
+      var rankLabel = rule.id === "top1" ? "9회차 누적 공명" : (rule.id === "decay9" ? "가중감쇠 공명 순위" : "최고 공명 순위");
+      html += '<div class="pn-rrank"><span class="pn-rrank-label">' + rankLabel + '</span>' + rank.map(function (d, i) {
+        var metric = rule.id === "top1"
+          ? ("×" + d.count + " · " + Number(d.sumPct || 0).toFixed(1) + "%")
+          : (Number(d.count ? d.count : 0) > 0 ? "×" + d.count + " · " : "") + Number(d.pct || 0).toFixed(1) + "%";
         return '<span class="pn-chip' + (i < 6 ? " top" : "") + '">' +
           '<b style="background:' + C.ballColor(d.n) + ";color:" + C.ballTextColor(d.n) + '">' + C.pad2(d.n) + '</b>' +
-          '<i>×' + d.count + '</i><em>' + Number(d.sumPct || 0).toFixed(1) + '%</em></span>';
+          '<i>' + metric + '</i></span>';
       }).join("") + '</div>';
-      html += '<p class="pn-rank-note">9회차 전체에서 공명 짝으로 가장 많이(×회)·세게(누적 공명도) 불린 번호 순위입니다.</p>';
+      html += '<p class="pn-rank-note">9회차 누적 공명에서 선택한 룰(' + escapeHtml(rule.name) + ')로 매긴 순위입니다' +
+        (rule.id === "top1" ? ' — 9회차 그리디 1:1 짝의 누적 빈도(×회)·누적 공명도이고, 추천 조합은 직전 회차 6짝입니다.' : ' — 상위 번호가 100% 기준입니다.') + '</p>';
     }
     if (rec && rec.length) {
       html += '<div class="pn-reco"><span class="pn-reco-label">🏆 추천 조합</span>' +
         '<div class="balls">' + rec.map(function (n) { return ballHtml(n, "sm"); }).join("") + '</div>' +
-        '<span class="pn-reco-meta">공명 최다 ' + rec.length + '개</span></div>';
+        '<span class="pn-reco-meta">' + rule.emoji + ' ' + escapeHtml(rule.name) + ' 상위 ' + rec.length + '개</span></div>';
     }
     html += '<div class="pn-rounds">' + rounds.map(function (rd, ri) {
       var nums = rd.numbers || [];
+      var topRes = rd.topRes || [];
       return '<div class="pn-round' + (ri === 0 ? " latest" : "") + '">' +
         '<div class="pn-round-head"><b>' + rd.round + '회</b>' +
         (rd.roundDate ? '<span>' + escapeHtml(String(rd.roundDate).slice(0, 10)) + '</span>' : '') +
@@ -2296,9 +2335,13 @@
             '<i class="pn-from">' + C.pad2(p.from) + '</i><u>➜</u>' +
             '<b style="background:' + C.ballColor(p.to) + ";color:" + C.ballTextColor(p.to) + '">' + C.pad2(p.to) + '</b>' +
             '<em>' + pct.toFixed(1) + '%</em></span>';
-        }).join("") + '</div></div>';
+        }).join("") + '</div>' +
+        (topRes.length ? '<div class="pn-topres"><span class="pn-topres-label">회차 공명 상위 r(n)</span>' + topRes.slice(0, 4).map(function (x) {
+          return '<span class="pn-tr"><b style="background:' + C.ballColor(x.n) + ";color:" + C.ballTextColor(x.n) + '">' + C.pad2(x.n) + '</b><em>' + Number(x.pct || 0).toFixed(1) + '%</em></span>';
+        }).join("") + '</div>' : "") +
+        '</div>';
     }).join("") + '</div>';
-    html += '<div class="pn-foot">최신 회차(' + latest + '회)는 위 3D 우주 무대에서 스캔 연출을 보여 줍니다 — 회차별 발신번호 6개의 1:1 공명 짝과 공명도입니다.</div>';
+    html += '<div class="pn-foot">최신 회차(' + latest + '회)는 위 3D 우주 무대에서 스캔 연출을 보여 줍니다 — 회차별 발신번호 6개의 1:1 공명 짝과 공명도, 번호별 공명 상위 r(n)입니다.</div>';
     card.innerHTML = html;
     return card;
   }
@@ -2312,14 +2355,385 @@
 
   function defaultPairNine(sel) {
     var stats = C.defaultStats();
-    var key = "auto|" + stats.latestNo + "|" + (sel.fixed || []).join(",") + "|" + (sel.excluded || []).join(",");
+    var rule = C.pairRuleInfo(S.pairRule || C.PAIR_RULE_DEFAULT).id;
+    var key = "auto|" + stats.latestNo + "|" + rule + "|" + (sel.fixed || []).join(",") + "|" + (sel.excluded || []).join(",");
     if (S.pairNineCache && S.pairNineCache.key === key) return S.pairNineCache.data;
-    var r = C.runPairRounds({ stats: stats, fixed: sel.fixed, excluded: sel.excluded, seed: key });
+    var r = C.runPairRounds({ stats: stats, fixed: sel.fixed, excluded: sel.excluded, seed: key, rule: rule });
     if (!r.ok) return null;
     var data = C.pairNineSummary(r);
     data.source = "auto";
     S.pairNineCache = { key: key, data: data };
     return data;
+  }
+
+  /* ══════════ v22 ⚛️ 1:1 공명 상위 3룰 · 화면 안 AI 위원회 3인 심의 · 📊 공명 백테스트 ══════════ */
+
+  function renderPairRuleChips() {
+    var r = C.pairRuleInfo(S.pairRule);
+    $$(".pr-chip").forEach(function (b) {
+      var on = b.getAttribute("data-pair-rule") === r.id;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    var desc = $("#pairRuleDesc");
+    if (desc) desc.textContent = r.desc + " · " + (r.evidence || "");
+    var note = $("#pairRuleNote");
+    if (note) note.textContent = "지금 룰: " + r.emoji + " " + r.name + " (" + r.tag + ")";
+  }
+
+  function currentPairGame() {
+    var res = currentModeResult("pair");
+    var g = res && res.games && res.games[0];
+    if (g && g.rounds && g.rounds.length) return g;
+    if (S.last && S.last.mode === "pair" && S.last.games && S.last.games[0] && S.last.games[0].rounds && S.last.games[0].rounds.length) return S.last.games[0];
+    return null;
+  }
+
+  /* 선택한 룰을 즉시 적용한다 — 이미 스캔한 결과가 있으면 추천 조합·순위를 바꾸고,
+     그 룰의 AI 위원회 3인 심의를 (캐시가 없으면) 바로 돌린다. */
+  function setPairRule(id, opts) {
+    opts = opts || {};
+    var r = C.pairRuleInfo(id);
+    S.pairRule = r.id;
+    renderPairRuleChips();
+    var res = currentModeResult("pair");
+    var g = res && res.games && res.games[0];
+    if (g && g.rules && g.rules[r.id]) {
+      C.applyPairRule(res, r.id);
+      rememberModeResult(res);
+      if (S.mode === "pair") {
+        renderResult(res);
+        renderAIForMode("pair");
+        pairCommitteeOnRule(r.id, { auto: true });
+      }
+    }
+    return r.id;
+  }
+
+  /* ── 화면 안 AI 위원회 3인 룰 심의 ── */
+  function pairGameKey(g) {
+    if (!g) return "";
+    var r0 = (g.rounds && g.rounds[0]) || {};
+    return "g|" + (r0.round || 0) + "|" + (r0.sources || []).join("-") + "|" +
+      (r0.pairs || []).map(function (p) { return p.to; }).join("-") + "|" +
+      (S.fixed || []).join(",") + "|" + (S.excluded || []).join(",");
+  }
+
+  function ensurePairCommitteeState(g) {
+    var key = pairGameKey(g);
+    if (!S.pairCommittee || S.pairCommittee.key !== key) {
+      S.pairCommittee = { key: key, byRule: {}, showAll: false, activeRule: S.pairRule, busyRule: null, busyAll: false, error: "" };
+    }
+    return S.pairCommittee;
+  }
+
+  function pairCommitteeExec(pc, g, ruleId) {
+    var pairNine = C.pairNineSummary(g, ruleId);
+    var stats = C.defaultStats();
+    return C.runCommittee({
+      stats: stats, committee: S.committee, demoCount: S.demoCount,
+      fixed: S.fixed, excluded: S.excluded,
+      pairNine: pairNine,
+      seed: Date.now() + "|" + Math.random()
+    }).then(function (res) {
+      if (S.pairCommittee !== pc) return res;
+      if (!res || !res.ok) {
+        pc.error = (res && res.message) || "위원회 심의에 실패했습니다";
+      } else {
+        pc.byRule[ruleId] = res;
+      }
+      return res;
+    }, function (err) {
+      if (S.pairCommittee !== pc) return null;
+      pc.error = (err && err.message) || "위원회 심의에 실패했습니다";
+      return null;
+    });
+  }
+
+  /* 한 룰 심의 — opts.force 면 캐시를 무시하고 다시 소집한다 */
+  function pairCommitteeOnRule(ruleId, opts) {
+    opts = opts || {};
+    var g = currentPairGame();
+    if (!g) { toast("먼저 ⚛️ 1:1 정밀 스캔을 실행해 주세요"); return; }
+    var r = C.pairRuleInfo(ruleId || S.pairRule);
+    var pc = ensurePairCommitteeState(g);
+    pc.error = "";
+    if (opts.all) { pairCommitteeRunAll(); return; }
+    if (pc.byRule[r.id] && !opts.force) {
+      pc.showAll = false;
+      pc.activeRule = r.id;
+      renderPairCommittee();
+      return;
+    }
+    pc.showAll = false;
+    pc.activeRule = r.id;
+    pc.busyAll = false;
+    pc.busyRule = r.id;
+    renderPairCommittee();
+    pairCommitteeExec(pc, g, r.id).then(function () {
+      if (S.pairCommittee !== pc) return;
+      pc.busyRule = null;
+      renderPairCommittee();
+    });
+  }
+
+  /* 3개 룰 전체 한꺼번에 AI 심의 — 룰마다 3인이 각자 6개를 뽑고 공통 번호를 모은다 */
+  function pairCommitteeRunAll() {
+    var g = currentPairGame();
+    if (!g) { toast("먼저 ⚛️ 1:1 정밀 스캔을 실행해 주세요"); return; }
+    var pc = ensurePairCommitteeState(g);
+    pc.error = "";
+    pc.showAll = true;
+    pc.busyAll = true;
+    pc.busyRule = null;
+    renderPairCommittee();
+    var jobs = C.PAIR_RULES.map(function (r) { return pairCommitteeExec(pc, g, r.id); });
+    Promise.all(jobs).then(function () {
+      if (S.pairCommittee !== pc) return;
+      pc.busyAll = false;
+      renderPairCommittee();
+    });
+  }
+
+  /* 스캔(3D 연출)이 끝나 결과가 공개된 직후 — 선택한 룰로 AI 위원회 3인 심의를 자동으로 시작한다 */
+  function pairAfterScanAuto() {
+    var g = currentPairGame();
+    if (!g) return;
+    S.pairCommittee = null;
+    pairCommitteeOnRule(S.pairRule, { force: true });
+  }
+
+  function pairCommitteeRowHtml(m, common) {
+    var st = C.committeeMemberStatus(m);
+    var badgeCls = st.state === "ok" ? "pcc-badge" : (st.state === "demo" ? "pcc-badge demo" : "pcc-badge fail");
+    var counts = (common && common.counts) || {};
+    var balls = (m.numbers || []).map(function (n) {
+      var cnt = counts[n] || 0;
+      return '<span class="pcc-ball' + (cnt >= 2 ? " common" : "") + '" style="background:' + C.ballColor(n) + ";color:" + C.ballTextColor(n) + '">' + C.pad2(n) +
+        (cnt >= 2 ? "<i>×" + cnt + "</i>" : "") + "</span>";
+    }).join("");
+    return '<div class="pcc-member">' +
+      '<div class="pcc-m-top"><span class="pcc-no">' + m.index + '</span>' +
+      '<span class="pcc-persp">' + (m.emoji || "🗳️") + " " + escapeHtml(m.name || ("위원 " + m.index)) + '</span>' +
+      '<span class="' + badgeCls + '">' + escapeHtml(st.badge || (m.demo ? "🧪 체험 위원 · 내장 엔진" : "AI")) + '</span></div>' +
+      '<div class="pcc-balls">' + balls + '</div>' +
+      (m.reason ? '<div class="pcc-reason">“' + escapeHtml(m.reason) + '”' + (m.note ? ' <span>' + escapeHtml(m.note) + "</span>" : "") + '</div>' : "") +
+      "</div>";
+  }
+
+  function pairCommitteeCommonHtml(common) {
+    var dupes = (common && common.dupes) || [];
+    var c3 = 0, c2 = 0;
+    dupes.forEach(function (d) { if (d.count >= 3) c3++; else c2++; });
+    var html = '<div class="pcc-common"><div class="pcc-common-head">✅ 공통 번호 (2명 이상 겹침)' +
+      '<span>' + (dupes.length ? "3명 공통 " + c3 + " · 2명 공통 " + c2 : "") + '</span></div>';
+    if (dupes.length) {
+      html += '<div class="pcc-common-chips">' + dupes.map(function (d) {
+        return '<span class="pcc-cchip' + (d.count >= 3 ? " c3" : "") + '" title="' + escapeHtml((d.who || []).join(" · ")) + '">' +
+          '<b style="background:' + C.ballColor(d.n) + ";color:" + C.ballTextColor(d.n) + '">' + C.pad2(d.n) + '</b><i>×' + d.count + '</i></span>';
+      }).join("") + '</div>';
+    } else {
+      html += '<div class="pcc-cnone">이번에는 2명 이상 겹친 번호가 없습니다 — 위원들이 서로 다른 번호를 골랐습니다.</div>';
+    }
+    html += "</div>";
+    return html;
+  }
+
+  function pairCommitteeBlockHtml(g, ruleId, pc) {
+    var r = C.pairRuleInfo(ruleId);
+    var pick = (g.rules && g.rules[r.id]) ? g.rules[r.id] : null;
+    var p9 = C.pairNineSummary(g, r.id);
+    var rec = (pick && pick.numbers) ? pick.numbers : (p9 && p9.recommended) || [];
+    var res = pc.byRule[r.id] || null;
+    var busy = pc.busyAll || pc.busyRule === r.id;
+    var html = '<div class="pcc-block' + (pc.showAll ? "" : " active") + '" data-pcc-rule="' + r.id + '">' +
+      '<div class="pcc-block-head"><span class="pcc-rule-title">' + r.emoji + " " + escapeHtml(r.name) + ' <small>' + escapeHtml(r.tag) + '</small></span>' +
+      (rec.length ? '<span class="pcc-reco">추천 <span class="balls">' + rec.map(function (n) { return ballHtml(n, "sm"); }).join("") + "</span></span>" : "") +
+      "</div>";
+    if (res) {
+      var sum = C.committeeStatusSummary(res.members);
+      html += '<div class="pcc-status" style="margin-bottom:5px">🏛️ ' + escapeHtml(sum) + ' · ' + escapeHtml(r.name) + ' 룰 공명 조합·점수로 각자 6개를 뽑았습니다</div>';
+      html += '<div class="pcc-members">' + res.members.map(function (m) { return pairCommitteeRowHtml(m, res.common); }).join("") + "</div>";
+      html += pairCommitteeCommonHtml(res.common);
+    } else if (busy) {
+      html += '<div class="pcc-loading">🏛️ 위원 3인이 ' + escapeHtml(r.name) + ' 룰의 9회차 공명 조합·점수로 각자 6개를 뽑는 중…</div>';
+    } else {
+      html += '<div class="pcc-loading">아래 「🏛️ AI 위원회로 룰 심의」를 누르면 ' + escapeHtml(r.emoji + " " + r.name) + ' 룰로 위원 3인이 각자 6개를 뽑고 공통 번호를 모읍니다.</div>';
+    }
+    html += "</div>";
+    return html;
+  }
+
+  function renderPairCommittee() {
+    var card = $("#pairCommitteeCard");
+    if (!card) return;
+    var g = currentPairGame();
+    if (S.mode !== "pair" || !g) { card.hidden = true; return; }
+    card.hidden = false;
+    var pc = ensurePairCommitteeState(g);
+    var rule = C.pairRuleInfo(S.pairRule);
+    var ruleBox = $("#pairCommitteeRule");
+    if (ruleBox) {
+      ruleBox.innerHTML = pc.showAll
+        ? "🧠 <b>3개 룰 전체</b>를 한꺼번에 심의합니다 — 룰마다 위원 3인이 그 룰의 공명 조합·점수로 각자 6개를 뽑고 2명 이상 겹친 공통 번호를 모읍니다."
+        : "선택한 룰 <b>" + rule.emoji + " " + escapeHtml(rule.name) + " (" + escapeHtml(rule.tag) + ")</b>의 9회차 공명 조합·점수로 위원 3인이 각자 6개를 뽑고, 2명 이상 겹친 공통 번호를 모읍니다.";
+    }
+    var meta = $("#pairCommitteeMeta");
+    if (meta) {
+      if (pc.busyAll) meta.textContent = "3룰 전체 심의 중…";
+      else if (pc.busyRule) meta.textContent = C.pairRuleInfo(pc.busyRule).name + " 심의 중…";
+      else {
+        var doneN = 0;
+        for (var k in pc.byRule) if (Object.prototype.hasOwnProperty.call(pc.byRule, k)) doneN++;
+        meta.textContent = doneN ? ("3인 심의 · " + doneN + "개 룰 결과") : "아직 심의 전";
+      }
+    }
+    var stBox = $("#pairCommitteeStatus");
+    if (stBox) {
+      if (pc.error) { stBox.hidden = false; stBox.textContent = "⚠️ " + pc.error; }
+      else if (pc.busyAll || pc.busyRule) {
+        stBox.hidden = false;
+        stBox.textContent = "🏛️ 위원들이 " + (pc.busyAll ? "3개 룰 각각의" : (C.pairRuleInfo(pc.busyRule).name + " 룰")) + " 공명 조합·점수로 6개를 뽑고 있습니다… (키가 없으면 내장 위원 3인이 즉시 답합니다)";
+      } else stBox.hidden = true;
+    }
+    var body = $("#pairCommitteeBody");
+    if (!body) return;
+    var ids = pc.showAll ? C.PAIR_RULES.map(function (r) { return r.id; }) : [rule.id];
+    body.innerHTML = ids.map(function (rid) { return pairCommitteeBlockHtml(g, rid, pc); }).join("");
+  }
+
+  /* ── 📊 공명 백테스트 ── */
+  function btPct(v) { return (Number(v) * 100).toFixed(2) + "%"; }
+  function btWon(v) { return Math.round(Number(v)).toLocaleString("ko-KR") + "원"; }
+  function btBall(n, sm) {
+    return '<b style="display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;font-size:8.5px;font-weight:800;background:' +
+      C.ballColor(n) + ";color:" + C.ballTextColor(n) + '">' + C.pad2(n) + "</b>";
+  }
+  function btDistBarHtml(dist, n) {
+    if (!n) return "";
+    var ge3 = dist[3] + dist[4] + dist[5] + dist[6];
+    var parts = [
+      { c: "d0", label: "0개", v: dist[0], p: dist[0] / n },
+      { c: "d1", label: "1개", v: dist[1], p: dist[1] / n },
+      { c: "d2", label: "2개", v: dist[2], p: dist[2] / n },
+      { c: "d3", label: "3개+", v: ge3, p: ge3 / n }
+    ];
+    return '<div class="bt-dist-bar">' + parts.map(function (x) {
+      var w = Math.max(0, Math.min(100, x.p * 100));
+      return '<i class="' + x.c + '" style="width:' + w.toFixed(2) + '%" title="' + x.label + " " + w.toFixed(2) + '% (' + x.v + '회)">' +
+        (w >= 8 ? Math.round(w) + "%" : "") + "</i>";
+    }).join("") + "</div>";
+  }
+
+  function renderPairBacktest() {
+    var card = $("#backtestCard");
+    if (!card) return;
+    $$("[data-bt-window]").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-bt-window") === S.pairBacktestWindow);
+    });
+    var btn = $("#btnBacktestRun");
+    if (btn) {
+      btn.classList.toggle("busy", !!S.backtestBusy);
+      btn.disabled = !!S.backtestBusy;
+      btn.textContent = S.backtestBusy ? "⏳ 계산 중…" : "▶ 백테스트 실행";
+    }
+    var meta = $("#backtestMeta");
+    var box = $("#backtestResult");
+    var data = S.pairBacktest;
+    if (!data) {
+      if (meta) meta.textContent = "아직 실행 전";
+      if (box) box.innerHTML = '<div class="bt-empty">▶ 백테스트 실행을 누르면 실제 역대 당첨번호로 3개 룰을 돌려<br>무작위 기준선(0.80개 · 5등+ 2.38%)과 비교합니다.</div>';
+      return;
+    }
+    var w = data.windows[S.pairBacktestWindow] || data.windows.all;
+    var base = data.baseline || C.PAIR_BACKTEST_RANDOM;
+    var prizes = data.prizes || C.PAIR_BACKTEST_PRIZES;
+    if (!w) return;
+    if (meta) meta.textContent = data.dataInfo.from + "~" + data.dataInfo.to + "회 · " + w.n.toLocaleString() + "회 평가";
+    var html = '<div class="bt-period">평가 구간 <b>' + w.from + "~" + w.to + "회</b> (" + w.n.toLocaleString() + "회) · " +
+      escapeHtml(data.method || "") + '</div>';
+    /* 1) 3룰 vs 무작위 성적 비교표 */
+    html += '<div class="bt-sec-title">📋 3개 룰 vs 무작위 기준선 성적 비교</div>' +
+      '<div class="bt-table-wrap"><table class="bt-table"><thead><tr>' +
+      '<th>룰</th><th>평균 적중</th><th>5등(3개)</th><th>4등(4개)</th><th>3등+(5개+)</th><th>최고</th><th>5등+ 비율</th>' +
+      '</tr></thead><tbody>';
+    html += '<tr class="bt-random"><td>🎲 무작위 기준선<small>이론값 (초기하분포)</small></td>' +
+      '<td>' + Number(base.meanHits).toFixed(3) + '개</td>' +
+      '<td>' + btPct(base.exactly3) + '</td><td>' + btPct(base.exactly4) + '</td><td>' + btPct(base.ge5) + '</td>' +
+      '<td class="dim">—</td><td>' + btPct(base.ge3) + '</td></tr>';
+    w.rules.forEach(function (rm) {
+      var betterMean = rm.meanHits > base.meanHits;
+      var betterGe3 = rm.ge3Rate > base.ge3;
+      html += '<tr class="bt-rule" data-bt-rule="' + rm.id + '"><td>' + rm.emoji + " " + escapeHtml(rm.name) + '<small>' + escapeHtml(rm.tag) + '</small></td>' +
+        '<td class="' + (betterMean ? "good" : "dim") + '">' + Number(rm.meanHits).toFixed(3) + '개</td>' +
+        '<td>' + rm.exactly3 + '회 (' + btPct(rm.exactly3Rate) + ')</td>' +
+        '<td>' + rm.exactly4 + '회 (' + btPct(rm.exactly4Rate) + ')</td>' +
+        '<td>' + rm.ge5 + '회 (' + btPct(rm.ge5Rate) + ')</td>' +
+        '<td>' + rm.maxHits + '개</td>' +
+        '<td class="' + (betterGe3 ? "good" : "dim") + '">' + btPct(rm.ge3Rate) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    /* 2) 적중 분포 막대 */
+    html += '<div class="bt-sec-title">📊 적중 분포 (0개 · 1개 · 2개 · 3개+ 비율)</div><div class="bt-dist">';
+    w.rules.forEach(function (rm) {
+      html += '<div class="bt-dist-row"><span class="bt-dist-label">' + rm.emoji + " " + escapeHtml(rm.name) + '</span>' + btDistBarHtml(rm.dist, rm.n) + '</div>';
+    });
+    var bdist = {};
+    for (var dk in base.dist) if (Object.prototype.hasOwnProperty.call(base.dist, dk)) bdist[Number(dk)] = base.dist[dk];
+    var bn = 1000000;
+    var bcounts = [bdist[0] * bn, bdist[1] * bn, bdist[2] * bn, bdist[3] * bn, bdist[4] * bn, bdist[5] * bn, bdist[6] * bn];
+    html += '<div class="bt-dist-row"><span class="bt-dist-label">🎲 무작위(이론)</span>' + btDistBarHtml(bcounts, bn) + '</div>';
+    html += '<div class="bt-legend"><span><i style="background:#6b86a3"></i>0개</span><span><i style="background:#6ee7a8"></i>1개</span>' +
+      '<span><i style="background:#ffd66b"></i>2개</span><span><i style="background:#ff9c6b"></i>3개+ (5등 이상)</span></div></div>';
+    /* 3) 가상 구매 시뮬레이션 */
+    html += '<div class="bt-sec-title">💸 가상 구매 시뮬레이션 (회차당 1게임 = ' + btWon(prizes.ticket) + ')</div><div class="bt-sim">';
+    w.rules.forEach(function (rm) {
+      var sign = rm.profit < 0 ? "−" : "+";
+      html += '<div class="bt-sim-row"><b>' + rm.emoji + " " + escapeHtml(rm.name) + '</b>' +
+        '<span>투입 ' + w.n.toLocaleString() + '게임 × ' + btWon(prizes.ticket) + ' = ' + btWon(rm.spend) + '</span>' +
+        '<span>당첨금 ' + btWon(rm.prize) + ' (5등 ' + rm.exactly3 + '×' + btWon(prizes.rank5) + ' · 4등 ' + rm.exactly4 + '×' + btWon(prizes.rank4) + ' · 3등+ ' + rm.ge5 + '×' + btWon(prizes.rank3) + ')</span>' +
+        '<span class="sim-money ' + (rm.profit < 0 ? "neg" : "pos") + '">손익 ' + sign + btWon(Math.abs(rm.profit)) + '</span></div>';
+    });
+    var basePrize = w.n * Number(base.expectedPrize || 0);
+    html += '<div class="bt-sim-row"><b>🎲 무작위 기준선(이론)</b><span>투입 ' + btWon(w.n * prizes.ticket) + '</span>' +
+      '<span>기대 당첨금 약 ' + btWon(basePrize) + ' (회차당 기대 ' + btWon(base.expectedPrize) + ')</span>' +
+      '<span class="sim-money neg">손익 −' + btWon(w.n * prizes.ticket - basePrize) + '</span></div>';
+    html += '</div>';
+    /* 4) 이 룰로 1:1 공명 쓰기 */
+    html += '<div class="bt-use-all">' + w.rules.map(function (rm) {
+      return '<button type="button" class="bt-use" data-bt-use="' + rm.id + '">' + rm.emoji + " " + escapeHtml(rm.name) + '로 1:1 공명 쓰기</button>';
+    }).join("") + '</div>';
+    html += '<p class="bt-foot">※ ' + escapeHtml(data.honesty || C.PAIR_BACKTEST_HONESTY) +
+      ' · 결정론 기준 위상(위상 흔들림 0)으로 계산했습니다. · 3등 이상은 회차별 당첨금이 달라 평균 예시값 ' + btWon(prizes.rank3) + '으로 계산했습니다. · 계산 ' + (data.ms != null ? data.ms + "ms" : "-") + '</p>';
+    if (box) box.innerHTML = html;
+  }
+
+  /* 백테스트 실행 — 계산은 한 번(전체 구간)하고 구간 칩 전환은 캐시에서 바로 그린다 */
+  function runPairBacktestNow() {
+    var data = null;
+    try { data = C.runPairBacktest({ stats: C.defaultStats() }); }
+    catch (e) { data = { ok: false, message: e && e.message ? e.message : "백테스트에 실패했습니다" }; }
+    if (data && data.ok) S.pairBacktest = data;
+    else toast((data && data.message) || "백테스트에 실패했습니다");
+    if (S.mode === "backtest") renderPairBacktest();
+    return data;
+  }
+
+  function runPairBacktestClick() {
+    if (S.backtestBusy) return;
+    S.backtestBusy = true;
+    renderPairBacktest();
+    setTimeout(function () {
+      S.backtestBusy = false;
+      runPairBacktestNow();
+    }, 40);
+  }
+
+  function useBacktestRule(ruleId) {
+    var r = C.pairRuleInfo(ruleId);
+    setPairRule(r.id);
+    switchMode("pair");
+    toast("⚛️ 1:1 공명 룰을 " + r.emoji + " " + r.name + " (" + r.tag + ")로 바꿨습니다");
   }
 
   function renderResult(res, opts) {
@@ -2352,6 +2766,10 @@
     if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
     if (res.mode === "pair") {
       var pg0 = res.games[0] || {};
+      if (pg0.rule || pg0.ruleName) {
+        var pr0 = C.pairRuleInfo(pg0.rule || S.pairRule);
+        meta += " · " + pr0.emoji + " " + pr0.name + " (" + pr0.tag + ")";
+      }
       meta += (pg0.rounds && pg0.rounds.length)
         ? " · 최근 " + pg0.rounds.length + "회차 · " + ((pg0.aggregate && pg0.aggregate.totalPairs) || (pg0.rounds.length * C.PAIR_SOURCES)) + "쌍"
         : " · " + (pg0.pairs || []).length + "쌍";
@@ -2368,9 +2786,12 @@
     $("#resultActions").hidden = false;
     $("#aiActions").hidden = false;
     $("#aiProviderLabel").textContent = providerLabel();
-    /* v21 — 1:1 공명 결과가 9회차 일괄 스캔이면 「AI 위원회로 1:1 공명 조합 심의」 버튼을 보인다 */
+    /* v22 — 1:1 공명 결과가 9회차 일괄 스캔이면 화면 안 AI 위원회 심의 버튼 두 개를 보인다 */
+    var showPairComm = !!(res.mode === "pair" && !mask && res.games[0] && res.games[0].rounds && res.games[0].rounds.length);
     var pcb = $("#btnPairCommittee");
-    if (pcb) pcb.hidden = !(res.mode === "pair" && !mask && res.games[0] && res.games[0].rounds && res.games[0].rounds.length);
+    if (pcb) pcb.hidden = !showPairComm;
+    var pcba = $("#btnPairCommitteeAll");
+    if (pcba) pcba.hidden = !showPairComm;
 
     if (res.mode === "anomaly" && res.games[0].lines) {
       var lines = el("div", "anomaly-lines");
@@ -2449,6 +2870,7 @@
     var stats = C.defaultStats();
     var opts = { fixed: sel.fixed, excluded: sel.excluded, games: S.games, stats: stats };
     if (S.mode === "freq") opts.hz = S.hz;
+    if (S.mode === "pair") opts.rule = C.pairRuleInfo(S.pairRule).id;
 
     /* v15: 〰️ 주파수 · ⚛️ 1:1 공명은 번호를 뽑는 순간 AI가 프랙탈 파동을 조율한다 */
     if (S.mode === "freq" || S.mode === "pair") { issueTuned(opts); return; }
@@ -2674,6 +3096,8 @@
       revealed = true;
       renderResult(res);
       rememberModeHistory(res);
+      /* v22 ⚛️ 1:1 공명 — 스캔이 끝나 결과가 공개되면 선택한 룰로 AI 위원회 3인 심의를 바로 시작 */
+      if (res.mode === "pair") pairAfterScanAuto();
       if (C.anyKeyReady(S.keys) && !hasTune) askAI(true);
     };
     var armSafety = function () {
@@ -4748,8 +5172,25 @@
     if ($("#btnSolfeggioStop")) $("#btnSolfeggioStop").addEventListener("click", function () { solfeggioStop(false); });
     if ($("#btnSolfeggioAI")) $("#btnSolfeggioAI").addEventListener("click", function () { solfeggioAI(false); });
     if ($("#btnSolfeggioCommittee")) $("#btnSolfeggioCommittee").addEventListener("click", solfeggioToCommittee);
-    /* v21 ⚛️ 1:1 공명 → AI 위원회로 1:1 공명 조합 심의 */
-    if ($("#btnPairCommittee")) $("#btnPairCommittee").addEventListener("click", pairToCommittee);
+    /* v22 ⚛️ 1:1 공명 → 화면 안 AI 위원회 3인 룰 심의 (탭 이동 없음) */
+    if ($("#btnPairCommittee")) $("#btnPairCommittee").addEventListener("click", function () { pairCommitteeOnRule(S.pairRule, { force: true }); });
+    if ($("#btnPairCommitteeAll")) $("#btnPairCommitteeAll").addEventListener("click", function () { pairCommitteeOnRule(S.pairRule, { all: true }); });
+    $$("[data-pair-rule]").forEach(function (b) {
+      b.addEventListener("click", function () { setPairRule(b.getAttribute("data-pair-rule")); });
+    });
+    $$("[data-bt-window]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        S.pairBacktestWindow = b.getAttribute("data-bt-window");
+        if (S.mode === "backtest") renderPairBacktest();
+      });
+    });
+    if ($("#btnBacktestRun")) $("#btnBacktestRun").addEventListener("click", runPairBacktestClick);
+    var btBox = $("#backtestResult");
+    if (btBox) btBox.addEventListener("click", function (ev) {
+      var t = ev && ev.target;
+      while (t && t.getAttribute && t.getAttribute("data-bt-use") == null) t = t.parentNode;
+      if (t && t.getAttribute) useBacktestRule(t.getAttribute("data-bt-use"));
+    });
     if ($("#btnAccumReset")) $("#btnAccumReset").addEventListener("click", resetModeAccum);
     if ($("#btnTotalCopyTop")) $("#btnTotalCopyTop").addEventListener("click", copyTotalTop);
     if ($("#btnTotalFixTop")) $("#btnTotalFixTop").addEventListener("click", fixTotalTop);
@@ -4825,6 +5266,8 @@
     if (v === "19") S.mode = "freq";
     if (v === "20") S.mode = "freq";
     if (v === "21") S.mode = "pair";
+    if (v === "22") S.mode = "pair";
+    if (v === "backtest") S.mode = "backtest";
     buildModeTabs();
     buildPad();
     buildGames();
@@ -4899,6 +5342,16 @@
     pairNineEl: pairNineEl,
     pairNineFromMode: pairNineFromMode,
     defaultPairNine: defaultPairNine,
+    /* v22 ⚛️ 상위 3룰 · 화면 안 AI 위원회 3인 심의 · 📊 공명 백테스트 */
+    setPairRule: setPairRule,
+    renderPairRuleChips: renderPairRuleChips,
+    pairCommitteeOnRule: pairCommitteeOnRule,
+    pairCommitteeRunAll: pairCommitteeRunAll,
+    renderPairCommittee: renderPairCommittee,
+    pairAfterScanAuto: pairAfterScanAuto,
+    useBacktestRule: useBacktestRule,
+    runPairBacktestNow: runPairBacktestNow,
+    renderPairBacktest: renderPairBacktest,
     fixCommonNumber: fixCommonNumber,
     rememberModeHistory: rememberModeHistory,
     renderAccum: renderAccum,

@@ -36,18 +36,20 @@ const LAST = rawDraws[rawDraws.length - 1];
 
 /* ───────────── 1. 〰️ 주파수 탭 제거 ───────────── */
 
-test('v21 탭: 〰️ 주파수 탭이 사라지고 5개 엔진 + ⭐ 내 관심표(6탭)가 남는다', () => {
-  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'toad', 'committee', 'pair']);
-  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'toad', 'committee', 'pair', 'total']);
+test('v21 탭: 〰️ 주파수 탭이 사라지고 (v22) 4개 엔진 + ⭐ 내 관심표(5탭)가 남는다', () => {
+  assert.deepEqual(Array.from(C.MODES.map((m) => m.id)), ['multi', 'anomaly', 'pair', 'backtest']);
+  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'pair', 'backtest', 'total']);
   assert.equal(C.MODES.find((m) => m.id === 'freq'), undefined, '주파수 탭 없음');
+  assert.equal(C.MODES.find((m) => m.id === 'toad'), undefined, 'v22 두꺼비 탭 없음');
+  assert.equal(C.MODES.find((m) => m.id === 'committee'), undefined, 'v22 위원회 탭 없음 — 1:1 공명 화면 안에 내장');
   assert.ok(C.MODES.find((m) => m.id === 'pair').tag.includes('9회차'), '1:1 공명 소개에 최근 9회차');
   /* 1:1 공명이 함께 쓰는 행성 공명 함수는 그대로 남아 있다 */
   assert.equal(typeof C.planetField, 'function');
   assert.equal(typeof C.pairPlanetField, 'function');
   assert.equal(C.PLANET_FREQUENCIES.length, 10);
-  /* 탭 그리드: 6열에 2열씩, 마지막 두 메뉴는 가운데 정렬 */
-  assert.ok(css.includes('grid-template-columns: repeat(6, 1fr)'));
-  assert.ok(css.includes('.mode-btn:nth-child(3n+1):nth-last-child(3) { grid-column: 2 / span 2; }'));
+  /* 탭 그리드(v22): 4열에 2열씩 2×2, 마지막 ⭐ 내 관심표는 전체 폭 */
+  assert.ok(css.includes('grid-template-columns: repeat(4, 1fr)'));
+  assert.ok(!css.includes('.mode-btn:nth-child(3n+1):nth-last-child(3)'));
   assert.match(css, /\.mode-btn\.total\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
 });
 
@@ -55,9 +57,9 @@ test('v21 화면: 탭 바에 주파수 버튼이 없고 ⚛️ 1:1 공명은 그
   const { app, nodes } = openApp(makeStorage(), '?v=21');
   assert.equal(app.state.mode, 'pair', '?v=21 은 1:1 공명 탭');
   const nav = nodes['#modeTabs'];
-  assert.equal(nav.children.length, 6, '탭 6개');
+  assert.equal(nav.children.length, 5, '탭 5개 (v22)');
   const ids = nav.children.map((b) => b.getAttribute('data-mode'));
-  assert.deepEqual(ids, ['multi', 'anomaly', 'toad', 'committee', 'pair', 'total']);
+  assert.deepEqual(ids, ['multi', 'anomaly', 'pair', 'backtest', 'total']);
   assert.ok(!ids.includes('freq'));
   assert.ok(nav.children.some((b) => b.innerHTML.includes('⚛️') && b.innerHTML.includes('1:1 공명')));
 });
@@ -116,16 +118,15 @@ test('v21 코어: 최신 회차 6쌍은 같은 씨앗의 runPair 결과와 같�
   }
 });
 
-test('v21 코어: 9회차 누적 공명 빈도·공명도 순위와 추천 조합 6개를 집계한다', () => {
+test('v21 코어: 9회차 누적 공명 빈도·공명도 순위와 (v22) 선택한 룰 추천 조합 6개를 집계한다', () => {
   const r = C.runPairRounds({ stats: STATS, seed: 'v21-rank' });
-  const rk = r.aggregate.ranking;
+  /* 9회차 그리디 짝 누적 빈도·공명도 순위 (v21 집계 → v22 aggregate.freqRanking) */
+  const rk = r.aggregate.freqRanking;
   assert.ok(rk.length >= 6);
-  /* ranking 은 빈도 내림차순 → 누적 공명도 내림차순 */
   for (let i = 1; i < rk.length; i++) {
     const a = rk[i - 1], b = rk[i];
     assert.ok(a.count > b.count || (a.count === b.count && a.sumPct >= b.sumPct), '정렬');
   }
-  /* 직접 다시 세어 본다 */
   const tally = {};
   r.rounds.forEach((rd) => rd.pairs.forEach((p) => {
     tally[p.to] = tally[p.to] || { count: 0, sumPct: 0 };
@@ -136,8 +137,13 @@ test('v21 코어: 9회차 누적 공명 빈도·공명도 순위와 추천 조�
     assert.ok(Math.abs(d.sumPct - tally[d.n].sumPct) < 0.06, d.n + '번 누적 공명도');
     assert.equal(d.rounds.length, d.count);
   });
-  /* 추천 조합 = 누적 순위 상위 6개(오름차순) */
-  const top6 = Array.from(rk.slice(0, 6).map((d) => d.n)).sort((a, b) => a - b);
+  /* v22 — 추천 조합 = 선택한 룰(기본 decay9) 순위 상위 6개(오름차순) */
+  assert.equal(r.rule, 'decay9', '기본 룰은 최근 가중감쇠');
+  const rkRule = r.aggregate.ranking;
+  for (let i = 1; i < rkRule.length; i++) {
+    assert.ok(rkRule[i - 1].score >= rkRule[i].score, '룰 공명 순위 정렬');
+  }
+  const top6 = Array.from(rkRule.slice(0, 6).map((d) => d.n)).sort((a, b) => a - b);
   assert.deepEqual(plain(r.numbers), top6);
   assert.deepEqual(plain(r.recommended), top6);
   assert.deepEqual(plain(r.aggregate.recommended), top6);
@@ -338,10 +344,10 @@ function openApp(storage, search = '?v=21', extra = {}) {
 
 test('v21 화면: 1:1 공명 결과에 최근 9회차 집계 카드·회차별 6쌍·추천 조합이 나오고 심의 버튼이 보인다', () => {
   assert.ok(body.includes('id="btnPairCommittee"'), '심의 버튼');
-  assert.ok(body.includes('🏛️ AI 위원회로 1:1 공명 조합 심의'));
+  assert.ok(body.includes('🏛️ AI 위원회로 룰 심의'));
   assert.ok(body.includes('id="committeePair"'), '위원회 심의 안내');
   assert.ok(css.includes('.pair-nine') && css.includes('.pn-round') && css.includes('.committee-pair'));
-  assert.ok(appSrc.includes('최근 9회차 1:1 공명 집계'));
+  assert.ok(appSrc.includes('회차 1:1 공명 집계'));
 
   const env = openApp(makeStorage());
   const { app, text, nodes } = env;
@@ -415,7 +421,7 @@ test('v21 배지: 🎯 1:1 공명 배지가 무대 모서리·윗테두리에 �
 
 test('v21 배포: sw.js 캐시 v37 · 단일 HTML 동기화 · 메타 설명 정리', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v37';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v38';/);
   assert.match(sw, /v37: '🍀 AI 로또 발급기' v21/);
   assert.match(sw, /v36: '🍀 AI 로또 발급기' v20/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');

@@ -20,20 +20,19 @@ var HISTORY_MAX = 60;
 var LOTTO_DISCLAIMER =
   "통계·AI·시뮬레이션은 재미와 참고용이며 실제 당첨을 보장하지 않습니다.";
 
-/* v21 — 〰️ 주파수 탭 제거. 주파수 공명 엔진(freqBoard · 솔페지오 · universe)
-   함수는 1:1 공명이 함께 쓰는 3D 우주·행성 공명(planetField)과 소리 기능이
-   깨지지 않도록 코어에 그대로 남겨 두되, 화면 탭 목록(MODES · TABS)에서는 뺐다. */
+/* v21 — 〰️ 주파수 탭 제거. v22 — 🏛️ AI 위원회·🐸 황금두꺼비 탭도 화면 목록에서 빼고,
+   📊 공명 백테스트 탭을 더했다. AI 위원회 3인 심의는 ⚛️ 1:1 공명 화면 안에 내장해
+   탭을 옮기지 않고 한 화면에서 룰 심의까지 끝낸다. (내부 함수는 그대로 남는다)
+   v22 최종 화면 탭: 🌌 다중통계 · 🌪️ 이변번호 · ⚛️ 1:1 공명 · 📊 공명 백테스트 (2×2) + ⭐ 내 관심표 */
 var MODES = [
   { id: "multi",    emoji: "🌌", name: "다중통계",  tag: "다중우주 반복 소거",
     desc: "실제 당첨 통계 → 2차 재통계 → 다중우주 수렴" },
   { id: "anomaly",  emoji: "🌪️", name: "이변번호",  tag: "최저 확률 역추적",
     desc: "통계상 가장 안 나올 것 같은 조합" },
-  { id: "toad",     emoji: "🐸", name: "황금두꺼비", tag: "3D 황금 연못 디오라마",
-    desc: "황금 두꺼비가 삼키고 💩로 배출" },
-  { id: "committee", emoji: "🏛️", name: "AI 위원회", tag: "AI 위원회 · 1:1 공명 조합 심의",
-    desc: "키를 넣은 수만큼 2~5인 위원이 최근 9회차 1:1 공명 조합을 각자 관점으로 조합·선별해 6개를 뽑고, 겹친 번호를 모은다" },
-  { id: "pair",      emoji: "⚛️", name: "1:1 공명", tag: "최근 9회차 1:1 짝 · 정밀 스캔",
-    desc: "최근 9회차 당첨번호 각각 6개가 저마다 가장 강하게 공명하는 숫자 1개씩을 불러내고, 9회차 전체에서 가장 많이 공명한 번호와 추천 조합을 집계한다" }
+  { id: "pair",     emoji: "⚛️", name: "1:1 공명", tag: "상위 3룰 · 최근 9회차 1:1 짝 · AI 위원회 3인 심의",
+    desc: "최근 9회차 1:1 공명으로 상위 3개 룰(가중감쇠 K=9·최고공명 K=3·직전정밀짝 K=1) 중 고른 룰의 추천 6개를 뽑고, AI 위원회 3인이 그 룰의 공명 조합·점수로 각자 6개를 심의해 겹치는 공통 번호까지 모은다" },
+  { id: "backtest", emoji: "📊", name: "공명 백테스트", tag: "3룰 vs 무작위 · 과거 데이터 검증",
+    desc: "실제 역대 당첨번호로 3개 룰을 과거 데이터에 그대로 돌려 무작위 기준선(0.80개·5등+ 2.38%)과 비교한다" }
 ];
 
 /* ═══════════════ 두꺼비 동작 타이머 (v2 슬로우 · v6 무떨림) ═══════════════
@@ -105,7 +104,7 @@ function toadMotion(t, opt) {
     scaleZ: 1 + belly * 0.04 + squat * 0.04
   };
 }
-var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", pair: "⚛️ 1:1 공명", solfeggio: "🎵 솔페지오", total: "⭐ 내 관심표" };
+var MODE_LABEL = { multi: "🌌 다중통계", freq: "〰️ 주파수", anomaly: "🌪️ 이변번호", toad: "🐸 황금두꺼비", committee: "🏛️ AI 위원회", pair: "⚛️ 1:1 공명", backtest: "📊 공명 백테스트", solfeggio: "🎵 솔페지오", total: "⭐ 내 관심표" };
 
 /* ═══════════════ v12: 🐸 유리 통 속 버블 회전 ═══════════════
    두꺼비의 유리 항아리 안 45개 공이 수조 속 거품처럼 바닥에서 위로 떠오르며
@@ -1342,6 +1341,34 @@ var PAIR_CANDIDATE_MAX = LOTTO_MAX - 1;  /* v15.1: 자기 자신만 빼고 44후
    44후보 정밀 스캔의 순서와 짝의 성격(배음·화음·프랙탈)을 거의 그대로 지킨다. */
 var PAIR_PLANET_GAIN = 0.06;
 
+/* ═══════════════ v22 ⚛️ 1:1 공명 상위 3대 룰 ═══════════════
+   감사팀 1,254회 백테스트에서 상대 성적이 가장 나았던 3개 룰이다.
+   (88조합 전체에 통계적 유의 우위는 없음 — 참고·재미용 룰 비교. 이월수는 포함 유지)
+   ① decay9 — 최근 가중감쇠 (K=9, λ=0.7): Σ 0.7^(t-1-u) · r_u(n) 상위 6개
+   ② max3   — 최고 공명 (K=3): max_u r_u(n) 상위 6개
+   ③ top1   — 직전 정밀짝 (K=1): 직전 1회차 6발신 → 그리디 1:1 짝 6개 (기존 방식)
+   r_u(n) = max_{w∈u회 당첨번호, w≠n} score_u(w,n) — 번호별 공명도. */
+var PAIR_RULES = [
+  { id: "decay9", emoji: "📉", name: "최근 가중감쇠", short: "가중감쇠", tag: "K=9 · λ=0.7", k: 9, lambda: 0.7,
+    desc: "최근 9회차 각 회차 공명도 r(n)에 0.7^(t-1-u) 가중치를 곱해 합산한 상위 6개",
+    evidence: "백테스트 5등+ 비율 1위 (2.92~3.00%)" },
+  { id: "max3", emoji: "🔥", name: "최고 공명", short: "최고공명", tag: "K=3 · max", k: 3, lambda: 0,
+    desc: "최근 3회차 중 최대 공명점수 max_u r_u(n) 상위 6개",
+    evidence: "백테스트 평균 적중수 1위 (0.8120개)" },
+  { id: "top1", emoji: "🎯", name: "직전 정밀짝", short: "직전짝", tag: "K=1 · 6짝", k: 1, lambda: 0,
+    desc: "직전 1회차 6개 발신 → 1:1 정밀 짝 6개 (기존 방식)",
+    evidence: "평균 0.8063개 · 5등+ 2.76%" }
+];
+var PAIR_RULE_DEFAULT = "decay9";
+function pairRuleInfo(id) {
+  for (var _pri = 0; _pri < PAIR_RULES.length; _pri++) if (PAIR_RULES[_pri].id === id) return PAIR_RULES[_pri];
+  return PAIR_RULES[0];
+}
+function pairRuleDisplay(id) {
+  var r = pairRuleInfo(id);
+  return r.emoji + " " + r.name + " (" + r.tag + ")";
+}
+
 /* 단순 음정 비 — 1(같은 음) · 2(옥타브) · 3/2(완전5도) · 4/3(완전4도) · 5/4·6/5(3도) … */
 var PAIR_CHORDS = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75, 1.25, 0.8, 5 / 3, 0.6, 3, 1 / 3];
 
@@ -1762,33 +1789,47 @@ function pairRecentDraws(draws, count) {
 }
 
 /* 한 회차 스캔 — 직전 회차 1회차용 runPair 와 같은 규칙(자기 자신 금지·
-   앞선 짝이 데려간 번호 제외·제외수/고정수 후보 제외)으로 6쌍을 락온한다. */
+   앞선 짝이 데려간 번호 제외·제외수/고정수 후보 제외)으로 6쌍을 락온하고,
+   동시에 번호별 공명도 r_u(n) = max_{w∈u회 당첨번호, w≠n} score(w,n) 를 구한다.
+   v22 — 한 번의 스캔으로 그리디 6쌍(직전 정밀짝 룰)과 룰(가중감쇠·최고공명)용
+   번호별 공명도·회차 공명 상위(topRes)를 모두 얻는다. */
 function pairRoundScan(draw, u) {
   var sources = cleanResultNumbers(draw.nums).slice(0, PAIR_SOURCES);
-  var taken = {}, pairs = [], out = [];
-  var energy = zeros(46);
+  var pool = u.pool;
+  var res = zeros(46);
   var scanned = 0;
-  var candidatesBySource = [];
   var fSum = { micro: 0, mid: 0, macro: 0 }, fCount = 0, pSum = 0, pCount = 0;
+  var scans = [];
   for (var si = 0; si < sources.length; si++) {
     var w = sources[si];
-    var best = null, second = null;
-    var seenCands = [];
-    for (var pi = 0; pi < u.pool.length; pi++) {
-      var cand = u.pool[pi];
+    var list = [];
+    for (var pi = 0; pi < pool.length; pi++) {
+      var cand = pool[pi];
       if (cand === w) continue;          /* 자기 자신은 자기 짝이 될 수 없다 */
-      if (taken[cand]) continue;         /* 앞선 짝이 이미 가져간 번호 */
       var r = pairResonance(w, cand, u.ph, PAIR_STEPS, PAIR_SPAN, { stats: u.stats, echo: u.echoMap, planet: u.planetLayer, wave: u.wave });
       scanned++;
       fSum.micro += r.fractal.micro; fSum.mid += r.fractal.mid; fSum.macro += r.fractal.macro; fCount++;
       if (r.planet != null) { pSum += r.planet; pCount++; }
-      seenCands.push(r);
-      if (!best || r.score > best.score) { second = best; best = r; }
-      else if (!second || r.score > second.score) second = r;
+      if (r.score > res[cand]) res[cand] = r.score;
+      list.push(r);
+    }
+    scans.push({ from: w, list: list });
+  }
+  var taken = {}, pairs = [], out = [], energy = zeros(46), candidatesBySource = [];
+  for (var si2 = 0; si2 < sources.length; si2++) {
+    var sw = scans[si2];
+    var best = null, second = null;
+    var seenCands = [];
+    for (var k = 0; k < sw.list.length; k++) {
+      var c = sw.list[k];
+      if (taken[c.n]) continue;
+      seenCands.push(c);
+      if (!best || c.score > best.score) { second = best; best = c; }
+      else if (!second || c.score > second.score) second = c;
     }
     seenCands.sort(function (a, b) { return b.score - a.score; });
     candidatesBySource.push({
-      from: w,
+      from: sw.from,
       candidates: seenCands.slice(0, 2).map(function (c) {
         return {
           to: c.n, pct: c.pct, score: Math.round(c.score * 10000) / 10000,
@@ -1807,7 +1848,7 @@ function pairRoundScan(draw, u) {
     out.push(best.n);
     energy[best.n] = best.score / (PAIR_CEILING || 1);
     pairs.push({
-      from: w, to: best.n, pct: best.pct, score: best.score,
+      from: sw.from, to: best.n, pct: best.pct, score: best.score,
       margin: second ? Math.round((best.pct - second.pct) * 10) / 10 : 0,
       runnerUp: second ? second.n : 0,
       runnerPct: second ? second.pct : 0,
@@ -1816,13 +1857,23 @@ function pairRoundScan(draw, u) {
       srcHz: best.srcHz, srcHarmonic: best.srcHarmonic
     });
   }
+  /* 이 회차 번호별 공명도 상위 — 회차 카드 칩·AI 위원회 표시용 */
+  var topRes = [];
+  for (var tn = LOTTO_MIN; tn <= LOTTO_MAX; tn++) {
+    if (res[tn] > 0) topRes.push({ n: tn, pct: pairPercent(res[tn]), score: res[tn] });
+  }
+  topRes.sort(function (a, b) { return (b.score - a.score) || (a.n - b.n); });
+  var topResOut = topRes.slice(0, 6).map(function (x) {
+    return { n: x.n, pct: x.pct, score: Math.round(x.score * 10000) / 10000 };
+  });
   return {
     round: Number(draw.no) || 0, roundDate: draw.date || "",
     sources: sources.slice(), pairs: pairs.slice(0, PAIR_SOURCES),
     numbers: uniqSorted(out).slice(0, LOTTO_PICK),
+    resonance: res, topRes: topResOut,
     energy: energy, candidatesBySource: candidatesBySource,
     scan: {
-      steps: PAIR_STEPS, span: PAIR_SPAN, candidates: Math.max(0, u.pool.length - 1),
+      steps: PAIR_STEPS, span: PAIR_SPAN, candidates: Math.max(0, pool.length - 1),
       scanned: scanned, locks: pairs.length, points: scanned * PAIR_STEPS
     },
     fractalEnergies: {
@@ -1832,6 +1883,155 @@ function pairRoundScan(draw, u) {
     },
     planetEnergy: pCount ? Math.round((pSum / pCount) * 1000) / 1000 : 0
   };
+}
+
+/* 선택한 룰로 번호별 점수·순위·추천 6개를 계산한다.
+   rounds[0] 이 최신 회차, resonance[n] 은 그 회차 번호별 공명도 r_u(n). */
+function pairRuleCompute(ruleId, rounds, sel) {
+  var r = pairRuleInfo(ruleId);
+  var fixed = (sel && sel.fixed) || [];
+  var excluded = (sel && sel.excluded) || [];
+  var inPool = {};
+  for (var n0 = LOTTO_MIN; n0 <= LOTTO_MAX; n0++) {
+    if (fixed.indexOf(n0) >= 0) continue;
+    if (excluded.indexOf(n0) >= 0) continue;
+    inPool[n0] = 1;
+  }
+  var list = rounds || [];
+  var i, n, a;
+
+  if (r.id === "top1") {
+    /* 직전 정밀짝 — 추천은 최신 회차 그리디 락온 6쌍(기존 1:1 공명 발급),
+       순위 칩은 9회차 그리디 짝 누적 빈도·누적 공명도(×회·%) */
+    var latestNums = (list[0] && list[0].numbers) ? list[0].numbers.slice() : [];
+    var agg = {};
+    for (i = 0; i < list.length; i++) {
+      var rd = list[i] || {};
+      var ps = rd.pairs || [];
+      for (var pi = 0; pi < ps.length; pi++) {
+        var p = ps[pi];
+        if (!inPool[p.to]) continue;
+        var e = agg[p.to] || (agg[p.to] = { n: p.to, count: 0, sumPct: 0, rounds: [] });
+        e.count++; e.sumPct += Number(p.pct) || 0; e.rounds.push(rd.round);
+      }
+    }
+    var arr = [];
+    for (var key in agg) if (Object.prototype.hasOwnProperty.call(agg, key)) arr.push(agg[key]);
+    arr.sort(function (x, y) { return (y.count - x.count) || (y.sumPct - x.sumPct) || (x.n - y.n); });
+    var maxSum = 1;
+    for (i = 0; i < arr.length; i++) if (arr[i].sumPct > maxSum) maxSum = arr[i].sumPct;
+    var ranking = arr.map(function (d) {
+      return {
+        n: d.n, count: d.count, rounds: d.rounds.slice(),
+        sumPct: Math.round(d.sumPct * 10) / 10,
+        avgPct: Math.round((d.sumPct / d.count) * 10) / 10,
+        pct: Math.round((d.sumPct / maxSum) * 1000) / 10,
+        score: Math.round(d.sumPct * 10) / 10
+      };
+    });
+    var pickNums = [];
+    for (i = 0; i < fixed.length; i++) pickNums.push(fixed[i]);
+    for (i = 0; i < latestNums.length && pickNums.length < LOTTO_PICK; i++) {
+      if (pickNums.indexOf(latestNums[i]) < 0 && excluded.indexOf(latestNums[i]) < 0) pickNums.push(latestNums[i]);
+    }
+    for (n = LOTTO_MIN; n <= LOTTO_MAX && pickNums.length < LOTTO_PICK; n++) {
+      if (pickNums.indexOf(n) < 0 && excluded.indexOf(n) < 0) pickNums.push(n);
+    }
+    return {
+      id: r.id, emoji: r.emoji, name: r.name, tag: r.tag, k: r.k, lambda: r.lambda,
+      numbers: uniqSorted(pickNums).slice(0, LOTTO_PICK),
+      ranking: ranking,
+      top: ranking.slice(0, LOTTO_PICK).map(function (d) { return d.n; }),
+      maxScore: Math.round(maxSum * 10) / 10
+    };
+  }
+
+  /* decay9 · max3 — 번호별 공명도 r_u(n) 에 룰을 적용 */
+  var kUse = Math.min(list.length, r.k);
+  var score = zeros(46), count = zeros(46), roundsHit = {};
+  for (n = LOTTO_MIN; n <= LOTTO_MAX; n++) {
+    if (!inPool[n]) continue;
+    var s = 0;
+    if (r.id === "decay9") {
+      for (a = 0; a < kUse; a++) {
+        var rv = (list[a] && list[a].resonance) ? (Number(list[a].resonance[n]) || 0) : 0;
+        s += Math.pow(r.lambda, a) * rv;
+      }
+    } else { /* max3 */
+      for (a = 0; a < kUse; a++) {
+        var rv2 = (list[a] && list[a].resonance) ? (Number(list[a].resonance[n]) || 0) : 0;
+        if (rv2 > s) s = rv2;
+      }
+    }
+    score[n] = s;
+  }
+  for (n = LOTTO_MIN; n <= LOTTO_MAX; n++) {
+    if (!inPool[n]) continue;
+    var cnt = 0, rds = [];
+    for (a = 0; a < kUse; a++) {
+      var top = (list[a] && list[a].topRes) || [];
+      for (i = 0; i < top.length; i++) if (top[i].n === n) { cnt++; rds.push(list[a].round); break; }
+    }
+    count[n] = cnt; roundsHit[n] = rds;
+  }
+  var maxS = 0;
+  for (n = LOTTO_MIN; n <= LOTTO_MAX; n++) if (score[n] > maxS) maxS = score[n];
+  maxS = maxS || 1;
+  var order = [];
+  for (n = LOTTO_MIN; n <= LOTTO_MAX; n++) if (inPool[n]) order.push(n);
+  order.sort(function (x, y) { return (score[y] - score[x]) || (x - y); });
+  var ranking2 = order.map(function (nn) {
+    return {
+      n: nn, score: Math.round(score[nn] * 10000) / 10000,
+      pct: Math.round((score[nn] / maxS) * 1000) / 10,
+      rawPct: pairPercent(score[nn]),
+      count: count[nn], rounds: (roundsHit[nn] || []).slice()
+    };
+  });
+  var pick = fixed.slice();
+  for (i = 0; i < ranking2.length && pick.length < LOTTO_PICK; i++) {
+    if (pick.indexOf(ranking2[i].n) < 0) pick.push(ranking2[i].n);
+  }
+  for (n = LOTTO_MIN; n <= LOTTO_MAX && pick.length < LOTTO_PICK; n++) {
+    if (pick.indexOf(n) < 0 && excluded.indexOf(n) < 0) pick.push(n);
+  }
+  return {
+    id: r.id, emoji: r.emoji, name: r.name, tag: r.tag, k: r.k, lambda: r.lambda,
+    numbers: uniqSorted(pick).slice(0, LOTTO_PICK),
+    ranking: ranking2,
+    top: ranking2.slice(0, LOTTO_PICK).map(function (d) { return d.n; }),
+    maxScore: Math.round(maxS * 10000) / 10000
+  };
+}
+
+/* v22 — 이미 계산해 둔 3룰 결과에서 선택한 룰의 추천 조합·순위를 즉시 반영한다 */
+function applyPairRule(res, ruleId) {
+  if (!res) return res;
+  var r = pairRuleInfo(ruleId);
+  var targets = (res.games && res.games.length) ? res.games : [res];
+  for (var i = 0; i < targets.length; i++) {
+    var g = targets[i];
+    if (!g || !g.rules) continue;
+    var pick = g.rules[r.id];
+    if (!pick) continue;
+    g.rule = r.id; g.ruleName = r.name; g.ruleTag = r.tag;
+    g.ruleLabel = pairRuleDisplay(r.id); g.ruleDesc = r.desc; g.ruleEvidence = r.evidence || "";
+    g.numbers = (pick.numbers || []).slice();
+    g.recommended = (pick.numbers || []).slice();
+    if (g.aggregate) {
+      g.aggregate.ranking = (pick.ranking || []).slice();
+      g.aggregate.top = (pick.top || []).slice();
+      g.aggregate.recommended = (pick.numbers || []).slice();
+      g.aggregate.rule = r.id; g.aggregate.ruleName = r.name;
+    }
+  }
+  if (res.games) {
+    res.rule = r.id; res.ruleName = r.name; res.ruleTag = r.tag;
+    res.ruleLabel = pairRuleDisplay(r.id); res.ruleDesc = r.desc;
+    var g0 = res.games[0];
+    if (g0) { res.numbers = (g0.numbers || []).slice(); res.recommended = (g0.numbers || []).slice(); }
+  }
+  return res;
 }
 
 function runPairRounds(opts) {
@@ -1875,37 +2075,40 @@ function runPairRounds(opts) {
       a.count++; a.sumPct += pp.pct; a.sumScore += pp.score || 0; a.rounds.push(rd.round);
     }
   }
-  var ranking = [];
+  /* 9회차 그리디 짝 누적 빈도·공명도 순위 (참고용 — v21 집계 그대로) */
+  var freqRanking = [];
+  var maxFreqSum = 1;
   for (var key in agg) {
     if (!Object.prototype.hasOwnProperty.call(agg, key)) continue;
     var d = agg[key];
-    ranking.push({
+    if (d.sumPct > maxFreqSum) maxFreqSum = d.sumPct;
+    freqRanking.push({
       n: d.n, count: d.count, rounds: d.rounds.slice(),
       sumPct: Math.round(d.sumPct * 10) / 10,
       avgPct: Math.round((d.sumPct / d.count) * 10) / 10,
       sumScore: Math.round(d.sumScore * 10000) / 10000
     });
   }
-  ranking.sort(function (a, b) { return (b.count - a.count) || (b.sumPct - a.sumPct) || (a.n - b.n); });
+  freqRanking.sort(function (x, y) { return (y.count - x.count) || (y.sumPct - x.sumPct) || (x.n - y.n); });
+  for (i = 0; i < freqRanking.length; i++) {
+    freqRanking[i].pct = Math.round((freqRanking[i].sumPct / maxFreqSum) * 1000) / 10;
+  }
 
-  /* 추천 조합 — 고정수 + 9회차 누적 순위 상위 6개(제외수·중복 제외) */
-  var rec = sel.fixed.slice();
-  for (i = 0; i < ranking.length && rec.length < LOTTO_PICK; i++) {
-    if (rec.indexOf(ranking[i].n) >= 0) continue;
-    if (sel.excluded.indexOf(ranking[i].n) >= 0) continue;
-    rec.push(ranking[i].n);
+  /* v22 — 3룰 각각의 추천 조합·공명 순위를 미리 계산해 결과에 실어 둔다 (룰 전환 즉시 반영) */
+  var rules = {};
+  for (var rr = 0; rr < PAIR_RULES.length; rr++) {
+    rules[PAIR_RULES[rr].id] = pairRuleCompute(PAIR_RULES[rr].id, rounds, sel);
   }
-  for (var f = LOTTO_MIN; f <= LOTTO_MAX && rec.length < LOTTO_PICK; f++) {
-    if (rec.indexOf(f) >= 0 || sel.excluded.indexOf(f) >= 0) continue;
-    rec.push(f);
-  }
-  if (rec.length < LOTTO_PICK) return { ok: false, message: "제외수가 너무 많아 6개를 채우지 못했습니다." };
-  rec.sort(function (a, b) { return a - b; });
-  var numbers = rec.slice(0, LOTTO_PICK);
+  var ruleReq = pairRuleInfo(opts.rule || PAIR_RULE_DEFAULT);
+  var chosen = rules[ruleReq.id];
+  var numbers = chosen.numbers.slice();
 
   var latestR = rounds[0], earliestR = rounds[rounds.length - 1];
   return {
     ok: true, mode: "pair", numbers: numbers, recommended: numbers.slice(),
+    rule: ruleReq.id, ruleName: ruleReq.name, ruleTag: ruleReq.tag,
+    ruleLabel: pairRuleDisplay(ruleReq.id), ruleDesc: ruleReq.desc, ruleEvidence: ruleReq.evidence || "",
+    rules: rules,
     sources: latestR.sources.slice(), pairs: latestR.pairs.slice(),
     round: latestR.round, roundDate: latestR.roundDate,
     rounds: rounds, roundCount: rounds.length,
@@ -1913,8 +2116,10 @@ function runPairRounds(opts) {
       rounds: rounds.length, latest: latestR.round, earliest: earliestR.round,
       totalPairs: totalPairs, totalScanned: totalScanned, totalPoints: totalPoints,
       avgPct: totalPairs ? Math.round((pctSum / totalPairs) * 10) / 10 : 0,
-      ranking: ranking, top: ranking.slice(0, LOTTO_PICK).map(function (x) { return x.n; }),
-      recommended: numbers.slice()
+      ranking: chosen.ranking.slice(), top: chosen.top.slice(),
+      recommended: numbers.slice(),
+      rule: ruleReq.id, ruleName: ruleReq.name,
+      freqRanking: freqRanking.slice()
     },
     steps: PAIR_STEPS, span: PAIR_SPAN, minSteps: PAIR_MIN_STEPS,
     scan: latestR.scan,
@@ -1942,14 +2147,15 @@ function runPairRounds(opts) {
     fixed: sel.fixed, excluded: sel.excluded, seed: seed,
     note: "최근 " + rounds.length + "회차(" + earliestR.round + "~" + latestR.round + "회) 당첨번호 6개씩을 " +
       PAIR_STEPS + "스텝 정밀 스캔해 회차마다 6쌍(총 " + totalPairs + "쌍)을 락온하고, " +
-      "그중 가장 많이·세게 공명한 번호를 집계해 추천 조합 " + numbers.join("·") + "을 골랐습니다" +
+      "룰 " + pairRuleDisplay(ruleReq.id) + " 기준 추천 조합 " + numbers.join("·") + "을 골랐습니다" +
       (sel.fixed.length ? " (🔒 고정수 " + sel.fixed.length + "개 포함)" : "") +
       (planetMap ? " · 🛰️ 10행성 공전 배경파 " + Math.round(PAIR_PLANET_GAIN * 100) + "% 합산" : " · 🛰️ 10행성 공전 배경파 끔")
   };
 }
 
-/* 9회차 결과를 AI 위원회·요약용으로 추린다 (스냅숏·화면·위원회 공통 모양) */
-function pairNineSummary(game) {
+/* 9회차 결과를 AI 위원회·요약용으로 추린다 (스냅숏·화면·위원회 공통 모양).
+   v22 — ruleId 를 주면 그 룰 기준의 추천 조합·공명 순위로 요약한다(없으면 현재 룰). */
+function pairNineSummary(game, ruleId) {
   var src = game || {};
   if (!src.rounds && src.games && src.games[0]) src = src.games[0];
   var rounds = (src.rounds || []).map(function (rd) {
@@ -1961,18 +2167,30 @@ function pairNineSummary(game) {
       pairs: (rd.pairs || []).map(function (p) {
         return { from: Number(p.from) || 0, to: Number(p.to) || 0, pct: Number(p.pct) || 0 };
       }),
+      topRes: (rd.topRes || []).map(function (x) {
+        return { n: Number(x.n) || 0, pct: Number(x.pct) || 0, score: Number(x.score) || 0 };
+      }),
       scan: rd.scan ? { steps: Number(rd.scan.steps) || PAIR_STEPS, candidates: Number(rd.scan.candidates) || 0, scanned: Number(rd.scan.scanned) || 0 } : null
     };
   });
   var agg = (src.aggregate && typeof src.aggregate === "object") ? src.aggregate : {};
-  var ranking = (agg.ranking || []).map(function (d) {
-    d = d || {};
-    return {
-      n: Number(d.n) || 0, count: Number(d.count) || 0,
-      sumPct: Number(d.sumPct) || 0, avgPct: Number(d.avgPct) || 0,
-      rounds: (d.rounds || []).slice()
-    };
-  });
+  var rule = pairRuleInfo(ruleId || src.rule || (agg.rule) || PAIR_RULE_DEFAULT);
+  var chosen = (src.rules && src.rules[rule.id]) ? src.rules[rule.id] : null;
+  var mapRank = function (list) {
+    return (list || []).map(function (d) {
+      d = d || {};
+      return {
+        n: Number(d.n) || 0, count: Number(d.count) || 0,
+        sumPct: Number(d.sumPct) || 0, avgPct: Number(d.avgPct) || 0,
+        pct: d.pct != null ? Number(d.pct) : 0,
+        score: Number(d.score) || 0,
+        rawPct: d.rawPct != null ? Number(d.rawPct) : 0,
+        rounds: (d.rounds || []).slice()
+      };
+    });
+  };
+  var freqRanking = mapRank(agg.freqRanking || (rule.id === "top1" ? (chosen ? null : agg.ranking) : null));
+  var ranking = mapRank(chosen ? chosen.ranking : agg.ranking);
   var totalPairs = 0, pctSum = 0;
   rounds.forEach(function (rd) {
     rd.pairs.forEach(function (p) { totalPairs++; pctSum += p.pct; });
@@ -1987,20 +2205,24 @@ function pairNineSummary(game) {
     });
     for (var k in ag2) if (Object.prototype.hasOwnProperty.call(ag2, k)) {
       var d2 = ag2[k];
-      ranking.push({ n: d2.n, count: d2.count, sumPct: Math.round(d2.sumPct * 10) / 10, avgPct: Math.round((d2.sumPct / d2.count) * 10) / 10, rounds: d2.rounds });
+      ranking.push({ n: d2.n, count: d2.count, sumPct: Math.round(d2.sumPct * 10) / 10, avgPct: Math.round((d2.sumPct / d2.count) * 10) / 10, pct: 0, score: 0, rounds: d2.rounds });
     }
     ranking.sort(function (a, b) { return (b.count - a.count) || (b.sumPct - a.sumPct) || (a.n - b.n); });
   }
+  if (!freqRanking.length) freqRanking = ranking.slice();
   var latest = rounds.length ? rounds[0].round : (Number(src.round) || 0);
   var earliest = rounds.length ? rounds[rounds.length - 1].round : latest;
-  var recommended = (agg.recommended || src.recommended || src.numbers || []).slice(0, LOTTO_PICK);
+  var recommended = ((chosen && chosen.numbers) || agg.recommended || src.recommended || src.numbers || []).slice(0, LOTTO_PICK);
+  var topNumbers = ((chosen && chosen.top) || ranking.slice(0, LOTTO_PICK).map(function (d) { return d.n; })).slice(0, LOTTO_PICK);
   var avgPct = agg.avgPct != null ? Number(agg.avgPct) : (totalPairs ? Math.round((pctSum / totalPairs) * 10) / 10 : 0);
   return {
     ok: rounds.length > 0, count: rounds.length,
     latest: latest, earliest: earliest, span: rounds.length ? (earliest + "~" + latest) : "",
     totalPairs: totalPairs, avgPct: avgPct,
-    rounds: rounds, ranking: ranking,
-    topNumbers: ranking.slice(0, LOTTO_PICK).map(function (d) { return d.n; }),
+    rule: rule.id, ruleName: rule.name, ruleTag: rule.tag,
+    ruleLabel: pairRuleDisplay(rule.id), ruleDesc: rule.desc,
+    rounds: rounds, ranking: ranking, freqRanking: freqRanking,
+    topNumbers: topNumbers,
     recommended: recommended
   };
 }
@@ -2008,7 +2230,7 @@ function pairNineSummary(game) {
 function pairNineCommitteeLines(data) {
   if (!data || !data.rounds || !data.rounds.length) return [];
   var L = [];
-  L.push("최근 " + data.count + "회차 1:1 공명 조합 (" + data.earliest + "~" + data.latest + "회 · 회차마다 발신 6개의 공명 짝 6쌍):");
+  L.push("최근 " + data.count + "회차 1:1 공명 조합 [" + (data.ruleLabel || data.ruleName || "") + "] (" + data.earliest + "~" + data.latest + "회 · 회차마다 발신 6개의 공명 짝 6쌍):");
   for (var i = 0; i < data.rounds.length; i++) {
     var rd = data.rounds[i];
     L.push("  " + rd.round + "회 당첨 " + (rd.sources || []).map(pad2).join("·") +
@@ -2016,9 +2238,9 @@ function pairNineCommitteeLines(data) {
       (rd.pairs || []).map(function (p) { return pad2(p.from) + "→" + pad2(p.to) + " " + Number(p.pct || 0).toFixed(1) + "%"; }).join(", ") + "]");
   }
   L.push("9회차 누적 최다 공명 번호: " + (data.ranking || []).slice(0, 8).map(function (d) {
-    return pad2(d.n) + "(" + d.count + "회·" + d.sumPct + "%)";
+    return pad2(d.n) + "(" + (d.count ? d.count + "회·" : "") + (d.pct != null ? d.pct : d.sumPct) + "%)";
   }).join(", "));
-  L.push("9회차 평균 공명도 " + data.avgPct + "% · 엔진 추천 조합 " + (data.recommended || []).map(pad2).join("·"));
+  L.push("9회차 평균 공명도 " + data.avgPct + "% · " + (data.ruleLabel || "") + " 추천 조합 " + (data.recommended || []).map(pad2).join("·"));
   return L;
 }
 
@@ -2379,6 +2601,10 @@ function modeResultSnapshot(mode, res) {
         earliest: Number(res.pairInfo.earliest) || 0,
         totalPairs: Number(res.pairInfo.totalPairs) || 0,
         avgPct: Number(res.pairInfo.avgPct) || 0,
+        rule: String(res.pairInfo.rule || ""),
+        ruleName: String(res.pairInfo.ruleName || ""),
+        ruleTag: String(res.pairInfo.ruleTag || ""),
+        ruleLabel: String(res.pairInfo.ruleLabel || ""),
         topNumbers: (res.pairInfo.topNumbers || []).slice(0, LOTTO_PICK).map(Number),
         recommended: cleanResultNumbers(res.pairInfo.recommended || [])
       } : null,
@@ -2438,7 +2664,8 @@ function modeResultSnapshot(mode, res) {
     if (typeof game.recommended !== "undefined" && game.recommended && game.recommended.length) {
       row.recommended = cleanResultNumbers(game.recommended);
     }
-    /* v21 ⚛️ 최근 9회차 일괄 1:1 공명 — 회차별 6쌍·누적 순위·추천 조합까지 스냅숏에 남긴다 */
+    /* v21 ⚛️ 최근 9회차 일괄 1:1 공명 — 회차별 6쌍·누적 순위·추천 조합까지 스냅숏에 남긴다
+       v22 — 선택한 룰과 3룰 추천(rules)·회차별 공명 상위(topRes)도 함께 남겨 복원 뒤에도 룰 전환이 된다 */
     if (game.rounds && game.rounds.length) {
       row.rounds = game.rounds.slice(0, PAIR_ROUNDS).map(function (rd) {
         rd = rd || {};
@@ -2455,6 +2682,10 @@ function modeResultSnapshot(mode, res) {
               hz: Number(p.hz) || 0, harmonic: Number(p.harmonic) || 0
             };
           }),
+          topRes: (rd.topRes || []).slice(0, 6).map(function (x) {
+            x = x || {};
+            return { n: Number(x.n) || 0, pct: Number(x.pct) || 0, score: Number(x.score) || 0 };
+          }),
           scan: rd.scan ? {
             steps: Number(rd.scan.steps) || 0, span: Number(rd.scan.span) || 0,
             candidates: Number(rd.scan.candidates) || 0, scanned: Number(rd.scan.scanned) || 0
@@ -2462,6 +2693,35 @@ function modeResultSnapshot(mode, res) {
         };
       });
       row.roundCount = row.rounds.length;
+    }
+    if (game.rule) row.rule = String(game.rule);
+    if (game.ruleName) row.ruleName = String(game.ruleName);
+    if (game.ruleTag) row.ruleTag = String(game.ruleTag);
+    if (game.ruleLabel) row.ruleLabel = String(game.ruleLabel);
+    if (game.ruleDesc) row.ruleDesc = String(game.ruleDesc);
+    if (game.ruleEvidence) row.ruleEvidence = String(game.ruleEvidence);
+    if (game.rules && typeof game.rules === "object") {
+      row.rules = {};
+      for (var rk = 0; rk < PAIR_RULES.length; rk++) {
+        var rid = PAIR_RULES[rk].id;
+        var pk = game.rules[rid];
+        if (!pk) continue;
+        row.rules[rid] = {
+          id: String(pk.id || rid), emoji: String(pk.emoji || ""), name: String(pk.name || ""), tag: String(pk.tag || ""),
+          k: Number(pk.k) || 0, lambda: Number(pk.lambda) || 0, maxScore: Number(pk.maxScore) || 0,
+          numbers: cleanResultNumbers(pk.numbers || []),
+          top: (pk.top || []).slice(0, LOTTO_PICK).map(Number),
+          ranking: (pk.ranking || []).slice(0, 24).map(function (d) {
+            d = d || {};
+            return {
+              n: Number(d.n) || 0, count: Number(d.count) || 0,
+              score: Number(d.score) || 0, pct: Number(d.pct) || 0, rawPct: Number(d.rawPct) || 0,
+              sumPct: Number(d.sumPct) || 0, avgPct: Number(d.avgPct) || 0,
+              rounds: (d.rounds || []).slice(0, PAIR_ROUNDS).map(Number)
+            };
+          })
+        };
+      }
     }
     if (game.aggregate && typeof game.aggregate === "object") {
       var ag0 = game.aggregate;
@@ -2471,10 +2731,26 @@ function modeResultSnapshot(mode, res) {
         earliest: Number(ag0.earliest) || 0,
         totalPairs: Number(ag0.totalPairs) || 0,
         avgPct: Number(ag0.avgPct) || 0,
+        rule: String(ag0.rule || game.rule || ""),
+        ruleName: String(ag0.ruleName || game.ruleName || ""),
         recommended: cleanResultNumbers(ag0.recommended || game.recommended || game.numbers),
+        top: (ag0.top || []).slice(0, LOTTO_PICK).map(Number),
         ranking: (ag0.ranking || []).slice(0, 24).map(function (d) {
           d = d || {};
-          return { n: Number(d.n) || 0, count: Number(d.count) || 0, sumPct: Number(d.sumPct) || 0, avgPct: Number(d.avgPct) || 0 };
+          return {
+            n: Number(d.n) || 0, count: Number(d.count) || 0,
+            score: Number(d.score) || 0, pct: Number(d.pct) || 0, rawPct: Number(d.rawPct) || 0,
+            sumPct: Number(d.sumPct) || 0, avgPct: Number(d.avgPct) || 0,
+            rounds: (d.rounds || []).slice(0, PAIR_ROUNDS).map(Number)
+          };
+        }),
+        freqRanking: (ag0.freqRanking || []).slice(0, 24).map(function (d) {
+          d = d || {};
+          return {
+            n: Number(d.n) || 0, count: Number(d.count) || 0, pct: Number(d.pct) || 0,
+            sumPct: Number(d.sumPct) || 0, avgPct: Number(d.avgPct) || 0,
+            rounds: (d.rounds || []).slice(0, PAIR_ROUNDS).map(Number)
+          };
         })
       };
     }
@@ -2553,10 +2829,11 @@ var MODE_HISTORY_KEY = "lotto_mode_history_v1";
 /* v10: 주파수는 한 바퀴에 14줄(v19: 3·6·9·은하×지구 + 행성 10)이라 10회만 돌려도 140회가 쌓인다.
    60 에서 자르면 '10회 전부'가 60회로 줄어들므로 200회까지 보관한다(5메뉴 ≈ 200KB). */
 var MODE_HISTORY_MAX = 200;     /* 메뉴마다 최근 200회까지 보관 */
-var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "두꺼비", committee: "위원회", pair: "1:1", total: "총통계" };
+var MODE_SHORT = { multi: "다중", freq: "주파", anomaly: "이변", toad: "두꺼비", committee: "위원회", pair: "1:1", backtest: "백테", total: "총통계" };
 
-/* 여섯 번째 메뉴 — 추첨 엔진이 아니라 오늘의 집계 화면이라 MODES 와 분리한다.
-   MODES(추첨 엔진 5개)는 테스트·엔진 선택이 그대로 쓰고, 화면 탭은 TABS 를 쓴다. */
+/* 마지막 메뉴 — 추첨 엔진이 아니라 오늘의 집계 화면이라 MODES 와 분리한다.
+   MODES(v22: 다중통계·이변번호·1:1 공명·공명 백테스트 4개)는 테스트·엔진 선택이 그대로 쓰고,
+   화면 탭은 TABS 를 쓴다. */
 var TOTAL_MODE = {
   id: "total", emoji: "⭐", name: "내 관심표", tag: "복권방용 · 담은 번호 한눈에",
   desc: "메뉴별로 ⭐ 담은 조합과 주파수 체크 줄에서 가장 많이 나온 번호를 복권방에서 한눈에"
@@ -3700,7 +3977,7 @@ function issueGames(mode, opts) {
     do {
       res = issueSet(mode, {
         fixed: sel.fixed, excluded: sel.excluded, stats: opts.stats,
-        hz: opts.hz, seed: baseSeed + "|g" + g + "|a" + attempt,
+        hz: opts.hz, rule: opts.rule, seed: baseSeed + "|g" + g + "|a" + attempt,
         trials: opts.trials || Math.max(2200, Math.round(11000 / games))
       });
       attempt++;
@@ -4360,15 +4637,21 @@ function buildTuneBrief(mode, game, opts) {
       brief.roundCount = p9.count;
       brief.roundSpan = p9.span;
       var maxP9 = 1, kP9;
-      for (kP9 = 0; kP9 < p9.ranking.length; kP9++) if (p9.ranking[kP9].sumPct > maxP9) maxP9 = p9.ranking[kP9].sumPct;
+      for (kP9 = 0; kP9 < p9.ranking.length; kP9++) {
+        var rv9 = (p9.ranking[kP9].pct != null && p9.ranking[kP9].pct > 0) ? p9.ranking[kP9].pct : p9.ranking[kP9].sumPct;
+        if (rv9 > maxP9) maxP9 = rv9;
+      }
+      brief.pairRule = p9.rule; brief.pairRuleName = p9.ruleName; brief.pairRuleTag = p9.ruleTag;
+      brief.pairRuleLabel = p9.ruleLabel; brief.pairRuleDesc = p9.ruleDesc;
       brief.candidates = p9.ranking.slice(0, TUNE_FREQ_CANDIDATES).map(function (d) {
         var code = numberCode(d.n);
+        var pv9 = (d.pct != null && d.pct > 0) ? d.pct : d.sumPct;
         return {
-          n: d.n, score: Math.round((d.sumPct / maxP9) * 10000) / 10000,
-          pct: Math.round((d.sumPct / maxP9) * 1000) / 10,
+          n: d.n, score: Math.round((pv9 / maxP9) * 10000) / 10000,
+          pct: Math.round((pv9 / maxP9) * 1000) / 10,
           layers: { micro: 0, mid: 0, macro: 0 },
           count: d.count, sumPct: d.sumPct, avgPct: d.avgPct,
-          dominant: "9회차 중 " + d.count + "회 공명",
+          dominant: (d.count ? "9회차 중 " + d.count + "회 공명" : (p9.ruleName + " 상위")),
           hz: code.hz, harmonic: code.harmonic
         };
       });
@@ -4454,12 +4737,13 @@ function tunePrompt(brief) {
   } else if (brief.mode === "pair") {
     if (brief.pairNine) {
       L.push("- ⚛️ 최근 " + (brief.roundCount || (brief.pairRounds || []).length) + "회차(" + (brief.roundSpan || "") + "회) 1:1 공명 조합 — 회차마다 당첨번호 6개가 저마다 가장 강하게 공명한 짝 6개를 락온한 결과다.");
+      L.push("- ⚛️ 선택 룰: " + (brief.pairRuleLabel || pairRuleDisplay(brief.pairRule || PAIR_RULE_DEFAULT)) + " — " + (brief.pairRuleDesc || ""));
       (brief.pairRounds || []).forEach(function (rd) {
         L.push("  " + rd.round + "회 당첨 " + rd.sources.map(pad2).join("·") + " → 공명 조합 " + rd.numbers.map(pad2).join("·") +
           " [" + rd.pairs.map(function (p) { return pad2(p.from) + "→" + pad2(p.to) + " " + Number(p.pct).toFixed(1) + "%"; }).join(", ") + "]");
       });
       L.push("- 9회차 누적 공명 순위: " + (brief.candidates || []).map(function (c) {
-        return pad2(c.n) + "(" + c.count + "회·" + c.sumPct + "%)";
+        return pad2(c.n) + "(" + (c.count ? c.count + "회·" : "") + c.pct + "%)";
       }).join(" / "));
       L.push("- 엔진 추천 조합: " + (brief.recommended || brief.top || []).map(pad2).join("·") + " · 9회차 평균 공명도 " + brief.avgPct + "%");
     } else {
@@ -4491,7 +4775,7 @@ function tunePrompt(brief) {
     L.push("출력: 다른 말 없이 JSON 한 줄만.");
     L.push('{"numbers":[7,16,23,28,34,41],"report":"174~963Hz를 한 음씩 흘려보내며 7음에서 함께 울린 번호를 잡았다… (현장 중계 2문장)","tune":{"layer":"솔페지오 8음","picks":[{"n":7,"why":"짧은 이유"}]}}');
   } else if (brief.pairNine) {
-    L.push("규칙: 번호 6개, 1~45 정수, 서로 다르게, 오름차순. 최근 9회차 1:1 공명 조합(회차별 공명 짝 9세트)에서 가장 많이·세게 공명한 번호와 누적 공명도를 근거로 다음 회차 번호 6개를 조합·선별한다.");
+    L.push("규칙: 번호 6개, 1~45 정수, 서로 다르게, 오름차순. 선택한 룰(" + (brief.pairRuleName || "최근 가중감쇠") + ")이 매긴 번호별 공명 순위와 엔진 추천 조합을 근거로, 최근 9회차 1:1 공명 조합(회차별 공명 짝 9세트)에서 가장 많이·세게 공명한 번호를 조합해 다음 회차 번호 6개를 선별한다.");
     L.push("출력: 다른 말 없이 JSON 한 줄만.");
     L.push('{"numbers":[7,16,23,28,34,41],"report":"최근 9회차 1:1 공명 조합에서 겹친 번호를 잡았다… (현장 중계 2문장)","tune":{"layer":"대주기","picks":[{"n":7,"why":"짧은 이유"}]}}');
   } else {
@@ -4686,7 +4970,7 @@ function builtinTune(brief) {
   var report = (brief.mode === "pair" && !brief.pairNine)
     ? "직전 " + (brief.round || 0) + "회 6개가 낸 파동을 " + (brief.steps || PAIR_STEPS) + "스텝으로 끝까지 훑었습니다. 대주기 동반출현·중주기 잔향·미시 순간파동이 황금비로 겹친 짝만 락온했습니다."
     : (brief.mode === "pair" && brief.pairNine
-      ? "최근 " + (brief.roundCount || (brief.pairRounds || []).length) + "회차(" + (brief.roundSpan || "") + "회) 1:1 공명 조합을 " + (brief.steps || PAIR_STEPS) + "스텝으로 정밀 스캔했습니다. 9회차에서 가장 많이·세게 공명한 번호를 모아 " + numbers.map(pad2).join("·") + "를 추천 조합으로 잡았습니다."
+      ? "최근 " + (brief.roundCount || (brief.pairRounds || []).length) + "회차(" + (brief.roundSpan || "") + "회) 1:1 공명에 " + (brief.pairRuleLabel || "선택한 룰") + "을 적용했습니다. 룰 공명 순위 상위 번호를 모아 " + numbers.map(pad2).join("·") + "를 추천 조합으로 잡았습니다."
       : (brief.mode === "solfeggio"
       ? "솔페지오 " + ((brief.solfeggio && brief.solfeggio.stepCount) || SOLFEGGIO.length) + "음을 174Hz 근본에서 963Hz 왕관까지 한 음씩 흘려보냈습니다. 여러 음에서 함께 울린 번호를 세어 " + numbers.map(pad2).join("·") + "를 최종으로 잡았습니다."
       : "은하 " + GALAXY_MHZ + "MHz × 지구 " + EARTH_SCHUMANN_HZ + "Hz 바탕 위에서 세 층의 파동이 황금비(1:φ:φ²)로 겹친 자리를 잡았습니다. " + layerText + " — 상위 공명 후보에서 " + numbers.map(pad2).join("·") + "를 골랐습니다."));
@@ -5259,18 +5543,21 @@ function committeePrompt(member, ctx) {
      각 위원이 자기 관점으로 이 공명 조합들에서 다음 회차 번호 6개를 조합·선별하게 한다. */
   if (ctx && ctx.pairNine && ctx.pairNine.rounds && ctx.pairNine.rounds.length) {
     var pn = ctx.pairNine;
+    var pnRule = pn.ruleLabel || pairRuleDisplay(pn.rule || PAIR_RULE_DEFAULT);
     lines.push("");
-    lines.push("핵심 자료 — 최근 " + pn.count + "회차 1:1 공명 조합 (" + pn.earliest + "~" + pn.latest + "회 · 회차마다 당첨번호 6개가 저마다 가장 강하게 공명한 짝 6개를 락온한 결과):");
+    lines.push("핵심 자료 — 최근 " + pn.count + "회차 1:1 공명 조합 [" + pnRule + "] (" + pn.earliest + "~" + pn.latest + "회 · 회차마다 당첨번호 6개가 저마다 가장 강하게 공명한 짝 6개를 락온한 결과):");
     for (var pr = 0; pr < pn.rounds.length; pr++) {
       var pRd = pn.rounds[pr] || {};
       lines.push("  " + pRd.round + "회 당첨 " + (pRd.sources || []).map(pad2).join("·") + " → 1:1 공명 조합 " + (pRd.numbers || []).map(pad2).join("·") +
-        " [" + (pRd.pairs || []).map(function (p) { return pad2(p.from) + "→" + pad2(p.to) + " " + Number(p.pct || 0).toFixed(1) + "%"; }).join(", ") + "]");
+        " [" + (pRd.pairs || []).map(function (p) { return pad2(p.from) + "→" + pad2(p.to) + " " + Number(p.pct || 0).toFixed(1) + "%"; }).join(", ") + "]" +
+        ((pRd.topRes && pRd.topRes.length) ? " · 회차 공명 상위 " + pRd.topRes.slice(0, 4).map(function (x) { return pad2(x.n) + "(" + Number(x.pct || 0).toFixed(1) + "%)"; }).join(" ") : ""));
     }
+    lines.push("  · 선택한 룰: " + pnRule + " — " + (pn.ruleDesc || pairRuleInfo(pn.rule || PAIR_RULE_DEFAULT).desc));
     lines.push("  · " + pn.count + "회차 누적 최다 공명 번호: " + (pn.ranking || []).slice(0, 8).map(function (d) {
-      return pad2(d.n) + "(" + d.count + "회·" + d.sumPct + "%)";
+      return pad2(d.n) + "(" + (d.count ? d.count + "회·" : "") + (d.pct != null ? d.pct : d.sumPct) + "%)";
     }).join(", ") + " · 평균 공명도 " + pn.avgPct + "%");
     lines.push("  · 엔진 추천 조합: " + (pn.recommended || []).map(pad2).join("·"));
-    lines.push("지시: 최근 9회차의 원시 당첨번호가 아니라 이 1:1 공명 조합들을 핵심 재료로 삼는다. 회차별 공명 짝 " + pn.count + "세트에서 겹친 번호(빈도)와 누적 공명도, 그리고 네 관점을 조합해 다음 회차에 나올 번호 6개를 선별·제안한다.");
+    lines.push("지시: 최근 9회차의 원시 당첨번호가 아니라 이 1:1 공명 조합들을 핵심 재료로 삼는다. 선택한 룰(" + pnRule + ")이 매긴 번호별 공명 점수 순위와 엔진 추천 조합, 회차별 공명 짝 " + pn.count + "세트에서 겹친 번호와 점수, 그리고 네 관점을 조합해 다음 회차에 나올 번호 6개를 선별·제안한다.");
   }
   if (ctx && ctx.extra && ctx.extra.length) {
     lines.push("");
@@ -5441,13 +5728,15 @@ function committeeLocalPick(member, ctx) {
       var dd = p9rk[i];
       rkMap[dd.n] = dd;
       if (dd.count > maxC) maxC = dd.count;
-      if (dd.sumPct > maxS) maxS = dd.sumPct;
+      var ddv = (dd.pct != null && dd.pct > 0) ? dd.pct : dd.sumPct;
+      if (ddv > maxS) maxS = ddv;
     }
     for (i = 0; i < pool.length; i++) {
       n = pool[i];
       var rkd = rkMap[n];
       if (!rkd) { rw[n] = 0.02 + rng() * 0.03; continue; }
-      var cf = rkd.count / maxC, sf = rkd.sumPct / maxS;
+      var rv = (rkd.pct != null && rkd.pct > 0) ? rkd.pct : rkd.sumPct;
+      var cf = (rkd.count || 0) / maxC, sf = rv / maxS;
       if (member.perspective === "contrarian") rw[n] = 0.08 + 1.5 * (1 - cf) + 0.45 * (1 - sf) + rng() * 0.05;
       else if (member.perspective === "flow") rw[n] = 0.08 + 1.7 * cf + 0.5 * sf + rng() * 0.05;
       else if (member.perspective === "balance") rw[n] = 0.1 + 0.8 * cf + 0.8 * sf + rng() * 0.05;
@@ -5517,22 +5806,25 @@ function committeeLocalReason(member, set, stats, ctx) {
   if (ctx && ctx.pairNine && ctx.pairNine.ranking && ctx.pairNine.ranking.length) {
     var pnR = ctx.pairNine, pm = {};
     for (var ri = 0; ri < pnR.ranking.length; ri++) pm[pnR.ranking[ri].n] = pnR.ranking[ri];
+    var pStr = function (d) { return (d && d.pct != null && d.pct > 0) ? d.pct : (d ? d.sumPct : 0); };
+    var rName = pnR.ruleName || pairRuleInfo(pnR.rule || PAIR_RULE_DEFAULT).name;
     if (member.perspective === "balance") {
-      return "합계 " + sum + " · 홀짝 " + odd + ":" + (6 - odd) + " · 9회차 1:1 공명 조합 위에서 구간 분산까지";
+      return "합계 " + sum + " · 홀짝 " + odd + ":" + (6 - odd) + " · 9회차 1:1 공명(" + rName + ") 위에서 구간 분산까지";
     }
     if (member.perspective === "contrarian") {
       var lowN = set.slice().sort(function (a, b) {
-        return ((pm[a] ? pm[a].count : 0) - (pm[b] ? pm[b].count : 0)) || ((pm[a] ? pm[a].sumPct : 0) - (pm[b] ? pm[b].sumPct : 0)) || (a - b);
+        return ((pm[a] ? pm[a].count : 0) - (pm[b] ? pm[b].count : 0)) || (pStr(pm[a]) - pStr(pm[b])) || (a - b);
       })[0];
       return "9회차 1:1 공명에서 적게 겹친 " + lowN + "번 등 소수 공명에 승부";
     }
     var topN = set.slice().sort(function (a, b) {
-      return ((pm[b] ? pm[b].count : 0) - (pm[a] ? pm[a].count : 0)) || ((pm[b] ? pm[b].sumPct : 0) - (pm[a] ? pm[a].sumPct : 0)) || (a - b);
+      return ((pm[b] ? pm[b].count : 0) - (pm[a] ? pm[a].count : 0)) || (pStr(pm[b]) - pStr(pm[a])) || (a - b);
     })[0];
-    var td = pm[topN] || { count: 0, sumPct: 0 };
-    if (member.perspective === "flow") return "9회차 1:1 공명 최다 " + topN + "번(" + td.count + "회·" + td.sumPct + "%) 중심으로 흐름을 탄다";
+    var td = pm[topN] || { count: 0, sumPct: 0, pct: 0 };
+    var tline = topN + "번(" + (td.count ? td.count + "회·" : "") + pStr(td) + "%)";
+    if (member.perspective === "flow") return "9회차 1:1 공명 " + rName + " 상위 " + tline + " 중심으로 흐름을 탄다";
     if (member.perspective === "multiverse") return "480개 평행우주가 1:1 공명 조합에서 가장 많이 모은 " + topN + "번 중심";
-    return "9회차 1:1 공명 최다 " + topN + "번(" + td.count + "회·" + td.sumPct + "%) 축으로 골랐다";
+    return "9회차 1:1 공명 " + rName + " 상위 " + tline + " 축으로 골랐다";
   }
   var hottest = set.slice().sort(function (a, b) { return (stats.freq[b] - stats.freq[a]) || (a - b); })[0];
   var coldest = set.slice().sort(function (a, b) { return (stats.gaps[b] - stats.gaps[a]) || (a - b); })[0];
@@ -5684,12 +5976,440 @@ function runCommittee(opts) {
       pairInfo: (p9r && p9r.rounds && p9r.rounds.length) ? {
         count: p9r.count, latest: p9r.latest, earliest: p9r.earliest,
         totalPairs: p9r.totalPairs, avgPct: p9r.avgPct,
+        rule: p9r.rule || pairRuleInfo(PAIR_RULE_DEFAULT).id,
+        ruleName: p9r.ruleName || pairRuleInfo(PAIR_RULE_DEFAULT).name,
+        ruleTag: p9r.ruleTag || pairRuleInfo(PAIR_RULE_DEFAULT).tag,
+        ruleLabel: p9r.ruleLabel || pairRuleDisplay(p9r.rule || PAIR_RULE_DEFAULT),
         topNumbers: (p9r.topNumbers || []).slice(0, LOTTO_PICK),
         recommended: (p9r.recommended || []).slice(0, LOTTO_PICK)
       } : null,
       seed: seed, statsLine: ctx.statsLine, note: committeeMetaText(results)
     };
   });
+}
+
+/* ═══════════════ v22 📊 공명 백테스트 — 3룰 vs 무작위 기준선 ═══════════════
+   실제 역대 당첨번호로 1:1 공명 3개 룰을 과거 데이터에 그대로 돌려 본다.
+   · 미래참조 0 — t회차 예측에는 t-1회차까지의 데이터(통계·잔향·동반출현·행성 위상)만 쓴다.
+   · 결정론 기준 위상(위상 흔들림 0)으로 계산해 45×45 기본 행렬을 한 번만 만들어 캐시한다.
+   · 평가 구간: 21회차 ~ 최신 회차 (직전 20회차 이력 확보).
+   · 3룰: 📉 최근 가중감쇠(K=9, λ=0.7) · 🔥 최고 공명(K=3) · 🎯 직전 정밀짝(K=1)
+   · 무작위 기준선: 평균 적중 0.8000개 · 5등+(3개 이상) 2.3834% (초기하분포 정확값)
+   · 3등 이상은 회차별 당첨금이 달라 평균 예시값(1,500,000원)으로 계산한다. */
+var PAIR_BACKTEST_START = 20;
+var PAIR_BACKTEST_WINDOWS = [
+  { id: "50",  label: "최근 50회",  n: 50 },
+  { id: "100", label: "최근 100회", n: 100 },
+  { id: "300", label: "최근 300회", n: 300 },
+  { id: "all", label: "전체",       n: 0 }
+];
+var PAIR_BACKTEST_RANDOM = {
+  meanHits: 0.8, sdHits: 0.7839,
+  dist: { "0": 0.40056, "1": 0.42413, "2": 0.15147, "3": 0.02244, "4": 0.001365, "5": 0.0000287, "6": 0.000000123 },
+  exactly3: 0.0224406, exactly4: 0.0013646, ge4: 0.0013935, ge5: 0.00002885, ge6: 0.000000123,
+  ge3: 0.0238341,
+  expectedPrize: 223.7
+};
+var PAIR_BACKTEST_PRIZES = { rank5: 5000, rank4: 50000, rank3: 1500000, ticket: 1000 };
+var PAIR_BACKTEST_HONESTY = "로또는 독립 추첨이라 통계적으로는 무작위(0.80개)와 같으며, 참고·재미용 룰 비교입니다.";
+var _pairBtStatic = null;
+var _pairBtEchoBase = null;
+var _pairBtPlanet = null;
+var _pairBtCache = { key: "", data: null };
+
+/* 공통 정적 기저 — 배음·화음 친화도 + 결정론(위상 0) 360스텝 적분 에너지 45×45 를 한 번만 계산한다.
+   pairWaveCache 와 같은 식이되 sin 합각 공식(sin(a-d)=sin a cos d - cos a sin d)으로
+   스텝마다 하던 Math.sin 을 표 조회로 바꿔 브라우저에서도 빠르다. */
+function pairBacktestStatic() {
+  if (_pairBtStatic) return _pairBtStatic;
+  var pos = pairPositions();
+  var steps = Math.max(1, Math.round(PAIR_STEPS));
+  var span = PAIR_SPAN;
+  var ts = new Float64Array(steps);
+  var s, n;
+  for (s = 0; s < steps; s++) ts[s] = (s / (steps - 1)) * span;
+  var kG = 2 * Math.PI * GALAXY_BEAT, kE = 2 * Math.PI * EARTH_BEAT;
+  var hz = new Float64Array(46), harm = new Float64Array(46), phase = new Float64Array(46);
+  var kwn = new Float64Array(46);
+  for (n = 1; n <= LOTTO_MAX; n++) {
+    var c = numberCode(n);
+    hz[n] = c.hz; harm[n] = c.harmonic; phase[n] = c.phase;
+    kwn[n] = 2 * Math.PI * (c.hz / 9);
+  }
+  var bgG = [], bgE = [];
+  for (var r = 0; r < 3; r++) {
+    var g = new Float64Array(steps), e = new Float64Array(steps);
+    for (s = 0; s < steps; s++) {
+      g[s] = Math.sin(kG * ts[s] - r * 1.32);
+      e[s] = Math.sin(kE * ts[s] + r * 0.94);
+    }
+    bgG.push(g); bgE.push(e);
+  }
+  var emit = [];
+  for (n = 0; n <= LOTTO_MAX; n++) emit.push(null);
+  for (var w = 1; w <= LOTTO_MAX; w++) {
+    var em = new Float64Array(steps);
+    for (s = 0; s < steps; s++) em[s] = Math.sin(kwn[w] * ts[s] + phase[w]);
+    emit[w] = em;
+  }
+  var rsin = [], rcos = [];
+  for (n = 0; n <= LOTTO_MAX; n++) { rsin.push(null); rcos.push(null); }
+  for (n = 1; n <= LOTTO_MAX; n++) {
+    var sa = new Float64Array(steps), ca = new Float64Array(steps);
+    for (s = 0; s < steps; s++) {
+      var a = kwn[n] * ts[s] + phase[n];
+      sa[s] = Math.sin(a); ca[s] = Math.cos(a);
+    }
+    rsin[n] = sa; rcos[n] = ca;
+  }
+  var micro = new Float64Array(46 * 46), aff = new Float64Array(46 * 46);
+  for (w = 1; w <= LOTTO_MAX; w++) {
+    var pwc = pos[w] || { x: 0.5, y: 0.5, ring: 1 };
+    var emw = emit[w];
+    var cw = { hz: hz[w], harmonic: harm[w] };
+    for (n = 1; n <= LOTTO_MAX; n++) {
+      if (w === n) continue;
+      var cn = { hz: hz[n], harmonic: harm[n] };
+      var harmA = pairHarmonicAffinity(cw, cn);
+      var chordA = pairChordAffinity(hz[n] / hz[w]);
+      aff[w * 46 + n] = clamp(0.52 * harmA + 0.48 * chordA, 0, 1);
+      var pn = pos[n] || { x: 0.5, y: 0.5, ring: 1 };
+      var dx = pn.x - pwc.x, dy = pn.y - pwc.y;
+      var delay = Math.sqrt(dx * dx + dy * dy) * 7.4;
+      var cd = Math.cos(delay), sd = Math.sin(delay);
+      var g2 = bgG[pn.ring], e2 = bgE[pn.ring];
+      var sa2 = rsin[n], ca2 = rcos[n];
+      var sum = 0, peak = 0;
+      for (s = 0; s < steps; s++) {
+        var galaxy = g2[s], earth = e2[s];
+        var recv = sa2[s] * cd - ca2[s] * sd;
+        var field = ((galaxy + earth) * 0.5) * 0.54 + ((emw[s] + recv) * 0.5) * 0.46;
+        var inst = field * field;
+        sum += inst;
+        if (inst > peak) peak = inst;
+      }
+      var mean = sum / steps;
+      micro[w * 46 + n] = 0.62 * mean + 0.38 * peak;
+    }
+  }
+  _pairBtStatic = { micro: micro, aff: aff, fw: fractalWeights() };
+  return _pairBtStatic;
+}
+
+/* 잔향 지형 기본 표 — echoField 의 (발신 src → 후보 n) 항을 한 번만 계산해 둔다 */
+function pairBacktestEchoBase() {
+  if (_pairBtEchoBase) return _pairBtEchoBase;
+  var pos = pairPositions();
+  var base = new Float64Array(46 * 46);
+  for (var src = 1; src <= LOTTO_MAX; src++) {
+    var c = numberCode(src), p0 = pos[src];
+    for (var n = 1; n <= LOTTO_MAX; n++) {
+      if (n === src) continue;
+      var cn = numberCode(n), pn = pos[n];
+      var dx = pn.x - p0.x, dy = pn.y - p0.y;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      var spatial = Math.exp(-dist * 2.3);
+      var res = 0.5 + 0.5 * Math.cos((c.phase - cn.phase) + dist * (c.harmonic + cn.harmonic) * 2.4);
+      var kin = (c.harmonic % cn.harmonic === 0 || cn.harmonic % c.harmonic === 0) ? 0.32 : 0;
+      base[src * 46 + n] = spatial * (0.28 + 0.72 * res) * (1 + kin);
+    }
+  }
+  _pairBtEchoBase = base;
+  return base;
+}
+
+function pairBacktestFastEcho(base, drawsList, u, outBuf, rawBuf) {
+  var raw = rawBuf || new Float64Array(46);
+  raw.fill(0);
+  for (var r = 0; r < ECHO_ROUNDS; r++) {
+    var idx = u - r;
+    if (idx < 0) break;
+    var d = drawsList[idx];
+    if (!d) continue;
+    var w = ECHO_WEIGHTS[r] || 0;
+    var nums = (d.nums || []).slice();
+    if (d.bonus) nums.push(d.bonus);
+    for (var s = 0; s < nums.length; s++) {
+      var src = Number(nums[s]) || 0;
+      if (src < LOTTO_MIN || src > LOTTO_MAX) continue;
+      var off = src * 46;
+      for (var n = 1; n <= LOTTO_MAX; n++) raw[n] += w * base[off + n];
+    }
+  }
+  var mx = 0;
+  for (var n2 = 1; n2 <= LOTTO_MAX; n2++) if (raw[n2] > mx) mx = raw[n2];
+  mx = mx || 1;
+  var out = outBuf || new Float64Array(46);
+  for (var n3 = 1; n3 <= LOTTO_MAX; n3++) out[n3] = raw[n3] / mx;
+  return out;
+}
+
+/* 행성 배경장 상수 — planetField({epoch}).index 를 회차마다 빠르게 계산하기 위한 표 */
+function pairBacktestPlanetConsts() {
+  if (_pairBtPlanet) return _pairBtPlanet;
+  var spec = planetSpec(), pos = pairPositions();
+  var nK = spec.length;
+  var cosA = new Float64Array(46), sinA = new Float64Array(46);
+  var cosPC = new Float64Array(46 * 10), sinPC = new Float64Array(46 * 10);
+  for (var n = 1; n <= LOTTO_MAX; n++) {
+    var c = numberCode(n), p = pos[n] || { x: 0.5, y: 0.5 };
+    var an = Math.atan2(p.y - 0.5, p.x - 0.5) * 1.6;
+    cosA[n] = Math.cos(an); sinA[n] = Math.sin(an);
+    var hzH = c.hz * c.harmonic;
+    for (var k = 0; k < nK; k++) {
+      var pc = (hzH / spec[k].hz) * Math.PI * 2 * 3;
+      cosPC[n * 10 + k] = Math.cos(pc); sinPC[n * 10 + k] = Math.sin(pc);
+    }
+  }
+  var wts = new Float64Array(nK), wsum = 0;
+  for (k = 0; k < nK; k++) { wts[k] = 1 / (0.8 + k * 0.5); wsum += wts[k]; }
+  var periods = spec.map(function (sp) { return sp.period; });
+  var phase0 = spec.map(function (sp) { return sp.phase0; });
+  _pairBtPlanet = { nK: nK, cosA: cosA, sinA: sinA, cosPC: cosPC, sinPC: sinPC, wts: wts, wsum: wsum, periods: periods, phase0: phase0 };
+  return _pairBtPlanet;
+}
+function pairBacktestPlanetScale(epoch) {
+  var pc = pairBacktestPlanetConsts();
+  var nK = pc.nK;
+  var ca = new Float64Array(nK), sa = new Float64Array(nK);
+  for (var k = 0; k < nK; k++) {
+    var period = pc.periods[k];
+    var ang = pc.phase0[k] + (period > 0 ? (epoch / period) * Math.PI * 2 : 0);
+    ca[k] = Math.cos(ang); sa[k] = Math.sin(ang);
+  }
+  var raw = new Float64Array(46), out = new Float64Array(46);
+  var mn = Infinity, mx = -Infinity;
+  for (var n = 1; n <= LOTTO_MAX; n++) {
+    var cA = pc.cosA[n], sA = pc.sinA[n], sum = 0;
+    var off = n * 10;
+    for (k = 0; k < nK; k++) {
+      var orbit = 0.5 + 0.5 * (ca[k] * cA + sa[k] * sA);
+      var tone = 0.5 + 0.5 * (pc.cosPC[off + k] * ca[k] - pc.sinPC[off + k] * sa[k]);
+      sum += pc.wts[k] * (0.55 * orbit + 0.45 * tone);
+    }
+    raw[n] = sum / pc.wsum;
+    if (raw[n] < mn) mn = raw[n];
+    if (raw[n] > mx) mx = raw[n];
+  }
+  var span = (mx - mn) || 1;
+  var gain = PAIR_PLANET_GAIN;
+  for (n = 1; n <= LOTTO_MAX; n++) {
+    out[n] = 1 - gain + gain * clamp((raw[n] - mn) / span, 0, 1);
+  }
+  return out;
+}
+
+/* 키가 큰 순서로 6개 고르기 — 동점이면 낮은 번호(백테스트 argsort stable 과 동일) */
+function pairBacktestTop6(keys, usedBuf) {
+  var used = usedBuf || new Uint8Array(46);
+  used.fill(0);
+  var out = [];
+  for (var c = 0; c < LOTTO_PICK; c++) {
+    var bn = 0, bk = -Infinity;
+    for (var n = 1; n <= LOTTO_MAX; n++) {
+      if (used[n]) continue;
+      if (keys[n] > bk) { bk = keys[n]; bn = n; }
+    }
+    if (!bn) break;
+    used[bn] = 1; out.push(bn);
+  }
+  return out;
+}
+
+function pairBacktestWindowMetrics(hits, fromIdx) {
+  var dist = [0, 0, 0, 0, 0, 0, 0];
+  var total = 0, maxHits = 0, n = 0;
+  for (var i = fromIdx; i < hits.length; i++) {
+    var h = hits[i];
+    if (h < 0) h = 0; if (h > 6) h = 6;
+    dist[h]++; total += h; if (h > maxHits) maxHits = h; n++;
+  }
+  var meanHits = n ? total / n : 0;
+  var exactly3 = dist[3], exactly4 = dist[4], ge5 = dist[5] + dist[6];
+  var ge3 = exactly3 + exactly4 + ge5;
+  var prizes = PAIR_BACKTEST_PRIZES;
+  var spend = n * prizes.ticket;
+  var prize = exactly3 * prizes.rank5 + exactly4 * prizes.rank4 + ge5 * prizes.rank3;
+  return {
+    n: n, totalHits: total,
+    meanHits: Math.round(meanHits * 10000) / 10000,
+    dist: dist,
+    exactly3: exactly3, exactly4: exactly4, ge5: ge5, ge6: dist[6],
+    ge3: ge3,
+    ge3Rate: n ? Math.round((ge3 / n) * 100000) / 100000 : 0,
+    exactly3Rate: n ? Math.round((exactly3 / n) * 100000) / 100000 : 0,
+    exactly4Rate: n ? Math.round((exactly4 / n) * 100000) / 100000 : 0,
+    ge5Rate: n ? Math.round((ge5 / n) * 100000) / 100000 : 0,
+    maxHits: maxHits,
+    spend: spend, prize: prize, profit: prize - spend
+  };
+}
+
+/* 한 회차 분 — t-1회차(u)까지의 prefix 데이터로 S_u(w,n) · 번호별 r_u(n) · 그리디 락온을 만든다.
+   작은 함수로 쪼개 두면 브라우저 V8 이 몇십 번 호출 만에 최적화해 전체가 빠르다. */
+function pairBacktestSolveRound(u, d, drawsList, counts, maxc, echoBase, micro, aff, fw, R, T1, echoBuf, echoRaw, srcBufs, takenBuf) {
+  var nums = cleanResultNumbers(d.nums);
+  var i, j, n;
+  for (i = 0; i < nums.length; i++) {
+    for (j = i + 1; j < nums.length; j++) {
+      var a = nums[i], b = nums[j];
+      counts[a * 46 + b]++; counts[b * 46 + a]++;
+      if (counts[a * 46 + b] > maxc) maxc = counts[a * 46 + b];
+    }
+  }
+  var echo = pairBacktestFastEcho(echoBase, drawsList, u, echoBuf, echoRaw);
+  var pscale = pairBacktestPlanetScale(Number(d.no) || 0);
+  var rowBase = u * 46;
+  for (n = 1; n <= LOTTO_MAX; n++) R[rowBase + n] = -Infinity;
+  var invDenom = 1 / (maxc || 1);
+  var wm = fw.micro, wd = fw.mid, wc = fw.macro;
+  for (var si = 0; si < nums.length; si++) {
+    var w = nums[si];
+    var wOff = w * 46;
+    var srow = srcBufs[si];
+    for (n = 1; n <= LOTTO_MAX; n++) {
+      if (n === w) continue;
+      var fi = wm * micro[wOff + n] + wd * echo[n] + wc * (counts[wOff + n] * invDenom);
+      var sc = aff[wOff + n] * (0.34 + 0.66 * fi) * pscale[n];
+      srow[n] = sc;
+      if (sc > R[rowBase + n]) R[rowBase + n] = sc;
+    }
+  }
+  /* 그리디 top-1 락온 — 직전 정밀짝(K=1) 룰 */
+  takenBuf.fill(0);
+  for (var si2 = 0; si2 < nums.length; si2++) {
+    var w2 = nums[si2], srow2 = srcBufs[si2];
+    var bestN = 0, bestS = -Infinity;
+    for (n = 1; n <= LOTTO_MAX; n++) {
+      if (n === w2 || takenBuf[n]) continue;
+      if (srow2[n] > bestS) { bestS = srow2[n]; bestN = n; }
+    }
+    if (bestN) { takenBuf[bestN] = 1; T1[rowBase + bestN] = 1; }
+  }
+  return maxc;
+}
+
+var PAIR_BT_POW70 = [1, 0.7, 0.49, 0.343, 0.2401, 0.16807, 0.117649, 0.0823543, 0.05764801];
+
+/* 한 회차 평가 — t회차 예측(가중감쇠 K=9 · 최고공명 K=3 · 직전정밀짝 K=1)의 적중 개수 3개 */
+function pairBacktestEvalRound(t, drawsList, R, T1, dec, mx3, dec3, keys, top6Used, actBuf) {
+  var n, aStep;
+  for (n = 1; n <= LOTTO_MAX; n++) { dec[n] = 0; mx3[n] = 0; dec3[n] = 0; }
+  for (aStep = 0; aStep < 9; aStep++) {
+    var idx9 = t - 1 - aStep;
+    if (idx9 < 0) break;
+    var rr = idx9 * 46, wt = PAIR_BT_POW70[aStep];
+    for (n = 1; n <= LOTTO_MAX; n++) dec[n] += wt * R[rr + n];
+    if (aStep < 3) {
+      for (n = 1; n <= LOTTO_MAX; n++) {
+        var rv = R[rr + n];
+        if (rv > mx3[n]) mx3[n] = rv;
+        dec3[n] += wt * rv;
+      }
+    }
+  }
+  var maxDec = 0, maxDec3 = 0;
+  for (n = 1; n <= LOTTO_MAX; n++) {
+    if (dec[n] > maxDec) maxDec = dec[n];
+    if (dec3[n] > maxDec3) maxDec3 = dec3[n];
+  }
+  var invMaxDec = 1 / (maxDec || 1), invMaxDec3 = 1 / (maxDec3 || 1);
+  for (n = 1; n <= LOTTO_MAX; n++) keys[n] = dec[n] + 1e-4 * (dec[n] * invMaxDec);
+  var pickD = pairBacktestTop6(keys, top6Used);
+  for (n = 1; n <= LOTTO_MAX; n++) keys[n] = mx3[n] + 1e-4 * (dec3[n] * invMaxDec3);
+  var pickM = pairBacktestTop6(keys, top6Used);
+  var t1row = (t - 1) * 46;
+
+  actBuf.fill(0);
+  var actNums = drawsList[t].nums || [];
+  var i;
+  for (i = 0; i < actNums.length; i++) actBuf[Number(actNums[i])] = 1;
+  var hD = 0, hM = 0, hT = 0, k;
+  for (k = 0; k < pickD.length; k++) if (actBuf[pickD[k]]) hD++;
+  for (k = 0; k < pickM.length; k++) if (actBuf[pickM[k]]) hM++;
+  for (n = 1; n <= LOTTO_MAX; n++) if (T1[t1row + n] && actBuf[n]) hT++;
+  return [hD, hM, hT];
+}
+
+function computePairBacktest(stats) {
+  var t0 = nowMs();
+  var drawsList = (stats && stats.draws) ? stats.draws : defaultStats().draws;
+  var N = drawsList.length;
+  if (N < PAIR_BACKTEST_START + 2) return { ok: false, message: "백테스트에 필요한 회차가 부족합니다." };
+  var st = pairBacktestStatic();
+  var micro = st.micro, aff = st.aff, fw = st.fw;
+  var echoBase = pairBacktestEchoBase();
+  var U = N - 1;
+  var counts = new Float64Array(46 * 46);
+  var maxc = 0;
+  var R = new Float64Array(U * 46);
+  var T1 = new Uint8Array(U * 46);
+  var echoRaw = new Float64Array(46), echoBuf = new Float64Array(46);
+  var srcBufs = [], i;
+  for (i = 0; i < PAIR_SOURCES; i++) srcBufs.push(new Float64Array(46));
+  var takenBuf = new Uint8Array(46);
+  var u;
+  for (u = 0; u < U; u++) {
+    maxc = pairBacktestSolveRound(u, drawsList[u], drawsList, counts, maxc, echoBase, micro, aff, fw, R, T1, echoBuf, echoRaw, srcBufs, takenBuf);
+  }
+  /* 평가: t = 20..N-1 (21회차~최신) — t회차 예측에는 t-1회차까지의 데이터만 사용 */
+  var rounds = [], hitsById = { decay9: [], max3: [], top1: [] };
+  var dec = new Float64Array(46), mx3 = new Float64Array(46), dec3 = new Float64Array(46);
+  var keys = new Float64Array(46);
+  var top6Used = new Uint8Array(46);
+  var actBuf = new Uint8Array(46);
+  for (var t = PAIR_BACKTEST_START; t < N; t++) {
+    var h = pairBacktestEvalRound(t, drawsList, R, T1, dec, mx3, dec3, keys, top6Used, actBuf);
+    rounds.push(Number(drawsList[t].no) || (t + 1));
+    hitsById.decay9.push(h[0]);
+    hitsById.max3.push(h[1]);
+    hitsById.top1.push(h[2]);
+  }
+  var total = rounds.length;
+  var windows = {};
+  for (var wi = 0; wi < PAIR_BACKTEST_WINDOWS.length; wi++) {
+    var wdef = PAIR_BACKTEST_WINDOWS[wi];
+    var fromIdx = wdef.n ? Math.max(0, total - wdef.n) : 0;
+    var wn = total - fromIdx;
+    var wobj = {
+      id: wdef.id, label: wdef.label, n: wn,
+      from: rounds[fromIdx] || 0, to: rounds[total - 1] || 0,
+      rules: []
+    };
+    for (var ri = 0; ri < PAIR_RULES.length; ri++) {
+      var rd2 = PAIR_RULES[ri];
+      var m = pairBacktestWindowMetrics(hitsById[rd2.id], fromIdx);
+      m.id = rd2.id; m.emoji = rd2.emoji; m.name = rd2.name; m.tag = rd2.tag; m.desc = rd2.desc; m.evidence = rd2.evidence;
+      wobj.rules.push(m);
+    }
+    windows[wdef.id] = wobj;
+  }
+  return {
+    ok: true, at: nowMs(), ms: nowMs() - t0,
+    dataInfo: {
+      N: N, latestNo: (stats && stats.latestNo) || 0,
+      from: rounds[0] || 0, to: rounds[total - 1] || 0, n: total,
+      startRound: PAIR_BACKTEST_START + 1
+    },
+    windows: windows,
+    baseline: PAIR_BACKTEST_RANDOM,
+    prizes: PAIR_BACKTEST_PRIZES,
+    honesty: PAIR_BACKTEST_HONESTY,
+    method: "미래참조 0 — t회차 예측에는 t-1회차까지의 데이터만 사용 · 결정론 기준 위상(위치 흔들림 0) · " +
+      (rounds[0] || 0) + "~" + (rounds[total - 1] || 0) + "회 " + total.toLocaleString() + "회 평가"
+  };
+}
+
+/* 전체 구간 결과를 한 번 계산해 캐시한다 — 구간 칩 전환은 캐시에서 바로 집계 */
+function runPairBacktest(opts) {
+  opts = opts || {};
+  var stats = opts.stats || defaultStats();
+  var drawsList = stats.draws || [];
+  var key = stats.N + "|" + stats.latestNo + "|" + (drawsList.length ? (drawsList[drawsList.length - 1].nums || []).join(",") : "");
+  if (_pairBtCache.key === key && _pairBtCache.data) return _pairBtCache.data;
+  var data = computePairBacktest(stats);
+  if (data.ok) _pairBtCache = { key: key, data: data };
+  return data;
 }
 
 /* ═══════════════ 저장소 (localStorage · 테스트용 메모리) ═══════════════ */
@@ -6198,6 +6918,14 @@ var LottoCore = {
   pairHarmonicAffinity: pairHarmonicAffinity, pairChordAffinity: pairChordAffinity,
   pairIntegrate: pairIntegrate, pairPercent: pairPercent, runPair: runPair,
   runPairRounds: runPairRounds, pairNineSummary: pairNineSummary, pairNineCommitteeLines: pairNineCommitteeLines,
+  PAIR_RULES: PAIR_RULES, PAIR_RULE_DEFAULT: PAIR_RULE_DEFAULT, pairRuleInfo: pairRuleInfo,
+  pairRuleDisplay: pairRuleDisplay, pairRuleCompute: pairRuleCompute, applyPairRule: applyPairRule,
+  PAIR_BACKTEST_START: PAIR_BACKTEST_START, PAIR_BACKTEST_WINDOWS: PAIR_BACKTEST_WINDOWS,
+  PAIR_BACKTEST_RANDOM: PAIR_BACKTEST_RANDOM, PAIR_BACKTEST_PRIZES: PAIR_BACKTEST_PRIZES,
+  PAIR_BACKTEST_HONESTY: PAIR_BACKTEST_HONESTY, runPairBacktest: runPairBacktest,
+  pairBacktestStatic: pairBacktestStatic, pairBacktestPlanetScale: pairBacktestPlanetScale,
+  pairBacktestEchoBase: pairBacktestEchoBase, pairBacktestFastEcho: pairBacktestFastEcho,
+  pairBacktestWindowMetrics: pairBacktestWindowMetrics,
   pairTimeline: pairTimeline,
   GALAXY_MHZ: GALAXY_MHZ, EARTH_SCHUMANN_HZ: EARTH_SCHUMANN_HZ, COSMIC_HZ: COSMIC_HZ,
   GALAXY_BEAT: GALAXY_BEAT, EARTH_BEAT: EARTH_BEAT, COSMIC_PROFILE: COSMIC_PROFILE,

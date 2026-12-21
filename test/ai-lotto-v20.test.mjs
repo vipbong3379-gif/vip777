@@ -58,10 +58,10 @@ test('v20 주파수 칩: 3Hz·6Hz·9Hz 버튼이 사라지고 첫 항목 🌍�
   assert.ok(body.includes('🎵 솔페지오 9음계 순차 공명'));
 });
 
-test('v20 메뉴: v21 에서 〰️ 주파수 탭이 빠지고 5개 메뉴 + ⭐ 내 관심표가 남는다', () => {
-  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'toad', 'committee', 'pair', 'total']);
+test('v20 메뉴: v22 에서 〰️ 주파수·🐸 두꺼비·🏛️ AI 위원회 탭이 빠지고 4개 메뉴 + ⭐ 내 관심표가 남는다', () => {
+  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'pair', 'backtest', 'total']);
   const names = Array.from(C.TABS.map((t) => t.name));
-  assert.deepEqual(names, ['다중통계', '이변번호', '황금두꺼비', 'AI 위원회', '1:1 공명', '내 관심표']);
+  assert.deepEqual(names, ['다중통계', '이변번호', '1:1 공명', '공명 백테스트', '내 관심표']);
   assert.equal(C.MODES.find((m) => m.id === 'freq'), undefined, '주파수 탭은 모드 목록에서 빠졌다');
 });
 
@@ -318,7 +318,7 @@ test('v20 화면: 예전 3·6·9Hz 결과표 줄은 걸러지고, 옛 관심표 
 
 test('v20 배포: sw.js 캐시 v36 · 단일 HTML 동기화 · 3Hz·6Hz·9Hz 버튼 없음', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v37';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v38';/);
   assert.match(sw, /v36: '🍀 AI 로또 발급기' v20/);
   assert.match(sw, /v35: '🍀 AI 로또 발급기' v20/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');
