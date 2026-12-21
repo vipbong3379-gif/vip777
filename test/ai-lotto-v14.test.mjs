@@ -198,13 +198,13 @@ test('v14 연출: 6개를 하나씩 scan(1.25초) → lock(0.65초) 로 차분�
 
 /* ───────────── 4. 메뉴·저장 연동 ───────────── */
 
-test('v14 메뉴: 탭이 7개가 되고 ⚛️ 1:1 공명이 여섯 번째 추첨 엔진이다', () => {
-  assert.equal(C.MODES.length, 6);
-  assert.equal(C.MODES[5].id, 'pair');
-  assert.equal(C.MODES[5].emoji, '⚛️');
-  assert.equal(C.MODES[5].name, '1:1 공명');
-  assert.equal(C.TABS.length, 7);
-  assert.equal(C.TABS[6].id, 'total', '⭐ 내 관심표는 여전히 마지막');
+test('v14 메뉴: ⚛️ 1:1 공명이 추첨 엔진이고 (v21 주파수 탭 제거 후 5엔진 + ⭐ 내 관심표)', () => {
+  assert.equal(C.MODES.length, 5);
+  assert.equal(C.MODES[4].id, 'pair');
+  assert.equal(C.MODES[4].emoji, '⚛️');
+  assert.equal(C.MODES[4].name, '1:1 공명');
+  assert.equal(C.TABS.length, 6);
+  assert.equal(C.TABS[5].id, 'total', '⭐ 내 관심표는 여전히 마지막');
   assert.ok(C.MODE_LABEL.pair.includes('1:1 공명'));
   assert.equal(C.modeShort('pair'), '1:1');
   assert.ok(C.MODE_RESULT_MODES.indexOf('pair') >= 0, '마지막 결과 저장 대상');
@@ -343,12 +343,12 @@ function openApp(storage, search = '?v=14', extra = {}) {
 test('v14 화면: 탭 바에 ⚛️ 1:1 공명이 생기고 7개 탭이 390px 그리드에 들어간다', () => {
   const { nodes } = openApp(makeStorage());
   const nav = nodes['#modeTabs'];
-  assert.equal(nav.children.length, 7, '탭 7개');
+  assert.equal(nav.children.length, 6, '탭 6개 (v21 주파수 탭 제거)');
   const pairTab = nav.children.filter((b) => b.getAttribute('data-mode') === 'pair')[0];
   assert.ok(pairTab, '⚛️ 탭');
   assert.ok(pairTab.innerHTML.includes('⚛️') && pairTab.innerHTML.includes('1:1 공명'));
-  /* 마지막 ⭐ 탭은 한 줄을 다 쓴다 — 3×2 엔진 + 전체 폭 관심표 */
-  assert.ok(css.includes('grid-template-columns: repeat(3, 1fr)'));
+  /* 마지막 ⭐ 탭은 한 줄을 다 쓴다 — 6열 그리드에 버튼이 2열씩, 전체 폭 관심표 */
+  assert.ok(css.includes('grid-template-columns: repeat(6, 1fr)'));
   assert.match(css, /\.mode-btn\.total\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
   /* 390px 폭에서 탭 글자가 넘치지 않도록 컴팩트 유지 */
   assert.ok(css.includes('.mode-btn .m-name { font-size: 11.5px'));
@@ -451,7 +451,7 @@ test('v14 무대: 2D 폴백도 6쌍의 공명도 % 와 차분한 스캔 박자�
 
 test('v14 배포: sw.js 캐시가 v29 로 올라가고 v14 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v37';/);
   assert.match(sw, /v29: '🍀 AI 로또 발급기' v14/);
   assert.match(sw, /v28: '🍀 AI 로또 발급기' v13/, '이전 이력도 남는다');
   assert.ok(sw.includes('1:1 공명'));

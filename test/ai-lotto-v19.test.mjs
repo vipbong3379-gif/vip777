@@ -581,7 +581,7 @@ test('v19 무대: 솔페지오 음마다 파동 색·박자가 바뀌고, 369·6
 test('v19 배포: ?v=19 · sw.js 캐시 v34 · 이전 이력 유지', () => {
   assert.ok(html.includes('if (v === "19") S.mode = "freq"'), '?v=19 딥링크');
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v37';/);
   assert.match(sw, /v34: '🍀 AI 로또 발급기' v19/);
   assert.ok(sw.includes('솔페지오 9음계'), 'v34 안내');
   assert.ok(sw.includes('174'), '9음계 안내');

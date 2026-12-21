@@ -80,17 +80,22 @@ b { font-weight: 800; }
   background: rgba(255, 214, 107, 0.1); border: 1px solid rgba(255, 214, 107, 0.28); color: #ffe4a3;
 }
 
-/* ── 모드 탭 (v8: 6개를 3×2 컴팩트 그리드로) ────────── */
+/* ── 모드 탭 (v21: 〰️ 주파수 탭이 빠져 5개 엔진 + 전체 폭 ⭐ 관심표)
+   한 줄에 3개씩(6열 그리드에 버튼이 2열씩 자리) 그리고 마지막 두 개는 가운데로 모은다. */
 .modes {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;
   padding: 8px 0 10px;
 }
 .mode-btn {
+  grid-column: span 2;
   position: relative; padding: 9px 6px; border-radius: 12px;
   background: rgba(255, 255, 255, 0.045); border: 1px solid var(--line);
   display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 5px;
   transition: transform .15s, background .2s, border-color .2s;
 }
+/* v21 — 엔진 메뉴가 5개일 때 둘째 줄의 두 버튼을 가운데로 정렬 */
+.mode-btn:nth-child(3n+1):nth-last-child(3) { grid-column: 2 / span 2; }
+.mode-btn:nth-child(3n+2):nth-last-child(2) { grid-column: 4 / span 2; }
 .mode-btn .m-emoji { font-size: 15px; line-height: 1; }
 .mode-btn .m-name { font-size: 11.5px; font-weight: 700; color: #d5eadf; white-space: nowrap; }
 .mode-btn .m-tag { display: none; }
@@ -299,13 +304,16 @@ b { font-weight: 800; }
 /* v14: ⚛️ 1:1 공명 — 정밀 스캔·락온 우주 무대 */
 .pair-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
 #pairCanvas { flex: 1; width: 100%; height: 100%; display: block; touch-action: none; }
+/* v21 — 배지가 무대 박스의 둥근 모서리·윗테두리에 잘리지 않도록 안쪽으로 벌렸다 */
 .pair-badge {
-  position: absolute; left: 7px; top: 7px; z-index: 3; max-width: 62%;
+  position: absolute; left: 12px; top: 12px; z-index: 3; max-width: calc(100% - 118px);
   font-size: 9.5px; font-weight: 800; padding: 4px 9px; border-radius: 999px;
   background: linear-gradient(90deg, rgba(10, 30, 58, 0.82), rgba(40, 18, 60, 0.82));
   border: 1px solid rgba(140, 190, 255, 0.42); color: #dcecff;
   line-height: 1.25; white-space: normal; box-shadow: 0 0 14px rgba(120, 170, 255, 0.2);
 }
+/* 1:1 공명 무대의 오른쪽 3D 배지도 모서리에서 안쪽으로 */
+.pair-wrap .view-badge { top: 12px; right: 12px; }
 .pair-hud {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   margin: 7px 2px 0; padding: 5px 8px; border-radius: 10px;
@@ -1348,3 +1356,57 @@ b { font-weight: 800; }
   background: rgba(255, 214, 107, 0.10); border: 1px solid rgba(255, 214, 107, 0.34);
 }
 .committee-sol b { color: #fff6d8; }
+
+/* ═══ v21 ⚛️ 최근 9회차 1:1 공명 집계 · AI 위원회 심의 ═══ */
+.pair-nine {
+  margin-top: 9px; padding: 9px 9px 8px; border-radius: 11px;
+  background: linear-gradient(165deg, rgba(16, 34, 62, 0.78), rgba(10, 18, 38, 0.78));
+  border: 1px solid rgba(130, 180, 255, 0.3);
+}
+.pn-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.pn-title { font-size: 11px; font-weight: 800; color: #d8ecff; }
+.pn-meta { margin-left: auto; font-size: 9px; color: #8fb0cf; }
+.pn-meta b { color: #ffe7ab; }
+.pn-rank { display: flex; flex-wrap: wrap; gap: 4px; }
+.pn-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px 2px 2px;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(130, 180, 255, 0.22); font-size: 9px; color: #cfe1f5;
+}
+.pn-chip b { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 9px; font-weight: 800; }
+.pn-chip i { font-style: normal; font-weight: 800; color: #d8ecff; }
+.pn-chip em { font-style: normal; color: #8fb0cf; font-size: 8.5px; }
+.pn-chip.top { border-color: rgba(255, 214, 107, 0.6); background: rgba(255, 214, 107, 0.14); }
+.pn-chip.top i, .pn-chip.top em { color: #ffe7ab; }
+.pn-rank-note { font-size: 8.5px; color: #7e9cb8; margin: 4px 0 0; line-height: 1.4; }
+.pn-reco {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 7px; padding: 6px 8px;
+  border-radius: 9px; background: rgba(255, 214, 107, 0.08); border: 1px solid rgba(255, 214, 107, 0.3);
+}
+.pn-reco-label { font-size: 10px; font-weight: 800; color: #ffe7ab; }
+.pn-reco-meta { margin-left: auto; font-size: 8.5px; color: #c9b98a; }
+.pn-rounds { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.pn-round { padding: 6px 7px; border-radius: 9px; background: rgba(6, 16, 34, 0.55); border: 1px solid rgba(130, 180, 255, 0.16); }
+.pn-round.latest { border-color: rgba(255, 214, 107, 0.42); background: rgba(30, 24, 6, 0.4); }
+.pn-round-head { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; margin-bottom: 4px; }
+.pn-round-head b { font-size: 10.5px; color: #eaf4ff; }
+.pn-round-head span { font-size: 8.5px; color: #86a4c4; }
+.pn-round-nums { margin-left: auto; font-size: 9px; font-weight: 700; color: #ffe0a3; }
+.pn-pairs { display: flex; flex-wrap: wrap; gap: 4px; }
+.pn-pair {
+  display: inline-flex; align-items: center; gap: 2px; font-size: 9px; padding: 2px 5px 2px 2px;
+  border-radius: 999px; background: rgba(120, 170, 230, 0.08); border: 1px solid rgba(120, 170, 230, 0.18);
+}
+.pn-pair .pn-from { font-style: normal; font-size: 8.5px; font-weight: 800; color: #a9c8e6; padding: 0 3px; }
+.pn-pair u { text-decoration: none; color: #7fa6cc; font-size: 8px; }
+.pn-pair b { width: 19px; height: 19px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 800; }
+.pn-pair em { font-style: normal; font-weight: 800; color: #ffe7ab; font-size: 8.5px; }
+.pn-foot { margin-top: 6px; font-size: 8.5px; color: #7e9cb8; line-height: 1.45; }
+/* 🏛️ 위원회 — 9회차 1:1 공명 조합을 안고 소집됐을 때 */
+.committee-pair {
+  font-size: 9.5px; line-height: 1.45; color: #dcecff; margin: 6px 0 2px;
+  padding: 6px 8px; border-radius: 9px;
+  background: rgba(110, 170, 255, 0.10); border: 1px solid rgba(130, 180, 255, 0.34);
+}
+.committee-pair b { color: #fff3cf; }
+.pair-to-committee { border-color: rgba(130, 180, 255, 0.45); background: rgba(110, 170, 255, 0.12); color: #dcecff; }

@@ -28,7 +28,7 @@
           <h2>⭐ 내 관심번호표</h2>
           <span id="favDate">오늘</span>
         </div>
-        <p class="fav-hero-sub">복권방에서 이 화면만 보고 마킹하세요 · 메뉴별로 담은 조합과 주파수 체크에서 가장 많이 나온 번호</p>
+        <p class="fav-hero-sub">복권방에서 이 화면만 보고 마킹하세요 · 메뉴별로 담은 조합과 1:1 공명 조합</p>
         <div class="fav-summary" id="favSummary"></div>
         <div class="fav-quick" id="favQuick">
           <button type="button" id="btnFavCopyAll" class="fav-quick-btn">📋 전체 복사</button>
@@ -65,7 +65,7 @@
         </div>
       </details>
 
-      <p class="total-note">⭐ 각 메뉴 결과·누적 기록·주파수 줄의 ⭐(☐)를 누르면 여기에 모입니다 · 번호를 탭하면 고정수로 담깁니다.</p>
+      <p class="total-note">⭐ 각 메뉴 결과·누적 기록·1:1 공명 조합의 ⭐를 누르면 여기에 모입니다 · 번호를 탭하면 고정수로 담깁니다.</p>
     </section>
 
     <section class="stage-card" id="stageCard">
@@ -101,7 +101,7 @@
           <button id="viewBadge3" class="view-badge" type="button">🧊 3D</button>
           <div class="toad-caption" id="councilCaption">🏛️ 황금 45구체 코어가 위원들을 기다리고 있습니다</div>
         </div>
-        <!-- v14: ⚛️ 1:1 공명 — 직전 회차 6개가 짝 1개씩을 불러내는 정밀 스캔 무대 -->
+        <!-- v14: ⚛️ 1:1 공명 — 최신 회차 6개가 짝 1개씩을 불러내는 정밀 스캔 무대 (v21: 최근 9회차 일괄 스캔) -->
         <div class="pair-wrap" id="pairWrap" hidden>
           <canvas id="pairCanvas" aria-label="3D 1:1 공명 정밀 스캔 우주 무대"></canvas>
           <button id="viewBadge4" class="view-badge" type="button">🧊 3D</button>
@@ -188,6 +188,8 @@
       <div class="committee-status" id="committeeStatus" hidden></div>
       <!-- v19 🎵 솔페지오 9음계 반응을 안고 소집됐을 때의 안내 -->
       <div class="committee-sol" id="committeeSolfeggio" hidden></div>
+      <!-- v21 ⚛️ 최근 9회차 1:1 공명 조합을 핵심 재료로 심의했을 때의 안내 -->
+      <div class="committee-pair" id="committeePair" hidden></div>
       <div class="committee-picked" id="committeePicked" hidden></div>
       <div class="committee-table" id="committeeTable" role="table" aria-label="AI 위원회 결과표">
         <div class="cm-empty">🏛️ 아래 <b>🗳️ 위원회 소집</b>을 누르면 위원들이 각자 6개를 뽑고,<br>표 맨 아래에 <b>공통 번호 체크사항</b>이 모입니다.</div>
@@ -207,6 +209,8 @@
         <button type="button" id="btnCopy" class="ghost-btn">📋 번호 복사</button>
         <button type="button" id="btnAgain" class="ghost-btn">🔄 한 번 더</button>
         <button type="button" id="btnSave" class="ghost-btn">💾 내역 저장</button>
+        <!-- v21 ⚛️ 1:1 공명 결과 → AI 위원회로 1:1 공명 조합 심의 -->
+        <button type="button" id="btnPairCommittee" class="ghost-btn pair-to-committee" hidden>🏛️ AI 위원회로 1:1 공명 조합 심의</button>
       </div>
     </section>
 

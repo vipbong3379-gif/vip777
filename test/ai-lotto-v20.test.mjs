@@ -58,15 +58,11 @@ test('v20 주파수 칩: 3Hz·6Hz·9Hz 버튼이 사라지고 첫 항목 🌍�
   assert.ok(body.includes('🎵 솔페지오 9음계 순차 공명'));
 });
 
-test('v20 메뉴: 다른 6개 메뉴(다중통계·⚛️ 1:1 공명·이변번호·황금두꺼비·🏛️ AI 위원회·⭐ 내 관심표)는 그대로다', () => {
-  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'freq', 'anomaly', 'toad', 'committee', 'pair', 'total']);
+test('v20 메뉴: v21 에서 〰️ 주파수 탭이 빠지고 5개 메뉴 + ⭐ 내 관심표가 남는다', () => {
+  assert.deepEqual(Array.from(C.TABS.map((t) => t.id)), ['multi', 'anomaly', 'toad', 'committee', 'pair', 'total']);
   const names = Array.from(C.TABS.map((t) => t.name));
-  assert.deepEqual(names, ['다중통계', '주파수', '이변번호', '황금두꺼비', 'AI 위원회', '1:1 공명', '내 관심표']);
-  /* 주파수 메뉴 소개 글에도 3·6·9 가 없다 */
-  const freq = C.MODES.find((m) => m.id === 'freq');
-  assert.ok(!freq.tag.includes('3·6·9') && !freq.desc.includes('3/6/9') && !freq.desc.includes('3·6·9'), '주파수 탭 소개');
-  assert.ok(freq.tag.includes('은하×지구') && freq.tag.includes('솔페지오'), freq.tag);
-  assert.ok(freq.desc.includes('행성'), freq.desc);
+  assert.deepEqual(names, ['다중통계', '이변번호', '황금두꺼비', 'AI 위원회', '1:1 공명', '내 관심표']);
+  assert.equal(C.MODES.find((m) => m.id === 'freq'), undefined, '주파수 탭은 모드 목록에서 빠졌다');
 });
 
 test('v20 코어: 직접 고르는 주파수는 🌍🌌 은하×지구 · 🪐 행성 10종뿐이고 3·6·9Hz 는 은하×지구로 이어진다', () => {
@@ -322,7 +318,7 @@ test('v20 화면: 예전 3·6·9Hz 결과표 줄은 걸러지고, 옛 관심표 
 
 test('v20 배포: sw.js 캐시 v36 · 단일 HTML 동기화 · 3Hz·6Hz·9Hz 버튼 없음', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v36';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v37';/);
   assert.match(sw, /v36: '🍀 AI 로또 발급기' v20/);
   assert.match(sw, /v35: '🍀 AI 로또 발급기' v20/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');

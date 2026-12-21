@@ -44,6 +44,9 @@
     solfSeq: 0,
     committeeExtra: null,
     committeeSolfeggio: null,
+    /* v21 ⚛️ 최근 9회차 1:1 공명 조합 — AI 위원회 핵심 재료(명시/자동) · 자동 캐시 */
+    committeePair: null,
+    pairNineCache: null,
     anim: null,
     aiBusy: false,
     tuneSeq: 0,
@@ -293,8 +296,11 @@
     if (id !== "committee") {
       S.committeeExtra = null;
       S.committeeSolfeggio = null;
+      S.committeePair = null;
       var cs0 = $("#committeeSolfeggio");
       if (cs0) cs0.hidden = true;
+      var cp0 = $("#committeePair");
+      if (cp0) cp0.hidden = true;
     }
     S.mode = id;
     $$(".mode-btn").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-mode") === id); });
@@ -407,7 +413,7 @@
       /* 발급 전에도 직전 회차 6개 공이 둘레에 기다리게 한다 */
       var latestPair = C.pairLatest();
       if (pu && latestPair && pu.setSources) pu.setSources(C.cleanResultNumbers(latestPair.nums));
-      $("#stageCounter").innerHTML = "<b>" + C.PAIR_CANDIDATE_MAX + "</b>후보 × <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
+      $("#stageCounter").innerHTML = "최근 <b>" + C.PAIR_ROUNDS + "</b>회차 × <b>" + C.PAIR_CANDIDATE_MAX + "</b>후보 × <b>" + C.PAIR_STEPS + "</b>스텝";
     } else {
       setCaption(defaultCaption(id));
       $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
@@ -452,14 +458,14 @@
     if (id === "multi") return "🌌 45개 후보가 1차 통계 → 2차 재통계 → 다중우주 수렴을 거치며 6자리로 줄어듭니다.";
     if (id === "freq") return "🌌 45개 번호 행성이 궤도를 따라 계속 뒤섞이며 유영합니다. 첫 항목 🌍🌌 은하×지구(은하 수소선 1,420.4MHz × 지구 슈만 공명 7.83Hz)를 고르면 두 파동만으로 보강 간섭하는 6개를 뽑고, 🪐 행성 칩을 고르면 그 천체의 고유주파수가 은하·지구 위에 겹치며, 여기에 최근 3회차 잔향과 직전 회차 당첨번호의 고유 주파수 코드가 네 번째 파동으로 얹혀 4중 공명을 만듭니다. 아래 🎵 솔페지오 9음계 란에서는 174Hz 근본부터 963Hz 왕관까지 9음을 한 음씩 순서대로 흘려보내며, 여러 음에서 함께 울린 번호를 뽑습니다. 가운데 작은 태양계에서는 ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 제 고유주파수(126.22~221.23Hz)로 공전하며, 행성 칩을 고르면 그 천체가 빛나며 음이 실제로 울립니다.";
     if (id === "anomaly") return "🌪️ 역대 1,253회에서 가장 희귀한 특징을 모아 '통계상 제일 안 나올' 조합을 역추적합니다.";
-    if (id === "pair") return "🛰️ 무대 한가운데 작은 태양계가 돌아갑니다 — ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 각자의 고유주파수(126.22~221.23Hz)로 궤도를 그리고, 🌍 지구는 136.10Hz + 슈만 7.83Hz 로 맥동합니다. 그 위에서 직전 회차 당첨번호 6개가 저마다의 고유 주파수로 파동을 내고, 자기 자신만 뺀 44후보(이월수 허용)를 한 번호씩 차분하게 360스텝 정밀 스캔해 가장 강하게 공명한 단 1개에 락온합니다.";
+    if (id === "pair") return "🛰️ 무대 한가운데 작은 태양계가 돌아갑니다 — ☀️ 태양부터 ♆ 해왕성까지 10개 천체가 각자의 고유주파수(126.22~221.23Hz)로 궤도를 그리고, 🌍 지구는 136.10Hz + 슈만 7.83Hz 로 맥동합니다. 그 위에서 최근 9회차 당첨번호 각각 6개가 저마다의 고유 주파수로 파동을 내고, 자기 자신만 뺀 44후보(이월수 허용)를 360스텝 정밀 스캔해 회차마다 6쌍을 락온합니다. 3D 무대는 최신 회차의 스캔을 보여 주고, 아래 결과에는 9회차 전체의 누적 공명 순위와 추천 조합이 모입니다.";
     return "🐸 두꺼비의 온몸에 직전 회차 고유 주파수가 흐릅니다 — 무작위로 골라 삼키되 그 기운을 은은히 탑니다.";
   }
   function resetCounterForMode() {
     if (S.mode === "multi") $("#stageCounter").innerHTML = "후보 <b>45</b> → <b>6</b>";
     if (S.mode === "anomaly") $("#stageCounter").innerHTML = "역대 <b>" + C.defaultStats().N.toLocaleString() + "</b>회 역추적";
     if (S.mode === "freq") $("#stageCounter").innerHTML = "<b>" + hzLabel(S.hz) + "</b> " + hzFamily(S.hz) + " 공명 대기";
-    if (S.mode === "pair") $("#stageCounter").innerHTML = "<b>" + C.PAIR_CANDIDATE_MAX + "</b>후보 × <b>" + C.PAIR_STEPS + "</b>스텝 · 락온 <b>6</b>쌍";
+    if (S.mode === "pair") $("#stageCounter").innerHTML = "최근 <b>" + C.PAIR_ROUNDS + "</b>회차 × <b>" + C.PAIR_CANDIDATE_MAX + "</b>후보 × <b>" + C.PAIR_STEPS + "</b>스텝";
     if (S.mode === "committee") {
       var st = C.committeeStatus(S.committee);
       $("#stageCounter").innerHTML = "위원 <b>" + st.count + "</b>명 · " + (st.demo ? "체험" : "AI");
@@ -1358,14 +1364,14 @@
     if (!d) { badge.textContent = "직전 회차 없음"; return; }
     var nums = C.cleanResultNumbers(d.nums);
     badge.textContent = "🎯 " + d.no + "회 당첨 " + nums.map(C.pad2).join(" · ");
-    badge.title = "이 " + nums.length + "개가 저마다 고유 주파수로 파동을 냅니다 — 은하 1,420.4MHz × 지구 7.83Hz 바탕";
+    badge.title = "최신 " + d.no + "회 " + nums.length + "개가 저마다 고유 주파수로 파동을 냅니다 — 최근 " + C.PAIR_ROUNDS + "회차 일괄 스캔 · 은하 1,420.4MHz × 지구 7.83Hz 바탕";
   }
 
   function pairHudReset() {
     var st = $("#pairStep");
-    if (st) st.textContent = "⚛️ 대기 — 발급을 누르면 44후보(이월수 허용)를 6개씩 정밀 스캔합니다";
+    if (st) st.textContent = "⚛️ 대기 — 발급을 누르면 최근 " + C.PAIR_ROUNDS + "회차를 " + C.PAIR_STEPS + "스텝 정밀 스캔합니다";
     var pct = $("#pairPct");
-    if (pct) pct.textContent = C.PAIR_CANDIDATE_MAX + "후보 × " + C.PAIR_STEPS + "스텝";
+    if (pct) pct.textContent = "최근 " + C.PAIR_ROUNDS + "회차 × " + C.PAIR_CANDIDATE_MAX + "후보 × " + C.PAIR_STEPS + "스텝";
     var bar = $("#pairBar");
     if (bar) { bar.classList.remove("run"); bar.style.width = "0%"; }
   }
@@ -1385,13 +1391,13 @@
             $("#ovStage").textContent = "1:1 정밀 스캔";
             $("#ovUniverse").textContent = (ev.index + 1) + "/" + ev.total;
             var st = $("#pairStep");
-            if (st) st.textContent = "🔎 " + (ev.index + 1) + "/" + ev.total + " · 직전 " + C.pad2(ev.from) + "번의 짝 정밀 스캔";
+            if (st) st.textContent = "🔎 " + (ev.index + 1) + "/" + ev.total + " · 최신 " + C.pad2(ev.from) + "번의 짝 정밀 스캔";
             var bar = $("#pairBar");
             if (bar) { bar.classList.remove("run"); bar.style.width = "0%"; void bar.offsetWidth; bar.classList.add("run"); }
             var pct = $("#pairPct");
             if (pct) pct.textContent = ev.candidates + "후보 × " + ev.steps + "스텝";
-            setCaption("🔎 " + (ev.index + 1) + "번째 — 직전 " + C.pad2(ev.from) + "번이 낸 파동과 후보 " +
-              ev.candidates + "개의 공명을 " + ev.steps + "스텝씩 끝까지 훑는 중입니다… (서두르지 않고 가장 강한 1개를 찾습니다)");
+            setCaption("🔎 " + (ev.index + 1) + "번째 — 최신 회차 " + C.pad2(ev.from) + "번이 낸 파동과 후보 " +
+              ev.candidates + "개의 공명을 " + ev.steps + "스텝씩 끝까지 훑는 중입니다… (최근 " + C.PAIR_ROUNDS + "회차를 차례로 스캔합니다)");
           } else if (ev.type === "lock") {
             /* v18 — 짝이 정해지는 순간, 그 짝의 배음이 겹친 밝은 한 방 */
             playPairLockSound(ev.from, ev.to);
@@ -1407,7 +1413,7 @@
             $("#ovUniverse").textContent = "6쌍 락온";
             /* 스캔이 끝나면 마지막 울림도 깔끔히 걷어 낸다 */
             stopPairSound();
-            setCaption("✅ 6쌍 모두 락온 — 아래 발급 결과에서 번호별 1:1 공명도(%)를 확인하세요.");
+            setCaption("✅ 최신 회차 6쌍 모두 락온 — 아래 발급 결과에서 최근 " + C.PAIR_ROUNDS + "회차 1:1 공명 결과·누적 순위·추천 조합을 확인하세요.");
           }
         }
       });
@@ -2034,6 +2040,8 @@
     setCommitteeStatusLine("", "");
     $("#committeePicked").hidden = true;
     $("#committeeCommon").hidden = true;
+    var solE = $("#committeeSolfeggio"); if (solE) solE.hidden = true;
+    var pairE = $("#committeePair"); if (pairE) pairE.hidden = true;
     $("#committeeTable").innerHTML = '<div class="cm-empty">🏛️ 아직 이 메뉴에서 발급한 번호가 없어요 —<br>아래 <b>🗳️ 위원회 소집</b>을 눌러 위원들을 불러 보세요.</div>';
   }
 
@@ -2070,6 +2078,21 @@
           "위원들이 9단계 반응 표를 각자 관점으로 해석해 6개를 뽑았습니다";
       }
     }
+    /* v21 ⚛️ 최근 9회차 1:1 공명 조합을 핵심 재료로 심의했을 때의 안내 */
+    var pairBox = $("#committeePair");
+    if (pairBox) {
+      var pInfo = res.pairInfo || (S.committeePair ? {
+        count: S.committeePair.count, latest: S.committeePair.latest, earliest: S.committeePair.earliest,
+        totalPairs: S.committeePair.totalPairs, avgPct: S.committeePair.avgPct,
+        topNumbers: S.committeePair.topNumbers, recommended: S.committeePair.recommended
+      } : null);
+      pairBox.hidden = !(res.forPair && pInfo);
+      if (res.forPair && pInfo) {
+        pairBox.innerHTML = "⚛️ 최근 " + pInfo.count + "회차(" + pInfo.earliest + "~" + pInfo.latest + "회) 1:1 공명 조합을 핵심 재료로 심의한 결과입니다 — 최다 공명 <b>" +
+          (pInfo.topNumbers || []).map(C.pad2).join(" · ") + "</b> · 평균 <b>" + (Number(pInfo.avgPct) || 0).toFixed(1) + "%</b>" +
+          ((pInfo.recommended && pInfo.recommended.length) ? " · 엔진 추천 <b>" + pInfo.recommended.map(C.pad2).join(" · ") + "</b>" : "");
+      }
+    }
     $("#committeeTable").innerHTML = res.members.map(function (m) { return committeeRowHtml(m, res.common); }).join("");
     bindCommitteeTable();
     renderPicked();
@@ -2091,6 +2114,14 @@
     S.fixed = sel.fixed; S.excluded = sel.excluded; renderPad();
     var members = committeeMembersNow();
     if (!members.length) { openSettings(); toast("위원 슬롯에 API 키를 넣어 주세요"); return; }
+    /* v21 ⚛️ 최근 9회차 1:1 공명 조합을 기본 재료로 — 1:1 공명 화면에서 방금 스캔한 결과가
+       있으면 그대로, 없으면 최신 회차 기준으로 자동 계산해 위원 프롬프트에 싣는다 */
+    var pairNine = S.committeePair || null;
+    if (!pairNine) {
+      var lastP = pairNineFromMode();
+      if (lastP && lastP.latest === C.defaultStats().latestNo) pairNine = lastP;
+      else pairNine = defaultPairNine(sel);
+    }
     S.busy = true;
     var btn = $("#btnIssue");
     btn.classList.add("busy"); btn.disabled = true; btn.textContent = "🗳️ 소집 중…";
@@ -2129,6 +2160,8 @@
       demoCount: S.demoCount,
       fixed: sel.fixed,
       excluded: sel.excluded,
+      /* v21 ⚛️ 최근 9회차 1:1 공명 조합을 위원 프롬프트의 핵심 자료로 싣는다 */
+      pairNine: pairNine,
       /* v19 🎵 솔페지오 결과를 안고 소집됐으면 9음계 반응 표를 위원 프롬프트에 싣는다 */
       extra: S.committeeExtra || [],
       seed: Date.now() + "|" + Math.random()
@@ -2225,6 +2258,70 @@
     return card;
   }
 
+  /* ⚛️ v21 최근 9회차 1:1 공명 집계 카드 — 누적 공명 순위 · 추천 조합 · 회차별 결과 */
+  function pairNineEl(g, res) {
+    var card = el("div", "pair-nine");
+    var agg = g.aggregate || {};
+    var rounds = g.rounds || [];
+    var rec = (agg.recommended && agg.recommended.length) ? agg.recommended : (g.recommended || g.numbers || []);
+    var latest = agg.latest || g.round || (rounds[0] && rounds[0].round) || 0;
+    var earliest = agg.earliest || (rounds.length ? rounds[rounds.length - 1].round : latest);
+    var totalPairs = agg.totalPairs || 0;
+    var html = '<div class="pn-head"><span class="pn-title">⚛️ 최근 ' + rounds.length + '회차 1:1 공명 집계</span>' +
+      '<span class="pn-meta">' + earliest + '~' + latest + '회 · <b>' + totalPairs + '</b>쌍 · 평균 공명도 <b>' +
+      (Number(agg.avgPct) || 0).toFixed(1) + '%</b></span></div>';
+    var rank = (agg.ranking || []).slice(0, 12);
+    if (rank.length) {
+      html += '<div class="pn-rank">' + rank.map(function (d, i) {
+        return '<span class="pn-chip' + (i < 6 ? " top" : "") + '">' +
+          '<b style="background:' + C.ballColor(d.n) + ";color:" + C.ballTextColor(d.n) + '">' + C.pad2(d.n) + '</b>' +
+          '<i>×' + d.count + '</i><em>' + Number(d.sumPct || 0).toFixed(1) + '%</em></span>';
+      }).join("") + '</div>';
+      html += '<p class="pn-rank-note">9회차 전체에서 공명 짝으로 가장 많이(×회)·세게(누적 공명도) 불린 번호 순위입니다.</p>';
+    }
+    if (rec && rec.length) {
+      html += '<div class="pn-reco"><span class="pn-reco-label">🏆 추천 조합</span>' +
+        '<div class="balls">' + rec.map(function (n) { return ballHtml(n, "sm"); }).join("") + '</div>' +
+        '<span class="pn-reco-meta">공명 최다 ' + rec.length + '개</span></div>';
+    }
+    html += '<div class="pn-rounds">' + rounds.map(function (rd, ri) {
+      var nums = rd.numbers || [];
+      return '<div class="pn-round' + (ri === 0 ? " latest" : "") + '">' +
+        '<div class="pn-round-head"><b>' + rd.round + '회</b>' +
+        (rd.roundDate ? '<span>' + escapeHtml(String(rd.roundDate).slice(0, 10)) + '</span>' : '') +
+        '<span class="pn-round-nums">공명 조합 ' + nums.map(C.pad2).join("·") + '</span></div>' +
+        '<div class="pn-pairs">' + (rd.pairs || []).map(function (p) {
+          var pct = Number(p.pct) || 0;
+          return '<span class="pn-pair" title="' + p.from + '번 → ' + p.to + '번 · 공명도 ' + pct.toFixed(1) + '%">' +
+            '<i class="pn-from">' + C.pad2(p.from) + '</i><u>➜</u>' +
+            '<b style="background:' + C.ballColor(p.to) + ";color:" + C.ballTextColor(p.to) + '">' + C.pad2(p.to) + '</b>' +
+            '<em>' + pct.toFixed(1) + '%</em></span>';
+        }).join("") + '</div></div>';
+    }).join("") + '</div>';
+    html += '<div class="pn-foot">최신 회차(' + latest + '회)는 위 3D 우주 무대에서 스캔 연출을 보여 줍니다 — 회차별 발신번호 6개의 1:1 공명 짝과 공명도입니다.</div>';
+    card.innerHTML = html;
+    return card;
+  }
+
+  function pairNineFromMode() {
+    var res = currentModeResult("pair");
+    var g = res && res.games && res.games[0];
+    if (!g || !g.rounds || !g.rounds.length) return null;
+    return C.pairNineSummary(g);
+  }
+
+  function defaultPairNine(sel) {
+    var stats = C.defaultStats();
+    var key = "auto|" + stats.latestNo + "|" + (sel.fixed || []).join(",") + "|" + (sel.excluded || []).join(",");
+    if (S.pairNineCache && S.pairNineCache.key === key) return S.pairNineCache.data;
+    var r = C.runPairRounds({ stats: stats, fixed: sel.fixed, excluded: sel.excluded, seed: key });
+    if (!r.ok) return null;
+    var data = C.pairNineSummary(r);
+    data.source = "auto";
+    S.pairNineCache = { key: key, data: data };
+    return data;
+  }
+
   function renderResult(res, opts) {
     opts = opts || {};
     var mask = !!opts.mask;
@@ -2242,14 +2339,23 @@
       });
       row.innerHTML = '<span class="game-no">' + (i + 1) + "게임</span>" + '<div class="balls">' + balls + "</div>" + fav;
       body.appendChild(row);
-      /* v14: ⚛️ 1:1 공명 — 직전 회차 각 번호가 어떤 짝을 끌어냈는지(공명도 %) */
-      if (res.mode === "pair" && !mask && g.pairs && g.pairs.length) body.appendChild(pairCardEl(g, res));
+      /* v14: ⚛️ 1:1 공명 — 최신 회차 각 번호가 어떤 짝을 끌어냈는지(공명도 %)
+         v21: 최근 9회차 일괄 스캔이면 그 아래에 누적 순위·추천 조합·회차별 결과를 붙인다 */
+      if (res.mode === "pair" && !mask) {
+        if (g.pairs && g.pairs.length) body.appendChild(pairCardEl(g, res));
+        if (g.rounds && g.rounds.length) body.appendChild(pairNineEl(g, res));
+      }
     });
     /* v15 🌀 프랙탈 실시간 조율 — 어느 층·어느 주파수에서 이 번호를 잡았는지 */
     if (res.tuning && !mask) body.appendChild(tunePanelEl(res.tuning, res));
     var meta = res.games[0].numbers.length ? C.MODE_LABEL[res.mode] : "";
     if (res.mode === "freq") meta += " · " + hzShort(res.games[0].hz);
-    if (res.mode === "pair") meta += " · " + (res.games[0].pairs || []).length + "쌍";
+    if (res.mode === "pair") {
+      var pg0 = res.games[0] || {};
+      meta += (pg0.rounds && pg0.rounds.length)
+        ? " · 최근 " + pg0.rounds.length + "회차 · " + ((pg0.aggregate && pg0.aggregate.totalPairs) || (pg0.rounds.length * C.PAIR_SOURCES)) + "쌍"
+        : " · " + (pg0.pairs || []).length + "쌍";
+    }
     if (res.tuning) {
       var tn = res.tuning;
       meta += " · " + (tn.source === "ai"
@@ -2262,6 +2368,9 @@
     $("#resultActions").hidden = false;
     $("#aiActions").hidden = false;
     $("#aiProviderLabel").textContent = providerLabel();
+    /* v21 — 1:1 공명 결과가 9회차 일괄 스캔이면 「AI 위원회로 1:1 공명 조합 심의」 버튼을 보인다 */
+    var pcb = $("#btnPairCommittee");
+    if (pcb) pcb.hidden = !(res.mode === "pair" && !mask && res.games[0] && res.games[0].rounds && res.games[0].rounds.length);
 
     if (res.mode === "anomaly" && res.games[0].lines) {
       var lines = el("div", "anomaly-lines");
@@ -2948,19 +3057,23 @@
     var total = favCount();
     var usedMenus = FAV_MENU_ORDER.filter(function (m) { return C.favoritesByMode(S.favorites, m).length > 0; }).length;
     var freqItems = C.favoritesByMode(S.favorites, "freq");
-    var st = C.favoriteStats(freqItems);
-    var best = st.list[0] || null;
-    return '<div class="ts-cell"><span>담은 조합</span><b>' + total + '</b><i>개</i></div>' +
-      '<div class="ts-cell"><span>담은 메뉴</span><b>' + usedMenus + '</b><i>/' + FAV_MENU_ORDER.length + '</i></div>' +
-      '<div class="ts-cell"><span>주파수 체크</span><b>' + freqItems.length + '</b><i>줄</i></div>' +
-      '<div class="ts-cell"><span>주파수 최다</span><b>' + (best ? C.pad2(best.n) : "--") + '</b><i>' +
-      (best ? best.count + "회" : "없음") + "</i></div>";
+    var html = '<div class="ts-cell"><span>담은 조합</span><b>' + total + '</b><i>개</i></div>' +
+      '<div class="ts-cell"><span>담은 메뉴</span><b>' + usedMenus + '</b><i>/' + FAV_MENU_ORDER.length + '</i></div>';
+    /* 예전 주파수 탭에서 담아 둔 기록이 남아 있을 때만 주파수 칸을 보여 준다 */
+    if (freqItems.length) {
+      var st = C.favoriteStats(freqItems);
+      var best = st.list[0] || null;
+      html += '<div class="ts-cell"><span>주파수 체크</span><b>' + freqItems.length + '</b><i>줄</i></div>' +
+        '<div class="ts-cell"><span>주파수 최다</span><b>' + (best ? C.pad2(best.n) : "--") + '</b><i>' +
+        (best ? best.count + "회" : "없음") + "</i></div>";
+    }
+    return html;
   }
 
   function favEmptyHtml() {
     return '<div class="fav-empty"><span class="fe-ico">⭐</span>' +
       '<b>아직 담은 관심 번호가 없어요</b>' +
-      '<span>각 메뉴의 <b>발급 결과</b> · <b>누적 기록</b> · <b>주파수 결과표 줄</b> · <b>위원회 표</b>에서 <b>⭐</b>를 누르면 ' +
+      '<span>각 메뉴의 <b>발급 결과</b> · <b>누적 기록</b> · <b>위원회 표</b> · <b>1:1 공명 조합</b>에서 <b>⭐</b>를 누르면 ' +
       "여기에 메뉴별로 모입니다. 복권방에서는 이 화면만 보면 됩니다.</span></div>";
   }
 
@@ -3034,14 +3147,22 @@
     var menus = $("#favMenus");
     if (menus) menus.innerHTML = favMenusHtml();
     var freq = $("#favFreq");
-    if (freq) freq.innerHTML = favFreqHtml();
+    if (freq) {
+      var fItems0 = C.favoritesByMode(S.favorites, "freq");
+      freq.hidden = !fItems0.length;
+      freq.innerHTML = fItems0.length ? favFreqHtml() : "";
+    }
     var latest = $("#favLatest");
     if (latest) latest.innerHTML = favLatestHtml();
     var hasAny = favCount() > 0;
     var all = $("#btnFavCopyAll");
     if (all) all.disabled = !hasAny;
     var top = $("#btnFavCopyTop");
-    if (top) top.disabled = C.favoritesByMode(S.favorites, "freq").length === 0;
+    if (top) {
+      var fItems1 = C.favoritesByMode(S.favorites, "freq");
+      top.disabled = fItems1.length === 0;
+      top.hidden = fItems1.length === 0;
+    }
     var clr = $("#btnFavClear");
     if (clr) clr.disabled = !hasAny;
     refreshFavBadge();
@@ -3051,7 +3172,7 @@
   function totalEmptyHtml() {
     return '<div class="total-empty"><span class="te-ico">🏆</span>' +
       "<b>오늘은 아직 뽑은 번호가 없어요</b>" +
-      "<span>다중통계·주파수·이변번호·황금두꺼비·AI 위원회에서 번호를 발급하면<br>오늘 날짜 기준으로 여기 한 번에 모아 순위를 매깁니다.</span></div>";
+      "<span>다중통계·이변번호·황금두꺼비·AI 위원회·1:1 공명에서 번호를 발급하면<br>오늘 날짜 기준으로 여기 한 번에 모아 순위를 매깁니다.</span></div>";
   }
 
   function totalRankHtml(st) {
@@ -3574,6 +3695,26 @@
         summary.numbers.map(C.pad2).join(" · ") + "</b> · 9음 중 <b>" + summary.reactionTop + "</b>음에서 반응";
     }
     toast("🏛️ 위원회가 솔페지오 9음계 반응을 안고 심의합니다");
+    issueCommittee();
+  }
+
+  /* ⚛️ v21 — 최근 9회차 1:1 공명 조합을 AI 위원회 핵심 재료로 넘긴다.
+     원시 당첨번호가 아니라 회차별 1:1 공명 6개 조합 9세트·최다 공명 번호·평균 공명도를
+     위원들 프롬프트에 실어 각자 관점으로 다음 회차 번호를 조합·선별하게 한다. */
+  function pairToCommittee() {
+    var data = pairNineFromMode();
+    if (!data) { toast("먼저 ⚛️ 1:1 정밀 스캔을 실행해 주세요"); return; }
+    S.committeePair = data;
+    S.committeeExtra = null;
+    S.committeeSolfeggio = null;
+    switchMode("committee");
+    var box = $("#committeePair");
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = "⚛️ 최근 " + data.count + "회차(" + data.earliest + "~" + data.latest + "회) 1:1 공명 조합을 핵심 재료로 심의합니다 — 최다 공명 <b>" +
+        (data.topNumbers || []).map(C.pad2).join(" · ") + "</b> · 평균 <b>" + data.avgPct + "%</b>";
+    }
+    toast("🏛️ 위원회가 최근 " + data.count + "회차 1:1 공명 조합을 안고 심의합니다");
     issueCommittee();
   }
 
@@ -4515,6 +4656,12 @@
         if (sheetKind === "data") renderData();
         else if (sheetKind === "history") renderHistory();
         try { renderFavorites(); } catch (e) {}
+        /* v21 — 1:1 공명 화면을 보고 있으면 최신 회차 뱃지와 대기 중인 발신 공도 새 회차로 */
+        if (S.mode === "pair") {
+          updatePairBadge();
+          var lpSync = C.pairLatest();
+          if (S.pair && S.pair.setSources && lpSync) S.pair.setSources(C.cleanResultNumbers(lpSync.nums));
+        }
         drawIdle();
         var span = res.added > 1 ? (res.first + "~" + res.latest + "회 ") : (res.latest + "회 ");
         toast("✅ " + span + "최신 당첨번호 반영 — 데이터 " + stats.N.toLocaleString() + "회");
@@ -4601,6 +4748,8 @@
     if ($("#btnSolfeggioStop")) $("#btnSolfeggioStop").addEventListener("click", function () { solfeggioStop(false); });
     if ($("#btnSolfeggioAI")) $("#btnSolfeggioAI").addEventListener("click", function () { solfeggioAI(false); });
     if ($("#btnSolfeggioCommittee")) $("#btnSolfeggioCommittee").addEventListener("click", solfeggioToCommittee);
+    /* v21 ⚛️ 1:1 공명 → AI 위원회로 1:1 공명 조합 심의 */
+    if ($("#btnPairCommittee")) $("#btnPairCommittee").addEventListener("click", pairToCommittee);
     if ($("#btnAccumReset")) $("#btnAccumReset").addEventListener("click", resetModeAccum);
     if ($("#btnTotalCopyTop")) $("#btnTotalCopyTop").addEventListener("click", copyTotalTop);
     if ($("#btnTotalFixTop")) $("#btnTotalFixTop").addEventListener("click", fixTotalTop);
@@ -4675,6 +4824,7 @@
     if (v === "18") S.mode = "freq";
     if (v === "19") S.mode = "freq";
     if (v === "20") S.mode = "freq";
+    if (v === "21") S.mode = "pair";
     buildModeTabs();
     buildPad();
     buildGames();
@@ -4745,6 +4895,10 @@
     solfeggioAI: solfeggioAI,
     solfeggioToCommittee: solfeggioToCommittee,
     solfeggioCopy: solfeggioCopy,
+    pairToCommittee: pairToCommittee,
+    pairNineEl: pairNineEl,
+    pairNineFromMode: pairNineFromMode,
+    defaultPairNine: defaultPairNine,
     fixCommonNumber: fixCommonNumber,
     rememberModeHistory: rememberModeHistory,
     renderAccum: renderAccum,
