@@ -3804,13 +3804,20 @@
 
   function favRowHtml(it, size) {
     var hit = latestHit(it);
+    /* v25 — 관심표 목록에서도 출처 메뉴·룰 태그와 패턴 배지를 함께 보여 준다 */
+    var meta = (it.source || it.pattern)
+      ? '<div class="fav-row-meta">' +
+        (it.source ? '<span class="fav-src">' + escapeHtml(it.source) + '</span>' : '') +
+        (it.pattern ? '<span class="fav-pat">' + escapeHtml(it.pattern) + '</span>' : '') +
+        '</div>'
+      : "";
     return '<div class="fav-row' + (hit.count ? " hit" : "") + '">' +
       '<div class="fav-balls">' + it.numbers.map(function (n) {
         return ballHtml(n, size || "xl", { hit: hit.numbers.indexOf(n) >= 0 });
       }).join("") + "</div>" +
       '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
       '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button>' +
-      "</div>";
+      "</div>" + meta;
   }
 
   /* ══════════ v12: 🎯 최근 회차 당첨번호 카드 (내 관심표 맨 아래) ══════════

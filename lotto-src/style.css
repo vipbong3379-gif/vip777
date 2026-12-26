@@ -1727,3 +1727,6 @@ b { font-weight: 800; }
 .fbp-status { font-size: 10px; color: #9fbcab; margin-top: 6px; line-height: 1.45; }
 .fbp-status.ok { color: #9df7c6; }
 .fbp-status.err { color: #ffb3b3; }
+.fav-row-meta { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 2px 6px; font-size: 8.5px; line-height: 1.4; }
+.fav-row-meta .fav-src { color: #ffe7ab; font-weight: 800; }
+.fav-row-meta .fav-pat { color: #a9c8b8; }

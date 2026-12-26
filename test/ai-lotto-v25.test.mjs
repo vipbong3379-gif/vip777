@@ -504,6 +504,9 @@ test('v25 화면: ⭐ 내 관심표 — 백업·복원·이번 주 요약 버튼
   assert.equal(saved[1].pattern, C.patternBadge([4, 14, 16, 23, 31, 45]));
   const menus = nodes['#favMenus'].innerHTML;
   assert.ok(menus.includes('data-fav-del="multi|9,10,15,21,23,40"'));
+  assert.ok(menus.includes('class="fav-row-meta"'), '관심표 줄에도 출처·패턴 배지');
+  assert.ok(menus.includes('fav-src') && menus.includes('🌌 다중통계'));
+  assert.ok(menus.includes('fav-pat') && menus.includes('합 118 · 홀짝 4:2 · 저고 4:2 · 연번 1'));
   /* 이번 주 요약 복사 */
   app.copyFavWeekSummary();
   assert.ok(nodes['#toast'].textContent.includes('복사'), nodes['#toast'].textContent);
