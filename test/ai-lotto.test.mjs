@@ -50,17 +50,23 @@ function assertValidSet(set, sel) {
 
 /* ───────────── 1. 실제 데이터 ───────────── */
 
-test('역대 당첨번호 1,254회가 들어 있고 1회·최신회가 실제 값과 같다', () => {
-  assert.equal(STATS.N, 1254);
+test('역대 당첨번호 1,256회가 들어 있고 1회·최신회가 실제 값과 같다', () => {
+  assert.equal(STATS.N, 1256);
   assert.equal(STATS.draws[0].no, 1);
   assert.deepEqual(STATS.draws[0].nums, [10, 23, 29, 33, 37, 40]);
   assert.equal(STATS.draws[0].bonus, 16);
   assert.equal(STATS.draws[0].date, '2002-12-07');
   const last = STATS.draws[STATS.N - 1];
-  assert.equal(last.no, 1254);
-  assert.equal(last.date, '2026-12-12');
-  assert.deepEqual(last.nums, [24, 33, 36, 39, 41, 43]);
-  assert.equal(last.bonus, 23);
+  assert.equal(last.no, 1256);
+  assert.equal(last.date, '2026-12-26');
+  assert.deepEqual(last.nums, [9, 10, 15, 21, 23, 40]);
+  assert.equal(last.bonus, 28);
+  /* v25 — 1255회(2026-12-19)도 빠짐없이 들어 있다 */
+  const prev = STATS.draws[STATS.N - 2];
+  assert.equal(prev.no, 1255);
+  assert.equal(prev.date, '2026-12-19');
+  assert.deepEqual(prev.nums, [4, 14, 16, 23, 31, 45]);
+  assert.equal(prev.bonus, 27);
 });
 
 test('모든 회차가 6개의 서로 다른 1~45 번호이고, 회차가 빠짐없이 이어진다', () => {
@@ -75,26 +81,27 @@ test('모든 회차가 6개의 서로 다른 1~45 번호이고, 회차가 빠짐
   }
 });
 
-test('통계는 실제 데이터에서 계산된다 — 총 출현 7,524회 · 9번 138회 · 평균 합계 138', () => {
+test('통계는 실제 데이터에서 계산된다 — 총 출현 7,536회 · 9번 139회 · 평균 합계 138', () => {
   let total = 0;
   for (let n = 1; n <= 45; n++) total += STATS.freq[n];
-  assert.equal(total, 1254 * 6);
-  assert.equal(STATS.freq[9], 138);
+  assert.equal(total, 1256 * 6);
+  assert.equal(STATS.freq[9], 139);
   assert.ok(Math.abs(STATS.sumAvg - 138) < 1.5, '평균 합계 ' + STATS.sumAvg);
-  assert.ok(STATS.gaps[9] > 0);
+  assert.ok(STATS.gaps[18] > 0, '1256회에 안 나온 18번은 미출현 간격이 있다 (9번은 1256회 출현으로 0)');
+  assert.equal(STATS.gaps[9], 0, '1256회 당첨번호 9번은 간격 0');
   assert.equal(STATS.oddHist[6] + STATS.oddHist[0] > 0, true);
 });
 
 test('새 회차를 직접 추가하면 통계가 즉시 갱신된다', () => {
-  const r = C.addDraw(1255, '1 2 3 4 5 45', 6);
+  const r = C.addDraw(1257, '1 2 3 4 5 45', 6);
   assert.equal(r.ok, true);
-  assert.equal(r.stats.N, 1255);
-  assert.equal(r.stats.latestNo, 1255);
-  assert.equal(C.validateDrawInput(1256, '1 2 3', 0).ok, false);
-  assert.equal(C.validateDrawInput(1256, '1 2 3 4 5 5', 0).ok, false);
+  assert.equal(r.stats.N, 1257);
+  assert.equal(r.stats.latestNo, 1257);
+  assert.equal(C.validateDrawInput(1258, '1 2 3', 0).ok, false);
+  assert.equal(C.validateDrawInput(1258, '1 2 3 4 5 5', 0).ok, false);
   C.storeRemove(C.EXTRA_KEY);
   C.invalidateStats();
-  assert.equal(C.defaultStats().N, 1254);
+  assert.equal(C.defaultStats().N, 1256);
 });
 
 /* ───────────── 2. 고정수 · 제외수 ───────────── */
@@ -630,7 +637,7 @@ test('v3 위원회 설정: 슬롯 5개 저장·불러오기 — 제공사·모�
   C.storeRemove(C.COMMITTEE_KEY);
 });
 
-test('v3 위원회 프롬프트: 관점·1,254회 통계·고정수·제외수·JSON 출력을 담는다', () => {
+test('v3 위원회 프롬프트: 관점·1,256회 통계·고정수·제외수·JSON 출력을 담는다', () => {
   const c = committeeWithKeys(['a', 'b', 'c']);
   const members = C.committeeMembers(c);
   const prompt = C.committeePrompt(members[1], {
@@ -638,7 +645,7 @@ test('v3 위원회 프롬프트: 관점·1,254회 통계·고정수·제외수·
   });
   assert.match(prompt, /2번 위원/);
   assert.match(prompt, /이변·역발상파/);
-  assert.match(prompt, /1,254회/);
+  assert.match(prompt, /1,256회/);
   assert.match(prompt, /고정수: 7, 23/);
   assert.match(prompt, /제외수: 1, 2, 3/);
   assert.match(prompt, /JSON/);

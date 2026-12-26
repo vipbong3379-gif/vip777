@@ -227,7 +227,7 @@ test('v24 committee 화면: 탭을 열면 #recent33Card(🌌 최근 33회차 · 
   assert.equal(nodes['#padCard'].hidden, false, '🔒 고정수 / 🚫 제외수 번호판은 그대로');
   const empty = nodes['#recent33Result'].innerHTML;
   assert.ok(empty.includes('아직 뽑지 않았어요'));
-  assert.ok(empty.includes('1222~1254회'));
+  assert.ok(empty.includes('1224~1256회'));
   assert.ok(empty.includes('r33-keynote') && empty.includes('btnRecent33Keys'), '키가 없으면 AI 키 설정 안내');
   assert.ok(appSrc.includes('bindRecent33Keys') && appSrc.includes('kb.addEventListener("click", openSettings)'));
 });
@@ -250,13 +250,13 @@ test('v24 committee 실행: 최근 33회차 AI 3인 1조합 → 각 1조합(6개
   assert.equal((view.match(/class="r33-member"/g) || []).length, 3);
   assert.equal((view.match(/class="r33-ball/g) || []).length, 18);
   assert.ok(view.includes('최근 33회차 실제 당첨번호 조합'));
-  assert.ok(view.includes('1222~1254회'));
+  assert.ok(view.includes('1224~1256회'));
   assert.ok(view.includes('공통 번호 (2명 이상 겹침)'));
   assert.equal((view.match(/data-fav-mode="recent33"/g) || []).length, 3, '각 위원 ⭐ 담기');
   assert.ok(view.includes('r33-keynote') && view.includes('btnRecent33Keys'));
   const pStart = view.indexOf('r33-prompt');
   const details = view.slice(pStart, view.indexOf('</details>', pStart));
-  assert.ok(details.includes('1254회 당첨번호 24·33·36·39·41·43'));
+  assert.ok(details.includes('1256회 당첨번호 09·10·15·21·23·40'));
   assert.ok(!details.includes('1:1 공명'), '최근 33회차 프롬프트에 1:1 공명 없음');
   assert.ok(storage.getItem('lotto_recent33_v1'));
   /* 고정수/제외수 반영 */
@@ -331,7 +331,7 @@ test('v24 딥링크: 기본은 🌌 다중통계, ?v=22 → ⚛️ 1:1 공명, ?
 
 test('v24 배포: sw.js 캐시 v40 · v40 이력 · 단일 HTML 동기화 · 메타 설명에 🏛️ AI 위원회', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
   assert.match(sw, /v40: '🍀 AI 로또 발급기' v24/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/, '이전 이력도 남는다');
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/);

@@ -1692,3 +1692,38 @@ b { font-weight: 800; }
   .r33-members { flex-direction: row; }
   .r33-member { flex: 1 1 0; }
 }
+
+/* ══════════ v25 🎯 패턴 균형 가드 · 패턴 배지 · 관심표 백업/복원 ══════════ */
+.mini-btn.pg { background: rgba(110, 231, 168, 0.12); border-color: rgba(110, 231, 168, 0.42); color: #b9f7d4; }
+.mini-btn.pg:not(.on) { background: rgba(255, 255, 255, 0.04); border-color: rgba(160, 180, 170, 0.25); color: #8fa99b; }
+
+.pat-badge {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  font-size: 9.5px; font-weight: 700; color: #cfe9da; line-height: 1.4;
+  padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(110, 231, 168, 0.26);
+  background: rgba(110, 231, 168, 0.07);
+}
+.pat-badge .pat-src { color: #ffe7ab; font-weight: 800; }
+.pat-badge.relaxed { border-color: rgba(255, 178, 107, 0.45); background: rgba(255, 160, 90, 0.1); color: #ffd7b0; }
+.game-pat { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 6px; }
+.pat-warn { font-size: 9px; color: #ffc79a; }
+
+.r33-m-pat { margin: 3px 0 4px; }
+.r33-m-pat .pat-badge { font-size: 8.5px; padding: 2px 6px; }
+.cm-pat { margin-top: 3px; }
+.cm-pat .pat-badge { font-size: 8.5px; padding: 2px 6px; }
+
+.fav-backup-panel {
+  margin-top: 8px; padding: 9px 10px; border-radius: 12px;
+  border: 1px solid rgba(110, 231, 168, 0.3); background: rgba(110, 231, 168, 0.05);
+}
+.fbp-hint { font-size: 10px; color: #b9d8c6; line-height: 1.5; margin: 0 0 6px; }
+.fbp-text {
+  width: 100%; box-sizing: border-box; font-size: 10px; line-height: 1.4;
+  color: #e8f5ee; background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line);
+  border-radius: 9px; padding: 7px 8px; resize: vertical;
+}
+.fbp-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.fbp-status { font-size: 10px; color: #9fbcab; margin-top: 6px; line-height: 1.45; }
+.fbp-status.ok { color: #9df7c6; }
+.fbp-status.err { color: #ffb3b3; }

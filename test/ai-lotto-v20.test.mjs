@@ -319,7 +319,7 @@ test('v20 화면: 예전 3·6·9Hz 결과표 줄은 걸러지고, 옛 관심표 
 
 test('v20 배포: sw.js 캐시 v36 · 단일 HTML 동기화 · 3Hz·6Hz·9Hz 버튼 없음', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
   assert.match(sw, /v36: '🍀 AI 로또 발급기' v20/);
   assert.match(sw, /v35: '🍀 AI 로또 발급기' v20/, '이전 이력도 남는다');
   const dl = path.resolve(REPO_ROOT, '..', 'downloads', 'ai-lotto.html');

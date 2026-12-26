@@ -40,7 +40,7 @@ const S = C.recentDrawsSummary(STATS, 33);
 
 /* ───────────── 1. 최근 33회차 실제 당첨번호 조합 정리 ───────────── */
 
-test('v23 최근 33회차: 실제 당첨번호 33세트(1222~1254회)를 회차·6개·보너스와 함께 정리한다', () => {
+test('v23 최근 33회차: 실제 당첨번호 33세트(1224~1256회)를 회차·6개·보너스와 함께 정리한다', () => {
   assert.equal(C.RECENT33_WINDOW, 33);
   assert.equal(C.RECENT33_UNIVERSES, 480);
   assert.equal(S.ok, true);
@@ -48,7 +48,7 @@ test('v23 최근 33회차: 실제 당첨번호 33세트(1222~1254회)를 회차�
   assert.equal(S.window, 33);
   assert.equal(S.earliest, WIN[0][0]);
   assert.equal(S.latest, LAST[0]);
-  assert.equal(S.span, '1222~1254');
+  assert.equal(S.span, '1224~1256');
   assert.equal(S.draws.length, 33, '최신 회차부터 33세트');
   assert.equal(S.draws[0].round, LAST[0], 'draws[0] 이 최신 회차');
   assert.deepEqual(plain(S.draws[0].numbers), LAST[2].slice().sort((a, b) => a - b));
@@ -99,15 +99,15 @@ test('v23 최근 33회차: 번호별 출현 빈도·확률·미출현 간격·�
       (a.streak === b.streak && (a.gap < b.gap || (a.gap === b.gap && a.n < b.n))))), '정렬 기준');
     assert.equal(a.rank, i);
   }
-  /* 실제 값 — 18번 10회(30.3%) 1위, 16번 8회(24.2%)·1회 쉼, 41번 6회·최신 2연속 */
+  /* 실제 값 (v25 · 1224~1256회 기준) — 18번 9회(27.3%) 1위, 16번 8회(24.2%)·1회 쉼, 23번 7회·최신 2연속 */
   assert.equal(S.ranking[0].n, 18);
-  assert.equal(S.ranking[0].count, 10);
-  assert.equal(S.ranking[0].probPct, 30.3);
+  assert.equal(S.ranking[0].count, 9);
+  assert.equal(S.ranking[0].probPct, 27.3);
   assert.equal(byN[16].count, 8);
   assert.equal(byN[16].gap, 1);
-  assert.equal(byN[41].streak, 2);
-  assert.equal(byN[41].gap, 0);
-  assert.deepEqual(plain(S.top), [18, 16, 13, 42, 41, 24]);
+  assert.equal(byN[23].streak, 2);
+  assert.equal(byN[23].gap, 0);
+  assert.deepEqual(plain(S.top), [18, 16, 13, 23, 42, 9]);
   assert.ok(S.carryNumbers.length > 0 && S.carryNumbers[0].count >= 2, '이월 횟수 상위');
   assert.ok(Array.isArray(S.missedNumbers));
   /* 33회라 모든 번호가 최소 한 번은 나왔다 → 미출현 없음 */
@@ -117,7 +117,7 @@ test('v23 최근 33회차: 번호별 출현 빈도·확률·미출현 간격·�
 test('v23 최근 33회차: 다른 회차 수(예: 10회)·빈 데이터에서도 안전하다', () => {
   const s10 = C.recentDrawsSummary(STATS, 10);
   assert.equal(s10.count, 10);
-  assert.equal(s10.span, '1245~1254');
+  assert.equal(s10.span, '1247~1256');
   assert.equal(s10.draws.length, 10);
   const empty = C.recentDrawsSummary({ draws: [] }, 33);
   assert.equal(empty.ok, false);
@@ -149,7 +149,7 @@ test('v23 코어: runRecent33Local — AI 3인이 각각 딱 1조합(6개)씩, �
   assert.equal(r.mode, 'recent33');
   assert.equal(r.window, 33);
   assert.equal(r.count, 33);
-  assert.equal(r.span, '1222~1254');
+  assert.equal(r.span, '1224~1256');
   assert.equal(r.members.length, 3, '딱 3명');
   r.members.forEach((m, i) => {
     assert.equal(m.index, i + 1);
@@ -231,10 +231,10 @@ test('v23 프롬프트: 최근 33회차 실제 당첨번호 33세트가 입력�
     const p = prompts[i];
     assert.ok(!p.includes('1:1 공명'), '프롬프트에 1:1 공명 없음');
     assert.ok(p.includes('최근 33회차'), '최근 33회차 제목');
-    assert.ok(p.includes('1222~1254회'), '최근 33회차 범위');
+    assert.ok(p.includes('1224~1256회'), '최근 33회차 범위');
     assert.equal((p.match(/회 당첨번호 /g) || []).length, 33, '실제 당첨번호 33세트가 모두 들어간다');
-    assert.ok(p.includes('1254회 당첨번호 24·33·36·39·41·43'), '최신 회차 당첨번호 조합');
-    assert.ok(p.includes('1222회 당첨번호 '), '가장 오래된 회차 당첨번호 조합');
+    assert.ok(p.includes('1256회 당첨번호 09·10·15·21·23·40'), '최신 회차 당첨번호 조합');
+    assert.ok(p.includes('1224회 당첨번호 '), '가장 오래된 회차 당첨번호 조합');
     assert.ok(p.includes('480우주 수렴 상위'), '다중우주 480우주 수렴 자료');
     assert.ok(p.includes('최근 33회차 확률 상위'), '확률 상위 자료');
     assert.ok(p.includes('출현 빈도·확률·미출현 간격'), '빈도·확률·간격');
@@ -299,7 +299,7 @@ test('v23 스냅숏: 최근 33회차 결과를 저장 모양으로 줄이고 되
   assert.equal(snap.v, 23);
   assert.equal(snap.mode, 'recent33');
   assert.equal(snap.count, 33);
-  assert.equal(snap.span, '1222~1254');
+  assert.equal(snap.span, '1224~1256');
   assert.equal(snap.members.length, 3);
   assert.equal(snap.summary.draws.length, 33);
   assert.equal(snap.summary.ranking.length, 24);
@@ -438,7 +438,7 @@ test('v23 화면: ?v=23 · ?v=24 이면 🏛️ AI 위원회 탭이 최근 33회
     assert.equal(nodes['#stageTitle'].textContent, '🏛️ AI 위원회');
     const empty = nodes['#recent33Result'].innerHTML;
     assert.ok(empty.includes('아직 뽑지 않았어요'), '실행 전 안내');
-    assert.ok(empty.includes('1222~1254회'), '안내에 최근 33회차 범위');
+    assert.ok(empty.includes('1224~1256회'), '안내에 최근 33회차 범위');
     assert.ok(empty.includes('btnRecent33Keys') && empty.includes('⚙️ AI 키 설정'), 'v24: 키가 없으면 AI 키 설정 안내');
   }
 });
@@ -458,7 +458,7 @@ test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번
   assert.ok(view.includes('🌌 다중우주 결합파') && view.includes('⚖️ 균형 결합파') && view.includes('📊 확률 결합파'));
   assert.ok(view.includes('480우주 수렴 70% + 33회 확률 30%'));
   assert.ok(view.includes('최근 33회차 실제 당첨번호 조합'));
-  assert.ok(view.includes('1222~1254회'));
+  assert.ok(view.includes('1224~1256회'));
   assert.ok(view.includes('공통 번호 (2명 이상 겹침)'));
   assert.ok(view.includes('r33-keynote') && view.includes('btnRecent33Keys'), '키가 없으면 AI 키 설정 안내');
   res.members.forEach((m) => {
@@ -467,7 +467,7 @@ test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번
   });
   /* ⭐ 담기 버튼(관심표) — recent33 모드 */
   assert.equal((view.match(/data-fav-mode="recent33"/g) || []).length, 3, '3명 각각 ⭐ 버튼');
-  assert.ok(nodes['#recent33Meta'].textContent.includes('1222~1254회'));
+  assert.ok(nodes['#recent33Meta'].textContent.includes('1224~1256회'));
   assert.ok(nodes['#recent33Meta'].textContent.includes('AI 3명'));
   /* localStorage 에 저장 → 다시 열어도 복원 */
   assert.ok(storage.getItem('lotto_recent33_v1'), '결과 저장');
@@ -476,7 +476,7 @@ test('v23 화면: 실행하면 AI 3인 카드(각 1조합 · 6개)와 공통 번
   /* AI 프롬프트 미리보기에는 최근 33회차 조합이 들어가고 1:1 공명은 없다 */
   const pStart = view.indexOf('r33-prompt');
   const details = view.slice(pStart, view.indexOf('</details>', pStart));
-  assert.ok(details.includes('1254회 당첨번호 24·33·36·39·41·43'));
+  assert.ok(details.includes('1256회 당첨번호 09·10·15·21·23·40'));
   assert.ok(!details.includes('1:1 공명'), '프롬프트에 1:1 공명 없음');
 });
 
@@ -567,7 +567,7 @@ test('v23 화면: 기본 열기(파라미터 없음)는 🌌 다중통계이고,
 
 test('v23 배포: sw.js 캐시 v40 · v40/v39 이력 · 단일 HTML 동기화 · ?v=23/?v=24 딥링크', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
   assert.match(sw, /v40: '🍀 AI 로또 발급기' v24/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/);
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/, '이전 이력도 남는다');

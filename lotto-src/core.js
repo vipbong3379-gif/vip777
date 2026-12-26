@@ -2537,6 +2537,39 @@ function recent33Assemble(members, summary, sel, seed) {
   };
 }
 
+/* v25 — AI 3인 결과에 패턴 배지·중복 차단을 입힌다. AI가 준 조합은 그대로 두고(배지만),
+   내장 엔진 조합이 겹치거나 균형 밖이면 씨앗을 바꿔 다시 뽑아 본다. */
+function recent33Finalize(results, summary, sel, seed, parts, guardOn) {
+  var used = {};
+  var out = (results || []).slice().sort(function (a, b) { return a.index - b.index; });
+  for (var i = 0; i < out.length; i++) {
+    var m = out[i];
+    var key = (m.numbers || []).slice().sort(function (a, b) { return a - b; }).join(",");
+    var chk = patternGuardCheck(m.numbers);
+    if ((used[key] || (guardOn && !chk.ok)) && !m.ai) {
+      for (var t = 1; t <= 12; t++) {
+        var pick = recent33LocalPick({ perspective: m.perspective }, summary, sel, String(seed) + "|r33fix" + i + "|" + t, parts);
+        var k2 = pick.numbers.slice().sort(function (a, b) { return a - b; }).join(",");
+        var c2 = patternGuardCheck(pick.numbers);
+        if (!used[k2] && (!guardOn || c2.ok)) {
+          m.numbers = pick.numbers;
+          m.reason = recent33LocalReason({ perspective: m.perspective }, pick.numbers, summary, pick.blend);
+          m.note = (m.note ? m.note + " · " : "") + "중복·균형 재추첨";
+          key = k2; chk = c2;
+          break;
+        }
+      }
+    }
+    m.pattern = patternFeatures(m.numbers);
+    m.patternBadge = patternBadge(m.numbers);
+    m.patternGuard = { applied: guardOn, balanced: chk.ok, relaxed: guardOn && !chk.ok, attempts: 1, reasons: chk.reasons };
+    m.duplicate = !!used[key];
+    if (!used[key]) used[key] = 1;
+    out[i] = m;
+  }
+  return out;
+}
+
 /* 내장 엔진만으로 3명 1조합씩 (테스트·미리보기용) */
 function runRecent33Local(opts) {
   opts = opts || {};
@@ -2546,6 +2579,7 @@ function runRecent33Local(opts) {
   var summary = recentDrawsSummary(stats, opts.window || RECENT33_WINDOW);
   if (!summary.ok) return { ok: false, message: "최근 33회차 당첨 데이터가 없어 계산하지 못했습니다." };
   var seed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
+  var guardOn = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
   var parts = recent33ScoreParts(summary, sel, makeRng(hashSeed("recent33|" + summary.latest + "|" + summary.count + "|rng")));
   var results = recent33Members(opts.committee).map(function (member) {
     member.demo = true; member.key = "";
@@ -2558,6 +2592,7 @@ function runRecent33Local(opts) {
       note: "체험 모드 · 내장 엔진", prompt: "", ms: 0, failReason: ""
     };
   });
+  results = recent33Finalize(results, summary, sel, seed, parts, guardOn);
   return recent33Assemble(results, summary, sel, seed);
 }
 
@@ -2617,7 +2652,11 @@ function runRecent33AI(opts) {
       return localResult(member, msg.slice(0, 160), prompt, t0, tuneErrorShort(member.provider, err));
     });
   });
-  return Promise.all(jobs).then(function (results) { return recent33Assemble(results, summary, sel, seed); });
+  var guardOn = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
+  return Promise.all(jobs).then(function (results) {
+    results = recent33Finalize(results, summary, sel, seed, parts, guardOn);
+    return recent33Assemble(results, summary, sel, seed);
+  });
 }
 
 /* 저장·복원 — 최근 33회차 결과 스냅숏 */
@@ -2630,7 +2669,9 @@ function recent33Snapshot(res) {
       provider: String(m.provider || ""), providerLabel: String(m.providerLabel || ""),
       providerColor: String(m.providerColor || "#6ee7a8"), model: String(m.model || ""),
       demo: !!m.demo, ai: !!m.ai, numbers: cleanResultNumbers(m.numbers),
-      reason: String(m.reason || ""), note: String(m.note || ""), ms: Number(m.ms) || 0
+      reason: String(m.reason || ""), note: String(m.note || ""), ms: Number(m.ms) || 0,
+      patternBadge: String(m.patternBadge || patternBadge(m.numbers || [])),
+      patternGuard: patternGuardSnapshot(m.patternGuard)
     };
   });
   var sm = res.summary || {};
@@ -2821,6 +2862,14 @@ function clearFreqBoard() { storeRemove(FREQ_BOARD_KEY); return {}; }
    주파수를 넣는다 — 같은 6개가 다른 주파수 줄에 나와도 각각 담긴다.
    저장 모양: [ { key, mode, label, numbers:[6], hz, at } ] — 담은 순서를 그대로 지킨다. */
 var FAVORITES_KEY = "lotto_favorites_v1";
+/* v25 — 관심표 안전 보존. 기본 키(lotto_favorites_v1)는 절대 바꾸지 않는다.
+   · BACKUP_KEY     : 마지막으로 정상 저장된 비어 있지 않은 목록의 사본(자동)
+   · SNAPSHOT_KEY   : 최근 몇 번의 백업 스냅숏(자동 · 비우기 직전 포함)
+   · CORRUPT_KEY    : 기본 키가 깨졌을 때 읽지 못한 원본을 그대로 옭겨 두는 곳(덮어쓰기 금지) */
+var FAVORITES_BACKUP_KEY = "lotto_favorites_v1_backup";
+var FAVORITES_SNAPSHOT_KEY = "lotto_favorites_v1_snapshots";
+var FAVORITES_CORRUPT_KEY = "lotto_favorites_v1_corrupt";
+var FAVORITE_SNAPSHOT_MAX = 5;
 var FAVORITE_MODES = ["multi", "anomaly", "toad", "committee", "freq", "pair", "solfeggio", "recent33"];
 var FAVORITE_MAX = 60;
 var FAVORITE_MODE_LABEL = {
@@ -2848,7 +2897,10 @@ function favoriteEntry(mode, numbers, opts) {
   if (!label) label = FAVORITE_MODE_LABEL[m];
   return {
     key: favoriteKey(m, nums, hz), mode: m, label: label, numbers: nums,
-    hz: hz, at: Number(opts.at) || Date.now()
+    hz: hz, at: Number(opts.at) || Date.now(),
+    /* v25 — 출처 메뉴·적용 룰 태그와 패턴 요약 배지 (예: "합 118 · 홀짝 4:2 · 저고 4:2 · 연번 1") */
+    source: String(opts.source || ""),
+    pattern: String(opts.pattern || patternBadge(nums))
   };
 }
 
@@ -2941,7 +2993,10 @@ function favoritesCopyText(list, opts) {
     lines.push("[" + favoriteMenuLabel(mode).replace(/^\S+\s/, "") + "]");
     items.forEach(function (it) {
       var tag = (mode === "freq" && it.label) ? it.label + "  " : "";
-      lines.push("  " + tag + formatFavNumbers(it.numbers));
+      var extra = [];
+      if (it.source) extra.push(it.source);
+      if (it.pattern) extra.push(it.pattern);
+      lines.push("  " + tag + formatFavNumbers(it.numbers) + (extra.length ? "  · " + extra.join(" · ") : ""));
     });
   });
   var top = favoriteTopNumbers(favoritesByMode(arr, "freq"), LOTTO_PICK);
@@ -2949,6 +3004,8 @@ function favoritesCopyText(list, opts) {
     lines.push("");
     lines.push("🏆 주파수 최다 " + top.length + "개  " + top.map(pad2).join(" "));
   }
+  lines.push("");
+  lines.push("⚖️ " + PATTERN_GUARD_NOTE);
   return lines.join("\n");
 }
 
@@ -2961,14 +3018,40 @@ function favoriteTopCopyText(entries, count) {
     top.map(function (d) { return pad2(d.n); }).join(" ");
 }
 
-function loadFavorites() {
-  var raw = storeGet(FAVORITES_KEY, null);
+/* v25 — 원본 문자열 그대로 읽기 (깨진 데이터를 진단·보존하기 위해) */
+function storeRawGet(key) {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) {
+      var v = localStorage.getItem(key);
+      return v == null ? null : String(v);
+    }
+  } catch (e) {}
+  return Object.prototype.hasOwnProperty.call(memoryStore, key) ? JSON.stringify(memoryStore[key]) : null;
+}
+
+/* v25 — 원본 문자열 그대로 쓰기. 쓰기가 막히면(용량 초과 등) false 를 돌려준다 */
+function storeRawSet(key, rawStr) {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) {
+      localStorage.setItem(key, rawStr);
+      return true;
+    }
+  } catch (e) { return false; }
+  try { memoryStore[key] = JSON.parse(rawStr); } catch (e) { memoryStore[key] = rawStr; }
+  return true;
+}
+
+/* 저장된 관심표 배열을 항목으로 정리한다 (형식이 틀린 행은 버림) */
+function favoritesParseList(raw) {
   var out = [];
   if (!Array.isArray(raw)) return out;
   for (var i = 0; i < raw.length && out.length < FAVORITE_MAX; i++) {
     var row = raw[i];
     if (!row || typeof row !== "object") continue;
-    var it = favoriteEntry(row.mode, row.numbers, { hz: row.hz, label: row.label, at: row.at });
+    var it = favoriteEntry(row.mode, row.numbers, {
+      hz: row.hz, label: row.label, at: row.at,
+      source: row.source || row.tag || "", pattern: row.pattern || ""
+    });
     if (!it) continue;
     if (favoriteHas(out, it)) continue;
     out.push(it);
@@ -2976,11 +3059,190 @@ function loadFavorites() {
   return out;
 }
 
-function saveFavorites(list) {
-  var arr = Array.isArray(list) ? list : [];
-  return storeSet(FAVORITES_KEY, arr.slice(-FAVORITE_MAX));
+/* v25 — 읽기: 기본 키가 깨졌거나 배열이 아니면 원본을 _corrupt 에 비파괴로 복사해 두고 자동 백업을 읽는다.
+   정상이면 기본 키만 읽는다(비우기 후에 백업이 되살아나지 않게). 어떤 경우에도 원본을 지우거나 덮어쓰지 않는다. */
+function loadFavorites() {
+  var rawStr = storeRawGet(FAVORITES_KEY);
+  if (rawStr == null || rawStr === "") {
+    /* 예전 키 이름으로 저장된 관심표가 있으면 한 번만 옮겨 온다 (legacy 자동 마이그레이션) */
+    var legacy = storeRawGet("lotto_favorites") || storeRawGet("lotto_favorites_v0");
+    if (legacy) {
+      try {
+        var legList = favoritesParseList(JSON.parse(legacy));
+        if (legList.length) { saveFavorites(legList); return legList; }
+      } catch (e) {}
+    }
+    return [];
+  }
+  var parsed = null, okParse = false;
+  try { parsed = JSON.parse(rawStr); okParse = Array.isArray(parsed); } catch (e) { okParse = false; }
+  if (!okParse) {
+    /* 깨진 원본은 그대로 보존 — 덮어쓰지 않는다 */
+    try { storeSet(FAVORITES_CORRUPT_KEY, { at: Date.now(), raw: rawStr.slice(0, 20000) }); } catch (e) {}
+    var bk = storeGet(FAVORITES_BACKUP_KEY, null);
+    var bkList = favoritesParseList(bk && bk.items ? bk.items : bk);
+    if (bkList.length) return bkList;
+    return [];
+  }
+  return favoritesParseList(parsed);
 }
+
+/* v25 — 비어 있지 않은 목록을 자동 백업 · 스냅숏(최근 5번)으로 남긴다 */
+function favoritesSnapshot(list, reason) {
+  var arr = (Array.isArray(list) ? list : []).slice(-FAVORITE_MAX);
+  if (!arr.length) return null;
+  var snap = { at: Date.now(), reason: String(reason || "auto"), count: arr.length, items: arr };
+  try { storeSet(FAVORITES_BACKUP_KEY, snap); } catch (e) {}
+  try {
+    var prev = storeGet(FAVORITES_SNAPSHOT_KEY, []);
+    if (!Array.isArray(prev)) prev = [];
+    var last = prev[prev.length - 1];
+    var same = last && JSON.stringify(last.items) === JSON.stringify(arr);
+    if (!same) prev.push(snap);
+    if (prev.length > FAVORITE_SNAPSHOT_MAX) prev = prev.slice(prev.length - FAVORITE_SNAPSHOT_MAX);
+    storeSet(FAVORITES_SNAPSHOT_KEY, prev);
+  } catch (e) {}
+  return snap;
+}
+
+function saveFavorites(list) {
+  var arr = (Array.isArray(list) ? list : []).slice(-FAVORITE_MAX);
+  var wrote = storeRawSet(FAVORITES_KEY, JSON.stringify(arr));
+  if (arr.length) favoritesSnapshot(arr, "save");
+  return wrote;
+}
+
+/* 전체 비우기 — 기본 키만 지운다. 앱은 먼저 favoritesSnapshot(S.favorites, "clear") 로
+   비우기 직전 목록을 백업에 남기므로 「🕘 최근 백업에서 복원」으로 되살릴 수 있다. */
 function favoritesClear() { storeRemove(FAVORITES_KEY); return []; }
+
+function favoritesBackup() {
+  var bk = storeGet(FAVORITES_BACKUP_KEY, null);
+  if (!bk) return null;
+  var items = favoritesParseList(bk.items ? bk.items : bk);
+  if (!items.length) return null;
+  return { at: Number(bk.at) || 0, reason: String(bk.reason || ""), count: items.length, items: items };
+}
+
+function favoritesSnapshots() {
+  var list = storeGet(FAVORITES_SNAPSHOT_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list.map(function (s) {
+    return {
+      at: Number(s && s.at) || 0, reason: String((s && s.reason) || ""),
+      items: favoritesParseList(s && s.items),
+      count: favoritesParseList(s && s.items).length
+    };
+  }).filter(function (s) { return s.items.length > 0; });
+}
+
+/* 진단 — 기본 키·자동 백업·스냅숏·보존된 깨진 원본이 있는지 */
+function favoritesHealth() {
+  var rawStr = storeRawGet(FAVORITES_KEY);
+  var parsed = null, okParse = false, valid = 0;
+  if (rawStr != null && rawStr !== "") {
+    try { parsed = JSON.parse(rawStr); } catch (e) {}
+    okParse = Array.isArray(parsed);
+    if (okParse) valid = favoritesParseList(parsed).length;
+  }
+  var bk = favoritesBackup();
+  return {
+    hasPrimary: rawStr != null && rawStr !== "", parseOk: okParse, count: valid,
+    hasBackup: !!(bk && bk.items.length), backupCount: bk ? bk.items.length : 0, backupAt: bk ? bk.at : 0,
+    snapshotCount: favoritesSnapshots().length, corruptSaved: !!storeRawGet(FAVORITES_CORRUPT_KEY)
+  };
+}
+
+/* 내보내기(백업) — 붙여넣기·파일 저장 모두 같은 JSON */
+function favoritesExport(list, opts) {
+  opts = opts || {};
+  var arr = (Array.isArray(list) ? list : []).slice(-FAVORITE_MAX);
+  return JSON.stringify({
+    app: "ai-lotto", kind: "favorites-backup", version: 1,
+    exportedAt: opts.at ? new Date(opts.at).toISOString() : new Date().toISOString(),
+    count: arr.length, items: arr
+  });
+}
+
+/* 가져오기(복원) — 깨진 문자열·빈 목록이면 ok:false 만 돌려주고 기존 목록은 절대 건드리지 않는다 */
+function favoritesImport(text, existing, opts) {
+  opts = opts || {};
+  var cur = Array.isArray(existing) ? existing.slice() : [];
+  var obj = text;
+  if (typeof text === "string") {
+    var s = text.trim();
+    if (!s) return { ok: false, error: "붙여넣은 백업 내용이 비어 있습니다.", list: cur, added: 0, count: cur.length };
+    try { obj = JSON.parse(s); } catch (e) {
+      return { ok: false, error: "백업 JSON을 읽지 못했습니다 (형식이 깨졌습니다).", list: cur, added: 0, count: cur.length };
+    }
+  }
+  var rows = Array.isArray(obj) ? obj : (obj && Array.isArray(obj.items) ? obj.items : null);
+  if (!rows) return { ok: false, error: "이 내용은 로또 관심표 백업이 아닙니다.", list: cur, added: 0, count: cur.length };
+  var incoming = favoritesParseList(rows);
+  if (!incoming.length) return { ok: false, error: "담을 수 있는 6개 조합이 없습니다.", list: cur, added: 0, count: cur.length };
+  var out = opts.mode === "merge" ? cur.slice() : [];
+  var added = 0;
+  incoming.forEach(function (it) {
+    if (favoriteHas(out, it.key)) return;
+    out.push(it); added++;
+  });
+  if (out.length > FAVORITE_MAX) out = out.slice(out.length - FAVORITE_MAX);
+  return { ok: true, error: "", list: out, added: added, count: out.length, source: opts.mode === "merge" ? "merge" : "replace" };
+}
+
+/* 「🕘 최근 백업에서 복원」 — 마지막 자동 백업(또는 opts.at 스냅숏)을 기본 키로 되돌린다 */
+function favoritesRestoreFromBackup(opts) {
+  opts = opts || {};
+  var items = null;
+  if (opts.at != null) {
+    var snaps = favoritesSnapshots();
+    for (var i = snaps.length - 1; i >= 0; i--) if (snaps[i].at === Number(opts.at)) { items = snaps[i].items; break; }
+  }
+  if (!items) {
+    var bk = favoritesBackup();
+    if (bk && bk.items.length) items = bk.items;
+  }
+  if (!items || !items.length) return { ok: false, error: "되살릴 백업이 없습니다.", list: loadFavorites(), count: 0 };
+  var cur = loadFavorites();
+  if (cur.length) favoritesSnapshot(cur, "before-restore");
+  saveFavorites(items);
+  return { ok: true, error: "", list: items.slice(), count: items.length };
+}
+
+/* v25 — 이번 주 관심표 요약: 메뉴·패턴별로 최근 회차 당첨번호와 몇 개 맞았는지 한눈에 */
+function favoritesWeekSummaryText(list, opts) {
+  opts = opts || {};
+  var arr = Array.isArray(list) ? list : [];
+  if (!arr.length) return "";
+  var draw = opts.draw || null;
+  var hitNums = draw && draw.nums ? cleanResultNumbers(draw.nums) : [];
+  var lines = ["⭐ 이번 주 관심표 요약" + (opts.date ? " · " + opts.date : "")];
+  if (draw) lines.push("🎯 최근 " + draw.no + "회 당첨 " + hitNums.map(pad2).join(" ") + (draw.bonus ? " + " + pad2(draw.bonus) : ""));
+  lines.push("담은 조합 " + arr.length + "개");
+  FAVORITE_MODES.forEach(function (mode) {
+    var items = favoritesByMode(arr, mode);
+    if (!items.length) return;
+    var rows = [];
+    var hitSum = 0, best = 0;
+    items.forEach(function (it) {
+      var hit = 0, bonusHit = false;
+      for (var i = 0; i < it.numbers.length; i++) {
+        if (hitNums.indexOf(it.numbers[i]) >= 0) hit++;
+        if (draw && it.numbers[i] === Number(draw.bonus)) bonusHit = true;
+      }
+      hitSum += hit; if (hit > best) best = hit;
+      rows.push("  " + formatFavNumbers(it.numbers) + (hitNums.length ? " → " + hit + "개" + (bonusHit && hit === 5 ? " + 보너스" : "") : "") +
+        (it.source ? "  · " + it.source : "") + (it.pattern ? "  · " + it.pattern : ""));
+    });
+    lines.push("");
+    lines.push("[" + favoriteMenuLabel(mode).replace(/^\S+\s/, "") + " " + items.length + "개]" +
+      (hitNums.length ? " 평균 " + (Math.round((hitSum / items.length) * 10) / 10) + "개 적중 · 최고 " + best + "개" : ""));
+    lines = lines.concat(rows);
+  });
+  lines.push("");
+  lines.push("⚖️ " + PATTERN_GUARD_NOTE);
+  return lines.join("\n");
+}
 
 /* ═══════════════ v7 메뉴별 마지막 발급 결과 ═══════════════
    메뉴(다중통계·주파수·이변번호·황금두꺼비·AI 위원회)마다 마지막 발급 결과를 따로
@@ -3024,7 +3286,10 @@ function modeResultSnapshot(mode, res) {
         reason: String(mem.reason || ""), note: String(mem.note || ""),
         /* v18 — 복원해도 “누가 실패했고 왜”가 남아 있게 */
         failReason: String(mem.failReason || ""),
-        numbers: nums
+        numbers: nums,
+        /* v25 — 위원 조합의 패턴 배지·균형 가드 상태 */
+        patternBadge: String(mem.patternBadge || patternBadge(nums)),
+        patternGuard: patternGuardSnapshot(mem.patternGuard)
       });
     }
     if (!members.length) return null;
@@ -3200,6 +3465,11 @@ function modeResultSnapshot(mode, res) {
         candidates: Number(game.scan.candidates) || 0, scanned: Number(game.scan.scanned) || 0
       };
     }
+    /* v25 — 패턴 요약 배지·출처 태그·균형 가드 상태도 스냅숏에 남긴다 (탭 오가도 배지가 그대로) */
+    row.patternBadge = String(game.patternBadge || patternBadge(gn));
+    row.sourceTag = String(game.sourceTag || patternSourceTag(m, game));
+    var pgSnap = patternGuardSnapshot(game.patternGuard);
+    if (pgSnap) row.patternGuard = pgSnap;
     games.push(row);
   }
   if (!games.length) return null;
@@ -4236,6 +4506,9 @@ function runAnomaly(opts) {
     var key = set.join(",");
     if (seen[key]) return;
     seen[key] = 1;
+    /* v25 — 패턴 균형 가드가 켜지면 가장 희귀한 후보 중에서도 합계·저고·홀짝이 균형 잡힌 조합만
+       남긴다. 이변번호의 '희귀한 특징'(연속·구간 몰림·끝수 중복·낮은 AC) 자체는 그대로다. */
+    if (opts.patternGuard === true && !patternGuardCheck(set).ok) return;
     considered++;
     var a = anomalyScore(set, stats);
     insertTop({ score: a.score, set: set.slice(), features: a.features, rarity: a.rarity, pNum: a.pNum });
@@ -4389,18 +4662,153 @@ function uniformWeights(pool) {
   return w;
 }
 
+/* ═══════════════ v25 🎯 패턴 균형 가드 · 중복 차단 · 패턴 배지 ═══════════════
+   1256회 구매복권 10게임 분석: 7게임이 합계 96 이하(역대 평균 138.4) · 1~22에 51/60개 몰림 ·
+   같은 조합 3중복. 그래서 번호를 뽑을 때 역대 최다 분포 안으로 조합을 거르고(합계 100~175 ·
+   저(1~22):고(23~45) 2:4~4:2 · 홀:짝 2:4~4:2), 같은 6개 조합이 두 번 나오지 않게 한다.
+   ※ 회차마다 당첨 확률 자체는 어느 조합이나 같다. 이 필터는 극단 몰빵·중복 낭비를 줄이는
+      용도이며 당첨 확률을 높이지 않는다. 토글로 끄면 예전처럼 아무 조합이나 뽑는다. */
+var PATTERN_GUARD = {
+  sumMin: 100, sumMax: 175, lowMax: 22,
+  lowHighMin: 2, lowHighMax: 4, oddMin: 2, oddMax: 4,
+  defaultOn: true, maxAttempts: 12
+};
+var PATTERN_GUARD_KEY = "lotto_pattern_guard_v1";
+var PATTERN_GUARD_NOTE = "회차마다 당첨 확률 자체는 같습니다 — 합계·저고·홀짝 극단 몰빵과 중복 낭비를 막는 균형 필터입니다.";
+
+function patternFeatures(numbers) {
+  var nums = cleanResultNumbers(numbers);
+  var sum = 0, odd = 0, low = 0, consec = 0;
+  for (var i = 0; i < nums.length; i++) {
+    sum += nums[i];
+    if (nums[i] % 2 === 1) odd++;
+    if (nums[i] <= PATTERN_GUARD.lowMax) low++;
+    if (i > 0 && nums[i] - nums[i - 1] === 1) consec++;
+  }
+  var n = nums.length;
+  var sumOk = sum >= PATTERN_GUARD.sumMin && sum <= PATTERN_GUARD.sumMax;
+  var lowHighOk = low >= PATTERN_GUARD.lowHighMin && low <= PATTERN_GUARD.lowHighMax;
+  var oddOk = odd >= PATTERN_GUARD.oddMin && odd <= PATTERN_GUARD.oddMax;
+  return {
+    numbers: nums, sum: sum, odd: odd, even: n - odd, low: low, high: n - low, consec: consec,
+    sumOk: sumOk, lowHighOk: lowHighOk, oddOk: oddOk,
+    ok: n === LOTTO_PICK && sumOk && lowHighOk && oddOk,
+    missed: (sumOk ? 0 : 1) + (lowHighOk ? 0 : 1) + (oddOk ? 0 : 1)
+  };
+}
+
+function patternGuardCheck(numbers) {
+  var f = patternFeatures(numbers);
+  var reasons = [];
+  if (f.numbers.length !== LOTTO_PICK) {
+    reasons.push("번호 " + LOTTO_PICK + "개가 아닙니다");
+  } else {
+    if (!f.sumOk) reasons.push("합계 " + f.sum + " (" + PATTERN_GUARD.sumMin + "~" + PATTERN_GUARD.sumMax + " 밖)");
+    if (!f.lowHighOk) reasons.push("저:고 " + f.low + ":" + f.high + " (2:4~4:2 밖)");
+    if (!f.oddOk) reasons.push("홀:짝 " + f.odd + ":" + f.even + " (2:4~4:2 밖)");
+  }
+  return { ok: f.numbers.length === LOTTO_PICK && f.ok, features: f, reasons: reasons };
+}
+
+/* 결과 카드·관심표에 붙는 한 줄 패턴 요약 — 예: "합 118 · 홀짝 4:2 · 저고 4:2 · 연번 1" */
+function patternBadge(numbers) {
+  var f = patternFeatures(numbers);
+  if (f.numbers.length !== LOTTO_PICK) return "";
+  return "합 " + f.sum + " · 홀짝 " + f.odd + ":" + f.even + " · 저고 " + f.low + ":" + f.high + " · 연번 " + f.consec;
+}
+
+/* 출처 메뉴·적용 룰 태그 — 관심표에 함께 저장해 나중에 어떤 메뉴/룰이 잘 맞았는지 본다 */
+function patternSourceTag(mode, res) {
+  var m = String(mode || (res && res.mode) || "");
+  var r = res || {};
+  if (m === "pair") {
+    var nm = r.ruleName || (r.rule && pairRuleInfo(r.rule).name) || "";
+    return "⚛️ 1:1 공명" + (nm ? " · " + nm : "");
+  }
+  if (m === "recent33") return "🏛️ AI 위원회";
+  return MODE_LABEL[m] || FAVORITE_MODE_LABEL[m] || m;
+}
+
+/* 결과에 패턴 요약(불변)과 출처 태그를 붙인다 */
+function stampPattern(res) {
+  if (!res || !res.ok || !res.numbers) return res;
+  res.pattern = patternFeatures(res.numbers);
+  res.patternBadge = patternBadge(res.numbers);
+  if (!res.sourceTag) res.sourceTag = patternSourceTag(res.mode, res);
+  return res;
+}
+
+/* 스냅숏·저장용으로 가드 상태를 작게 줄인다 */
+function patternGuardSnapshot(g) {
+  if (!g || typeof g !== "object") return null;
+  return {
+    applied: !!g.applied, balanced: !!g.balanced, relaxed: !!g.relaxed,
+    attempts: Number(g.attempts) || 0, reasons: (g.reasons || []).slice(0, 4).map(String)
+  };
+}
+
+function loadPatternGuard() {
+  var v = storeGet(PATTERN_GUARD_KEY, null);
+  if (v === false) return false;
+  if (v && typeof v === "object" && v.on === false) return false;
+  return true; /* 기본 ON */
+}
+
+function savePatternGuard(on) {
+  var v = !!on;
+  storeSet(PATTERN_GUARD_KEY, { on: v });
+  return v;
+}
+
 /* ═══════════════ 통합 발급 ═══════════════ */
 
 function issueSet(mode, opts) {
   opts = opts || {};
   opts.stats = opts.stats || defaultStats();
-  if (mode === "freq") return runFrequency(opts);
-  if (mode === "anomaly") return runAnomaly(opts);
-  if (mode === "toad") return runToad(opts);
-  /* v21 — 1:1 공명 발급은 최근 9회차 일괄 스캔(runPairRounds)을 기본으로 한다.
-     직전 1회차만 스캔하는 runPair 는 그대로 남아 있다(테스트·호환). */
-  if (mode === "pair") return runPairRounds(opts);
-  return runMultiUniverse(opts);
+  var generate = function (o) {
+    if (mode === "freq") return runFrequency(o);
+    if (mode === "anomaly") return runAnomaly(o);
+    if (mode === "toad") return runToad(o);
+    /* v21 — 1:1 공명 발급은 최근 9회차 일괄 스캔(runPairRounds)을 기본으로 한다.
+       직전 1회차만 스캔하는 runPair 는 그대로 남아 있다(테스트·호환). */
+    if (mode === "pair") return runPairRounds(o);
+    return runMultiUniverse(o);
+  };
+  var guardOn = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
+  if (!guardOn) {
+    var plain = generate(opts);
+    if (plain && plain.ok) {
+      stampPattern(plain);
+      plain.patternGuard = { applied: false, balanced: patternGuardCheck(plain.numbers).ok, relaxed: false, attempts: 1, reasons: [] };
+    }
+    return plain;
+  }
+  var attempts = Math.max(1, Number(opts.patternAttempts) || (mode === "anomaly" ? 3 : (mode === "pair" ? 8 : PATTERN_GUARD.maxAttempts)));
+  var baseSeed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
+  var best = null, bestMissed = 99, bestChk = null, lastFail = null;
+  for (var a = 0; a < attempts; a++) {
+    var o = {};
+    for (var k in opts) if (Object.prototype.hasOwnProperty.call(opts, k)) o[k] = opts[k];
+    o.seed = a === 0 ? baseSeed : (baseSeed + "|pg" + a);
+    /* 이변번호는 '가장 희귀한 조합'을 찾는 메뉴라 후보를 고를 때부터 균형 조건을 걸어야 한다 */
+    if (mode === "anomaly") o.patternGuard = true;
+    var res = generate(o);
+    if (!res || !res.ok) { lastFail = res; continue; }
+    var chk = patternGuardCheck(res.numbers);
+    if (chk.ok) {
+      stampPattern(res);
+      res.patternGuard = { applied: true, balanced: true, relaxed: false, attempts: a + 1, reasons: [] };
+      return res;
+    }
+    if (chk.features.missed < bestMissed) { best = res; bestMissed = chk.features.missed; bestChk = chk; }
+  }
+  if (!best) return lastFail || { ok: false, message: "번호를 만들지 못했습니다." };
+  stampPattern(best);
+  best.patternGuard = {
+    applied: true, balanced: false, relaxed: true, attempts: attempts,
+    reasons: (bestChk && bestChk.reasons ? bestChk.reasons.slice() : [])
+  };
+  return best;
 }
 
 function issueGames(mode, opts) {
@@ -4409,23 +4817,37 @@ function issueGames(mode, opts) {
   var sel = normalizeSelection(opts.fixed, opts.excluded);
   if (!sel.ok) return { ok: false, message: sel.message };
   var baseSeed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
+  var guardOn = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
   var results = [];
   var seen = {};
+  var dupAvoided = 0, dupUnavoidable = 0, relaxed = 0;
+  var maxTries = Math.max(8, Number(opts.dedupeAttempts) || (mode === "pair" ? 16 : (mode === "anomaly" ? 24 : 48)));
   for (var g = 0; g < games; g++) {
-    var attempt = 0, res = null;
+    var attempt = 0, res = null, key = "", dup = false;
     do {
       res = issueSet(mode, {
         fixed: sel.fixed, excluded: sel.excluded, stats: opts.stats,
-        hz: opts.hz, rule: opts.rule, seed: baseSeed + "|g" + g + "|a" + attempt,
+        hz: opts.hz, rule: opts.rule, patternGuard: guardOn,
+        seed: baseSeed + "|g" + g + "|a" + attempt,
         trials: opts.trials || Math.max(2200, Math.round(11000 / games))
       });
       attempt++;
-    } while (res.ok && seen[res.numbers.join(",")] && attempt < 12);
-    if (!res.ok) return res;
-    seen[res.numbers.join(",")] = 1;
+      if (!res || !res.ok) break;
+      key = res.numbers.slice().sort(function (a, b) { return a - b; }).join(",");
+      dup = !!seen[key];
+    } while (dup && attempt < maxTries);
+    if (!res || !res.ok) return res;
+    if (dup) { dupUnavoidable++; res.duplicate = true; }
+    else { seen[key] = 1; if (attempt > 1) dupAvoided++; }
+    if (res.patternGuard && res.patternGuard.relaxed) relaxed++;
+    stampPattern(res);
     results.push(res);
   }
-  return { ok: true, mode: mode, games: results, fixed: sel.fixed, excluded: sel.excluded };
+  return {
+    ok: true, mode: mode, games: results, fixed: sel.fixed, excluded: sel.excluded,
+    patternGuard: { applied: guardOn, relaxed: relaxed > 0, relaxedCount: relaxed },
+    dedupe: { avoided: dupAvoided, unavoidable: dupUnavoidable, unique: Object.keys(seen).length }
+  };
 }
 
 /* ═══════════════ AI 제공사 ═══════════════ */
@@ -6403,6 +6825,37 @@ function runCommittee(opts) {
   });
   return Promise.all(jobs).then(function (results) {
     results.sort(function (a, b) { return a.index - b.index; });
+    /* v25 — 위원 조합에 패턴 배지를 붙이고, 내장 엔진 조합이 겹치거나 균형 밖이면 다시 뽑는다.
+       AI가 준 조합은 그대로 두고 배지·균형 여부만 표시한다. */
+    var guardOnC = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
+    var usedC = {};
+    for (var ci = 0; ci < results.length; ci++) {
+      var mc = results[ci];
+      var kc = (mc.numbers || []).slice().sort(function (a, b) { return a - b; }).join(",");
+      var ckc = patternGuardCheck(mc.numbers);
+      if ((usedC[kc] || (guardOnC && !ckc.ok)) && !mc.ai) {
+        for (var ct = 1; ct <= 8; ct++) {
+          var cctx = {};
+          for (var ck in ctx) if (Object.prototype.hasOwnProperty.call(ctx, ck)) cctx[ck] = ctx[ck];
+          cctx.seed = String(ctx.seed) + "|cmfix" + ci + "|" + ct;
+          var nums2 = committeeLocalPick(mc, cctx);
+          var k2c = nums2.slice().sort(function (a, b) { return a - b; }).join(",");
+          var c2c = patternGuardCheck(nums2);
+          if (!usedC[k2c] && (!guardOnC || c2c.ok)) {
+            mc.numbers = nums2;
+            mc.reason = committeeLocalReason(mc, nums2, stats, ctx);
+            mc.note = (mc.note ? mc.note + " · " : "") + "중복·균형 재추첨";
+            kc = k2c; ckc = c2c;
+            break;
+          }
+        }
+      }
+      mc.pattern = patternFeatures(mc.numbers);
+      mc.patternBadge = patternBadge(mc.numbers);
+      mc.patternGuard = { applied: guardOnC, balanced: ckc.ok, relaxed: guardOnC && !ckc.ok, reasons: ckc.reasons };
+      mc.duplicate = !!usedC[kc];
+      if (!usedC[kc]) usedC[kc] = 1;
+    }
     var p9r = ctx.pairNine;
     return {
       ok: true, mode: "committee", members: results,
@@ -7312,6 +7765,18 @@ var LottoCore = {
   testAIKey: testAIKey, aiTestErrorText: aiTestErrorText, AI_TEST_PROMPT: AI_TEST_PROMPT,
   AI_TEST_TIMEOUT_MS: AI_TEST_TIMEOUT_MS,
   storeGet: storeGet, storeSet: storeSet, storeRemove: storeRemove,
+  storeRawGet: storeRawGet, storeRawSet: storeRawSet,
+  /* v25 🎯 패턴 균형 가드 · 중복 차단 · 관심표 백업/복원 */
+  PATTERN_GUARD: PATTERN_GUARD, PATTERN_GUARD_KEY: PATTERN_GUARD_KEY, PATTERN_GUARD_NOTE: PATTERN_GUARD_NOTE,
+  patternFeatures: patternFeatures, patternGuardCheck: patternGuardCheck, patternBadge: patternBadge,
+  patternSourceTag: patternSourceTag, stampPattern: stampPattern, patternGuardSnapshot: patternGuardSnapshot,
+  loadPatternGuard: loadPatternGuard, savePatternGuard: savePatternGuard,
+  FAVORITES_BACKUP_KEY: FAVORITES_BACKUP_KEY, FAVORITES_SNAPSHOT_KEY: FAVORITES_SNAPSHOT_KEY,
+  FAVORITES_CORRUPT_KEY: FAVORITES_CORRUPT_KEY, FAVORITE_SNAPSHOT_MAX: FAVORITE_SNAPSHOT_MAX,
+  favoritesParseList: favoritesParseList, favoritesSnapshot: favoritesSnapshot,
+  favoritesBackup: favoritesBackup, favoritesSnapshots: favoritesSnapshots, favoritesHealth: favoritesHealth,
+  favoritesExport: favoritesExport, favoritesImport: favoritesImport,
+  favoritesRestoreFromBackup: favoritesRestoreFromBackup, favoritesWeekSummaryText: favoritesWeekSummaryText,
   historyList: historyList, historyAdd: historyAdd, historyRemove: historyRemove,
   historyClear: historyClear, formatHistoryText: formatHistoryText, formatGamesText: formatGamesText,
   commonNumbers: commonNumbers, historyCommon: historyCommon,

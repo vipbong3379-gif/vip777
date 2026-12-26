@@ -105,10 +105,12 @@ test('v22 코어: runPairRounds 가 3룰을 모두 계산하고 각 룰의 추�
   assert.deepEqual(plain(r.rules.top1.numbers), plain(r.rounds[0].numbers), 'top1 추천 = 직전 회차 6짝');
   assert.ok(r.rules.top1.numbers.every((n) => r.rounds[0].pairs.some((p) => p.to === n)));
 
-  /* 이월수 허용 — 직전 회차 당첨번호도 다른 발신의 짝으로 후보에 들어간다 */
-  const lastNums = new Set(LAST[2]);
-  const anyCarry = r.rounds[0].topRes.some((x) => lastNums.has(x.n));
-  assert.ok(anyCarry, '직전 당첨번호가 회차 공명 상위(topRes)에 들어갈 수 있다(이월수 포함)');
+  /* 이월수 허용 — 회차 당첨번호도 다른 발신의 짝 후보(topRes)에 들어간다 (v25: 9회차 전체에서 확인) */
+  const anyCarry = r.rounds.some((rd) => {
+    const src = new Set(rd.sources);
+    return rd.topRes.some((x) => src.has(x.n));
+  });
+  assert.ok(anyCarry, '당첨번호가 회차 공명 상위(topRes)에 들어갈 수 있다(이월수 포함)');
   /* 룰 순위는 점수 내림차순 */
   for (const id of ['decay9', 'max3']) {
     const rk = r.rules[id].ranking;
@@ -197,51 +199,51 @@ test('v22 위원회: pairNineSummary 와 runCommittee.pairInfo 에 선택한 룰
 
 /* ───────────── 4. 📊 공명 백테스트 코어 ───────────── */
 
-test('v22 백테스트: 실제 역대 데이터(21~1254회)로 3룰을 돌려 무작위 기준선과 비교한다 — 미래참조 0', () => {
+test('v22 백테스트: 실제 역대 데이터(21~1256회)로 3룰을 돌려 무작위 기준선과 비교한다 — 미래참조 0', () => {
   const bt = C.runPairBacktest({ stats: STATS });
   assert.equal(bt.ok, true);
   assert.equal(bt.dataInfo.from, 21);
-  assert.equal(bt.dataInfo.to, 1254);
-  assert.equal(bt.dataInfo.n, 1234);
+  assert.equal(bt.dataInfo.to, 1256);
+  assert.equal(bt.dataInfo.n, 1236);
   assert.deepEqual(Object.keys(bt.windows).sort(), ['100', '300', '50', 'all']);
   assert.equal(bt.windows['50'].n, 50);
   assert.equal(bt.windows['100'].n, 100);
   assert.equal(bt.windows['300'].n, 300);
-  assert.equal(bt.windows.all.n, 1234);
-  assert.equal(bt.windows['50'].from, 1205);
-  assert.equal(bt.windows['50'].to, 1254);
+  assert.equal(bt.windows.all.n, 1236);
+  assert.equal(bt.windows['50'].from, 1207);
+  assert.equal(bt.windows['50'].to, 1256);
   /* 무작위 기준선 */
   assert.equal(bt.baseline.meanHits, 0.8);
   assert.ok(Math.abs(bt.baseline.ge3 - 0.0238341) < 1e-6);
   assert.ok(bt.honesty.includes('무작위'));
   assert.ok(bt.honesty.includes('0.80개'));
-  /* 구간별 3룰 지표 — Python 1,254회 감사팀 백테스트(jitter=0)와 같은 값 */
+  /* 구간별 3룰 지표 — 1,256회 데이터 기준(v25 재계산, jitter=0) */
   const all = bt.windows.all.rules;
   const byId = (list, id) => list.find((x) => x.id === id);
   const dAll = byId(all, 'decay9'), mAll = byId(all, 'max3'), tAll = byId(all, 'top1');
-  assert.equal(dAll.meanHits, 0.8039); assert.equal(dAll.ge3, 36); assert.equal(dAll.exactly4, 6); assert.equal(dAll.ge5, 0); assert.equal(dAll.maxHits, 4);
-  assert.equal(mAll.meanHits, 0.8120); assert.equal(mAll.ge3, 28); assert.equal(mAll.exactly4, 0); assert.equal(mAll.maxHits, 3);
-  assert.equal(tAll.meanHits, 0.8063); assert.equal(tAll.ge3, 34); assert.equal(tAll.exactly4, 2); assert.equal(tAll.maxHits, 4);
-  for (const rm of all) assert.equal(rm.n, 1234);
-  for (const rm of all) assert.equal(rm.dist.reduce((a, b) => a + b, 0), 1234);
+  assert.equal(dAll.meanHits, 0.8042); assert.equal(dAll.ge3, 36); assert.equal(dAll.exactly4, 6); assert.equal(dAll.ge5, 0); assert.equal(dAll.maxHits, 4);
+  assert.equal(mAll.meanHits, 0.8123); assert.equal(mAll.ge3, 28); assert.equal(mAll.exactly4, 0); assert.equal(mAll.maxHits, 3);
+  assert.equal(tAll.meanHits, 0.8066); assert.equal(tAll.ge3, 34); assert.equal(tAll.exactly4, 2); assert.equal(tAll.maxHits, 4);
+  for (const rm of all) assert.equal(rm.n, 1236);
+  for (const rm of all) assert.equal(rm.dist.reduce((a, b) => a + b, 0), 1236);
 
   const w50 = bt.windows['50'].rules;
-  assert.equal(byId(w50, 'decay9').meanHits, 0.6); assert.equal(byId(w50, 'decay9').ge3, 2);
-  assert.equal(byId(w50, 'max3').meanHits, 0.82);
+  assert.equal(byId(w50, 'decay9').meanHits, 0.64); assert.equal(byId(w50, 'decay9').ge3, 2);
+  assert.equal(byId(w50, 'max3').meanHits, 0.86);
   assert.equal(byId(w50, 'top1').meanHits, 1.04); assert.equal(byId(w50, 'top1').ge3, 0);
 
   const w100 = bt.windows['100'].rules;
-  assert.equal(byId(w100, 'decay9').meanHits, 0.69); assert.equal(byId(w100, 'decay9').ge3, 4);
-  assert.equal(byId(w100, 'max3').meanHits, 0.78);
-  assert.equal(byId(w100, 'top1').meanHits, 0.85); assert.equal(byId(w100, 'top1').ge3, 1);
+  assert.equal(byId(w100, 'decay9').meanHits, 0.71); assert.equal(byId(w100, 'decay9').ge3, 4);
+  assert.equal(byId(w100, 'max3').meanHits, 0.77);
+  assert.equal(byId(w100, 'top1').meanHits, 0.84); assert.equal(byId(w100, 'top1').ge3, 1);
 
   const w300 = bt.windows['300'].rules;
-  assert.equal(byId(w300, 'decay9').meanHits, 0.7333); assert.equal(byId(w300, 'decay9').ge3, 5);
-  assert.equal(byId(w300, 'max3').meanHits, 0.7333); assert.equal(byId(w300, 'max3').ge3, 6);
-  assert.equal(byId(w300, 'top1').meanHits, 0.7667); assert.equal(byId(w300, 'top1').ge3, 8);
+  assert.equal(byId(w300, 'decay9').meanHits, 0.7367); assert.equal(byId(w300, 'decay9').ge3, 5);
+  assert.equal(byId(w300, 'max3').meanHits, 0.7367); assert.equal(byId(w300, 'max3').ge3, 6);
+  assert.equal(byId(w300, 'top1').meanHits, 0.77); assert.equal(byId(w300, 'top1').ge3, 8);
 
   /* 가상 구매 시뮬레이션 — 회차당 1게임 1,000원 · 5등 5,000 · 4등 50,000 */
-  assert.equal(dAll.spend, 1234000);
+  assert.equal(dAll.spend, 1236000);
   assert.equal(dAll.prize, 30 * 5000 + 6 * 50000);
   assert.equal(dAll.profit, dAll.prize - dAll.spend);
   assert.equal(mAll.prize, 28 * 5000);
@@ -494,18 +496,18 @@ test('v22 화면: 📊 공명 백테스트 탭 — 실행·구간 전환·성적
   assert.ok(view.includes('이 룰로 1:1 공명 쓰기') || view.includes('로 1:1 공명 쓰기'));
   assert.ok(view.includes('data-bt-use="decay9"'));
   assert.ok(view.includes('로또는 독립 추첨이라 통계적으로는 무작위'));
-  assert.ok(view.includes('0.804개'), 'decay9 평균 0.8039개 표시');
-  assert.ok(view.includes('0.812개'), 'max3 평균 0.8120개 표시');
-  assert.ok(view.includes('0.806개'), 'top1 평균 0.8063개 표시');
-  assert.ok(view.includes('1,234회'));
-  assert.ok(nodes['#backtestMeta'].textContent.includes('1254회'));
+  assert.ok(view.includes('0.804개'), 'decay9 평균 0.8042개 표시');
+  assert.ok(view.includes('0.812개'), 'max3 평균 0.8123개 표시');
+  assert.ok(view.includes('0.807개'), 'top1 평균 0.8066개 표시');
+  assert.ok(view.includes('1,236회'));
+  assert.ok(nodes['#backtestMeta'].textContent.includes('1256회'));
 
   /* 구간 전환 — 캐시에서 즉시 최근 50회 */
   app.state.pairBacktestWindow = '50';
   app.renderPairBacktest();
   view = nodes['#backtestResult'].innerHTML;
-  assert.ok(view.includes('1205~1254회'), '최근 50회 구간');
-  assert.ok(view.includes('0.600개'), 'decay9 50회 평균 0.600개');
+  assert.ok(view.includes('1207~1256회'), '최근 50회 구간');
+  assert.ok(view.includes('0.640개'), 'decay9 50회 평균 0.640개');
   assert.ok(view.includes('1.040개'), 'top1 50회 평균 1.040개');
 
   /* 「이 룰로 1:1 공명 쓰기」 → 1:1 공명 탭으로 이동 + 룰 적용 */
@@ -518,7 +520,7 @@ test('v22 화면: 📊 공명 백테스트 탭 — 실행·구간 전환·성적
 
 test('v22 배포: sw.js 캐시 v40 · v38 이력 · 단일 HTML 동기화 · ?v=22 딥링크', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/);
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/);
   assert.match(sw, /v37: '🍀 AI 로또 발급기' v21/, '이전 이력도 남는다');

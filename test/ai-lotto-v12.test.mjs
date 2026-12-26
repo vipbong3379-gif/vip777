@@ -63,7 +63,7 @@ test('v12 코어: 담은 관심표와 최근 회차가 겹친 개수·번호를 
   const d = C.latestDraw();
   const list = [
     C.favoriteEntry('multi', [d.nums[0], d.nums[1], d.nums[2], 1, 2, 3]),
-    C.favoriteEntry('toad', [d.nums[3], 4, 5, 7, 8, 9]),
+    C.favoriteEntry('toad', [d.nums[3], 4, 5, 7, 8, 11]),
     C.favoriteEntry('committee', [1, 2, 3, 4, 5, 7])
   ];
   const m = C.latestDrawMatch(list, d);
@@ -253,7 +253,7 @@ test('v12 내 관심표: 맨 아래 고정 카드에 최근 회차 6개 + 보너
 test('v12 내 관심표: 최근 회차와 겹치면 「직전 회차 일치 N개」 배지와 줄 테두리가 붙는다', () => {
   const { app, text } = openApp(makeStorage());
   app.toggleFavorite('multi', [LAST[2][0], LAST[2][1], LAST[2][2], 1, 2, 3]);
-  app.toggleFavorite('toad', [LAST[2][3], 4, 5, 7, 8, 9]);
+  app.toggleFavorite('toad', [LAST[2][3], 4, 5, 7, 8, 11]);
   app.switchMode('total');
   const box = text('#favLatest');
   assert.ok(box.includes('직전 회차 일치'), '일치 배지');
@@ -388,7 +388,7 @@ test('v12 두꺼비: 몸통·배·볼·허벅지가 더 통통해졌다 (복스�
 
 test('v12 배포: sw.js 캐시가 v28 로 올라가고 v12 안내가 들어 있다', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v40';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
   assert.match(sw, /v27: '🍀 AI 로또 발급기' v12/);
   assert.match(sw, /v26: '🍀 AI 로또 발급기'가 여섯 번째 탭을/, '이전 이력도 남는다');
 });

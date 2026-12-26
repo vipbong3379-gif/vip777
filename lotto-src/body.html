@@ -17,6 +17,8 @@
     <span class="pill" id="dataBadge">데이터 준비 중…</span>
     <button id="btnData" class="mini-btn" type="button">📊 데이터</button>
     <span class="pill ai" id="aiBadge">체험 모드</span>
+    <!-- v25 🎯 패턴 균형 가드 토글 (기본 ON) — 합계 100~175 · 저고 2:4~4:2 · 홀짝 2:4~4:2 -->
+    <button id="btnPatternGuard" class="mini-btn pg on" type="button" aria-pressed="true" title="합계 100~175 · 저(1~22):고(23~45) 2:4~4:2 · 홀:짝 2:4~4:2 — 끄면 예전처럼 아무 조합이나 뽑습니다">🎯 패턴 균형 ON</button>
   </div>
 
   <nav class="modes" id="modeTabs" aria-label="추첨 모드"></nav>
@@ -33,7 +35,23 @@
         <div class="fav-quick" id="favQuick">
           <button type="button" id="btnFavCopyAll" class="fav-quick-btn">📋 전체 복사</button>
           <button type="button" id="btnFavCopyTop" class="fav-quick-btn gold">📋 최다 6개 복사</button>
+          <button type="button" id="btnFavWeek" class="fav-quick-btn">📋 이번 주 요약 복사</button>
+          <button type="button" id="btnFavBackupSave" class="fav-quick-btn">💾 백업 저장</button>
+          <button type="button" id="btnFavBackupToggle" class="fav-quick-btn">📥 백업 복원</button>
           <button type="button" id="btnFavClear" class="fav-quick-btn danger">🗑️ 전체 비우기</button>
+        </div>
+        <!-- v25 🛡️ 관심표 백업 · 복원 패널 (붙여넣기 또는 JSON 파일) -->
+        <div class="fav-backup-panel" id="favBackupPanel" hidden>
+          <p class="fbp-hint">💾 <b>백업 저장</b>은 JSON 파일을 내려받고 클립보드에도 복사합니다. 백업 JSON을 아래에 붙여넣거나 파일에서 고른 뒤 <b>복원 적용</b>을 누르면 되살아납니다. (지금 목록은 복원 전에 자동 백업으로 남습니다)</p>
+          <textarea id="favBackupText" class="fbp-text" rows="4" placeholder='{"app":"ai-lotto","kind":"favorites-backup","items":[...]}'></textarea>
+          <div class="fbp-actions">
+            <button type="button" id="btnFavRestoreApply" class="fav-quick-btn">✅ 복원 적용</button>
+            <button type="button" id="btnFavRestoreFile" class="fav-quick-btn">📂 파일에서 불러오기</button>
+            <input type="file" id="favBackupFile" accept="application/json,.json" hidden>
+            <button type="button" id="btnFavRestoreLast" class="fav-quick-btn">🕘 최근 백업에서 복원</button>
+            <button type="button" id="btnFavRestoreClose" class="fav-quick-btn">닫기</button>
+          </div>
+          <div class="fbp-status" id="favBackupStatus"></div>
         </div>
       </div>
 
@@ -65,7 +83,7 @@
         </div>
       </details>
 
-      <p class="total-note">⭐ 각 메뉴 결과·누적 기록·1:1 공명 조합의 ⭐를 누르면 여기에 모입니다 · 번호를 탭하면 고정수로 담깁니다.</p>
+      <p class="total-note">⭐ 각 메뉴 결과·누적 기록·1:1 공명 조합의 ⭐를 누르면 여기에 모입니다 · 번호를 탭하면 고정수로 담깁니다 · 💾 백업으로 언제든 되살릴 수 있습니다.</p>
     </section>
 
     <!-- v22 📊 공명 백테스트 — 3룰 vs 무작위 기준선 (실제 역대 데이터 · 미래참조 0) -->
