@@ -1744,6 +1744,9 @@ b { font-weight: 800; }
 .fbp-status { font-size: 10px; color: #9fbcab; margin-top: 6px; line-height: 1.45; }
 .fbp-status.ok { color: #9df7c6; }
 .fbp-status.err { color: #ffb3b3; }
+.fav-row-meta { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 2px 6px; font-size: 8.5px; line-height: 1.4; }
+.fav-row-meta .fav-src { color: #ffe7ab; font-weight: 800; }
+.fav-row-meta .fav-pat { color: #a9c8b8; }
 
 </style>
 </head>
@@ -19317,13 +19320,20 @@ if (typeof window !== "undefined") window.LottoCouncil = LottoCouncil;
 
   function favRowHtml(it, size) {
     var hit = latestHit(it);
+    /* v25 — 관심표 목록에서도 출처 메뉴·룰 태그와 패턴 배지를 함께 보여 준다 */
+    var meta = (it.source || it.pattern)
+      ? '<div class="fav-row-meta">' +
+        (it.source ? '<span class="fav-src">' + escapeHtml(it.source) + '</span>' : '') +
+        (it.pattern ? '<span class="fav-pat">' + escapeHtml(it.pattern) + '</span>' : '') +
+        '</div>'
+      : "";
     return '<div class="fav-row' + (hit.count ? " hit" : "") + '">' +
       '<div class="fav-balls">' + it.numbers.map(function (n) {
         return ballHtml(n, size || "xl", { hit: hit.numbers.indexOf(n) >= 0 });
       }).join("") + "</div>" +
       '<button type="button" class="fav-del" data-fav-del="' + escapeHtml(it.key) +
       '" aria-label="관심표에서 빼기" title="관심표에서 빼기">✕</button>' +
-      "</div>";
+      "</div>" + meta;
   }
 
   /* ══════════ v12: 🎯 최근 회차 당첨번호 카드 (내 관심표 맨 아래) ══════════
