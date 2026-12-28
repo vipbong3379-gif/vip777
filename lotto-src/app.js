@@ -43,6 +43,8 @@
     favorites: C.loadFavorites(),
     /* v25 🎯 패턴 균형 가드 — 기본 ON (localStorage lotto_pattern_guard_v1) */
     patternGuard: C.loadPatternGuard(),
+    /* v26 🔀 위원 분산 가드 — 기본 ON (localStorage lotto_diversity_guard_v1) */
+    diversityGuard: C.loadDiversityGuard(),
     modeResults: C.loadModeResults(),
     modeHistory: C.loadModeHistory(),
     modeAI: C.loadModeAI(),
@@ -424,6 +426,31 @@
   }
 
   function togglePatternGuard() { return setPatternGuard(!S.patternGuard); }
+
+  /* ══════════ v26 🔀 위원 분산 가드 토글 (기본 ON) — AI 위원회 3인 쌍별 겹침 ≤ 2 ══════════ */
+  function paintDiversityGuard() {
+    var b = $("#btnDiversity");
+    if (!b) return;
+    var on = !!S.diversityGuard;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.textContent = on ? "🔀 위원 분산 ON" : "🔀 위원 분산 OFF";
+    b.title = C.RECENT33_DIVERSITY.note;
+  }
+
+  function setDiversityGuard(on, opts) {
+    opts = opts || {};
+    S.diversityGuard = C.saveDiversityGuard(!!on);
+    paintDiversityGuard();
+    if (opts.silent !== true) {
+      toast(S.diversityGuard
+        ? "🔀 위원 분산 ON — AI 위원회 3명 쌍별 겹침 최대 2개(고정수 3개 이상은 고정수+2로 완화)"
+        : "🔀 위원 분산 OFF — 위원들이 겹쳐도 그대로 둡니다");
+    }
+    return S.diversityGuard;
+  }
+
+  function toggleDiversityGuard() { return setDiversityGuard(!S.diversityGuard); }
 
   /* 패턴 요약 배지 HTML — 출처(메뉴·룰) + 합계·홀짝·저고·연번 */
   function patternBadgeHtml(nums, opts) {
@@ -2832,7 +2859,8 @@
       '<div class="r33-m-head"><span class="r33-m-no">AI ' + m.index + '</span>' +
       '<span class="r33-m-name">' + (m.emoji || "🤖") + " " + escapeHtml(m.name || ("위원 " + m.index)) + '</span>' +
       '<span class="' + badgeCls + '">' + escapeHtml(st.badge || (m.demo ? "🧪 내장 엔진" : "AI")) + '</span></div>' +
-      '<div class="r33-m-tag">' + escapeHtml(m.tag || "") + '</div>' +
+      '<div class="r33-m-tag">' + escapeHtml(m.tag || "") +
+      (m.perspectiveSource === "slot" && m.slotNo ? ' <span class="r33-m-src">⚙️ AI 설정 ' + m.slotNo + '번 슬롯 성향</span>' : "") + '</div>' +
       '<div class="r33-m-balls">' + balls + '</div>' +
       '<div class="r33-m-pat">' + patternBadgeHtml(m.numbers, { badge: m.patternBadge, guard: m.patternGuard }) + "</div>" +
       (m.reason ? '<div class="r33-m-reason">“' + escapeHtml(m.reason) + '”' + (m.note && !(m.demo && m.note === "체험 모드 · 내장 엔진") ? ' <span>' + escapeHtml(m.note) + "</span>" : "") + '</div>' : "") +
@@ -2840,7 +2868,7 @@
       "</div>";
   }
 
-  function recent33CommonHtml(common) {
+  function recent33CommonHtml(common, diversity) {
     var dupes = (common && common.dupes) || [];
     var c3 = 0;
     dupes.forEach(function (d) { if (d.count >= 3) c3++; });
@@ -2853,6 +2881,20 @@
       }).join("") + "</div>";
     } else {
       html += '<div class="r33-cnone">이번에는 2명 이상 겹친 번호가 없습니다 — 3명이 서로 다른 번호를 골랐습니다.</div>';
+    }
+    /* v26 — 분산 적용 안내 (쌍별 최대 겹침 ≤ 2 · 고정수로 완화 시 안내) */
+    if (diversity && diversity.applied) {
+      var fN = (S.recent33 && S.recent33.fixed ? S.recent33.fixed.length : 0);
+      var relaxed = !!diversity.relaxed;
+      var line;
+      if (relaxed && fN > C.RECENT33_DIVERSITY.maxOverlap) {
+        line = "⚠️ 고정수 " + fN + "개로 겹침 완화 — 쌍별 최대 겹침 " + diversity.maxOverlap + "개 (허용 " + diversity.cap + "개)";
+      } else if (relaxed) {
+        line = "⚠️ 분산 완화 — 쌍별 최대 겹침 " + diversity.maxOverlap + "개 (허용 " + diversity.cap + "개)";
+      } else {
+        line = "🔀 위원 분산 ON — 쌍별 최대 겹침 " + diversity.maxOverlap + "개 (≤" + C.RECENT33_DIVERSITY.maxOverlap + ") · 3명이 서로 다른 번호로 분산";
+      }
+      html += '<div class="r33-divnote' + (relaxed ? " relaxed" : "") + '">' + escapeHtml(line) + '</div>';
     }
     html += "</div>";
     return html;
@@ -2879,8 +2921,8 @@
       var sum0 = C.recentDrawsSummary(stats0, C.RECENT33_WINDOW);
       box.innerHTML = '<div class="r33-empty"><span class="r33-empty-ico">🌌</span>' +
         '<b>아직 뽑지 않았어요</b>' +
-        '<span>위 <b>「🌌 최근 33회차 · AI 3인 1조합 뽑기」</b>를 누르면 최근 ' + sum0.count + '회차(' + escapeHtml(sum0.span) + '회) 실제 당첨번호 조합 ' + sum0.count + '세트에서<br>' +
-        'AI 3인이 「480우주 수렴 × 최근 33회차 확률 상위」를 저마다 다른 비율로 결합해 각각 딱 1조합씩 뽑습니다.</span></div>' +
+        '<span>위 <b>「🎲 AI 3인 번호 뽑기 (최근 33회차)」</b>를 누르면 최근 ' + sum0.count + '회차(' + escapeHtml(sum0.span) + '회) 실제 당첨번호 조합 ' + sum0.count + '세트에서<br>' +
+        'AI 3인이 각각 딱 1조합(6개)씩 뽑습니다. ⚙️ AI 설정 슬롯의 성향을 그대로 반영하고, 겹침은 최대 2개로 분산합니다.</span></div>' +
         recent33KeyHintHtml();
       bindRecent33Keys();
       return;
@@ -2904,8 +2946,8 @@
       '</div>';
     /* ② AI 3명 — 각각 딱 1조합 */
     html += '<div class="r33-members">' + res.members.map(function (m) { return recent33MemberCardHtml(m, res); }).join("") + '</div>';
-    /* ③ 공통 번호 */
-    html += recent33CommonHtml(res.common);
+    /* ③ 공통 번호 + 🔀 분산 안내 */
+    html += recent33CommonHtml(res.common, res.diversity);
     /* v24 — 키가 없으면 AI 키 설정 안내 (위원회 슬롯에 키를 넣으면 AI 3명이 직접 뽑습니다) */
     html += recent33KeyHintHtml();
     var withPrompt = res.members.filter(function (m) { return !!m.prompt; });
@@ -2957,7 +2999,7 @@
     return C.runRecent33AI({
       stats: C.defaultStats(), fixed: sel.fixed, excluded: sel.excluded,
       committee: S.committee, seed: Date.now() + "|" + Math.random(),
-      patternGuard: S.patternGuard
+      patternGuard: S.patternGuard, diversityGuard: S.diversityGuard
     }).then(done, function (err) {
       return done({ ok: false, message: (err && err.message) || "최근 33회차 번호를 뽑지 못했습니다" });
     });
@@ -5621,6 +5663,7 @@
       });
     }
     if ($("#btnPatternGuard")) $("#btnPatternGuard").addEventListener("click", togglePatternGuard);
+    if ($("#btnDiversity")) $("#btnDiversity").addEventListener("click", toggleDiversityGuard);
     $$("[data-hz]").forEach(function (b) {
       b.addEventListener("click", function () {
         S.hz = hzKey(b);
@@ -5689,6 +5732,7 @@
     if (v === "22") S.mode = "pair";
     if (v === "23" || v === "24") S.mode = "committee";
     if (v === "25") S.mode = "total";
+    if (v === "26") S.mode = "committee";
     if (v === "backtest") S.mode = "backtest";
     buildModeTabs();
     buildPad();
@@ -5697,6 +5741,7 @@
     refreshTopBadges();
     paintSoundButton();
     paintPatternGuard();
+    paintDiversityGuard();
     renderFreqBoard();
     renderSolfeggio();
     switchMode(S.mode);
@@ -5743,6 +5788,10 @@
     togglePatternGuard: togglePatternGuard,
     setPatternGuard: setPatternGuard,
     paintPatternGuard: paintPatternGuard,
+    /* v26 🔀 위원 분산 가드 */
+    toggleDiversityGuard: toggleDiversityGuard,
+    setDiversityGuard: setDiversityGuard,
+    paintDiversityGuard: paintDiversityGuard,
     patternBadgeHtml: patternBadgeHtml,
     onFavDelegatedClick: onFavDelegatedClick,
     setSelection: function (fixed, excluded) { S.fixed = fixed || []; S.excluded = excluded || []; renderPad(); },

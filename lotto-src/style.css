@@ -1697,6 +1697,17 @@ b { font-weight: 800; }
 .mini-btn.pg { background: rgba(110, 231, 168, 0.12); border-color: rgba(110, 231, 168, 0.42); color: #b9f7d4; }
 .mini-btn.pg:not(.on) { background: rgba(255, 255, 255, 0.04); border-color: rgba(160, 180, 170, 0.25); color: #8fa99b; }
 
+/* ══════════ v26 🔀 위원 분산 가드 · 슬롯 성향 뷰 · 분산 안내 ══════════ */
+.mini-btn.dv { background: rgba(140, 170, 255, 0.14); border-color: rgba(140, 170, 255, 0.46); color: #cfdcff; }
+.mini-btn.dv:not(.on) { background: rgba(255, 255, 255, 0.04); border-color: rgba(160, 180, 170, 0.25); color: #8fa9b0; }
+.r33-divnote {
+  margin-top: 6px; padding-top: 5px; border-top: 1px dashed rgba(255, 214, 107, 0.25);
+  font-size: 8.5px; font-weight: 700; color: #b9d0ff; line-height: 1.45;
+}
+.r33-divnote.relaxed { color: #ffd2a3; }
+.r33-divnote b { color: #eaf4ff; }
+.r33-m-src { font-size: 8px; font-weight: 700; color: #9fb8d2; margin-left: 4px; }
+
 .pat-badge {
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px;
   font-size: 9.5px; font-weight: 700; color: #cfe9da; line-height: 1.4;

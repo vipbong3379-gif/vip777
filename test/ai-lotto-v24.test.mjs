@@ -208,7 +208,7 @@ test('v24 pair 복원: ⚛️ 1:1 공명 탭은 v22 그대로 — 3개 룰 칩 �
 test('v24 committee 화면: 탭을 열면 #recent33Card(🌌 최근 33회차 · AI 3인 1조합)가 뜨고 무대·결과·하단 바·구 위원회 표는 숨는다', () => {
   assert.ok(body.includes('id="recent33Card"'));
   assert.ok(body.includes('🏛️ AI 위원회 · 🌌 최근 33회차 · AI 3인 1조합'));
-  assert.ok(body.includes('id="btnRecent33"') && body.includes('🌌 최근 33회차 · AI 3인 1조합 뽑기'));
+  assert.ok(body.includes('id="btnRecent33"') && body.includes('🎲 AI 3인 번호 뽑기 (최근 33회차)'));
   assert.ok(body.includes('id="recent33Result"') && body.includes('id="recent33Meta"') && body.includes('id="recent33Sub"'));
   const { app, nodes } = openApp(makeStorage(), '?v=24');
   assert.equal(app.state.mode, 'committee');
@@ -331,7 +331,7 @@ test('v24 딥링크: 기본은 🌌 다중통계, ?v=22 → ⚛️ 1:1 공명, ?
 
 test('v24 배포: sw.js 캐시 v40 · v40 이력 · 단일 HTML 동기화 · 메타 설명에 🏛️ AI 위원회', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v42';/);
   assert.match(sw, /v40: '🍀 AI 로또 발급기' v24/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/, '이전 이력도 남는다');
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/);

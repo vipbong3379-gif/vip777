@@ -582,7 +582,7 @@ test('v25 화면: 최근 33회차(AI 위원회) 카드에도 패턴 배지가 �
 
 test('v25 배포: sw.js 캐시 v41 · v41 이력 · 단일 HTML 동기화 · ?v=25 딥링크 · 안내 문구', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v42';/);
   assert.match(sw, /v41: '🍀 AI 로또 발급기' v25/);
   assert.match(sw, /v40: '🍀 AI 로또 발급기' v24/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/);

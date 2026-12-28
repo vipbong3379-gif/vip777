@@ -520,7 +520,7 @@ test('v22 화면: 📊 공명 백테스트 탭 — 실행·구간 전환·성적
 
 test('v22 배포: sw.js 캐시 v40 · v38 이력 · 단일 HTML 동기화 · ?v=22 딥링크', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v42';/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/);
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/);
   assert.match(sw, /v37: '🍀 AI 로또 발급기' v21/, '이전 이력도 남는다');

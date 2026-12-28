@@ -19,6 +19,8 @@
     <span class="pill ai" id="aiBadge">체험 모드</span>
     <!-- v25 🎯 패턴 균형 가드 토글 (기본 ON) — 합계 100~175 · 저고 2:4~4:2 · 홀짝 2:4~4:2 -->
     <button id="btnPatternGuard" class="mini-btn pg on" type="button" aria-pressed="true" title="합계 100~175 · 저(1~22):고(23~45) 2:4~4:2 · 홀:짝 2:4~4:2 — 끄면 예전처럼 아무 조합이나 뽑습니다">🎯 패턴 균형 ON</button>
+    <!-- v26 🔀 위원 분산 가드 토글 (기본 ON) — AI 위원회 3인 쌍별 겹침 최대 2개 · 고정수 3개 이상은 고정수+2로 완화 -->
+    <button id="btnDiversity" class="mini-btn dv on" type="button" aria-pressed="true" title="AI 위원회 3명이 서로 겹치지 않게 나눠 뽑습니다 — 쌍별 겹침 최대 2개 · 고정수 3개 이상은 고정수+2로 완화">🔀 위원 분산 ON</button>
   </div>
 
   <nav class="modes" id="modeTabs" aria-label="추첨 모드"></nav>
@@ -116,13 +118,13 @@
       <div class="r33-head">
         <div class="r33-title-wrap">
           <h2 class="r33-title">🏛️ AI 위원회 · 🌌 최근 33회차 · AI 3인 1조합</h2>
-          <p class="r33-sub" id="recent33Sub">최근 33회차 실제 당첨번호 조합을 입력으로 AI 3인이 「다중우주 480우주 수렴 × 최근 33회차 확률 상위」를 저마다 다른 비율로 결합해 각각 딱 1조합(6개)씩 뽑습니다.</p>
+          <p class="r33-sub" id="recent33Sub">최근 33회차 실제 당첨번호 조합을 입력으로 AI 3인이 각각 딱 1조합(6개)씩 뽑습니다. ⚙️ AI 설정 슬롯의 성향(정통 통계·이변 역발상·직감 흐름·균형 황금비·다중우주)을 그대로 반영하고, 위원 간 겹침은 최대 2개로 분산합니다.</p>
         </div>
         <span class="r33-meta" id="recent33Meta">아직 실행 전</span>
       </div>
       <div class="r33-run-row" id="recent33RunRow">
-        <button type="button" id="btnRecent33" class="r33-run">🌌 최근 33회차 · AI 3인 1조합 뽑기</button>
-        <span class="r33-hint" id="recent33Hint">최근 33회차 실제 당첨번호 33세트 → 480우주 수렴 × 확률 상위 결합 → AI 3명이 각 1조합</span>
+        <button type="button" id="btnRecent33" class="r33-run">🎲 AI 3인 번호 뽑기 (최근 33회차)</button>
+        <span class="r33-hint" id="recent33Hint">최근 33회차 실제 당첨번호 33세트 → 480우주 수렴 × 확률 상위 결합 → AI 3명이 각 1조합 · 슬롯 성향 반영 · 쌍별 겹침 최대 2개</span>
       </div>
       <div class="r33-result" id="recent33Result"></div>
     </section>

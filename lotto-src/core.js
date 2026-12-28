@@ -2273,6 +2273,89 @@ function recent33PerspectiveInfo(id) {
   return RECENT33_PERSPECTIVES[0];
 }
 
+/* ═══════════════ v26 — ⚙️ AI 설정 슬롯 성향 반영 · 🔀 위원 분산(겹침 ≤ 2) ═══════════════
+   규봉님: ① "AI 위원회 탭에서 AI 설정 슬롯의 성향 그대로 반영"
+   → 슬롯의 성향(slot.perspective: 📊 정통 통계파 · 🌪️ 이변·역발상파 · ⚡ 직감·흐름파 ·
+     ⚖️ 균형·황금비파 · 🌌 다중우주파)을 카드 제목·이모지·태그·프롬프트 관점·내장 엔진 가중치에
+     그대로 반영한다. 키가 없는 빈 슬롯(체험·내장 대체)만 아래 기본 3관점(RECENT33_PERSPECTIVES)으로 채운다.
+   ② "위원 3명 간 겹치는 번호 최대 2개 이하 분산"
+   → 기본 ON 분산 토글(lotto_diversity_guard_v1) · 프롬프트 다양성 가이드 · 내장 엔진 페널티 ·
+     recent33Finalize 후처리(고정수 유지, 쌍별 겹침이 2개를 넘으면 점수/확률 순 비중복 후보로 교체).
+     고정수가 3개 이상이면 겹침이 불가피하므로 「고정수 + 2」까지 완화하고 카드에 안내한다. */
+var RECENT33_SLOT_VIEWS = {
+  stat: { mv: 0.3, prob: 0.7, engine: "stat",
+    recent33: "최근 33회차 출현빈도·최근 흐름·미출현 간격(정통 통계)을 중심에 두고 480우주 수렴으로 보정한다." },
+  contrarian: { mv: 0.3, prob: 0.7, engine: "contrarian",
+    recent33: "최근 33회차에서 드물게 나온 차가운 번호(긴 미출현 간격·낮은 빈도)와 480우주가 덜 지목한 번호에 승부를 건다." },
+  flow: { mv: 0.3, prob: 0.7, engine: "flow",
+    recent33: "최근 연속 출현(스트릭)·이월(최신 회차 당첨번호)·최근 10회 기세와 33회차 동반출현 흐름을 따라간다." },
+  balance: { mv: 0.5, prob: 0.5, engine: "balance",
+    recent33: "480우주 수렴과 33회차 확률을 반반 결합하고 합계·홀짝·저고·구간을 황금비로 고르게 배분한다." },
+  multiverse: { mv: 0.7, prob: 0.3, engine: "multiverse",
+    recent33: "480우주 수렴 분포를 중심에 두고 최근 33회차 확률 상위로 보정한다." }
+};
+var RECENT33_LEGACY_ENGINE = { mv70: "multiverse", mix50: "balance", prob70: "stat" };
+var RECENT33_DIVERSITY = {
+  maxOverlap: 2, defaultOn: true, key: "lotto_diversity_guard_v1",
+  note: "위원 3명의 번호가 서로 겹치지 않게 나눠 뽑습니다 — 쌍별 겹침 최대 2개 · 고정수가 3개 이상이면 고정수+2로 완화"
+};
+
+/* 관점 id → 화면·프롬프트·엔진이 함께 쓰는 뷰. 슬롯 성향(5종)이 있으면 그대로, 없으면 기본 3관점. */
+function recent33ViewOf(perspectiveId) {
+  var id = String(perspectiveId || "");
+  var sv = RECENT33_SLOT_VIEWS[id];
+  var ps = PERSPECTIVE_BY_ID[id];
+  if (sv && ps) {
+    return {
+      id: id, source: "slot", emoji: ps.emoji, name: ps.name, tag: ps.tag, brief: ps.brief,
+      recent33: sv.recent33, mv: sv.mv, prob: sv.prob, engine: sv.engine
+    };
+  }
+  for (var i = 0; i < RECENT33_PERSPECTIVES.length; i++) {
+    var lp = RECENT33_PERSPECTIVES[i];
+    if (lp.id === id) {
+      return {
+        id: lp.id, source: "default", emoji: lp.emoji, name: lp.name, tag: lp.tag, brief: lp.brief,
+        recent33: lp.brief, mv: lp.mv, prob: lp.prob, engine: RECENT33_LEGACY_ENGINE[lp.id] || "stat"
+      };
+    }
+  }
+  var p0 = RECENT33_PERSPECTIVES[0];
+  return {
+    id: p0.id, source: "default", emoji: p0.emoji, name: p0.name, tag: p0.tag, brief: p0.brief,
+    recent33: p0.brief, mv: p0.mv, prob: p0.prob, engine: RECENT33_LEGACY_ENGINE[p0.id] || "multiverse"
+  };
+}
+
+function loadDiversityGuard() {
+  var v = storeGet(RECENT33_DIVERSITY.key, null);
+  if (v === false) return false;
+  if (v && typeof v === "object" && v.on === false) return false;
+  return RECENT33_DIVERSITY.defaultOn; /* 기본 ON */
+}
+
+function saveDiversityGuard(on) {
+  var v = !!on;
+  storeSet(RECENT33_DIVERSITY.key, { on: v });
+  return v;
+}
+
+/* 쌍별 겹침 통계 — 위원 i < j 짝마다 몇 개가 겹치는지와 최대 겹침 */
+function recent33OverlapStats(members) {
+  var list = members || [], pairs = [], max = 0, i, j, k;
+  for (i = 0; i < list.length; i++) {
+    var a = cleanResultNumbers((list[i] && list[i].numbers) || []);
+    for (j = i + 1; j < list.length; j++) {
+      var b = cleanResultNumbers((list[j] && list[j].numbers) || []);
+      var shared = [];
+      for (k = 0; k < a.length; k++) if (b.indexOf(a[k]) >= 0) shared.push(a[k]);
+      pairs.push({ a: Number(list[i].index) || (i + 1), b: Number(list[j].index) || (j + 1), overlap: shared.length, numbers: shared });
+      if (shared.length > max) max = shared.length;
+    }
+  }
+  return { maxOverlap: max, pairs: pairs };
+}
+
 /* 최근 N회차(기본 33) 실제 당첨번호 조합 정리 — 회차별 6개, 번호별 출현 빈도·확률,
    이월(연속 출현)·미출현 간격·연속 흐름까지 한 번에 담는다. 최신 회차가 draws[0]. */
 function recentDrawsSummary(stats, n) {
@@ -2392,55 +2475,151 @@ function recent33ScoreParts(summary, sel, rng) {
   return { pool: pool, prob: prob, mv: mv, hits: hits, maxHits: maxHits, universes: RECENT33_UNIVERSES };
 }
 
-function recent33Blend(member, parts) {
+/* v26 — 관점(슬롯 성향 5종·기본 3관점)별 결합 점수. mv/prob 비중은 뷰에서 가져오고,
+   ⚡ 흐름파는 연속·이월·동반출현을, 🌪️ 이변·역발상파는 차가운 번호(낮은 확률·긴 간격·낮은 mv)를
+   강조해 내장 엔진의 가중치가 관점마다 실제로 달라진다. */
+function recent33Blend(member, parts, summary) {
+  var view = recent33ViewOf(member && member.perspective != null ? member.perspective : member);
   var blend = zeros(46);
-  for (var i = 0; i < parts.pool.length; i++) {
-    var n = parts.pool[i];
-    blend[n] = member.mv * parts.mv[n] + member.prob * parts.prob[n];
+  var pool = parts.pool, i, n;
+  var lookup = null, maxGap = 1, maxStreak = 1, comp = zeros(46), maxComp = 1;
+  if (summary && summary.ranking) {
+    lookup = {};
+    for (i = 0; i < summary.ranking.length; i++) {
+      var d = summary.ranking[i];
+      lookup[d.n] = d;
+      if (d.gap > maxGap) maxGap = d.gap;
+      if (d.streak > maxStreak) maxStreak = d.streak;
+    }
   }
+  if (view.engine === "flow" && summary && summary.rounds && summary.latestNumbers && summary.latestNumbers.length) {
+    for (i = 0; i < summary.rounds.length; i++) {
+      var nums = summary.rounds[i].numbers || [];
+      var withLatest = false;
+      for (var j = 0; j < summary.latestNumbers.length; j++) if (nums.indexOf(summary.latestNumbers[j]) >= 0) { withLatest = true; break; }
+      if (!withLatest) continue;
+      for (var q = 0; q < nums.length; q++) comp[nums[q]]++;
+    }
+    for (i = 0; i < pool.length; i++) if (comp[pool[i]] > maxComp) maxComp = comp[pool[i]];
+  }
+  var maxOut = 0;
+  for (i = 0; i < pool.length; i++) {
+    n = pool[i];
+    var base = view.mv * parts.mv[n] + view.prob * parts.prob[n];
+    var dd = lookup ? (lookup[n] || { count: 0, gap: (summary && summary.count) || 0, streak: 0, recent10: 0, carriedLatest: false }) : null;
+    var val;
+    if (view.engine === "contrarian" && dd) {
+      val = 0.5 * (1 - parts.prob[n]) + 0.3 * (dd.gap / maxGap) + 0.2 * (1 - parts.mv[n]);
+    } else if (view.engine === "flow" && dd) {
+      val = 0.4 * base + 0.2 * (dd.streak / maxStreak) + 0.12 * (dd.carriedLatest ? 1 : 0) + 0.18 * (comp[n] / maxComp) + 0.1 * parts.prob[n];
+    } else {
+      val = base;
+    }
+    blend[n] = val;
+    if (val > maxOut) maxOut = val;
+  }
+  if (maxOut > 0) for (i = 0; i < pool.length; i++) blend[pool[i]] = Math.round((blend[pool[i]] / maxOut) * 10000) / 10000;
   return blend;
 }
 
-/* 내장 엔진 한 명의 선택 — 결합 점수가 높은 번호 위주로 6개(고정수 포함·제외수 제외) */
-function recent33LocalPick(member, summary, sel, seedText, parts) {
+/* 관점별 고유 상위 후보 — 프롬프트의 「네 관점 고유 후보」와 분산 교체 후보 순서에 쓴다 */
+function recent33PerspectiveTop(member, summary, parts, k) {
+  var blend = recent33Blend(member, parts, summary);
+  var arr = parts.pool.slice().sort(function (a, b) {
+    return ((blend[b] || 0) - (blend[a] || 0)) || ((parts.prob[b] || 0) - (parts.prob[a] || 0)) || (a - b);
+  });
+  return arr.slice(0, Math.max(1, Math.floor(Number(k) || 8)));
+}
+
+/* ⚖️ 균형·황금비파 내장 엔진 — 합계 138·홀짝 3:3·저고 3:3·구간/끝수 분산이 가장 좋은 조합을 고른다 */
+function recent33BalanceScore(set) {
+  var f = patternFeatures(set);
+  var dec = zeros(6), decMax = 0, ends = zeros(10), endDup = 0, i;
+  for (i = 0; i < f.numbers.length; i++) {
+    var n = f.numbers[i];
+    dec[decadeIndex(n)]++;
+    ends[n % 10]++;
+  }
+  for (i = 0; i < 6; i++) if (dec[i] > decMax) decMax = dec[i];
+  for (i = 0; i < 10; i++) if (ends[i] > 1) endDup += ends[i] - 1;
+  return -0.8 * Math.abs(f.sum - 138) - 8 * Math.abs(f.odd - 3) - 6 * Math.abs(f.low - 3) - 3 * Math.max(0, decMax - 2) - 2 * endDup;
+}
+
+/* 내장 엔진 한 명의 선택 — 슬롯 성향(뷰)에 따른 가중치로 6개(고정수 포함·제외수 제외).
+   prior(앞선 위원들의 번호 배열)가 있으면 이미 뽑힌 번호에 페널티를 줘 겹침을 줄인다. */
+function recent33LocalPick(member, summary, sel, seedText, parts, prior) {
   var rng = makeRng(hashSeed("recent33|" + member.perspective + "|" + (summary.latest || 0) + "|" + (summary.count || 0) + "|" + (seedText == null ? "" : seedText)));
   var p = parts || recent33ScoreParts(summary, sel, makeRng(hashSeed("recent33|" + summary.latest + "|" + summary.count + "|rng")));
-  var blend = recent33Blend(member, p);
+  var view = recent33ViewOf(member && member.perspective);
+  var blend = recent33Blend(member, p, summary);
   var pool = p.pool;
   var fixed = (sel && sel.fixed) || [];
   var excluded = (sel && sel.excluded) || [];
+  var usedBefore = zeros(46);
+  if (prior) {
+    for (var q = 0; q < prior.length; q++) {
+      var pr = prior[q] || [];
+      for (var w = 0; w < pr.length; w++) usedBefore[pr[w]]++;
+    }
+  }
   var maxB = 1, i;
   for (i = 0; i < pool.length; i++) if (blend[pool[i]] > maxB) maxB = blend[pool[i]];
   var weights = zeros(46);
   for (i = 0; i < pool.length; i++) {
     var v = blend[pool[i]] / maxB;
-    weights[pool[i]] = 0.02 + Math.pow(v, 3) * (0.75 + 0.5 * rng());
+    var pen = usedBefore[pool[i]] ? Math.pow(0.18, usedBefore[pool[i]]) : 1;
+    weights[pool[i]] = 0.02 + Math.pow(v, 3) * (0.75 + 0.5 * rng()) * pen;
   }
-  var set = pickWeighted(pool, weights, LOTTO_PICK, rng, fixed);
+  var set;
+  if (view.engine === "balance") {
+    var bestSet = null, bestScore = -1e9;
+    for (var tb = 0; tb < 120; tb++) {
+      var cand = pickWeighted(pool, weights, LOTTO_PICK, rng, fixed);
+      if (cand.length !== LOTTO_PICK) continue;
+      var sc = recent33BalanceScore(cand);
+      if (sc > bestScore) { bestScore = sc; bestSet = cand; }
+    }
+    set = bestSet || pickWeighted(pool, weights, LOTTO_PICK, rng, fixed);
+  } else {
+    set = pickWeighted(pool, weights, LOTTO_PICK, rng, fixed);
+  }
   var guard = 0;
   while (set.length < LOTTO_PICK && guard++ < 500) {
     var c = pool[Math.floor(rng() * pool.length)];
     if (set.indexOf(c) < 0) set.push(c);
   }
-  return { numbers: sanitizeCommitteeNumbers(set, fixed, excluded), blend: blend, parts: p };
+  return { numbers: sanitizeCommitteeNumbers(set, fixed, excluded), blend: blend, parts: p, view: view };
 }
 
 function recent33LocalReason(member, numbers, summary, blend) {
+  var view = recent33ViewOf(member && member.perspective != null ? member.perspective : member);
   var lookup = {};
   for (var i = 0; i < summary.ranking.length; i++) lookup[summary.ranking[i].n] = summary.ranking[i];
   var top = numbers.slice().sort(function (a, b) { return ((blend && blend[b]) || 0) - ((blend && blend[a]) || 0) || a - b; })[0];
-  var d = lookup[top] || { count: 0, probPct: 0 };
-  if (member.perspective === "mv70") return "480우주 수렴 중심·33회차 확률 보정 — " + pad2(top) + "번 축";
-  if (member.perspective === "mix50") return "480우주 수렴과 33회차 확률을 반반 결합 — " + pad2(top) + "번 축";
+  var d = lookup[top] || { count: 0, probPct: 0, gap: 0, streak: 0 };
+  if (view.engine === "contrarian") {
+    return "33회차 차가운 번호·낮은 확률 역발상 — " + pad2(top) + "번(" + (d.gap ? d.gap + "회째 미출현" : "최신 출현") + ")";
+  }
+  if (view.engine === "flow") {
+    return "최근 기세·연속·이월·동반출현 — " + pad2(top) + "번(" + (d.streak > 1 ? d.streak + "연속" : d.count + "회") + ")";
+  }
+  if (view.engine === "balance") {
+    var f = patternFeatures(numbers);
+    return "480우주·33회차 반반 결합 — 합 " + f.sum + "·홀짝 " + f.odd + ":" + f.even + "·저고 " + f.low + ":" + f.high + " 황금비 — " + pad2(top) + "번 축";
+  }
+  if (view.engine === "multiverse") return "480우주 수렴 중심·33회차 확률 보정 — " + pad2(top) + "번 축";
   return "33회차 확률 상위 " + pad2(top) + "번(" + d.count + "회) 중심, 480우주 보정";
 }
 
-/* 최근 33회차 AI 프롬프트 — 1:1 공명이 아닌 실제 당첨번호 33세트가 핵심 입력이다 */
+/* 최근 33회차 AI 프롬프트 — 1:1 공명이 아닌 실제 당첨번호 33세트가 핵심 입력이고,
+   v26: AI 설정 슬롯의 성향(slot.perspective)과 분산 가이드를 그대로 싣는다. */
 function recent33MemberPrompt(member, ctx) {
   var sum = ctx.summary;
+  var view = recent33ViewOf(member && member.perspective != null ? member.perspective : member);
   var lines = [];
-  lines.push("너는 로또 6/45 '최근 33회차 AI' " + member.index + "번 위원 — " + member.emoji + " " + member.name + "다.");
-  lines.push("관점: " + member.brief + " 결합 비중은 다중우주(480우주 수렴) " + Math.round(member.mv * 100) + "% + 최근 33회차 확률 상위 " + Math.round(member.prob * 100) + "% 다.");
+  lines.push("너는 로또 6/45 '최근 33회차 AI' " + member.index + "번 위원 — " + view.emoji + " " + view.name + "다.");
+  lines.push("관점: " + view.brief + (view.source === "slot" ? " [" + view.emoji + " " + view.name + " · " + view.tag + "] 최근 33회차 적용: " + view.recent33 : "") +
+    " 결합 비중은 다중우주(480우주 수렴) " + Math.round(view.mv * 100) + "% + 최근 33회차 확률 상위 " + Math.round(view.prob * 100) + "% 다.");
   lines.push("");
   lines.push("핵심 입력 — 최근 " + sum.count + "회차(" + sum.earliest + "~" + sum.latest + "회) 실제 당첨번호 조합 " + sum.count + "세트 (최신 회차부터):");
   for (var i = 0; i < sum.draws.length; i++) {
@@ -2466,7 +2645,14 @@ function recent33MemberPrompt(member, ctx) {
   }
   lines.push("");
   lines.push("지시: 최근 33회차 실제 당첨번호 조합 33세트가 입력이다. 회차별 6개 조합에서 나온 출현 빈도·기대확률·연속 흐름(확률 상위)과 480개 평행우주가 수렴한 분포(다중우주)를 위 결합 비중으로 합산해, 다음 회차에 나올 번호 6개를 딱 1조합만 고른다. 다른 위원과 상관없이 네 결합 비중만 믿는다.");
-  if (ctx.fixed && ctx.fixed.length) lines.push("반드시 포함할 고정수: " + ctx.fixed.join(", ") + " (6개 안에 꼭 넣는다)");
+  if (view.source === "slot") lines.push("성향 지시: " + view.emoji + " " + view.name + "(" + view.tag + ") — " + view.recent33 + " 이 성향을 번호 선택과 reason 에 분명히 드러낸다.");
+  if (ctx.diversity !== false) {
+    lines.push("");
+    lines.push("다양성 가이드(위원 분산 ON): 1·2·3번 위원은 서로 다른 위원이다. 다른 위원의 6개와 3개 이상 겹치지 않도록 쌍별 겹침을 최대 " + RECENT33_DIVERSITY.maxOverlap + "개로 제한한다. 480우주·확률 상위 공통 후보에 몰리지 말고, 겹칠 것 같으면 네 관점(" + view.emoji + " " + view.name + ") 고유 후보로 바꿔 최소 4개는 다른 위원과 다르게 골라라.");
+    var uniqTop = recent33PerspectiveTop(member, sum, ctx.parts, 8);
+    if (uniqTop.length) lines.push("네 관점(" + view.emoji + " " + view.name + ") 고유 후보(다양성 참고): " + uniqTop.map(pad2).join("·"));
+  }
+  if (ctx.fixed && ctx.fixed.length) lines.push("반드시 포함할 고정수: " + ctx.fixed.join(", ") + " (6개 안에 꼭 넣는다. 고정수는 다른 위원과 겹쳐도 어쩔 수 없다)");
   if (ctx.excluded && ctx.excluded.length) lines.push("절대 넣지 말 제외수: " + ctx.excluded.join(", "));
   lines.push("규칙: 번호는 1~45 정수 6개, 서로 다르게, 오름차순. 실제 당첨을 보장하지 않는다는 태도를 지킨다.");
   lines.push("출력: 다른 말 없이 JSON 한 줄만. 예: {\"numbers\":[3,7,16,22,32,41],\"reason\":\"480우주 수렴과 33회차 확률을 결합한 6개\"}");
@@ -2475,22 +2661,30 @@ function recent33MemberPrompt(member, ctx) {
 }
 
 /* 최근 33회차 AI 위원 3명 구성 — 위원회 슬롯에 키가 있으면 앞의 3명이 실제 AI,
-   나머지는 내장 엔진이 같은 관점으로 채운다(항상 3조합). */
+   나머지는 내장 엔진이 같은 관점으로 채운다(항상 3조합).
+   v26 — 슬롯의 실제 성향(slot.perspective 5종)을 이모지·이름·태그·결합 비중·내장 엔진까지 그대로 싣고,
+   키가 없는 빈 슬롯(체험·내장 대체)만 기본 3관점(RECENT33_PERSPECTIVES)으로 채운다. */
 function recent33Members(comm) {
   var c = comm || defaultCommittee();
+  var slots = c.slots || [];
   var keyed = [];
-  for (var i = 0; i < (c.slots || []).length; i++) {
-    var sl = c.slots[i];
-    if (sl && cleanKeyText(sl.key)) keyed.push(sl);
+  for (var i = 0; i < slots.length; i++) {
+    var sl = slots[i];
+    if (sl && cleanKeyText(sl.key)) keyed.push({ slot: sl, no: i + 1 });
   }
   var out = [];
   for (var k = 0; k < RECENT33_PERSPECTIVES.length; k++) {
-    var p = RECENT33_PERSPECTIVES[k];
-    var slot = keyed[k];
+    var hit = keyed[k] || null;
+    var slot = hit ? hit.slot : null;
     var prov = slot && PROVIDERS[slot.provider] ? slot.provider : PROVIDER_ORDER[k % PROVIDER_ORDER.length];
+    var view;
+    if (slot && slot.perspective && PERSPECTIVE_BY_ID[slot.perspective]) view = recent33ViewOf(slot.perspective);
+    else view = recent33ViewOf(RECENT33_PERSPECTIVES[k].id);
     out.push({
-      index: k + 1, perspective: p.id, emoji: p.emoji, name: p.name, tag: p.tag, brief: p.brief,
-      mv: p.mv, prob: p.prob,
+      index: k + 1, perspective: view.id, perspectiveSource: view.source, perspectiveName: view.name,
+      emoji: view.emoji, name: view.name, tag: view.tag, brief: view.brief, recent33: view.recent33,
+      mv: view.mv, prob: view.prob, engine: view.engine,
+      slotNo: hit ? hit.no : 0,
       provider: prov, providerLabel: PROVIDERS[prov].label, providerColor: PROVIDERS[prov].color,
       model: slot ? modelFor(prov, slot.model) : PROVIDERS[prov].model,
       key: slot ? cleanKeyText(slot.key) : "",
@@ -2521,15 +2715,25 @@ function recent33PublicSummary(summary) {
   };
 }
 
-function recent33Assemble(members, summary, sel, seed) {
+function recent33Assemble(members, summary, sel, seed, divOpts) {
   var list = (members || []).slice().sort(function (a, b) { return a.index - b.index; });
   var common = committeeCommon(list);
   var commonNumbers = (common.dupes || []).map(function (d) { return d.n; });
+  var ov = recent33OverlapStats(list);
+  var applied = !!(divOpts && divOpts.applied);
+  var fixedN = (sel && sel.fixed ? sel.fixed.length : 0);
+  var cap = fixedN > RECENT33_DIVERSITY.maxOverlap ? fixedN + RECENT33_DIVERSITY.maxOverlap : RECENT33_DIVERSITY.maxOverlap;
+  var diversity = {
+    applied: applied, maxOverlap: ov.maxOverlap, pairs: ov.pairs, cap: cap,
+    relaxed: applied && (fixedN > RECENT33_DIVERSITY.maxOverlap || ov.maxOverlap > RECENT33_DIVERSITY.maxOverlap),
+    ok: !applied || ov.maxOverlap <= cap
+  };
   return {
     ok: true, mode: "recent33", at: Date.now(),
     window: summary.window, count: summary.count, earliest: summary.earliest, latest: summary.latest, span: summary.span,
     summary: recent33PublicSummary(summary),
     members: list, common: common, commonNumbers: commonNumbers,
+    diversity: diversity,
     numbers: list[0] ? list[0].numbers.slice() : [],
     demo: list.every(function (m) { return m.demo; }),
     fixed: sel.fixed.slice(), excluded: sel.excluded.slice(), seed: seed,
@@ -2538,20 +2742,46 @@ function recent33Assemble(members, summary, sel, seed) {
 }
 
 /* v25 — AI 3인 결과에 패턴 배지·중복 차단을 입힌다. AI가 준 조합은 그대로 두고(배지만),
-   내장 엔진 조합이 겹치거나 균형 밖이면 씨앗을 바꿔 다시 뽑아 본다. */
-function recent33Finalize(results, summary, sel, seed, parts, guardOn) {
+   내장 엔진 조합이 겹치거나 균형 밖이면 씨앗을 바꿔 다시 뽑아 본다.
+   v26 — 🔀 위원 분산: 쌍별 겹침이 2개를 넘으면(고정수가 3개 이상이면 고정수+2로 완화) 고정수는 유지하고
+   겹치는 비고정수를 그 위원 관점 점수·확률 순의 비중복 후보로 교체한다. AI 조합도 포함한다. */
+function recent33Finalize(results, summary, sel, seed, parts, guardOn, diversityOn) {
+  diversityOn = diversityOn == null ? RECENT33_DIVERSITY.defaultOn : !!diversityOn;
   var used = {};
   var out = (results || []).slice().sort(function (a, b) { return a.index - b.index; });
-  for (var i = 0; i < out.length; i++) {
+  var fixed = (sel && sel.fixed) || [];
+  var fixedN = fixed.length;
+  var strictCap = fixedN > RECENT33_DIVERSITY.maxOverlap ? fixedN : RECENT33_DIVERSITY.maxOverlap;
+  var i, j, t;
+  function overlapCount(a, b) {
+    var c = 0, q;
+    for (q = 0; q < (a || []).length; q++) if ((b || []).indexOf(a[q]) >= 0) c++;
+    return c;
+  }
+  function maxOverlapPrior(idx) {
+    var mx = 0;
+    for (var q = 0; q < idx; q++) {
+      var o = overlapCount(out[q].numbers || [], out[idx].numbers || []);
+      if (o > mx) mx = o;
+    }
+    return mx;
+  }
+  /* ① v25 — 같은 6개 조합 금지 · 패턴 균형 가드: 내장 엔진(비-AI) 조합만 재추첨 */
+  for (i = 0; i < out.length; i++) {
     var m = out[i];
     var key = (m.numbers || []).slice().sort(function (a, b) { return a - b; }).join(",");
     var chk = patternGuardCheck(m.numbers);
-    if ((used[key] || (guardOn && !chk.ok)) && !m.ai) {
-      for (var t = 1; t <= 12; t++) {
-        var pick = recent33LocalPick({ perspective: m.perspective }, summary, sel, String(seed) + "|r33fix" + i + "|" + t, parts);
+    var overDiv = diversityOn && i > 0 && maxOverlapPrior(i) > strictCap;
+    if ((used[key] || (guardOn && !chk.ok) || overDiv) && !m.ai) {
+      var priorNums = [];
+      for (j = 0; j < i; j++) priorNums.push(out[j].numbers || []);
+      for (t = 1; t <= 24; t++) {
+        var pick = recent33LocalPick({ perspective: m.perspective }, summary, sel, String(seed) + "|r33fix" + i + "|" + t, parts, diversityOn ? priorNums : null);
         var k2 = pick.numbers.slice().sort(function (a, b) { return a - b; }).join(",");
         var c2 = patternGuardCheck(pick.numbers);
-        if (!used[k2] && (!guardOn || c2.ok)) {
+        var ov2 = 0;
+        for (j = 0; j < i; j++) { var o2 = overlapCount(pick.numbers, out[j].numbers || []); if (o2 > ov2) ov2 = o2; }
+        if (!used[k2] && (!guardOn || c2.ok) && (!diversityOn || i === 0 || ov2 <= strictCap)) {
           m.numbers = pick.numbers;
           m.reason = recent33LocalReason({ perspective: m.perspective }, pick.numbers, summary, pick.blend);
           m.note = (m.note ? m.note + " · " : "") + "중복·균형 재추첨";
@@ -2567,10 +2797,79 @@ function recent33Finalize(results, summary, sel, seed, parts, guardOn) {
     if (!used[key]) used[key] = 1;
     out[i] = m;
   }
+  /* ② v26 — 🔀 위원 분산 후처리: 고정수는 유지, 쌍별 겹침 ≤ 2 (고정수 3개 이상은 고정수+2로 완화) */
+  if (diversityOn && out.length > 1) {
+    for (i = 1; i < out.length; i++) {
+      var mem = out[i];
+      var replaced = [];
+      var blocked = false;
+      var beforeOv = maxOverlapPrior(i);
+      for (j = 0; j < i; j++) {
+        var other = out[j];
+        var tries = 0;
+        while (overlapCount(mem.numbers || [], other.numbers || []) > strictCap) {
+          if (tries++ > 24) break;
+          var cur = (mem.numbers || []).slice().sort(function (a, b) { return a - b; });
+          var shared = cur.filter(function (n) { return (other.numbers || []).indexOf(n) >= 0 && fixed.indexOf(n) < 0; });
+          if (!shared.length) break;
+          var curBlend = recent33Blend(mem, parts, summary);
+          var curProb = parts.prob || {};
+          shared.sort(function (a, b) { return ((curBlend[a] || 0) - (curBlend[b] || 0)) || ((curProb[a] || 0) - (curProb[b] || 0)) || (a - b); });
+          var cands = parts.pool.slice().sort(function (a, b) {
+            return ((curBlend[b] || 0) - (curBlend[a] || 0)) || ((curProb[b] || 0) - (curProb[a] || 0)) || (a - b);
+          });
+          var done = false;
+          for (var si = 0; si < shared.length && !done; si++) {
+            var drop = shared[si];
+            var fallback = null;
+            for (var ci = 0; ci < cands.length; ci++) {
+              var cn = cands[ci];
+              if (cur.indexOf(cn) >= 0 || fixed.indexOf(cn) >= 0) continue;
+              var hitsOther = false;
+              for (var q2 = 0; q2 < out.length; q2++) {
+                if (q2 === i) continue;
+                if ((out[q2].numbers || []).indexOf(cn) >= 0) { hitsOther = true; break; }
+              }
+              if (hitsOther) continue;
+              var trial = cur.filter(function (x) { return x !== drop; }).concat([cn]).sort(function (a, b) { return a - b; });
+              if (guardOn && !patternGuardCheck(trial).ok) { if (!fallback) fallback = { cn: cn, trial: trial }; continue; }
+              done = true;
+              mem.numbers = trial;
+              replaced.push({ out: drop, "in": cn });
+              break;
+            }
+            if (!done && fallback) {
+              done = true;
+              mem.numbers = fallback.trial;
+              replaced.push({ out: drop, "in": fallback.cn });
+            }
+          }
+          if (!done) { blocked = true; break; }
+        }
+        if (blocked) break;
+      }
+      var afterOv = maxOverlapPrior(i);
+      if (replaced.length) {
+        mem.numbers = cleanResultNumbers(mem.numbers);
+        mem.reason = recent33LocalReason({ perspective: mem.perspective }, mem.numbers, summary, recent33Blend(mem, parts, summary));
+        mem.note = (mem.note ? mem.note + " · " : "") + "🔀 분산 조정 → 겹침 " + beforeOv + "→" + afterOv;
+        mem.pattern = patternFeatures(mem.numbers);
+        mem.patternBadge = patternBadge(mem.numbers);
+        var chkD = patternGuardCheck(mem.numbers);
+        mem.patternGuard = { applied: guardOn, balanced: chkD.ok, relaxed: guardOn && !chkD.ok, attempts: 1, reasons: chkD.reasons };
+        mem.diversity = { applied: true, replaced: replaced, overlapBefore: beforeOv, overlapAfter: afterOv, blocked: blocked };
+        out[i] = mem;
+      } else if (beforeOv > strictCap) {
+        mem.diversity = { applied: true, replaced: [], overlapBefore: beforeOv, overlapAfter: afterOv, blocked: blocked };
+        out[i] = mem;
+      }
+    }
+  }
   return out;
 }
 
-/* 내장 엔진만으로 3명 1조합씩 (테스트·미리보기용) */
+/* 내장 엔진만으로 3명 1조합씩 (테스트·미리보기용) — v26: 앞선 위원이 뽑은 번호에 페널티를 주고,
+   슬롯 성향(opts.committee.slots[].perspective)이 있으면 그 성향으로 뽑는다. */
 function runRecent33Local(opts) {
   opts = opts || {};
   var sel = normalizeSelection(opts.fixed, opts.excluded);
@@ -2580,20 +2879,28 @@ function runRecent33Local(opts) {
   if (!summary.ok) return { ok: false, message: "최근 33회차 당첨 데이터가 없어 계산하지 못했습니다." };
   var seed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
   var guardOn = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
+  var diversityOn = opts.diversityGuard == null ? RECENT33_DIVERSITY.defaultOn : !!opts.diversityGuard;
   var parts = recent33ScoreParts(summary, sel, makeRng(hashSeed("recent33|" + summary.latest + "|" + summary.count + "|rng")));
-  var results = recent33Members(opts.committee).map(function (member) {
+  var members = recent33Members(opts.committee);
+  var results = [], priorNums = [];
+  for (var mi = 0; mi < members.length; mi++) {
+    var member = members[mi];
     member.demo = true; member.key = "";
-    var pick = recent33LocalPick(member, summary, sel, seed, parts);
-    return {
-      index: member.index, perspective: member.perspective, emoji: member.emoji, name: member.name, tag: member.tag,
+    var pick = recent33LocalPick(member, summary, sel, seed, parts, diversityOn ? priorNums : null);
+    priorNums.push(pick.numbers.slice());
+    results.push({
+      index: member.index, perspective: member.perspective, perspectiveSource: member.perspectiveSource,
+      perspectiveName: member.perspectiveName, emoji: member.emoji, name: member.name, tag: member.tag,
+      brief: member.brief, recent33: member.recent33, mv: member.mv, prob: member.prob, engine: member.engine,
+      slotNo: member.slotNo,
       provider: member.provider, providerLabel: member.providerLabel, providerColor: member.providerColor,
       model: member.model, demo: true, ai: false, numbers: pick.numbers,
       reason: recent33LocalReason(member, pick.numbers, summary, pick.blend),
       note: "체험 모드 · 내장 엔진", prompt: "", ms: 0, failReason: ""
-    };
-  });
-  results = recent33Finalize(results, summary, sel, seed, parts, guardOn);
-  return recent33Assemble(results, summary, sel, seed);
+    });
+  }
+  results = recent33Finalize(results, summary, sel, seed, parts, guardOn, diversityOn);
+  return recent33Assemble(results, summary, sel, seed, { applied: diversityOn });
 }
 
 /* 최근 33회차 AI 3인 1조합 — 키가 있으면 실제 AI 호출, 없으면 내장 엔진 */
@@ -2605,20 +2912,36 @@ function runRecent33AI(opts) {
   var summary = recentDrawsSummary(stats, opts.window || RECENT33_WINDOW);
   if (!summary.ok) return Promise.resolve({ ok: false, message: "최근 33회차 당첨 데이터가 없어 계산하지 못했습니다." });
   var seed = opts.seed == null ? (Date.now() + "|" + Math.random()) : opts.seed;
+  var guardOn = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
+  var diversityOn = opts.diversityGuard == null ? RECENT33_DIVERSITY.defaultOn : !!opts.diversityGuard;
   var members = opts.members || recent33Members(opts.committee);
   var parts = recent33ScoreParts(summary, sel, makeRng(hashSeed("recent33|" + summary.latest + "|" + summary.count + "|rng")));
   var lookup = {};
   for (var ri = 0; ri < summary.ranking.length; ri++) lookup[summary.ranking[ri].n] = summary.ranking[ri];
   var mvTop = parts.pool.slice().sort(function (a, b) { return (parts.mv[b] - parts.mv[a]) || (parts.prob[b] - parts.prob[a]) || (a - b); }).slice(0, 10);
   var probTop = parts.pool.slice().sort(function (a, b) { return (parts.prob[b] - parts.prob[a]) || (parts.mv[b] - parts.mv[a]) || (a - b); }).slice(0, 10);
-  var ctx = { summary: summary, sel: sel, parts: parts, mvTop: mvTop, probTop: probTop, lookup: lookup, fixed: sel.fixed, excluded: sel.excluded, seed: seed };
+  var ctx = { summary: summary, sel: sel, parts: parts, mvTop: mvTop, probTop: probTop, lookup: lookup, fixed: sel.fixed, excluded: sel.excluded, seed: seed, diversity: diversityOn };
+  function memberViewFields(member) {
+    var view = recent33ViewOf(member && member.perspective);
+    return {
+      perspectiveSource: member.perspectiveSource || view.source, perspectiveName: view.name,
+      brief: member.brief || view.brief, recent33: member.recent33 || view.recent33,
+      mv: member.mv != null ? member.mv : view.mv, prob: member.prob != null ? member.prob : view.prob,
+      engine: member.engine || view.engine, emoji: member.emoji || view.emoji,
+      name: member.name || view.name, tag: member.tag || view.tag, slotNo: member.slotNo || 0
+    };
+  }
   var callOne = opts.callAI || function (member, prompt) {
     return callAI(member.provider, member.key, member.model, prompt, { timeout: opts.timeout || 26000, maxTokens: 700 });
   };
   function localResult(member, why, prompt, t0, failReason) {
     var pick = recent33LocalPick(member, summary, sel, seed, parts);
+    var vf = memberViewFields(member);
     return {
-      index: member.index, perspective: member.perspective, emoji: member.emoji, name: member.name, tag: member.tag,
+      index: member.index, perspective: member.perspective,
+      perspectiveSource: vf.perspectiveSource, perspectiveName: vf.perspectiveName,
+      emoji: vf.emoji, name: vf.name, tag: vf.tag, brief: vf.brief, recent33: vf.recent33,
+      mv: vf.mv, prob: vf.prob, engine: vf.engine, slotNo: vf.slotNo,
       provider: member.provider, providerLabel: member.providerLabel, providerColor: member.providerColor,
       model: member.model, demo: member.demo, ai: false,
       numbers: pick.numbers, reason: recent33LocalReason(member, pick.numbers, summary, pick.blend),
@@ -2637,12 +2960,16 @@ function runRecent33AI(opts) {
       var text = out && typeof out === "object" ? out.text : out;
       var parsed = parseCommitteeReply(text, { fixed: sel.fixed, excluded: sel.excluded });
       if (!parsed.ok) return localResult(member, "AI 응답을 해석하지 못해 내장 엔진으로 대신", prompt, t0, "응답 해석 실패");
+      var vf = memberViewFields(member);
       return {
-        index: member.index, perspective: member.perspective, emoji: member.emoji, name: member.name, tag: member.tag,
+        index: member.index, perspective: member.perspective,
+        perspectiveSource: vf.perspectiveSource, perspectiveName: vf.perspectiveName,
+        emoji: vf.emoji, name: vf.name, tag: vf.tag, brief: vf.brief, recent33: vf.recent33,
+        mv: vf.mv, prob: vf.prob, engine: vf.engine, slotNo: vf.slotNo,
         provider: member.provider, providerLabel: member.providerLabel, providerColor: member.providerColor,
         model: (out && out.model) || member.model, demo: false, ai: true,
         numbers: parsed.numbers,
-        reason: parsed.reason || recent33LocalReason(member, parsed.numbers, summary, recent33Blend(member, parts)),
+        reason: parsed.reason || recent33LocalReason(member, parsed.numbers, summary, recent33Blend(member, parts, summary)),
         note: (out && out.fallback ? "무료 한도·혼잡으로 " + out.model + " 자동 우회" : "") ||
           (parsed.repaired ? "AI 답을 고정수·제외수에 맞게 보정" : ""),
         prompt: prompt, ms: Date.now() - t0
@@ -2652,10 +2979,9 @@ function runRecent33AI(opts) {
       return localResult(member, msg.slice(0, 160), prompt, t0, tuneErrorShort(member.provider, err));
     });
   });
-  var guardOn = opts.patternGuard == null ? PATTERN_GUARD.defaultOn : !!opts.patternGuard;
   return Promise.all(jobs).then(function (results) {
-    results = recent33Finalize(results, summary, sel, seed, parts, guardOn);
-    return recent33Assemble(results, summary, sel, seed);
+    results = recent33Finalize(results, summary, sel, seed, parts, guardOn, diversityOn);
+    return recent33Assemble(results, summary, sel, seed, { applied: diversityOn });
   });
 }
 
@@ -2671,10 +2997,29 @@ function recent33Snapshot(res) {
       demo: !!m.demo, ai: !!m.ai, numbers: cleanResultNumbers(m.numbers),
       reason: String(m.reason || ""), note: String(m.note || ""), ms: Number(m.ms) || 0,
       patternBadge: String(m.patternBadge || patternBadge(m.numbers || [])),
-      patternGuard: patternGuardSnapshot(m.patternGuard)
+      patternGuard: patternGuardSnapshot(m.patternGuard),
+      /* v26 — 슬롯 성향 뷰 · 분산 조정 기록 */
+      perspectiveSource: String(m.perspectiveSource || ""), perspectiveName: String(m.perspectiveName || ""),
+      brief: String(m.brief || ""), recent33: String(m.recent33 || "").slice(0, 160),
+      mv: m.mv == null ? null : Number(m.mv), prob: m.prob == null ? null : Number(m.prob),
+      engine: String(m.engine || ""), slotNo: Number(m.slotNo) || 0,
+      diversity: m.diversity ? {
+        applied: !!m.diversity.applied, overlapBefore: Number(m.diversity.overlapBefore) || 0,
+        overlapAfter: Number(m.diversity.overlapAfter) || 0, blocked: !!m.diversity.blocked,
+        replaced: (m.diversity.replaced || []).slice(0, 4).map(function (r) { return { out: Number(r.out) || 0, "in": Number(r["in"]) || 0 }; })
+      } : null
     };
   });
   var sm = res.summary || {};
+  var resDiv = res.diversity && typeof res.diversity === "object" ? res.diversity : null;
+  var dv = resDiv ? {
+    applied: !!resDiv.applied, maxOverlap: Number(resDiv.maxOverlap) || 0,
+    cap: Number(resDiv.cap) || RECENT33_DIVERSITY.maxOverlap,
+    relaxed: !!resDiv.relaxed, ok: resDiv.ok !== false,
+    pairs: (resDiv.pairs || []).slice(0, 6).map(function (p) {
+      return { a: Number(p.a) || 0, b: Number(p.b) || 0, overlap: Number(p.overlap) || 0, numbers: (p.numbers || []).slice(0, 6).map(Number) };
+    })
+  } : null;
   return {
     v: 23, mode: "recent33", at: Number(res.at) || Date.now(),
     window: Number(res.window) || RECENT33_WINDOW, count: Number(res.count) || 0,
@@ -2701,6 +3046,7 @@ function recent33Snapshot(res) {
     },
     members: members, common: committeeCommon(members),
     commonNumbers: (committeeCommon(members).dupes || []).map(function (d) { return d.n; }),
+    diversity: dv,
     numbers: cleanResultNumbers(res.numbers || (members[0] && members[0].numbers) || []),
     demo: !!res.demo, fixed: (res.fixed || []).slice(), excluded: (res.excluded || []).slice(),
     note: String(res.note || "")
@@ -7824,6 +8170,11 @@ var LottoCore = {
   runPairRounds: runPairRounds, pairNineSummary: pairNineSummary, pairNineCommitteeLines: pairNineCommitteeLines,
   RECENT33_WINDOW: RECENT33_WINDOW, RECENT33_UNIVERSES: RECENT33_UNIVERSES, RECENT33_KEY: RECENT33_KEY,
   RECENT33_PERSPECTIVES: RECENT33_PERSPECTIVES, recent33PerspectiveInfo: recent33PerspectiveInfo,
+  /* v26 — 슬롯 성향 반영 · 위원 분산(겹침 ≤ 2) */
+  RECENT33_SLOT_VIEWS: RECENT33_SLOT_VIEWS, RECENT33_DIVERSITY: RECENT33_DIVERSITY,
+  recent33ViewOf: recent33ViewOf, loadDiversityGuard: loadDiversityGuard, saveDiversityGuard: saveDiversityGuard,
+  recent33OverlapStats: recent33OverlapStats, recent33PerspectiveTop: recent33PerspectiveTop,
+  recent33Finalize: recent33Finalize, recent33BalanceScore: recent33BalanceScore,
   recentDrawsSummary: recentDrawsSummary, recent33ScoreParts: recent33ScoreParts, recent33Blend: recent33Blend,
   recent33LocalPick: recent33LocalPick, recent33LocalReason: recent33LocalReason, recent33MemberPrompt: recent33MemberPrompt,
   recent33Members: recent33Members, recent33PublicSummary: recent33PublicSummary, recent33Assemble: recent33Assemble,

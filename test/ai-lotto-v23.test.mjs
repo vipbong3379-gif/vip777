@@ -215,6 +215,7 @@ test('v23 프롬프트: 최근 33회차 실제 당첨번호 33세트가 입력�
   const prompts = [];
   const out = await C.runRecent33AI({
     stats: STATS, seed: 'v23-ai', committee: comm,
+    diversityGuard: false, /* v26: 이 테스트는 AI 응답이 그대로 남는지(분산 후처리 전)를 본다 */
     callAI: (member, prompt) => {
       prompts.push(prompt);
       return Promise.resolve({ text: JSON.stringify({ numbers: [5, 12, 19, 27, 33, 41], reason: '결합 테스트' }), model: 'test-model' });
@@ -241,12 +242,13 @@ test('v23 프롬프트: 최근 33회차 실제 당첨번호 33세트가 입력�
     assert.ok(p.includes('이월 후보'), '이월 후보');
     assert.ok(p.includes('딱 1조합'), '1조합만');
     assert.ok(p.includes('JSON'), 'JSON 출력 지시');
-    /* 세 명의 결합 비중이 서로 다르다 */
-    assert.ok(p.includes(C.RECENT33_PERSPECTIVES[i].name), '관점 이름');
-    assert.ok(p.includes(Math.round(C.RECENT33_PERSPECTIVES[i].mv * 100) + '%'), '다중우주 비중');
+    /* v26: 슬롯 성향(defaultCommittee 1·2·3번 슬롯 = stat·contrarian·flow)이 그대로 반영된다 */
+    const view = C.recent33ViewOf(comm.slots[i].perspective);
+    assert.ok(p.includes(view.name), '슬롯 성향 이름');
+    assert.ok(p.includes(Math.round(view.mv * 100) + '%'), '다중우주 비중');
   });
-  assert.ok(prompts[0].includes('70% + 최근 33회차 확률 상위 30%'));
-  assert.ok(prompts[1].includes('50% + 최근 33회차 확률 상위 50%'));
+  assert.ok(prompts[0].includes('30% + 최근 33회차 확률 상위 70%'));
+  assert.ok(prompts[1].includes('30% + 최근 33회차 확률 상위 70%'));
   assert.ok(prompts[2].includes('30% + 최근 33회차 확률 상위 70%'));
   /* 공통 번호: 세 명이 같은 6개 → 6개 모두 3명 공통 */
   assert.equal(out.commonNumbers.length, 6);
@@ -399,7 +401,7 @@ test('v23 화면 HTML: 최근 33회차 카드 · 실행 버튼 · 3인 카드 CS
   assert.ok(body.includes('id="recent33Card"'));
   assert.ok(body.includes('id="recent33Result"') && body.includes('id="recent33Meta"'));
   assert.ok(body.includes('id="btnRecent33"'));
-  assert.ok(body.includes('「🌌 최근 33회차') || body.includes('🌌 최근 33회차 · AI 3인 1조합 뽑기'));
+  assert.ok(body.includes('🎲 AI 3인 번호 뽑기 (최근 33회차)'), 'v26: 뽑기 버튼 글씨');
   assert.ok(body.includes('🏛️ AI 위원회 · 🌌 최근 33회차 · AI 3인 1조합'), 'v24: AI 위원회 탭 전용 카드 제목');
   /* v24 — pair 에 있던 소스 전환 칩·1:1 공명 안내·되돌아가기 버튼은 완전히 제거 */
   assert.ok(!body.includes('data-ai-source'), '소스 전환 칩 없음');
@@ -567,7 +569,7 @@ test('v23 화면: 기본 열기(파라미터 없음)는 🌌 다중통계이고,
 
 test('v23 배포: sw.js 캐시 v40 · v40/v39 이력 · 단일 HTML 동기화 · ?v=23/?v=24 딥링크', () => {
   const sw = fs.readFileSync(path.join(REPO_ROOT, 'www', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v41';/);
+  assert.match(sw, /const CACHE_NAME = 'ai-meeting-room-shell-v42';/);
   assert.match(sw, /v40: '🍀 AI 로또 발급기' v24/);
   assert.match(sw, /v39: '🍀 AI 로또 발급기' v23/);
   assert.match(sw, /v38: '🍀 AI 로또 발급기' v22/, '이전 이력도 남는다');
